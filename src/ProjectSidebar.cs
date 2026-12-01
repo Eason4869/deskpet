@@ -22,7 +22,7 @@ namespace Dafeiyu
         public void SetActiveConversation(string id){activeConversationId=id??"";}
         // Row/card leave handlers own dismissal. Capturing the mouse here causes
         // leave/re-enter loops and consumes clicks intended for the conversation.
-        static Popup NewHover(){return new Popup{Name="ProjectHoverDetails",Placement=PlacementMode.Right,HorizontalOffset=6,VerticalOffset=-8,StaysOpen=true,AllowsTransparency=true};}
+        static Popup NewHover(){return new Popup{Name="ProjectHoverDetails",Placement=PlacementMode.Right,HorizontalOffset=-1,VerticalOffset=-15,StaysOpen=true,AllowsTransparency=true};}
         Popup hover=NewHover();ProjectDefinition hovered;
         // A short close delay keeps the details open while the pointer crosses the
         // gap between the row and the popup; without it the popup flickers.
@@ -81,7 +81,8 @@ namespace Dafeiyu
             var count=Ui.Text(TextResources.Format("projectSidebar.showHover.template",project.Conversations.Count,project.Conversations.Count(c=>c.Status=="running")),11,AgentUi.Muted);count.Name="ProjectHoverCount";body.Children.Add(count);
             var workspace=Ui.Text(project.Workspace,11,AgentUi.Muted);workspace.Name="ProjectHoverWorkspace";workspace.TextWrapping=TextWrapping.Wrap;body.Children.Add(workspace);
             var actions=new WrapPanel();var edit=AgentUi.Nav(()=> (TextResources.Get("projectSidebar.showHover.agentUiNav")),"EditProject");edit.Click+=delegate{editProject(project);};var open=AgentUi.Nav(()=> (TextResources.Get("projectSidebar.showHover.agentUiNav.alternativeA")),"OpenProjectWorkspace");open.Click+=delegate{openWorkspace(project);};var add=AgentUi.Nav(()=> (TextResources.Get("projectSidebar.showHover.agentUiNav.alternativeB")),"NewProjectConversation");add.Click+=delegate{newConversation(project);};actions.Children.Add(edit);actions.Children.Add(open);actions.Children.Add(add);body.Children.Add(actions);
-            body.Background=ThemeManager.Surface;var card=new Border{Child=body,Background=ThemeManager.Surface,BorderBrush=AgentUi.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(2)};
+            body.Background=ThemeManager.Surface;var card=new Border{Child=body,Background=ThemeManager.Surface,BorderBrush=AgentUi.Line,CornerRadius=new CornerRadius(10),Padding=new Thickness(2)};
+            Ui.AddHoverShadow(card);
             // Pointer over the card must count as still hovering the row, otherwise
             // moving toward the details closes and reopens them in a loop.
             var cardPopup=hover;card.MouseEnter+=delegate{if(!ReferenceEquals(hover,cardPopup))return;hoverPinned=true;hoverClose.Stop();};

@@ -4,8 +4,9 @@
 
 ## 1.0.9-dev.2 · Development preview
 
-- On Windows, Work conversations show task markers at the left edge of the transcript. Click a marker to jump to the original request or hover to preview the result and available action.
-- Idle markers animate in response to system playback. Reduced motion uses static markers and immediate navigation.
+- On Windows, Work conversations show compact markers for tasks with available context at the left edge of the transcript. Click a marker to jump to the original request or hover to preview the result and available action.
+- Idle markers pulse out of phase in response to system playback. Reduced motion uses static markers and immediate navigation.
+- The composer shows context usage for the selected model and uses API or Codex usage when reported. Windows hover hints and previews have fine outlines and soft shadows.
 
 ## 1.0.9-dev.1 · Development preview
 

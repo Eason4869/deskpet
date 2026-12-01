@@ -100,7 +100,9 @@ namespace Dafeiyu
         string hovered, previewId, pendingId, selectedId;
         string previewDetailText;
         Action pendingAction;
-        double level;
+        const double MaxSoundExtension = 1.99;
+        const double NeighborPhase = 2.39996323;
+        double level, soundPhase;
 
         internal WorkTaskStatus()
         {
@@ -435,9 +437,14 @@ namespace Dafeiyu
             double depth = peak < .012 ? 0 : Math.Sqrt(Math.Min(1, peak));
             level += (depth - level) * (depth > level ? .50 : .15);
             if (level < .006) level = 0;
+            if (depth > 0) soundPhase = (soundPhase + .24 + .18 * depth) % (2 * Math.PI);
+            double extension = MaxSoundExtension * Math.Pow(level, .72);
             int index = 0;
             foreach (var mark in marks.Values)
-                mark.Sound.ScaleX = 1 + level * (.55 + .48 * (index++ % 4));
+            {
+                double wave = .5 + .5 * Math.Sin(soundPhase + index++ * NeighborPhase);
+                mark.Sound.ScaleX = 1 + extension * (.04 + .96 * Math.Pow(wave, 2.2));
+            }
         }
     }
 }

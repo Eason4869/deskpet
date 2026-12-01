@@ -44,7 +44,7 @@ namespace Dafeiyu
             if(emptyFocusStyle==null){emptyFocusStyle=new Style(typeof(Control));emptyFocusStyle.Setters.Add(new Setter(Control.TemplateProperty,new ControlTemplate(typeof(Control)){VisualTree=new FrameworkElementFactory(typeof(Border))}));}
             window.Resources[SystemParameters.FocusVisualStyleKey]=emptyFocusStyle;if(Application.Current!=null)Application.Current.Resources[SystemParameters.FocusVisualStyleKey]=emptyFocusStyle;
             SlimScrollBars.Install(window);window.UseLayoutRounding=true;window.SnapsToDevicePixels=true;
-            if(tooltipStyle==null)tooltipStyle=(Style)XamlReader.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToolTip'><Setter Property='Background' Value='#202329'/><Setter Property='Foreground' Value='White'/><Setter Property='BorderBrush' Value='Transparent'/><Setter Property='BorderThickness' Value='1'/><Setter Property='Padding' Value='9,6'/><Setter Property='FontSize' Value='12'/><Setter Property='HasDropShadow' Value='True'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ToolTip'><Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border></ControlTemplate></Setter.Value></Setter></Style>");
+            if(tooltipStyle==null)tooltipStyle=CreateToolTipStyle();
             window.Resources[typeof(ToolTip)]=tooltipStyle;if(Application.Current!=null)Application.Current.Resources[typeof(ToolTip)]=tooltipStyle;ToolTipService.SetInitialShowDelay(window,600);ToolTipService.SetShowDuration(window,3500);ToolTipService.SetBetweenShowDelay(window,250);            if(comboStyle==null)
             {
                 comboStyle=CreateComboStyle();
@@ -52,6 +52,40 @@ namespace Dafeiyu
             }
             if(passwordStyle==null)passwordStyle=(Style)ThemeManager.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='PasswordBox'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Foreground' Value='#203754'/><Setter Property='BorderThickness' Value='1'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='PasswordBox'><Border x:Name='surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='9'><ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}'/></Border><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='surface' Property='Background' Value='#F3F3F3'/><Setter TargetName='surface' Property='BorderBrush' Value='#DADDE1'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
             window.Resources[typeof(TextBox)]=new Style(typeof(TextBox)){Setters={new Setter(Control.BackgroundProperty,ThemeManager.FieldSurface)}};window.Resources[typeof(ComboBox)]=new Style(typeof(ComboBox),comboStyle){Setters={new Setter(Control.BackgroundProperty,ThemeManager.FieldSurface)}};window.Resources[typeof(PasswordBox)]=new Style(typeof(PasswordBox),passwordStyle){Setters={new Setter(Control.BackgroundProperty,ThemeManager.FieldSurface)}};
+        }
+        internal static Brush HoverHintOutline {get{return ThemeManager.Brush("#46515F","#53647B");}}
+        internal static void AddHoverShadow(Border surface)
+        {
+            surface.BorderThickness=new Thickness(.75);
+            surface.Margin=new Thickness(7);
+            surface.Effect=new System.Windows.Media.Effects.DropShadowEffect
+            {Color=Colors.Black,BlurRadius=11,ShadowDepth=2,Opacity=.18};
+        }
+        static Style CreateToolTipStyle()
+        {
+            var style=(Style)XamlReader.Parse(@"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+       xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ToolTip'>
+    <Setter Property='Foreground' Value='White'/>
+    <Setter Property='BorderThickness' Value='0.75'/>
+    <Setter Property='Padding' Value='9,6'/>
+    <Setter Property='FontSize' Value='12'/>
+    <Setter Property='HasDropShadow' Value='False'/>
+    <Setter Property='Template'>
+        <Setter.Value>
+            <ControlTemplate TargetType='ToolTip'>
+                <Border x:Name='HintSurface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
+                        BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='{TemplateBinding Padding}' Margin='7'>
+                    <Border.Effect><DropShadowEffect BlurRadius='11' ShadowDepth='2' Opacity='0.18'/></Border.Effect>
+                    <ContentPresenter/>
+                </Border>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>");
+            style.Setters.Add(new Setter(Control.BackgroundProperty,ThemeManager.Brush("#202329","#272E3A")));
+            style.Setters.Add(new Setter(Control.BorderBrushProperty,HoverHintOutline));
+            return style;
         }
         private static Style CreateComboStyle()
         {

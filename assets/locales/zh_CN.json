@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "已用 {0} 标记\n总容量未知",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "上下文窗口（估算）\n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · 压缩中",
+  "contextUsage.publishedCapacity": "\n总容量采用公开规格",
+  "contextUsage.reported": "上下文窗口（服务端用量）\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "要开启完全访问权限吗？",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "桌宠将能够在未经逐次批准的情况下，访问当前账户可访问的文件、互联网和已启用的工具。",
   "composerPermissions.openPermissions.addPermissionItem": "请求批准",

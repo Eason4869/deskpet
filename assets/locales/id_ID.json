@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} token digunakan\nKapasitas total tidak diketahui",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "Jendela konteks (perkiraan) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · Memadatkan",
+  "contextUsage.publishedCapacity": "\nKapasitas yang dipublikasikan",
+  "contextUsage.reported": "Jendela konteks (penggunaan dilaporkan)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "Aktifkan akses penuh?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "Teman desktop dapat mengakses berkas, internet, dan alat aktif yang tersedia bagi akun saat ini tanpa persetujuan tiap operasi.",
   "composerPermissions.openPermissions.addPermissionItem": "Minta persetujuan",

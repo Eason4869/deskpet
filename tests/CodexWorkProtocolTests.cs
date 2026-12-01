@@ -20,6 +20,16 @@ namespace Dafeiyu.Tests
 
         static async Task Run()
         {
+            var payload = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(
+                "{\"tokenUsage\":{\"last\":{\"totalTokens\":12500},\"total\":{\"totalTokens\":999999},\"modelContextWindow\":258400}}");
+            int used, capacity;
+            if (!CodexWorkRun.TryReadContextUsage(payload, out used, out capacity) || used != 12500 || capacity != 258400)
+                throw new Exception("Work context must use the latest reported tokens and effective window, rather than lifetime usage.");
+            var noWindow = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(
+                "{\"tokenUsage\":{\"last\":{\"totalTokens\":42},\"modelContextWindow\":null}}");
+            if (!CodexWorkRun.TryReadContextUsage(noWindow, out used, out capacity) || used != 42 || capacity != 0 ||
+                CodexWorkRun.TryReadContextUsage(new Dictionary<string,object>(), out used, out capacity))
+                throw new Exception("Missing capacity preserves measured usage, and missing usage does not become zero.");
             string scratch = Path.Combine(Directory.GetCurrentDirectory(), "work", "codex-protocol-" + Guid.NewGuid().ToString("N"));
             var credentials = new CodexAccessLease { AccessToken = "fixture-token-not-secret", ProxyMode = "manual", ProxyAddress = "127.0.0.1:3210" };
             var manual = CodexWorkRun.StartInfo("codex.exe", scratch, scratch, "fixture", credentials, false);

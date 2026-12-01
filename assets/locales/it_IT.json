@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} token usati\nCapacità totale sconosciuta",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "Finestra di contesto (stima) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · Compattazione",
+  "contextUsage.publishedCapacity": "\nCapacità pubblicata",
+  "contextUsage.reported": "Finestra di contesto (utilizzo riportato)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "Attivare l’accesso completo?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "Il compagno desktop può accedere a file, Internet e strumenti attivi disponibili all’account attuale senza approvare ogni operazione.",
   "composerPermissions.openPermissions.addPermissionItem": "Chiedi approvazione",

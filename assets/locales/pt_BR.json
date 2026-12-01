@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} tokens usados\nCapacidade total desconhecida",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "Janela de contexto (estimativa) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · Compactando",
+  "contextUsage.publishedCapacity": "\nCapacidade publicada",
+  "contextUsage.reported": "Janela de contexto (uso informado)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "Deseja ativar o acesso total?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "A companhia pode acessar arquivos, internet e ferramentas ativadas disponíveis para a conta atual sem aprovar cada operação.",
   "composerPermissions.openPermissions.addPermissionItem": "Pedir aprovação",

@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} टोकन उपयोग हुए\nकुल क्षमता अज्ञात",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "संदर्भ विंडो (अनुमान) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · संक्षेपण जारी",
+  "contextUsage.publishedCapacity": "\nप्रकाशित क्षमता",
+  "contextUsage.reported": "संदर्भ विंडो (रिपोर्ट किया गया उपयोग)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "क्या आप पूर्ण पहुँच चालू करना चाहते हैं?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "डेस्कटॉप साथी हर कार्रवाई की स्वीकृति लिए बिना वर्तमान खाते की पहुँच वाली फ़ाइलें, इंटरनेट और चालू टूल उपयोग कर सकता है।",
   "composerPermissions.openPermissions.addPermissionItem": "स्वीकृति माँगें",

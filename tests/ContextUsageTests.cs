@@ -19,6 +19,26 @@ namespace Dafeiyu.Tests
             using(var server=new ApiTests.Fixture("{\"data\":[{\"id\":\"large\",\"context_length\":1048576,\"supports_tools\":false,\"supports_images\":true},{\"id\":\"unknown\"}]}"))using(var client=new ApiClient()){
                 var capacities=new Dictionary<string,int>();var metadata=new Dictionary<string,ModelCapabilitySetting>();var models=await client.ListModelsAsync(new ConnectionSettings{BaseUrl=server.Url,ApiKey="fixture",UseProxy=false},CancellationToken.None,capacities,metadata);Check(models.Count==2&&capacities["large"]==1048576&&!capacities.ContainsKey("unknown"),"actual HTTP model catalog recognizes capacity and leaves absent values unknown");Check(metadata["large"].Tools==CapabilitySupport.Unsupported&&metadata["large"].Images==CapabilitySupport.Supported&&metadata["unknown"].Tools==CapabilitySupport.Unknown,"actual model catalog provides only explicit capabilities");
             }
+            using(var server=new ApiTests.Fixture("{\"choices\":[{\"message\":{\"content\":\"fixture reply\"}}],\"usage\":{\"prompt_tokens\":4321,\"completion_tokens\":33}}"))
+            using(var session=new ConversationSession(new ApiClient(),new Silent(),()=>null)){
+                var settings=new PetSettings{AgentEnabled=false,ReadReplies=false,Text=new ConnectionSettings{
+                    Model="fixture",BaseUrl=server.Url,ApiKey="fixture",UseProxy=false,StreamReplies=false,ContextWindowTokens=32768}};
+                await session.SendTextAsync("context fixture",settings,"pet");
+                var usage=session.CurrentContextUsage;
+                Check(usage.Reported&&usage.Tokens==4321&&usage.Capacity==32768,"API context uses the reported input count for the latest request");
+            }
+            using(var server=new ApiTests.Fixture("{\"content\":[{\"type\":\"text\",\"text\":\"fixture reply\"}],\"usage\":{\"output_tokens\":33}}"))
+            using(var session=new ConversationSession(new ApiClient(),new Silent(),()=>null)){
+                var settings=new PetSettings{AgentEnabled=false,ReadReplies=false,Text=new ConnectionSettings{
+                    Model="fixture",BaseUrl=server.Url,Protocol="anthropic",ApiKey="fixture",UseProxy=false,StreamReplies=false}};
+                await session.SendTextAsync("context fixture",settings,"pet");
+                Check(!session.CurrentContextUsage.Reported&&session.CurrentContextUsage.Tokens>0,
+                    "a provider that only reports output usage keeps the estimated input count");
+            }
+            Check(ContextUsageSnapshot.PublishedCapacity("gpt-6.1-sol","https://api.openai.com/v1",false)==1050000&&
+                ContextUsageSnapshot.PublishedCapacity("gpt-6.1-sol","",true)==500000&&
+                ContextUsageSnapshot.PublishedCapacity("gpt-6.1-sol","https://other.example/v1",false)==0,
+                "published capacity distinguishes the first-party API, subscription and an identically named third-party model");
             foreach(bool fail in new[]{false,true})using(var api=new SummaryApi(fail))using(var session=new ConversationSession(api,new Silent(),()=>null)){
                 var settings=new PetSettings{AgentEnabled=false,ReadReplies=false,AgentContextTokenLimit=8192,Text=new ConnectionSettings{Model="fixture",BaseUrl="http://127.0.0.1",ContextWindowTokens=16384}};
                 for(int i=0;i<6;i++)session.AddLiveTurn("","old user "+i,new string('旧',5000));if(fail){bool stopped=false;try{await session.SendTextAsync("latest exact input",settings,"pet");}catch(ApiException){stopped=true;}Check(stopped&&api.Calls==1&&session.CurrentContextUsage.Status=="failed"&&!session.IsBusy,"summary failure retains history and stops the request without fabricated fallback");continue;}await session.SendTextAsync("latest exact input",settings,"pet");

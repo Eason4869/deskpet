@@ -160,6 +160,15 @@ namespace Dafeiyu.Tests
             Check((double)tick.GetAnimationBaseValue(FrameworkElement.WidthProperty)==7,"resting task markers use a narrow width");
             rail.ApplySound(.81);
             Check(transform.ScaleX>1&&mark.Width==35,"audio extends the tick while maintaining a stable click target");
+            var scales=All<Button>(rail).Where(button=>button.Name=="WorkTaskMarker")
+                .Select(button=>(System.Windows.Media.ScaleTransform)((Border)button.Content).RenderTransform).Take(4).ToArray();
+            for(int i=0;i<12;i++)rail.ApplySound(.45);
+            var firstWave=scales.Select(scale=>scale.ScaleX).ToArray();
+            for(int i=0;i<7;i++)rail.ApplySound(.45);
+            Check(firstWave.Max()-firstWave.Min()>1&&scales.Select((scale,i)=>Math.Abs(scale.ScaleX-firstWave[i])).Max()>.2,
+                "adjacent ticks visibly vary in length and move out of phase on sustained audio");
+            for(int i=0;i<30;i++)rail.ApplySound(1);
+            Check(scales.All(scale=>scale.ScaleX<=2.99),"stronger motion respects the previous full-volume length cap");
             for(int i=0;i<100;i++)rail.ApplySound(0);
             Check(transform.ScaleX==1,"the audio envelope decays back to the exact resting size");
             mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

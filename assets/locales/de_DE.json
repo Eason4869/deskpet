@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} Tokens verwendet\nGesamtkapazität unbekannt",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "Kontextfenster (Schätzung) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · Wird verdichtet",
+  "contextUsage.publishedCapacity": "\nKapazität laut veröffentlichter Spezifikation",
+  "contextUsage.reported": "Kontextfenster (gemeldete Nutzung)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "Möchten Sie Vollzugriff aktivieren?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "Der Desktopbegleiter kann ohne Einzelgenehmigungen auf Dateien, Internet und aktivierte Werkzeuge zugreifen, die dem aktuellen Konto zur Verfügung stehen.",
   "composerPermissions.openPermissions.addPermissionItem": "Genehmigung anfordern",

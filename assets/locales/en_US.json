@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} tokens used\nTotal capacity unknown",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "Context window (estimate) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · Compressing",
+  "contextUsage.publishedCapacity": "\nPublished capacity",
+  "contextUsage.reported": "Context window (reported usage)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "Do you want to enable full access?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "The desktop pet can access files, the internet, and enabled tools available to the current account without approving each operation.",
   "composerPermissions.openPermissions.addPermissionItem": "Ask for Approval",

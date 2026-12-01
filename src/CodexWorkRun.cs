@@ -22,6 +22,7 @@ namespace Dafeiyu
         readonly PetSettings settings;
         readonly Action<string> text;
         readonly Action<AgentToolEvent> tool;
+        readonly Action<int,int> contextUsage;
         readonly HashSet<string> finished = new HashSet<string>(StringComparer.Ordinal);
         readonly Dictionary<string, string> activeItems = new Dictionary<string, string>(StringComparer.Ordinal);
         readonly TaskCompletionSource<IDictionary<string, object>> completion = new TaskCompletionSource<IDictionary<string, object>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -31,7 +32,7 @@ namespace Dafeiyu
 
         internal CodexWorkRun(AgentWorkspace workspace, AgentSessionModel session, CodexAccessLease lease,
             IAgentApprovalProvider approvals, IAgentQuestionProvider questions, PetSettings settings,
-            Action<string> text, Action<AgentToolEvent> tool)
+            Action<string> text, Action<AgentToolEvent> tool, Action<int,int> contextUsage)
         {
             this.workspace = workspace;
             this.session = session;
@@ -41,6 +42,7 @@ namespace Dafeiyu
             this.settings = settings;
             this.text = text;
             this.tool = tool;
+            this.contextUsage = contextUsage;
         }
 
         internal async Task<string> RunAsync(CodexWorkBinding binding, string input, IList<ChatMessage> messages,
@@ -206,6 +208,13 @@ namespace Dafeiyu
             var turn = CodexRpcPeer.Object(data, "turn");
             string turnKey = turn == null ? CodexRpcPeer.String(data, "turnId") : CodexRpcPeer.String(turn, "id");
             if (String.IsNullOrEmpty(turnKey) || turnId != null && turnId != turnKey) return;
+            if (method == "thread/tokenUsage/updated")
+            {
+                int tokens, capacity;
+                if (turnId != null && contextUsage != null && TryReadContextUsage(data, out tokens, out capacity))
+                    contextUsage(tokens, capacity);
+                return;
+            }
             if (turnId == null) turnId = turnKey;
             if (method == "turn/completed") { completion.TrySetResult(turn); return; }
             if (method == "item/agentMessage/delta")
@@ -255,6 +264,14 @@ namespace Dafeiyu
                     string path = SafePath(CodexRpcPeer.String(file, "path"));
                     if (path != null) workspace.RecordCodexChange(path, id, Redact(CodexRpcPeer.String(file, "diff"), 8192));
                 }
+        }
+
+        internal static bool TryReadContextUsage(IDictionary<string,object> data,out int tokens,out int capacity)
+        {
+            var usage=CodexRpcPeer.Object(data,"tokenUsage");
+            var last=CodexRpcPeer.Object(usage,"last");
+            if(!ContextUsageSnapshot.TryReadCount(CodexRpcPeer.Value(usage,"modelContextWindow"),out capacity))capacity=0;
+            return ContextUsageSnapshot.TryReadCount(CodexRpcPeer.Value(last,"totalTokens"),out tokens);
         }
 
         void Append(string delta)

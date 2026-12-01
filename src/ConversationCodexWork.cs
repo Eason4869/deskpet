@@ -47,7 +47,8 @@ namespace Dafeiyu
             try
             {
                 return await SubscriptionService.ChatAsync(provider, op.Codex.Model, messages,
-                    delta => AppendDelta(op, delta), cancel).ConfigureAwait(false);
+                    delta => AppendDelta(op, delta), cancel,
+                    tokens => PublishReportedContext(op, tokens, provider.ContextCapacity(op.Codex.Model))).ConfigureAwait(false);
             }
             catch (CodexOAuthException error) { throw new ApiException(error.Message); }
         }
@@ -117,7 +118,8 @@ namespace Dafeiyu
                 var credentials = await CodexOAuth.AcquireAsync(selected, binding.RegistrationId, cancel).ConfigureAwait(false);
                 var approvals=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
                 var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, approvals, QuestionProvider,
-                    op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item));
+                    op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item),
+                    (tokens, capacity) => PublishReportedContext(op, tokens, capacity));
                 return await run.RunAsync(binding, input, messages, AttachmentDataRoot, threadId =>
                 {
                     lock (gate)

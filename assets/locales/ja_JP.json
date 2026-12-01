@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} トークン使用済み\n合計容量は不明",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "コンテキストウィンドウ（推定） \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " ・圧縮",
+  "contextUsage.publishedCapacity": "\n公開仕様上の容量",
+  "contextUsage.reported": "コンテキストウィンドウ（報告された使用量）\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "フルアクセスを有効にしますか?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "デスクトップ ペットは、個別の承認なしに、現在のアカウントがアクセスできるファイル、インターネット、有効なツールにアクセスできるようになります。",
   "composerPermissions.openPermissions.addPermissionItem": "承認を求める",

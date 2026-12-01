@@ -219,7 +219,7 @@ namespace Dafeiyu
                     throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"probe");
             }
         }
-        internal async Task<List<KeyValuePair<string,string>>> ModelsAsync(TextProviderSettings provider,CancellationToken token)
+        internal async Task<List<KeyValuePair<string,string>>> ModelsAsync(TextProviderSettings provider,CancellationToken token,Dictionary<string,int> capacities=null)
         {
             var config=provider.Connection;
             var lease=await LeaseAsync(provider,config.OAuthRegistrationId,token).ConfigureAwait(false);
@@ -233,7 +233,11 @@ namespace Dafeiyu
                     foreach(var item in rows) {
                         var row=item as Dictionary<string,object>; string slug=Str(row,"slug");
                         if(Str(row,"visibility")=="list" && slug.Length>0 && slug.Length<=256 && seen.Add(slug))
+                        {
                             models.Add(new KeyValuePair<string,string>(slug,Str(row,"display_name")));
+                            int capacity=ModelContextCapacity.Read(row);
+                            if(capacities!=null&&capacity>0)capacities[slug]=capacity;
+                        }
                     }
                     return models;
                 }
@@ -264,7 +268,7 @@ namespace Dafeiyu
         }
 
         internal async Task<string> ChatAsync(TextProviderSettings provider,string model,IList<ChatMessage> messages,
-            Action<string> onDelta,CancellationToken token)
+            Action<string> onDelta,CancellationToken token,Action<int> onInputTokens=null)
         {
             if(String.IsNullOrWhiteSpace(model))throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"models");
             var config=provider.Connection;
@@ -302,6 +306,11 @@ namespace Dafeiyu
                             if(type=="response.completed")
                             {
                                 if(answer.Length==0)break;
+                                var response=Field(evt,"response") as Dictionary<string,object>;
+                                var usage=Field(response,"usage") as Dictionary<string,object>;
+                                int tokens;
+                                if(onInputTokens!=null&&ContextUsageSnapshot.TryReadCount(Field(usage,"input_tokens"),out tokens))
+                                    onInputTokens(tokens);
                                 return answer.ToString();
                             }
                             if(type=="response.failed"||type=="response.incomplete"||type=="error") {

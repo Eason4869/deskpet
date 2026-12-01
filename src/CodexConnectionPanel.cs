@@ -134,15 +134,17 @@ namespace Dafeiyu
         void SetRegistration(string id)
         {
             if(provider.Connection.OAuthRegistrationId==id)return;
-            provider.Connection.OAuthRegistrationId=id;provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.Connection.Model="";
+            provider.Connection.OAuthRegistrationId=id;provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";
             RefreshModels();changed();
         }
         async Task LoadModelsAsync(CancellationToken token)
         {
-            var found=await CodexOAuth.Default.ModelsAsync(provider.Copy(),token);token.ThrowIfCancellationRequested();
+            var capacities=new Dictionary<string,int>();
+            var found=await CodexOAuth.Default.ModelsAsync(provider.Copy(),token,capacities);token.ThrowIfCancellationRequested();
             string model=provider.Connection.Model;
             provider.Models=found.Take(TextProviderSettings.MaximumModels).Select(p=>p.Key).ToList();
             provider.ModelDisplayNames=found.Take(TextProviderSettings.MaximumModels).ToDictionary(p=>p.Key,p=>p.Value);
+            provider.ModelContextWindows=ModelContextCapacity.Clean(capacities,provider.Models);
             provider.Connection.Model=provider.Models.Contains(model)?model:provider.Models.FirstOrDefault()??"";
             RefreshModels();changed();
         }
@@ -165,7 +167,7 @@ namespace Dafeiyu
             if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),T("disconnectButton"),T("disconnectConfirm")))return Task.FromResult(0);
             return RunAsync(async token=>{
                 bool revoked=await CodexOAuth.Default.DisconnectAsync(provider.Copy(),token);
-                token.ThrowIfCancellationRequested(); RefreshAccounts(); provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.Connection.Model="";RefreshModels();changed();
+                token.ThrowIfCancellationRequested(); RefreshAccounts(); provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";RefreshModels();changed();
                 status.Text=T(revoked?"signedOut":"localOnly");
             },"disconnect",null);
         }

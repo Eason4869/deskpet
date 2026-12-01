@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "已用 {0} Token\n總容量未知",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "上下文視窗（估算）\n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · 壓縮中",
+  "contextUsage.publishedCapacity": "\n總容量採用公開規格",
+  "contextUsage.reported": "上下文視窗（伺服器用量）\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "要開啟完全存取權限嗎？",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "桌寵將能夠在未經逐次核准的情況下，存取目前帳戶可存取的檔案、網際網路和已啟用的工具。",
   "composerPermissions.openPermissions.addPermissionItem": "請求核准",

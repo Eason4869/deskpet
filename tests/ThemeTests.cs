@@ -44,6 +44,17 @@ namespace Dafeiyu.Tests
             dropdown.IsDropDownOpen=false;Pump();
             Check(!popup.IsOpen,theme+" dropdown closes normally");
         }
+        static void CheckToolTipAppearance(Window host,string theme)
+        {
+            var tip=new ToolTip { Content="Fixture", Style=(Style)host.FindResource(typeof(ToolTip)) };
+            tip.ApplyTemplate();
+            var surface=(Border)tip.Template.FindName("HintSurface",tip);
+            var shadow=surface.Effect as System.Windows.Media.Effects.DropShadowEffect;
+            Check(surface.BorderThickness.Left==.75&&surface.Margin.Bottom>=shadow.BlurRadius/2&&shadow.Opacity>0&&shadow.Opacity<.3,
+                theme+" shared hover hint has a thin border and room for its subtle shadow");
+            Check(Contrast(Painted(surface.BorderBrush),Painted(surface.Background))>1.3&&
+                Contrast(Colors.White,Painted(surface.Background))>=4.5,theme+" hint outline and text stay visible");
+        }
         static void CheckLiquidGeometry()
         {
             foreach (var size in new[] { new Size(420, 490), new Size(1280, 820) })
@@ -203,12 +214,12 @@ namespace Dafeiyu.Tests
                 Check(Contrast(Painted(((Border)picker.Content).Background),Painted(ThemeManager.Surface))>=1.18,"dark mode picker surface visibly separates from the page");
                 var generic=Ui.Card(Ui.Field());Check(Contrast(Painted(generic.Background),Painted(((TextBox)generic.Child).Background))>=1.2,"dark input fields separate from their containing cards");
                 var agentCard=AgentUi.Card(Ui.Text("工作卡片"));Check(Contrast(Painted(agentCard.Background),Painted(ThemeManager.Surface))>=1.18,"shared work cards visibly separate from the dark page");
-                Check(All<CheckBox>(main).Where(c=>c.IsVisible).All(c=>c.Foreground==Ui.Ink),"general switches use theme text instead of default black");Capture(main,"settings-dark.png");CheckDropdownAppearance(motion,"dark");
+                Check(All<CheckBox>(main).Where(c=>c.IsVisible).All(c=>c.Foreground==Ui.Ink),"general switches use theme text instead of default black");Capture(main,"settings-dark.png");CheckDropdownAppearance(motion,"dark");CheckToolTipAppearance(main,"dark");
                 var lightChoice=picker.Origin("light");var darkChoice=picker.Origin("dark");
                 Click(lightChoice);
                 Check(ink.Color.R<100&&HasOverlay(main)==SystemParameters.ClientAreaAnimation,"settings choice reveals the light palette from its preview card");
                 if(SystemParameters.ClientAreaAnimation)Check(store.Load().ThemeMode=="dark","settings selection keeps the stored mode while its snapshot is active");
-                CompleteReveal(main);Capture(main,"settings-light.png");CheckDropdownAppearance(motion,"light");
+                CompleteReveal(main);Capture(main,"settings-light.png");CheckDropdownAppearance(motion,"light");CheckToolTipAppearance(main,"light");
                 Click(darkChoice);
                 Check(ink.Color.R>160&&HasOverlay(main)==SystemParameters.ClientAreaAnimation,"settings choice also reveals the dark palette");
                 CompleteReveal(main);

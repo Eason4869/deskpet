@@ -96,18 +96,22 @@ namespace Dafeiyu.Tests
             {
                 var provider=new TextProviderSettings { Name="Codex", BrandId="codex",
                     Connection=new ConnectionSettings { Protocol="codex-oauth", OAuthRegistrationId=new string('a',64), Model="subscription" } };
-                provider.Models.Add("subscription");
+                const string subscriptionModel="gpt-6.1-sol";
+                provider.Models.Add(subscriptionModel);
                 pet.Settings.TextProviders.Add(provider);
                 var chat=Open(pet);
                 var workspace=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
                 var composer=(ConversationComposer)typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);
                 typeof(ConversationComposer).GetMethod("OpenModels",hidden).Invoke(composer,null);
                 var menu=(ContextMenu)typeof(ConversationComposer).GetField("modelMenu",hidden).GetValue(composer);
-                var item=menu.Items.OfType<MenuItem>().Single(model=>Equals(model.Tag,provider.Id+"/subscription"));
+                var item=menu.Items.OfType<MenuItem>().Single(model=>Equals(model.Tag,provider.Id+"/"+subscriptionModel));
                 item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 menu.IsOpen=false;
                 Check(workspace.Session.SubscriptionBinding(false).ProviderId==provider.Id&&workspace.Session.SubscriptionBinding(true)==null,
                     "Chat selects the subscription without binding an Agent runtime");
+                var preview=(ToolTip)All<Button>(chat).Single(button=>button.Name=="ContextUsagePreview").ToolTip;
+                Check(((TextBlock)preview.Content).Text.Contains(500000.ToString("N0")),
+                    "the context ring immediately uses the selected subscription model's published default");
             }, false);
             Run("unassigned work creates durable date-named folders and keeps the no-project caption", delegate(PetWindow pet)
             {

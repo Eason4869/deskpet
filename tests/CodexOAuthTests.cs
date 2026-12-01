@@ -85,13 +85,13 @@ namespace Dafeiyu.Tests
                     result=new { keys=new[]{new { kid="test", kty="RSA", n=CodexOAuth.Base64Url(key.Modulus), e=CodexOAuth.Base64Url(key.Exponent) }}};
                 } else if(route=="/v1/models"){
                     Check(req.Headers.Authorization.Parameter=="fake-access","catalog uses scoped lease");
-                    result=new { models=new[]{new {slug="second",display_name="Second",visibility="list"},new {slug="hidden",display_name="Hidden",visibility="hide"},new {slug="first",display_name="First",visibility="list"}}};
+                    result=new { models=new[]{new {slug="second",display_name="Second",visibility="list",context_window=500000},new {slug="hidden",display_name="Hidden",visibility="hide",context_window=500000},new {slug="first",display_name="First",visibility="list",context_window=0}}};
                 } else if(route=="/v1/responses"){
                     var body=CodexOAuth.Parse(await req.Content.ReadAsStringAsync());
                     LastResponseRequest=body;
                     Check((bool)body["stream"]&&!(bool)body["store"]&&body["input"] is object[],"subscription streaming request shape");
                     string content="data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n";
-                    if(Event!=null)content+="data: "+Json.Serialize(new {type=Event,response=new{error=new{code="subscription_sharing_usage_limit_exceeded"}}})+"\n\n";
+                    if(Event!=null)content+="data: "+Json.Serialize(new {type=Event,response=new{error=new{code="subscription_sharing_usage_limit_exceeded"},usage=new{input_tokens=1379,output_tokens=25}}})+"\n\n";
                     return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(content,Encoding.UTF8,"text/event-stream")};
                 } else if(route=="/.well-known/openid-configuration")result=new{issuer=CodexOAuth.Issuer,revocation_endpoint=CodexOAuth.Issuer+"/revoke"};
                 else if(route=="/revoke"){Check(Fields(await req.Content.ReadAsStringAsync())["token_type_hint"]=="refresh_token","revokes refresh token");result=new{};}
@@ -129,7 +129,10 @@ namespace Dafeiyu.Tests
                 Check(!Encoding.UTF8.GetString(File.ReadAllBytes(folder.GetFiles("*.bin").Single().FullName)).Contains("fake-renew"),"credentials are protected at rest");
                 var leases=await Task.WhenAll(Enumerable.Range(0,5).Select(n=>auth.LeaseAsync(provider,authorized.RegistrationId,token)));
                 Check(server.Refreshes==1&&leases.All(l=>l.AccessToken=="fake-access"),"concurrent refresh rotates only once");
-                var models=await auth.ModelsAsync(provider,token);Check(models.Select(m=>m.Key).SequenceEqual(new[]{"second","first"}),"model catalog preserves visible server ordering");
+                var windows=new Dictionary<string,int>();
+                var models=await auth.ModelsAsync(provider,token,windows);Check(models.Select(m=>m.Key).SequenceEqual(new[]{"second","first"}),"model catalog preserves visible server ordering");
+                Check(windows.Count==1&&windows["second"]==500000,"catalog records capacity only for visible models with valid metadata");
+                provider.ModelContextWindows=windows;
                 await auth.TestInferenceAsync(provider,"second",token);
                 await ChatSessionAsync(auth,server,provider);
                 server.Event=null;await Reject(()=>auth.TestInferenceAsync(provider,"second",token),CodexOAuthError.InvalidResponse);
@@ -197,6 +200,9 @@ namespace Dafeiyu.Tests
                     parts.Any(part=>((string)part["text"]).Contains("fixture notes"))&&!body.ContainsKey("tools"),
                     "subscription chat sends the selected model, role history, attachments and companion instructions");
                 Check(kernel.Codex==null,"chat selection leaves the work binding untouched");
+                var usage=session.CurrentContextUsage;
+                Check(usage!=null&&usage.Reported&&usage.Model=="second"&&usage.Tokens==1379&&usage.Capacity==500000,
+                    "the subscription chat publishes its own reported input usage and model capacity");
                 session.SetCodexChatBinding(null,null);
                 Check(session.SubscriptionBinding(false)==null,"ordinary providers can be selected again in an existing chat");
             }

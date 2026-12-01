@@ -11,7 +11,6 @@ namespace Dafeiyu
 {
     internal sealed partial class ConversationComposer : StackPanel
     {
-        static readonly ControlTemplate hintTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='ToolTip'><Border Background='#202329' CornerRadius='8' Padding='9,6'><ContentPresenter/></Border></ControlTemplate>");
         PredictionSuggestions predictionSuggestions;AgentChangeStatus changeStatus;AgentApprovalSurface approvals;
         readonly PetWindow pet;readonly Window host;readonly MarkdownEditor input;readonly TextBlock status,aiNotice;ConversationQueue queue;ConversationSession session;
         readonly Button primary,options;readonly Border queueBox;readonly StackPanel rows;readonly TextBlock queueLabel;readonly Button resume;
@@ -759,8 +758,8 @@ namespace Dafeiyu
             var hint=button.ToolTip as ToolTip;
             if(hint==null)
             {
-                hint=new ToolTip{Template=hintTemplate,Foreground=Brushes.White,FontSize=12,PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Custom};
-                hint.CustomPopupPlacementCallback=delegate(Size popup,Size target,Point offset){return new[]{new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point((target.Width-popup.Width)/2,-popup.Height-6),System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)};};
+                hint=new ToolTip{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Custom};
+                hint.CustomPopupPlacementCallback=delegate(Size popup,Size target,Point offset){return new[]{new System.Windows.Controls.Primitives.CustomPopupPlacement(new Point((target.Width-popup.Width)/2,-popup.Height),System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal)};};
                 button.ToolTip=hint;ToolTipService.SetInitialShowDelay(button,350);
             }
             LocalizedUi.Set(hint,"Content",()=> (text()));LocalizedUi.Automation(button,()=> (text()));

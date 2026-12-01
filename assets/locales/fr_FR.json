@@ -1115,6 +1115,8 @@
   "composerContextUsage.refreshContextUsage.text.alternativeA": "{0} jetons utilisés\nCapacité totale inconnue",
   "composerContextUsage.refreshContextUsage.text.alternativeB": "Fenêtre de contexte (estimation) \n",
   "composerContextUsage.refreshContextUsage.text.alternativeC": " · Condensation",
+  "contextUsage.publishedCapacity": "\nCapacité publiée",
+  "contextUsage.reported": "Fenêtre de contexte (usage signalé)\n",
   "composerPermissions.confirmFullAccess.permissionChangeDialog": "Voulez-vous activer l’accès complet ?",
   "composerPermissions.confirmFullAccess.permissionChangeDialog.alternativeA": "Le compagnon de bureau peut accéder aux fichiers, à Internet et aux outils activés disponibles pour le compte actuel, sans approbation de chaque opération.",
   "composerPermissions.openPermissions.addPermissionItem": "Demander une approbation",
