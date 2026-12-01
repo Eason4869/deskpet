@@ -14,6 +14,7 @@ APP_ID=str(uuid.uuid4()).upper();MUTEX='Local\\DeskPet.UninstallUi.'+uuid.uuid4(
 INNO=Path(os.environ['DESKPET_TEST_INNO']);assert INNO.is_file()
 runtime=ROOT/'runtime';runtime.mkdir();installation=ROOT/'i';data=installation/'data'
 temp=ROOT/'temp';temp.mkdir()
+confirmation_ready=ROOT/'confirmation.hwnd'
 completion_ready=ROOT/'completion.hwnd'
 key_path='Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{'+APP_ID+'}_is1'
 name='DeskPet-UninstallUi-'+uuid.uuid4().hex
@@ -71,24 +72,24 @@ def find_visible(caption,parent):
     u.EnumChildWindows(parent,visit,0)
     return matches[0] if matches else None
 
-def completion_window():
-    if not completion_ready.is_file():return None
+def marked_window(marker,title):
+    if not marker.is_file():return None
     # Inno writes the marker with SaveStringToFile, which holds it exclusively
     # while truncating and writing; a poll inside that window must retry rather
     # than fail the whole acceptance run with a sharing violation.
     for _ in range(5):
-        try:value=completion_ready.read_text(encoding='ascii');break
+        try:value=marker.read_text(encoding='ascii');break
         except PermissionError:time.sleep(.02)
     else:return None
     window=int(value) if value.isdigit() else 0
     if not window or not u.IsWindowVisible(window):return None
     text=ctypes.create_unicode_buffer(96)
     u.GetWindowTextW(window,text,len(text))
-    assert text.value=='桌面伙伴 · 卸载完成','unexpected window from owned fixture'
+    assert text.value==title,'unexpected window from owned fixture'
     return window
 
 def click(window):
-    assert window,'missing native completion control'
+    assert window,'missing native uninstall control'
     u.PostMessageW(window,0x201,1,5|(5<<16))
     u.PostMessageW(window,0x202,0,5|(5<<16))
 
@@ -124,11 +125,13 @@ for file in script.glob('*.iss'):
     for token,folder in (('{autodesktop}','desktop'),('{userprograms}','programs'),('{group}','group')):
         source=source.replace(token,str(ROOT/folder))
     if file.name=='UninstallUi.iss':
-        marker='    UninstallCompletion.ShowModal;'
-        assert source.count(marker)==1
-        path=str(completion_ready).replace("'","''")
-        source=source.replace(marker,
-            f"    SaveStringToFile('{path}', IntToStr(UninstallCompletion.Handle), False);\n"+marker)
+        for marker,handle,ready in (
+            ('    Result := Form.ShowModal = mrOk;','Form.Handle',confirmation_ready),
+            ('    UninstallCompletion.ShowModal;','UninstallCompletion.Handle',completion_ready),
+        ):
+            assert source.count(marker)==1
+            path=str(ready).replace("'","''")
+            source=source.replace(marker,f"    SaveStringToFile('{path}', IntToStr({handle}), False);\n"+marker)
     file.write_text(source,encoding='utf-8-sig')
 include=ROOT/'runtime.iss'
 include.write_text(f'Source: "{runtime}\\*"; DestDir: "{{app}}"; Flags: recursesubdirs ignoreversion\n',encoding='utf-8-sig')
@@ -159,10 +162,14 @@ try:
     snapshots=json.loads((data/'pre-uninstall.json').read_text(encoding='utf-8-sig'));before={row['Key']:row['Value'] for row in snapshots}
     check(any(p.endswith('holiday-state.json') for p in before) and any('commemorations\\scenes\\' in p for p in before),'real earned holiday state and original scene included in preservation hashes')
     (data/'holder-exit').write_text('exit');check(holder.wait(timeout=10)==0,'last fixture mutex handle closes normally')
+    confirmation=wait(lambda:marked_window(confirmation_ready,'桌面伙伴 · 确认卸载'))
+    check(registered() and (installation/'桌面伙伴.exe').exists() and not (job/'result.json').exists(),
+          'native confirmation defers actual removal after the WPF app closes')
+    click(find_visible('确认卸载',confirmation))
     wait(lambda:(job/'result.json').exists(),60)
-    check(json.loads((job/'result.json').read_text(encoding='utf-8-sig'))['Success'],'real silent Inno succeeds after actual WPF close and last mutex release')
+    check(json.loads((job/'result.json').read_text(encoding='utf-8-sig'))['Success'],'real Inno succeeds after explicit native confirmation')
     check(not registered() and not (installation/'桌面伙伴.exe').exists(),'only unique installed application and registration removed')
-    completion=wait(completion_window)
+    completion=wait(lambda:marked_window(completion_ready,'桌面伙伴 · 卸载完成'))
     option=find_visible('删除应用数据文件',completion)
     check(option and u.SendMessageW(option,0xF0,0,0)==0,'in-app uninstall reaches the real completion wizard with deletion unchecked')
     check(all((data/p).is_file() and digest(data/p)==h for p,h in before.items()),
@@ -175,8 +182,11 @@ try:
     wait(lambda:not u.IsWindow(completion))
     check(not data.exists(),'checked Finish deletes the real app data and released handoff files')
 finally:
-    completion=completion_window()
-    if completion:u.PostMessageW(completion,0x10,0,0)  # Close preserves data.
+    for marker,title in ((confirmation_ready,'桌面伙伴 · 确认卸载'),(completion_ready,'桌面伙伴 · 卸载完成')):
+        window=marked_window(marker,title)
+        if window:
+            u.PostMessageW(window,0x10,0,0)  # Close preserves data.
+            wait(lambda:not u.IsWindow(window))
     if parent is not None and parent.poll() is None:
         (data/'parent-exit').write_text('exit');parent.wait(timeout=30)
     if holder is not None and holder.poll() is None:
