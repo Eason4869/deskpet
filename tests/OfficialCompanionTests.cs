@@ -631,7 +631,16 @@ namespace Dafeiyu.Tests
             }
             using(var f=new OfficialCompanionFixture())using(var t=f.Transport()) {
                 var entered=new TaskCompletionSource<bool>();var stopped=new TaskCompletionSource<bool>();var service=f.Downloads(t,async(i,c)=>{entered.TrySetResult(true);using(c.Register(()=>stopped.TrySetResult(true)))await stopped.Task;c.ThrowIfCancellationRequested();});
-                var task=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);await Timeout(entered.Task);service.Dispose();await Canceled(task,"service disposal cancels in-flight owned work");await Timeout(stopped.Task);await WaitUntil(()=>!Directory.GetDirectories(Path.Combine(f.Root,"official-companions","dafeiyu"),".*-*").Any());Check(!File.Exists(Path.Combine(f.Root,"official-companions","dafeiyu","current.txt")),"disposed service cannot publish after callback cancellation");
+                var task=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
+                await Timeout(entered.Task);
+                service.Dispose();
+                await Canceled(task,"service disposal cancels in-flight owned work");
+                await Timeout(stopped.Task);
+                // Cancellation can resume this test inline on a worker that the fixture must drain.
+                await service.ShutdownAsync();
+                Check(!Directory.GetDirectories(Path.Combine(f.Root,"official-companions","dafeiyu"),".*-*").Any()&&
+                    !File.Exists(Path.Combine(f.Root,"official-companions","dafeiyu","current.txt")),
+                    "disposed service clears staging and cannot publish after callback cancellation");
             }
         }
         static async Task CacheAndRepublish()
