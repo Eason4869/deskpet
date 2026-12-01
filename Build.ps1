@@ -80,6 +80,9 @@ $sources += $identitySource
 $references += '/reference:' + (Join-Path $projectRoot 'vendor/qrcoder/net40/QRCoder.dll')
 $assets = @('/resource:' + (Join-Path $projectRoot 'assets\provider-logos.json') + ',Dafeiyu.ProviderLogos')
 $assets += '/resource:' + (Join-Path $projectRoot 'assets/gmail-app.ico') + ',Dafeiyu.GmailAppLogo,private'
+# Webmail brand marks published by the QQ and NetEase sign-in pages.
+$assets += '/resource:' + (Join-Path $projectRoot 'assets/qq-mail-app.png') + ',Dafeiyu.QQMailAppLogo,private'
+$assets += '/resource:' + (Join-Path $projectRoot 'assets/netease-mail-app.png') + ',Dafeiyu.NetEaseMailAppLogo,private'
 if ($GmailOAuthClientManifest) {
     if ($Target -ne 'App') { throw 'Gmail OAuth configuration can only be embedded in the application build.' }
     $gmailConfig = Get-Item -LiteralPath $GmailOAuthClientManifest

@@ -3,17 +3,16 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 
 namespace Dafeiyu
 {
     internal static class AppCardHeader
     {
-        static BitmapSource LoadGmailLogo()
+        static BitmapSource LoadLogo(string resource)
         {
-            using (var stream = typeof(AppCardHeader).Assembly.GetManifestResourceStream("Dafeiyu.GmailAppLogo"))
+            using (var stream = typeof(AppCardHeader).Assembly.GetManifestResourceStream(resource))
             {
-                var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
                 return decoder.Frames.OrderByDescending(frame => frame.PixelWidth).First();
             }
         }
@@ -27,19 +26,17 @@ namespace Dafeiyu
 
         internal static FrameworkElement Gmail(System.Func<string> description = null)
         {
-            var image = new Image { Source = LoadGmailLogo(), Width = 22, Height = 22 };
+            var image = new Image { Source = LoadLogo("Dafeiyu.GmailAppLogo"), Width = 22, Height = 22 };
             return Create("Gmail", () => "Gmail", description ?? (() => TextResources.Get("apps.gmail.descriptionWithSend")), image);
         }
 
         internal static FrameworkElement PersonalMail(string appId, System.Func<string> title, PersonalMailProvider provider)
         {
-            var icon = new Path
-            {
-                Width = 21, Height = 16, Stretch = Stretch.Uniform, StrokeThickness = 1.7,
-                Stroke = provider == PersonalMailProvider.QQ ? ThemeManager.Brush("#2861C1", "#A5CBFF") : ThemeManager.Brush("#C72C35", "#FF9EA6"),
-                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                Data = Geometry.Parse("M2 4 L22 4 22 20 2 20 Z M2 5 L12 13 22 5")
-            };
+            // QQ Mail's 96 px favicon is linked at https://mail.qq.com/.
+            // The NetEase image is the 48 px PNG served at https://mail.163.com/favicon.ico.
+            string resource = provider == PersonalMailProvider.QQ ? "Dafeiyu.QQMailAppLogo" : "Dafeiyu.NetEaseMailAppLogo";
+            var icon = new Image { Source = LoadLogo(resource), Width = 24, Height = 24, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
             return Create(appId, title, () => TextResources.Get("apps.personalMail.description"), icon);
         }
 

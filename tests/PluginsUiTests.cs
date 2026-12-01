@@ -110,6 +110,10 @@ namespace Dafeiyu.Tests
                 Check(Control<Border>(page,"GitHubAppLogo").Child is Viewbox&&
                     ((Image)Control<Border>(page,"GmailAppLogo").Child).Source!=null,
                     "both Apps cards render their built-in brand icons without a network request");
+                var qqLogo=(BitmapSource)((Image)Control<Border>(page,"QQMailAppLogo").Child).Source;
+                var netEaseLogo=(BitmapSource)((Image)Control<Border>(page,"NetEaseMailAppLogo").Child).Source;
+                Check(qqLogo.PixelWidth==96&&netEaseLogo.PixelWidth==48,
+                    "QQ Mail and NetEase Mail render their embedded webmail brand marks");
                 var gitHubCard=Control<GitHubAppPanel>(page,"GitHubAppPanel");
                 var gmailCard=Control<GmailConnectionRow>(page,"GmailAppRow");
                 Check(All<Button>(gitHubCard).Select(button=>button.Name).SequenceEqual(new[]{"ManageGitHubApp"})&&
