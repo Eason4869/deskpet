@@ -1,11 +1,5 @@
-﻿var
-  RunningAppPath, RunningLegacyPath: String;
-  RunningAppHandle: THandle;
-  RunningAppWindow: HWND;
-  RunningAppPid: LongWord;
-
-function EnumRunningWindows(Callback, Data: LongWord): Boolean;
-  external 'EnumWindows@user32.dll stdcall';
+﻿function NextRunningWindow(Parent, Previous: HWND; ClassName, Caption: LongWord): HWND;
+  external 'FindWindowExW@user32.dll stdcall';
 function RunningWindowTitle(Window: HWND; Buffer: String; Capacity: Integer): Integer;
   external 'GetWindowTextW@user32.dll stdcall';
 function RunningWindowThread(Window: HWND; var ProcessId: LongWord): LongWord;
@@ -63,61 +57,69 @@ begin
   else Result := False;
 end;
 
-function FindRunningDeskPet(Window: HWND; Data: LongWord): Boolean;
-var Candidate: THandle; ProcessId, Count: LongWord; Path, ResolvedPath: String; Match: Boolean;
+function IsRegisteredRunningImage(Handle: THandle; CurrentPath, LegacyPath: String): Boolean;
+var Count: LongWord; Path, ResolvedPath, Name: String;
 begin
-  Result := True;
-  if not IsDeskPetWindow(Window) then Exit;
-  if RunningWindowThread(Window, ProcessId) = 0 then Exit;
-  Candidate := OpenRunningApp($00101000, False, ProcessId); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
-  if Candidate = 0 then begin Log('Could not query the candidate DeskPet process.'); Exit; end;
+  Result := False;
   Count := 32768;
   Path := StringOfChar(#0, Count);
-  if RunningImagePath(Candidate, 0, Path, Count) then begin
-    SetLength(Path, Count);
-    Match := (CompareText(Path, RunningAppPath) = 0) or (CompareText(Path, RunningLegacyPath) = 0);
-    if not Match then begin
-      ResolvedPath := ResolveRunningImagePath(Path);
-      Match := (ResolvedPath <> '') and ((CompareText(ResolvedPath, ResolveRunningImagePath(RunningAppPath)) = 0) or
-        (CompareText(ResolvedPath, ResolveRunningImagePath(RunningLegacyPath)) = 0));
+  if not RunningImagePath(Handle, 0, Path, Count) then Exit;
+  SetLength(Path, Count);
+  Result := (CompareText(Path, CurrentPath) = 0) or (CompareText(Path, LegacyPath) = 0);
+  if Result then Exit;
+  Name := ExtractFileName(Path);
+  if (CompareText(Name, ExtractFileName(CurrentPath)) <> 0) and
+    (CompareText(Name, ExtractFileName(LegacyPath)) <> 0) then Exit;
+  ResolvedPath := ResolveRunningImagePath(Path);
+  Result := (ResolvedPath <> '') and ((CompareText(ResolvedPath, ResolveRunningImagePath(CurrentPath)) = 0) or
+    (CompareText(ResolvedPath, ResolveRunningImagePath(LegacyPath)) = 0));
+  if not Result then Log('Skipped a DeskPet executable outside the registered directory: ' + Path);
+end;
+
+function FindRunningDeskPet(Directory: String; var Window: HWND; var ProcessId: LongWord): THandle;
+var Candidate: THandle; CurrentPath, LegacyPath: String; I: Integer;
+begin
+  Result := 0;
+  CurrentPath := Directory + '桌面伙伴.exe';
+  LegacyPath := Directory + '大肥鱼桌宠.exe';
+  Window := 0;
+  for I := 1 to 4096 do begin
+    Window := NextRunningWindow(0, Window, 0, 0);
+    if Window = 0 then Exit;
+    if RunningWindowThread(Window, ProcessId) <> 0 then begin
+      Candidate := OpenRunningApp($00101000, False, ProcessId); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
+      if Candidate <> 0 then begin
+        if IsRegisteredRunningImage(Candidate, CurrentPath, LegacyPath) then begin
+          if IsDeskPetWindow(Window) then begin Result := Candidate; Exit; end;
+          Log('The installed DeskPet process has an auxiliary window; checking remaining windows.');
+        end;
+        CloseRunningHandle(Candidate);
+      end;
     end;
-    if Match then begin
-      RunningAppHandle := Candidate;
-      RunningAppWindow := Window;
-      RunningAppPid := ProcessId;
-      Result := False;
-      Exit;
-    end;
-    Log('Skipped a candidate outside the registered DeskPet paths: ' + Path);
-  end else Log('Could not read the candidate DeskPet executable path.');
-  CloseRunningHandle(Candidate);
+  end;
 end;
 
 function RequestRunningDeskPetExit: Boolean;
-var InstalledDirectory: String; Owner: LongWord;
+var InstalledDirectory: String; Handle: THandle; Window: HWND; ProcessId, Owner: LongWord;
 begin
   Result := False;
   if not RegQueryStringValue(HKCU, UninstallRegistryKey, 'Inno Setup: App Path', InstalledDirectory) or
     (InstalledDirectory = '') then begin Log('The registered DeskPet installation directory is unavailable.'); Exit; end;
   InstalledDirectory := AddBackslash(ExpandFileName(InstalledDirectory));
-  RunningAppPath := InstalledDirectory + '桌面伙伴.exe';
-  RunningLegacyPath := InstalledDirectory + '大肥鱼桌宠.exe';
-  RunningAppHandle := 0;
-  EnumRunningWindows(CreateCallback(@FindRunningDeskPet), 0);
-  if RunningAppHandle = 0 then begin Log('No DeskPet window matched the registered directory: ' + InstalledDirectory); Exit; end;
+  Handle := FindRunningDeskPet(InstalledDirectory, Window, ProcessId);
+  if Handle = 0 then begin Log('No DeskPet window matched the registered directory: ' + InstalledDirectory); Exit; end;
   try
-    if WaitForRunningExit(RunningAppHandle, 0) = 0 then begin Result := True; Exit; end;
-    if (RunningWindowThread(RunningAppWindow, Owner) = 0) or (Owner <> RunningAppPid) then begin
+    if WaitForRunningExit(Handle, 0) = 0 then begin Result := True; Exit; end;
+    if (RunningWindowThread(Window, Owner) = 0) or (Owner <> ProcessId) then begin
       Log('The verified DeskPet window changed before shutdown.'); Exit;
     end;
-    if not PostRunningClose(RunningAppWindow, $10, 0, 0) then begin { WM_CLOSE }
+    if not PostRunningClose(Window, $10, 0, 0) then begin { WM_CLOSE }
       Log('Windows rejected the DeskPet close request.'); Exit;
     end;
-    Result := WaitForRunningExit(RunningAppHandle, 15000) = 0;
+    Result := WaitForRunningExit(Handle, 15000) = 0;
     if not Result then Log('The DeskPet process did not finish closing within 15 seconds.');
   finally
-    CloseRunningHandle(RunningAppHandle);
-    RunningAppHandle := 0;
+    CloseRunningHandle(Handle);
   end;
 end;
 
