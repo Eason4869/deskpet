@@ -1,11 +1,11 @@
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using AutomationProperties = System.Windows.Automation.AutomationProperties;
 
 namespace Dafeiyu
 {
@@ -27,7 +27,7 @@ namespace Dafeiyu
                     button.MinWidth = System.Math.Max(button.MinWidth, 10 + button.Padding.Left + button.Padding.Right);
                 button.Content = icon;
                 if (string.IsNullOrEmpty(AutomationProperties.GetName(button)))
-                    button.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(Button.ToolTip)) { Source = button });
+                    button.SetBinding(AutomationProperties.NameProperty, new Binding("ToolTip") { Source = button });
             }
             var glyph = IconPath(button.Content);
             if (glyph != null && destructive)
