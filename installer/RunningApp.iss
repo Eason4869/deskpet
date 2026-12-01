@@ -7,6 +7,8 @@ function RunningWindowThread(Window: HWND; var ProcessId: LongWord): LongWord;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 function RunningWindowMarker(Window: HWND; Name: String): THandle;
   external 'GetPropW@user32.dll stdcall';
+function RunningWindowIsVisible(Window: HWND): LongWord;
+  external 'IsWindowVisible@user32.dll stdcall';
 function OpenRunningApp(Access: LongWord; Inherit: Boolean; ProcessId: LongWord): THandle;
   external 'OpenProcess@kernel32.dll stdcall';
 function RunningImagePath(Handle: THandle; Flags: LongWord; Buffer: String; var Capacity: LongWord): Boolean;
@@ -82,25 +84,49 @@ begin
 end;
 
 function FindRunningDeskPet(Directory: String; var Window: HWND; var ProcessId: LongWord): THandle;
-var Candidate: THandle; CurrentPath, LegacyPath: String; I: Integer;
+var Candidate, VisibleProcess: THandle; VisibleWindow: HWND; VisiblePid: LongWord;
+  CurrentPath, LegacyPath: String; I: Integer; MultipleVisibleWindows: Boolean;
 begin
   Result := 0;
   CurrentPath := Directory + '桌面伙伴.exe';
   LegacyPath := Directory + '大肥鱼桌宠.exe';
   Window := 0;
-  for I := 1 to 4096 do begin
-    Window := NextRunningWindow(0, Window, 0, 0);
-    if Window = 0 then Exit;
-    if RunningWindowThread(Window, ProcessId) <> 0 then begin
-      Candidate := OpenRunningApp($00101000, False, ProcessId); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
-      if Candidate <> 0 then begin
-        if IsRegisteredRunningImage(Candidate, CurrentPath, LegacyPath) then begin
-          if IsDeskPetWindow(Window) then begin Result := Candidate; Exit; end;
-          Log('The installed DeskPet process has an auxiliary window; checking remaining windows.');
+  VisibleProcess := 0;
+  MultipleVisibleWindows := False;
+  try
+    for I := 1 to 4096 do begin
+      Window := NextRunningWindow(0, Window, 0, 0);
+      if Window = 0 then Break;
+      if RunningWindowThread(Window, ProcessId) <> 0 then begin
+        Candidate := OpenRunningApp($00101000, False, ProcessId); { SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION }
+        if Candidate <> 0 then begin
+          if IsRegisteredRunningImage(Candidate, CurrentPath, LegacyPath) then begin
+            if IsDeskPetWindow(Window) then begin Result := Candidate; Exit; end;
+            if (RunningWindowIsVisible(Window) <> 0) and
+              ((StyleGetLong(Window, -16) and $00C00000) = $00C00000) then begin { WS_CAPTION }
+              if VisibleProcess = 0 then begin
+                VisibleProcess := Candidate;
+                VisibleWindow := Window;
+                VisiblePid := ProcessId;
+                Candidate := 0;
+              end else MultipleVisibleWindows := True;
+            end;
+          end;
+          if Candidate <> 0 then CloseRunningHandle(Candidate);
         end;
-        CloseRunningHandle(Candidate);
       end;
     end;
+    { Some older or noninteractive desktops do not expose the main title.
+      Fall back only when a single visible captioned window belongs to the verified image. }
+    if (VisibleProcess <> 0) and not MultipleVisibleWindows then begin
+      Window := VisibleWindow;
+      ProcessId := VisiblePid;
+      Result := VisibleProcess;
+      VisibleProcess := 0;
+      Log('Using the only visible window of the registered DeskPet executable.');
+    end;
+  finally
+    if VisibleProcess <> 0 then CloseRunningHandle(VisibleProcess);
   end;
 end;
 

@@ -334,7 +334,7 @@ def check_running_app_startup():
 
     def hold(path):
         app=start([path,'--hold-for-upgrade'])
-        window=wait(lambda:next((w for w in windows() if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · Upgrade fixture'),None),
+        window=wait(lambda:next((w for w in windows() if user.IsWindowVisible(w) and text(w)=='DeskPet upgrade fixture'),None),
                     'running fixture with the installed app mutex')
         return app,window
 
@@ -851,7 +851,7 @@ class Fixture {
     sealed class RunningWindow : System.Windows.Forms.Form {
         protected override void WndProc(ref System.Windows.Forms.Message message) {
             if(message.Msg==0xD && message.LParam!=System.IntPtr.Zero && message.WParam.ToInt32()>0) {
-                const string title="桌面伙伴 · Upgrade fixture";
+                const string title="DeskPet upgrade fixture";
                 int count=System.Math.Min(title.Length,message.WParam.ToInt32()-1);
                 var caption=(title.Substring(0,count)+"\0").ToCharArray();
                 System.Runtime.InteropServices.Marshal.Copy(caption,0,message.LParam,caption.Length);
