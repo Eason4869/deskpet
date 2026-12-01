@@ -282,8 +282,19 @@ internal static class ProactiveConversationChecks
         Check(toggle.IsChecked==false&&owner.Settings.DesktopObservationEnabled&&owner.ObservationPaused,"failed disable retains off draft and runtime pause despite durable enabled setting");store.BeforeExactSave=null;
         using var started=new ManualResetEventSlim();using var release=new ManualResetEventSlim();int writes=0;
         store.BeforeExactSave=()=>{if(Interlocked.Increment(ref writes)==1){started.Set();if(!release.Wait(10000))throw new TimeoutException("settings fixture release");}};
-        var concurrent=owner.SaveObservationSettingsAsync(s=>s.DesktopObservationExcludedApps.Add("com.example.fixture"));Until(()=>started.IsSet);owner.Settings.Text.Model="newer-model";owner.Save();release.Set();Wait(concurrent);store.BeforeExactSave=null;
-        Check(concurrent.Result&&new SettingsStore(Path.Combine(directory,"settings.json")).Load().Text.Model=="newer-model"&&owner.Settings.DesktopObservationExcludedApps.Contains("com.example.fixture"),"explicit observation save replays over concurrent provider updates");
+        var concurrent=owner.SaveObservationSettingsAsync(s=>s.DesktopObservationExcludedApps.Add("com.example.fixture"));Until(()=>started.IsSet);
+        try
+        {
+            var activeProvider=owner.Settings.TextProviders.Single(provider=>provider.Id==owner.Settings.ActiveTextProviderId);
+            activeProvider.Models.Add("newer-model");
+            activeProvider.ModelCapabilities["newer-model"]=new ModelCapabilitySetting{Images=CapabilitySupport.Supported};
+            Check(owner.Settings.SelectTextModel(activeProvider.Id,"newer-model"),"concurrent settings selects a configured model");
+            owner.Save();
+        }
+        finally { release.Set(); }
+        Wait(concurrent);store.BeforeExactSave=null;
+        var saved=store.Load();
+        Check(concurrent.Result&&saved.Text.Model=="newer-model"&&saved.TextProviders.Single(provider=>provider.Id==saved.ActiveTextProviderId).Connection.Model=="newer-model"&&saved.DesktopObservationExcludedApps.Contains("com.example.fixture"),"explicit observation save retains both the concurrent model selection and observation change");
         var confirmation=panel.GetLogicalDescendants().OfType<Button>().Single(button=>button.Name=="ObservationConfirm");confirmation.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Wait(owner.ObservationSettingsIdle);
         Check(!owner.Settings.DesktopObservationEnabled,"off save retry persists the pending privacy choice");owner.Settings.DesktopObservationEnabled=true;owner.RefreshObservationStatus();
         confirmation.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
