@@ -108,6 +108,7 @@ internal sealed partial class ChatWindow
         rows.Margin = new Thickness(20);
         var dialog = LocalizedUi.Window(() => TextResources.Get("reconciliation.title"),
             new ScrollViewer { Content = rows }, 520, 440);
+        dialog.Name = "AgentReconciliationDialog";
         var decisions = new[] { "occurred", "absent", "unknown" };
         async Task RefreshReviewAsync()
         {
