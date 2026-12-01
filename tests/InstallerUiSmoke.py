@@ -360,10 +360,12 @@ def button_difference(left,right):
 def check_red_close(image,expected,phase,scaling_tolerance=0):
     pixels={color:count for count,color in image.getcolors(image.width*image.height)}
     middle=image.crop((image.width//4,image.height//4,image.width*3//4,image.height*3//4))
-    white=any(color==(255,255,255) for _,color in middle.getcolors(middle.width*middle.height))
+    # At 100% DPI ClearType can tint the thin white glyph without leaving pure-white pixels.
+    light_ink=sum(count for count,(r,g,b) in middle.getcolors(middle.width*middle.height)
+                  if r>=245 and g>=245 and b>=215)
     red=sum(count for color,count in pixels.items()
             if max(abs(channel-target) for channel,target in zip(color,expected))<=scaling_tolerance)
-    check(red*3>image.width*image.height and white,phase+' shows the specified red fill and a white close glyph')
+    check(red*3>image.width*image.height and light_ink>=2,phase+' shows the specified red fill and a white close glyph')
 
 def check_neutral_close(image,phase):
     pixels={color for _,color in image.getcolors(image.width*image.height)}
