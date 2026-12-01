@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "현재 작업 공간의 읽을 수 있는 일반 파일만 합계 8MB까지 첨부하세요.",
   "workMail.error.notConnected": "먼저 플러그인 → 앱에서 이 메일함을 연결하세요.",
   "workMail.error.listFirst": "먼저 이 작업 대화에서 메일 목록을 불러오고 반환된 메일 ID로 읽으세요.",
-  "workMail.error.rejectedUser": "사용자가 이 메일 보내기를 거절했습니다."
+  "workMail.error.rejectedUser": "사용자가 이 메일 보내기를 거절했습니다.",
+  "gmailApp.tokenClientRejected": "Google이 OAuth 클라이언트를 거부했습니다. 프로젝트의 데스크톱 OAuth 설정을 다시 다운로드하고 가져오세요.",
+  "gmailApp.tokenCodeRejected": "Google이 이 승인 코드를 거부했습니다. DeskPet에서 브라우저 승인을 다시 시작하세요.",
+  "gmailApp.tokenHttpError": "Google 토큰 교환에 실패했습니다(HTTP {0}).",
+  "gmailApp.profileApiDisabled": "OAuth 프로젝트에서 Gmail API가 사용 중지되어 있습니다. 사용 설정한 후 Gmail을 다시 연결하세요.",
+  "gmailApp.profileHttpError": "Gmail 계정 프로필을 읽지 못했습니다(HTTP {0}).",
+  "apps.gmail.management.enableApi": "Gmail API 설정 열기"
 }

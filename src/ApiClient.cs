@@ -236,10 +236,10 @@ namespace Dafeiyu
                 code == 429 ? TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeA") :
                 code >= 300 && code < 400 ? TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeB") :
                 code == 404 ? TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeC") :
-                streaming ? TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeD") : TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeE");
+                TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeE");
             // Read only a bounded structured failure. Raw provider bodies never become exception text.
             string semantic="";
-            if((code==400 || code==422) && (!response.Content.Headers.ContentLength.HasValue || response.Content.Headers.ContentLength<=16384) && response.Content.Headers.ContentType!=null && response.Content.Headers.ContentType.MediaType=="application/json")
+            if((code==400 || code==422) && response.Content!=null && (!response.Content.Headers.ContentLength.HasValue || response.Content.Headers.ContentLength<=16384) && response.Content.Headers.ContentType!=null && response.Content.Headers.ContentType.MediaType=="application/json")
             {
                 using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                 using(var data=new MemoryStream())
@@ -248,9 +248,13 @@ namespace Dafeiyu
                     while(data.Length<=16384 && (read=await stream.ReadAsync(block,0,block.Length,cancel).ConfigureAwait(false))>0)data.Write(block,0,read);
                     if(data.Length<=16384)try
                     {
-                        var json=ObjectJson(data.ToArray());object raw,errorCode,errorType,message;
+                        var json=ObjectJson(data.ToArray());object raw,errorCode,errorType,message,parameter;
                         var error=json.TryGetValue("error",out raw)?raw as Dictionary<string,object>:null;
                         if(error!=null){error.TryGetValue("code",out errorCode);error.TryGetValue("type",out errorType);error.TryGetValue("message",out message);
+                            error.TryGetValue("param",out parameter);
+                            string field=parameter as string??"";
+                            if(streaming && (field=="stream" || field=="stream_options" || field.StartsWith("stream_options.",StringComparison.Ordinal)))
+                                detail=TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeD");
                             string text=message as string??"";
                             if((errorCode as string)=="image_unsupported" || (errorCode as string)=="vision_not_supported" ||
                                 ((errorType as string)=="invalid_request_error" && (text.IndexOf("does not support image inputs",StringComparison.OrdinalIgnoreCase)>=0 || text.IndexOf("image input is not supported",StringComparison.OrdinalIgnoreCase)>=0 || text.IndexOf("image_url is only supported by certain models",StringComparison.OrdinalIgnoreCase)>=0)))semantic="image-unsupported";

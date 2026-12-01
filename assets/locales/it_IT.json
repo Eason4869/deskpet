@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "Allega file regolari e leggibili dall’area di lavoro corrente, fino a 8 MB in totale.",
   "workMail.error.notConnected": "Collega prima questa casella da Plugin → App.",
   "workMail.error.listFirst": "Elenca prima le e-mail in questa conversazione di lavoro, poi leggile con l’ID restituito.",
-  "workMail.error.rejectedUser": "L’utente ha rifiutato l’invio di questa e-mail."
+  "workMail.error.rejectedUser": "L’utente ha rifiutato l’invio di questa e-mail.",
+  "gmailApp.tokenClientRejected": "Google ha rifiutato il client OAuth. Scarica e importa di nuovo la configurazione OAuth desktop del progetto.",
+  "gmailApp.tokenCodeRejected": "Google ha rifiutato questo codice di autorizzazione. Avvia una nuova autorizzazione nel browser da DeskPet.",
+  "gmailApp.tokenHttpError": "Scambio del token Google non riuscito (HTTP {0}).",
+  "gmailApp.profileApiDisabled": "L’API Gmail è disattivata nel progetto OAuth. Attivala, poi ricollega Gmail.",
+  "gmailApp.profileHttpError": "Impossibile leggere il profilo dell’account Gmail (HTTP {0}).",
+  "apps.gmail.management.enableApi": "Apri le impostazioni dell’API Gmail"
 }

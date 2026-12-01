@@ -34,8 +34,13 @@ namespace Dafeiyu
 
     public sealed class GmailAppException : Exception
     {
-        internal GmailAppException(string message, bool deliveryUnknown = false) : base(message) { DeliveryUnknown = deliveryUnknown; }
+        internal GmailAppException(string message, bool deliveryUnknown = false, bool apiSetupRequired = false) : base(message)
+        {
+            DeliveryUnknown = deliveryUnknown;
+            ApiSetupRequired = apiSetupRequired;
+        }
         internal bool DeliveryUnknown { get; private set; }
+        internal bool ApiSetupRequired { get; private set; }
     }
 
     public sealed class GmailAppService : IDisposable
@@ -43,6 +48,7 @@ namespace Dafeiyu
         const string TokenEndpoint = "https://oauth2.googleapis.com/token";
         const string RevokeEndpoint = "https://oauth2.googleapis.com/revoke";
         const string GmailEndpoint = "https://gmail.googleapis.com/gmail/v1/users/me/";
+        const string ProfileEndpoint = GmailEndpoint + "profile?fields=emailAddress";
         public const int MaxPageSize = 25;
         static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(20);
         static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(60);
@@ -160,18 +166,36 @@ namespace Dafeiyu
         async Task<GmailAppCredentials> AuthorizeAsync(GmailAppOAuthClient client, string sendAccount, CancellationToken cancel)
         {
             var authorization = await GmailAppOAuth.AuthorizeAsync(client, openBrowser, cancel, sendAccount).ConfigureAwait(false);
-            var data = await RequestAsync(TokenEndpoint, null, new[]
+            try
             {
-                GmailAppOAuth.Pair("grant_type", "authorization_code"), GmailAppOAuth.Pair("code", authorization.Code),
-                GmailAppOAuth.Pair("code_verifier", authorization.Verifier), GmailAppOAuth.Pair("redirect_uri", authorization.RedirectUri),
-                GmailAppOAuth.Pair("client_id", client.Id), GmailAppOAuth.Pair("client_secret", client.Secret)
-            }, cancel).ConfigureAwait(false);
-            return ReadTokens(data, client.Id, null, sendAccount != null);
+                var data = await RequestAsync(TokenEndpoint, null, new[]
+                {
+                    GmailAppOAuth.Pair("grant_type", "authorization_code"), GmailAppOAuth.Pair("code", authorization.Code),
+                    GmailAppOAuth.Pair("code_verifier", authorization.Verifier), GmailAppOAuth.Pair("redirect_uri", authorization.RedirectUri),
+                    GmailAppOAuth.Pair("client_id", client.Id), GmailAppOAuth.Pair("client_secret", client.Secret)
+                }, cancel).ConfigureAwait(false);
+                return ReadTokens(data, client.Id, null, sendAccount != null);
+            }
+            catch (GmailHttpException error)
+            {
+                if (error.Failure == GmailFailure.InvalidClient)
+                    throw new GmailAppException(TextResources.Get("gmailApp.tokenClientRejected"));
+                if (error.Failure == GmailFailure.InvalidGrant)
+                    throw new GmailAppException(TextResources.Get("gmailApp.tokenCodeRejected"));
+                throw new GmailAppException(TextResources.Format("gmailApp.tokenHttpError", (int)error.Status));
+            }
         }
 
         async Task<string> ReadAccountAsync(GmailAppCredentials credentials, CancellationToken cancel)
         {
-            var profile = await RequestAsync(GmailEndpoint + "profile?fields=emailAddress", credentials.AccessToken, null, cancel).ConfigureAwait(false);
+            Dictionary<string, object> profile;
+            try { profile = await RequestAsync(ProfileEndpoint, credentials.AccessToken, null, cancel).ConfigureAwait(false); }
+            catch (GmailHttpException error)
+            {
+                if (error.Failure == GmailFailure.ApiDisabled)
+                    throw new GmailAppException(TextResources.Get("gmailApp.profileApiDisabled"), apiSetupRequired: true);
+                throw new GmailAppException(TextResources.Format("gmailApp.profileHttpError", (int)error.Status));
+            }
             string address = GmailAppJson.String(profile, "emailAddress");
             if (!GmailAppJson.IsEmail(address)) throw InvalidResponse();
             return address;
@@ -375,7 +399,7 @@ namespace Dafeiyu
             }
             catch (GmailHttpException error)
             {
-                if (!error.InvalidGrant) throw;
+                if (error.Failure != GmailFailure.InvalidGrant) throw;
                 ChangeConnection(null);
                 throw new GmailAppException(TextResources.Get("gmailApp.reconnect"));
             }
@@ -431,13 +455,8 @@ namespace Dafeiyu
                         if (url == RevokeEndpoint && response.IsSuccessStatusCode) return null;
                         if (!response.IsSuccessStatusCode)
                         {
-                            bool invalidGrant = false;
-                            if (url == TokenEndpoint && response.StatusCode == HttpStatusCode.BadRequest && response.Content != null)
-                            {
-                                var errorJson = TryParse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
-                                invalidGrant = GmailAppJson.String(errorJson, "error") == "invalid_grant";
-                            }
-                            throw new GmailHttpException(response.StatusCode, invalidGrant);
+                            var failure = await ClassifyFailureAsync(url, response, deadline.Token).ConfigureAwait(false);
+                            throw new GmailHttpException(response.StatusCode, failure);
                         }
                         var data = response.Content == null ? null : TryParse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
                         if (data == null) throw InvalidResponse();
@@ -455,6 +474,48 @@ namespace Dafeiyu
                     throw new GmailAppException(TextResources.Get("gmailApp.networkError"));
                 }
                 catch (ObjectDisposedException) { cancel.ThrowIfCancellationRequested(); throw; }
+            }
+        }
+
+        static async Task<GmailFailure> ClassifyFailureAsync(string url, HttpResponseMessage response, CancellationToken cancel)
+        {
+            bool tokenFailure = url == TokenEndpoint &&
+                (response.StatusCode == HttpStatusCode.BadRequest || response.StatusCode == HttpStatusCode.Unauthorized);
+            bool profileFailure = url == ProfileEndpoint && response.StatusCode == HttpStatusCode.Forbidden;
+            if (!tokenFailure && !profileFailure) return GmailFailure.Unknown;
+            var json = await ReadErrorJsonAsync(response.Content, cancel).ConfigureAwait(false);
+            if (tokenFailure)
+            {
+                string code = GmailAppJson.String(json, "error");
+                if (code == "invalid_grant") return GmailFailure.InvalidGrant;
+                if (code == "invalid_client" || code == "unauthorized_client") return GmailFailure.InvalidClient;
+                return GmailFailure.Unknown;
+            }
+            var apiError = GmailAppJson.ObjectField(json, "error");
+            var reasons = GmailAppJson.ArrayField(apiError, "errors").Concat(GmailAppJson.ArrayField(apiError, "details"));
+            foreach (var item in reasons)
+            {
+                string reason = GmailAppJson.String(item as Dictionary<string, object>, "reason");
+                if (reason == "SERVICE_DISABLED" || reason == "accessNotConfigured") return GmailFailure.ApiDisabled;
+            }
+            return GmailFailure.Unknown;
+        }
+
+        static async Task<Dictionary<string, object>> ReadErrorJsonAsync(HttpContent content, CancellationToken cancel)
+        {
+            const int limit = 8192;
+            if (content == null || content.Headers.ContentLength > limit) return null;
+            using (var input = await content.ReadAsStreamAsync().ConfigureAwait(false))
+            {
+                var buffer = new byte[limit + 1];
+                int length = 0;
+                while (length < buffer.Length)
+                {
+                    int count = await input.ReadAsync(buffer, length, buffer.Length - length, cancel).ConfigureAwait(false);
+                    if (count == 0) return TryParse(Encoding.UTF8.GetString(buffer, 0, length));
+                    length += count;
+                }
+                return null;
             }
         }
 
@@ -572,11 +633,13 @@ namespace Dafeiyu
 
         static GmailAppException InvalidResponse() { return new GmailAppException(TextResources.Get("gmailApp.invalidResponse")); }
 
+        enum GmailFailure { Unknown, InvalidGrant, InvalidClient, ApiDisabled }
+
         sealed class GmailHttpException : Exception
         {
             internal readonly HttpStatusCode Status;
-            internal readonly bool InvalidGrant;
-            internal GmailHttpException(HttpStatusCode status, bool invalidGrant) { Status = status; InvalidGrant = invalidGrant; }
+            internal readonly GmailFailure Failure;
+            internal GmailHttpException(HttpStatusCode status, GmailFailure failure) { Status = status; Failure = failure; }
         }
 
         bool IsDisposed() { lock (lifecycle) return disposed; }

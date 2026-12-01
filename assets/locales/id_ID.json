@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "Lampirkan berkas reguler yang dapat dibaca dari ruang kerja saat ini, total maksimal 8 MB.",
   "workMail.error.notConnected": "Hubungkan kotak surat ini di Plugin → Aplikasi terlebih dahulu.",
   "workMail.error.listFirst": "Daftar email di percakapan Kerja ini terlebih dahulu, lalu baca dengan ID pesan yang dikembalikan.",
-  "workMail.error.rejectedUser": "Pengguna menolak pengiriman email ini."
+  "workMail.error.rejectedUser": "Pengguna menolak pengiriman email ini.",
+  "gmailApp.tokenClientRejected": "Google menolak klien OAuth. Unduh dan impor ulang konfigurasi OAuth desktop dari project tersebut.",
+  "gmailApp.tokenCodeRejected": "Google menolak kode otorisasi ini. Mulai otorisasi browser baru dari DeskPet.",
+  "gmailApp.tokenHttpError": "Pertukaran token Google gagal (HTTP {0}).",
+  "gmailApp.profileApiDisabled": "Gmail API dinonaktifkan di project OAuth. Aktifkan lalu hubungkan kembali Gmail.",
+  "gmailApp.profileHttpError": "Profil akun Gmail tidak dapat dibaca (HTTP {0}).",
+  "apps.gmail.management.enableApi": "Buka setelan Gmail API"
 }

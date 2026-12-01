@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "Attach readable regular files from the current workspace, up to 8 MB in total.",
   "workMail.error.notConnected": "Connect this mailbox in Plugins → Apps first.",
   "workMail.error.listFirst": "List mail in this Work conversation first, then read it with the returned message ID.",
-  "workMail.error.rejectedUser": "The user declined to send this email."
+  "workMail.error.rejectedUser": "The user declined to send this email.",
+  "gmailApp.tokenClientRejected": "Google rejected the OAuth client. Download and import the project's desktop OAuth configuration again.",
+  "gmailApp.tokenCodeRejected": "Google rejected this authorization code. Start a new browser authorization from DeskPet.",
+  "gmailApp.tokenHttpError": "Google token exchange failed (HTTP {0}).",
+  "gmailApp.profileApiDisabled": "Gmail API is disabled in the OAuth project. Enable it, then reconnect Gmail.",
+  "gmailApp.profileHttpError": "Could not read the Gmail account profile (HTTP {0}).",
+  "apps.gmail.management.enableApi": "Open Gmail API settings"
 }

@@ -143,6 +143,21 @@ namespace Dafeiyu.Tests
                     catch (ApiException e) { Assert(e.Message.Contains("401") && !e.Message.Contains("dummy-key") && !e.Message.Contains("private"), "unsafe error text"); }
                 }
             });
+            Run("unknown streaming HTTP 400 is not reported as a streaming configuration error", async delegate {
+                foreach(var parameter in new[]{"tools","stream_options.include_usage"})
+                using(var server=new Fixture("{\"error\":{\"type\":\"invalid_request_error\",\"param\":\""+parameter+"\",\"message\":\"PRIVATE-DETAIL\"}}",400))
+                using(var api=new ApiClient())
+                {
+                    try { await api.ChatStreamAsync(Connection(server.Url,"chat"),Messages(),_=>{},CancellationToken.None); throw new Exception("400 accepted"); }
+                    catch(ApiException error)
+                    {
+                        string streamHint=TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeD");
+                        Assert(error.Message.Contains("400")&&!error.Message.Contains("PRIVATE-DETAIL")&&
+                            error.Message.Contains(streamHint)==parameter.StartsWith("stream",StringComparison.Ordinal),
+                            "streaming advice must reflect the rejected request parameter without leaking the provider body");
+                    }
+                }
+            });
             Run("redirect is rejected instead of forwarding a key", async delegate {
                 using (var server = new Fixture("", 302))
                 using (var api = new ApiClient())

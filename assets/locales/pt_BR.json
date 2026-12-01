@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "Anexe arquivos comuns e legíveis do espaço de trabalho atual, até 8 MB no total.",
   "workMail.error.notConnected": "Conecte primeiro esta caixa de e-mail em Plugins → Aplicativos.",
   "workMail.error.listFirst": "Liste primeiro os e-mails nesta conversa de trabalho e leia com o ID retornado.",
-  "workMail.error.rejectedUser": "O usuário recusou o envio deste e-mail."
+  "workMail.error.rejectedUser": "O usuário recusou o envio deste e-mail.",
+  "gmailApp.tokenClientRejected": "O Google recusou o cliente OAuth. Baixe e importe novamente a configuração OAuth para computador do projeto.",
+  "gmailApp.tokenCodeRejected": "O Google recusou este código de autorização. Inicie uma nova autorização no navegador pelo DeskPet.",
+  "gmailApp.tokenHttpError": "Falha na troca de token do Google (HTTP {0}).",
+  "gmailApp.profileApiDisabled": "A API do Gmail está desativada no projeto OAuth. Ative-a e reconecte o Gmail.",
+  "gmailApp.profileHttpError": "Não foi possível ler o perfil da conta do Gmail (HTTP {0}).",
+  "apps.gmail.management.enableApi": "Abrir configurações da API do Gmail"
 }

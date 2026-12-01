@@ -16,12 +16,12 @@ namespace Dafeiyu
         readonly StackPanel connectionMethods = new StackPanel();
         readonly ComboBox methodPicker = new ComboBox { Name = "GmailConnectionMethod", MinHeight = 38 };
         readonly TextBlock methodTitle, methodHelp, methodStatus;
-        readonly Button manage, connect, import, cloudSetup, disconnect, browse, googleAccount;
+        readonly Button manage, connect, import, cloudSetup, enableApi, disconnect, browse, googleAccount;
         readonly CheckBox allowSending;
         AppManagementWindow management;
         CancellationTokenSource pending;
         long displayedConnection;
-        bool disposed, updatingSendPreference;
+        bool disposed, updatingSendPreference, apiSetupRequired;
 
         internal GmailConnectionRow(PetWindow pet)
         {
@@ -89,7 +89,9 @@ namespace Dafeiyu
                 async () => await ImportClientAsync(), true);
             cloudSetup = AppManagementWindow.WebLink(() => TextResources.Get("apps.gmail.management.cloudSetup"),
                 "OpenGmailCloudSetup", "https://console.cloud.google.com/auth/clients");
-            AppManagementWindow.AddActions(methodCard, connect, import, cloudSetup);
+            enableApi = AppManagementWindow.WebLink(() => TextResources.Get("apps.gmail.management.enableApi"),
+                "OpenGmailApiSetup", "https://console.cloud.google.com/apis/library/gmail.googleapis.com");
+            AppManagementWindow.AddActions(methodCard, connect, import, cloudSetup, enableApi);
             connectionMethods.Children.Add(new Border
             {
                 Child = methodCard, Background = ThemeManager.CardSurface, BorderBrush = ThemeManager.CardBorder,
@@ -149,6 +151,7 @@ namespace Dafeiyu
             connect.Visibility = clientReady ? Visibility.Visible : Visibility.Collapsed;
             import.Visibility = custom || !clientReady ? Visibility.Visible : Visibility.Collapsed;
             cloudSetup.Visibility = custom || !clientReady ? Visibility.Visible : Visibility.Collapsed;
+            enableApi.Visibility = apiSetupRequired || custom ? Visibility.Visible : Visibility.Collapsed;
             connect.IsEnabled = methodPicker.IsEnabled = true;
             import.IsEnabled = !current.HasLocalCredentials;
         }
@@ -192,6 +195,8 @@ namespace Dafeiyu
             {
                 pending = cancel;
                 feedback.Visibility = Visibility.Collapsed;
+                apiSetupRequired = false;
+                enableApi.IsEnabled = false;
                 methodPicker.IsEnabled = connect.IsEnabled = import.IsEnabled = disconnect.IsEnabled = browse.IsEnabled = false;
                 allowSending.IsEnabled = false;
                 string outcome = null;
@@ -200,7 +205,7 @@ namespace Dafeiyu
                     outcome = await action(cancel.Token);
                 }
                 catch (OperationCanceledException) { }
-                catch (GmailAppException error) { outcome = error.Message; }
+                catch (GmailAppException error) { outcome = error.Message; apiSetupRequired = error.ApiSetupRequired; }
                 catch (Exception) { outcome = TextResources.Get("apps.failed"); }
                 finally
                 {
@@ -208,6 +213,7 @@ namespace Dafeiyu
                     if (!disposed)
                     {
                         Refresh();
+                        enableApi.IsEnabled = true;
                         feedback.Text = outcome;
                         feedback.Visibility = String.IsNullOrEmpty(outcome) ? Visibility.Collapsed : Visibility.Visible;
                     }

@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "Adjunta archivos normales y legibles del espacio de trabajo actual, hasta 8 MB en total.",
   "workMail.error.notConnected": "Conecta primero este buzón en Complementos → Aplicaciones.",
   "workMail.error.listFirst": "Enumera primero el correo en esta conversación de trabajo. Usa el ID devuelto para leer el mensaje.",
-  "workMail.error.rejectedUser": "El usuario rechazó el envío de este correo."
+  "workMail.error.rejectedUser": "El usuario rechazó el envío de este correo.",
+  "gmailApp.tokenClientRejected": "Google ha rechazado el cliente OAuth. Descarga e importa de nuevo la configuración OAuth de escritorio del proyecto.",
+  "gmailApp.tokenCodeRejected": "Google ha rechazado este código de autorización. Inicia una nueva autorización en el navegador desde DeskPet.",
+  "gmailApp.tokenHttpError": "Ha fallado el intercambio del token de Google (HTTP {0}).",
+  "gmailApp.profileApiDisabled": "La API de Gmail está desactivada en el proyecto OAuth. Actívala y vuelve a conectar Gmail.",
+  "gmailApp.profileHttpError": "No se ha podido leer el perfil de la cuenta de Gmail (HTTP {0}).",
+  "apps.gmail.management.enableApi": "Abrir la configuración de la API de Gmail"
 }

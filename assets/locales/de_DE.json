@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "Hänge lesbare reguläre Dateien aus dem aktuellen Arbeitsbereich an, insgesamt bis zu 8 MB.",
   "workMail.error.notConnected": "Verbinde dieses Postfach zuerst unter Plugins → Apps.",
   "workMail.error.listFirst": "Liste zuerst die E-Mails in dieser Arbeitsunterhaltung auf und lies sie mit der zurückgegebenen ID.",
-  "workMail.error.rejectedUser": "Der Benutzer hat den Versand abgelehnt."
+  "workMail.error.rejectedUser": "Der Benutzer hat den Versand abgelehnt.",
+  "gmailApp.tokenClientRejected": "Google hat den OAuth-Client abgelehnt. Lade die Desktop-OAuth-Konfiguration des Projekts erneut herunter und importiere sie.",
+  "gmailApp.tokenCodeRejected": "Google hat diesen Autorisierungscode abgelehnt. Starte die Browser-Autorisierung erneut in DeskPet.",
+  "gmailApp.tokenHttpError": "Der Google-Token-Austausch ist fehlgeschlagen (HTTP {0}).",
+  "gmailApp.profileApiDisabled": "Die Gmail API ist im OAuth-Projekt deaktiviert. Aktiviere sie und verbinde Gmail erneut.",
+  "gmailApp.profileHttpError": "Das Gmail-Kontoprofil konnte nicht gelesen werden (HTTP {0}).",
+  "apps.gmail.management.enableApi": "Gmail-API-Einstellungen öffnen"
 }

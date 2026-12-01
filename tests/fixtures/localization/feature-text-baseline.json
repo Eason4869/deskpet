@@ -6954,6 +6954,42 @@
       "expected": "用户拒绝发送这封邮件。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "gmailApp.tokenClientRejected",
+      "expected": "Google 拒绝了 OAuth 客户端。请重新下载并导入该项目的桌面 OAuth 配置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gmailApp.tokenCodeRejected",
+      "expected": "Google 拒绝了这次授权码。请从 DeskPet 重新发起浏览器授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gmailApp.tokenHttpError",
+      "expected": "换取 Google 令牌失败（HTTP {0}）。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "gmailApp.profileApiDisabled",
+      "expected": "OAuth 项目未启用 Gmail API。启用后，请重新连接 Gmail。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gmailApp.profileHttpError",
+      "expected": "读取 Gmail 账号资料失败（HTTP {0}）。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "apps.gmail.management.enableApi",
+      "expected": "打开 Gmail API 设置",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }

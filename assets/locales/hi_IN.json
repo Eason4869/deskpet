@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "मौजूदा कार्यस्थल की पढ़ने योग्य सामान्य फ़ाइलें अटैच करें। कुल सीमा 8 MB है।",
   "workMail.error.notConnected": "पहले प्लगइन → ऐप में इस मेलबॉक्स को कनेक्ट करें।",
   "workMail.error.listFirst": "पहले इस कार्य वार्तालाप में ईमेल की सूची देखें। फिर मिले ईमेल आईडी से पढ़ें।",
-  "workMail.error.rejectedUser": "उपयोगकर्ता ने यह ईमेल भेजने से मना किया।"
+  "workMail.error.rejectedUser": "उपयोगकर्ता ने यह ईमेल भेजने से मना किया।",
+  "gmailApp.tokenClientRejected": "Google ने OAuth क्लाइंट अस्वीकार किया। प्रोजेक्ट का डेस्कटॉप OAuth कॉन्फ़िगरेशन दोबारा डाउनलोड और इंपोर्ट करें।",
+  "gmailApp.tokenCodeRejected": "Google ने यह अनुमति कोड अस्वीकार किया। DeskPet से ब्राउज़र में फिर अनुमति दें।",
+  "gmailApp.tokenHttpError": "Google टोकन एक्सचेंज विफल रहा (HTTP {0})।",
+  "gmailApp.profileApiDisabled": "OAuth प्रोजेक्ट में Gmail API बंद है। इसे चालू करें, फिर Gmail को दोबारा कनेक्ट करें।",
+  "gmailApp.profileHttpError": "Gmail खाते की प्रोफ़ाइल नहीं पढ़ी जा सकी (HTTP {0})।",
+  "apps.gmail.management.enableApi": "Gmail API की सेटिंग खोलें"
 }

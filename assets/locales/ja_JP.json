@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "現在の作業領域にある読み取り可能な通常ファイルを、合計 8 MB まで添付できます。",
   "workMail.error.notConnected": "先にプラグイン → アプリでこのメールボックスに接続してください。",
   "workMail.error.listFirst": "まずこの作業会話でメールを一覧表示し、返されたメール ID で読み取ってください。",
-  "workMail.error.rejectedUser": "ユーザーはこのメールの送信を拒否しました。"
+  "workMail.error.rejectedUser": "ユーザーはこのメールの送信を拒否しました。",
+  "gmailApp.tokenClientRejected": "Google が OAuth クライアントを拒否しました。プロジェクトのデスクトップ用 OAuth 設定を再ダウンロードして取り込んでください。",
+  "gmailApp.tokenCodeRejected": "Google がこの認証コードを拒否しました。DeskPet からブラウザー認証をやり直してください。",
+  "gmailApp.tokenHttpError": "Google トークンの交換に失敗しました（HTTP {0}）。",
+  "gmailApp.profileApiDisabled": "OAuth プロジェクトで Gmail API が無効です。有効にしてから Gmail に再接続してください。",
+  "gmailApp.profileHttpError": "Gmail アカウント情報を読み取れませんでした（HTTP {0}）。",
+  "apps.gmail.management.enableApi": "Gmail API の設定を開く"
 }

@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "附件必须是当前工作区内可读取的普通文件，合计不超过 8 MB。",
   "workMail.error.notConnected": "请先在「插件 → 应用」连接此邮箱。",
   "workMail.error.listFirst": "请先在当前工作会话列出邮件，再用返回的邮件 ID 读取。",
-  "workMail.error.rejectedUser": "用户拒绝发送这封邮件。"
+  "workMail.error.rejectedUser": "用户拒绝发送这封邮件。",
+  "gmailApp.tokenClientRejected": "Google 拒绝了 OAuth 客户端。请重新下载并导入该项目的桌面 OAuth 配置。",
+  "gmailApp.tokenCodeRejected": "Google 拒绝了这次授权码。请从 DeskPet 重新发起浏览器授权。",
+  "gmailApp.tokenHttpError": "换取 Google 令牌失败（HTTP {0}）。",
+  "gmailApp.profileApiDisabled": "OAuth 项目未启用 Gmail API。启用后，请重新连接 Gmail。",
+  "gmailApp.profileHttpError": "读取 Gmail 账号资料失败（HTTP {0}）。",
+  "apps.gmail.management.enableApi": "打开 Gmail API 设置"
 }

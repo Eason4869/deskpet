@@ -211,6 +211,9 @@ namespace Dafeiyu.Tests
                     method.SelectedIndex=1;Pump();
                     Check(Control<TextBlock>(dialog,"GmailConnectionMethodHeading").Text==TextResources.Get("apps.gmail.management.customHeading")&&import.IsVisible&&!connect.IsVisible,
                         "Selecting a custom client shows its setup actions and explanation");
+                    var apiSetup=Control<Button>(dialog,"OpenGmailApiSetup");
+                    Check(apiSetup.IsVisible&&Equals(apiSetup.Tag,new Uri("https://console.cloud.google.com/apis/library/gmail.googleapis.com")),
+                        "The custom client method links to enabling Gmail API in the same project");
                     string clientFile=Path.Combine(fixture,"gmail-desktop-client.json");
                     File.WriteAllText(clientFile,"{\"installed\":{\"client_id\":\"123-plugins-ui.apps.googleusercontent.com\",\"client_secret\":\"desktop-fixture\"}}");
                     pet.GmailApp.ImportClientAsync(clientFile,System.Threading.CancellationToken.None).GetAwaiter().GetResult();

@@ -5664,5 +5664,11 @@
   "workMail.tool.invalidAttachment": "附件須是目前工作區內可讀取的一般檔案，合計不得超過 8 MB。",
   "workMail.error.notConnected": "請先在「外掛程式 → 應用程式」連線此信箱。",
   "workMail.error.listFirst": "請先在目前工作對話列出郵件，再用傳回的郵件 ID 讀取。",
-  "workMail.error.rejectedUser": "使用者拒絕傳送這封郵件。"
+  "workMail.error.rejectedUser": "使用者拒絕傳送這封郵件。",
+  "gmailApp.tokenClientRejected": "Google 拒絕了 OAuth 用戶端。請重新下載並匯入該專案的桌面 OAuth 設定。",
+  "gmailApp.tokenCodeRejected": "Google 拒絕了這次授權碼。請從 DeskPet 重新發起瀏覽器授權。",
+  "gmailApp.tokenHttpError": "交換 Google 權杖失敗（HTTP {0}）。",
+  "gmailApp.profileApiDisabled": "OAuth 專案未啟用 Gmail API。啟用後，請重新連線 Gmail。",
+  "gmailApp.profileHttpError": "讀取 Gmail 帳戶資料失敗（HTTP {0}）。",
+  "apps.gmail.management.enableApi": "開啟 Gmail API 設定"
 }

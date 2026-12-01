@@ -52,8 +52,44 @@ namespace Dafeiyu.Tests
                 await CheckScopeAsync(data, manifest);
                 await CheckClientImportAsync(root, manifest);
                 await CheckSendAsync(root, manifest);
+                await CheckConnectionErrorsAsync(root, manifest);
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        static async Task CheckConnectionErrorsAsync(string root, string manifest)
+        {
+            string data = Path.Combine(root, "connection-errors");
+            var google = new GoogleFixture { AuthorizationError = "{\"error\":\"invalid_client\",\"error_description\":\"PRIVATE-FIXTURE\"}" };
+            Task callback = null;
+            using (var service = new GmailAppService(data, manifest, google, uri => { callback = CompleteBrowserAsync(uri, google); }))
+            {
+                var error = await ConnectionErrorAsync(service);
+                await callback;
+                Assert(error.Message == TextResources.Get("gmailApp.tokenClientRejected") && !error.Message.Contains("PRIVATE-FIXTURE"),
+                    "A rejected token exchange must identify the client setup problem without copying private details.");
+                google.AuthorizationError = null;
+                google.ProfileStatus = HttpStatusCode.Forbidden;
+                google.ProfileError = "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"details\":[{\"reason\":\"SERVICE_DISABLED\",\"metadata\":{\"consumer\":\"PRIVATE-FIXTURE\"}}]}}";
+                error = await ConnectionErrorAsync(service);
+                await callback;
+                Assert(error.ApiSetupRequired && error.Message == TextResources.Get("gmailApp.profileApiDisabled") && !error.Message.Contains("PRIVATE-FIXTURE"),
+                    "A disabled Gmail API must offer an actionable profile error without printing Google project data.");
+                Assert(!service.GetStatus().IsConnected && !service.GetStatus().HasLocalCredentials,
+                    "Neither a failed exchange nor a failed mailbox profile may persist a connection.");
+                google.ProfileError = "{}";
+                error = await ConnectionErrorAsync(service);
+                await callback;
+                Assert(!error.ApiSetupRequired && error.Message == TextResources.Format("gmailApp.profileHttpError", 403),
+                    "Other profile HTTP failures must still identify their stage and status.");
+            }
+        }
+
+        static async Task<GmailAppException> ConnectionErrorAsync(GmailAppService service)
+        {
+            try { await service.ConnectAsync(CancellationToken.None); }
+            catch (GmailAppException error) { return error; }
+            throw new InvalidOperationException("The connection should have failed.");
         }
 
         static async Task CheckSendAsync(string root, string manifest)
@@ -347,6 +383,8 @@ namespace Dafeiyu.Tests
             internal int RequestCount, RefreshCount, SendCount;
             internal bool FailRevoke, DeclineSend;
             internal HttpStatusCode SendStatus = HttpStatusCode.OK;
+            internal string AuthorizationError, ProfileError;
+            internal HttpStatusCode ProfileStatus = HttpStatusCode.OK;
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
@@ -375,6 +413,7 @@ namespace Dafeiyu.Tests
                         var encoded = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(fields["code_verifier"]))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
                         Assert(encoded == Challenge, "Token exchange verifier must match the browser challenge.");
                     }
+                    if (AuthorizationError != null) return Response(HttpStatusCode.BadRequest, AuthorizationError);
                     return Response(HttpStatusCode.OK, "{\"access_token\":\"access-example\",\"refresh_token\":\"refresh-example\",\"expires_in\":3600,\"token_type\":\"Bearer\",\"scope\":\"" + GrantScope + "\"}");
                 }
 
@@ -408,7 +447,7 @@ namespace Dafeiyu.Tests
                 }
                 Assert(request.Method == HttpMethod.Get, "Other mailbox operations must be reads.");
                 if (path == "/gmail/v1/users/me/profile")
-                    return Response(HttpStatusCode.OK, "{\"emailAddress\":\"" + EmailAddress + "\"}");
+                    return Response(ProfileStatus, ProfileError ?? "{\"emailAddress\":\"" + EmailAddress + "\"}");
                 var query = Fields(request.RequestUri.Query);
                 if (path == "/gmail/v1/users/me/messages")
                 {
