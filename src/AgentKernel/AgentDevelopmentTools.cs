@@ -104,13 +104,13 @@ namespace Dafeiyu
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
         }
 
-        internal Task<string> ExecuteCodexProjectToolAsync(string name,Dictionary<string,object> args,string callId,CancellationToken cancel)
+        internal Task<string> ExecuteCodexProjectToolAsync(string name,Dictionary<string,object> args,string callId,CancellationToken cancel,string activeCodexTurn=null)
         {
             if(AgentDevelopmentTools.IsCodexWorkspaceTool(name))
                 args["path"]=DevelopmentPath(GetString(args,"path","."));
             else if(!AgentDevelopmentTools.Contains(name))
                 return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
-            return ExecuteAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel);
+            return ExecuteWithParentAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel,activeCodexTurn);
         }
 
         string DevelopmentPath(string requested)

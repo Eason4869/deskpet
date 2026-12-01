@@ -101,6 +101,14 @@ namespace Dafeiyu.Tests
         static async Task TestSnake(AgentWorkspace workspace,Approval approval,string root)
         {
             var serializer=new JavaScriptSerializer();
+            var session=new AgentSessionModel("codex-development-fixture","project","conversation");
+            workspace.AttachKernelSession(session);
+            var task=new AgentTaskState{Workspace=workspace.Root};
+            workspace.BeginTask(task);
+            const string turn="fixture-current-codex-turn";
+            workspace.RecordCodexOperation(session,task.Id,turn,"codex.turn",null,false);
+            Func<string,string,Task<string>> execute=(name,json)=>workspace.ExecuteCodexProjectToolAsync(name,
+                serializer.Deserialize<Dictionary<string,object>>(json),Guid.NewGuid().ToString("N"),CancellationToken.None,turn);
             string game=Directory.CreateDirectory(Path.Combine(root,"snake")).FullName;
             var project=serializer.Serialize(new {path="snake"});
             string source=Path.Combine(game,"Snake.cs");
@@ -112,34 +120,41 @@ namespace Dafeiyu.Tests
             string buildScript="Set-Location -LiteralPath $PSScriptRoot\n& '"+compiler+"' /nologo /target:winexe /out:Snake.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll Snake.cs\nexit $LASTEXITCODE";
             const string testScript="$game = Start-Process -FilePath (Join-Path $PSScriptRoot 'Snake.exe') -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru\nexit $game.ExitCode";
             Check(serializer.Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_write_file"),"Codex registers the native workspace writer");
+            var blockedPath=serializer.Serialize(new {path="snake/blocked.cs",content=""});
+            bool unrelatedBlocked=false;
+            workspace.RecordCodexOperation(session,task.Id,"unresolved-external-file","codex.fileChange","old.cs",false);
+            try{await execute("write_file",blockedPath);}catch(ApiException){unrelatedBlocked=true;}
+            Check(unrelatedBlocked&&!File.Exists(Path.Combine(game,"blocked.cs")),"an unresolved sibling operation still blocks new writes");
+            workspace.RecordCodexOperation(session,task.Id,"unresolved-external-file","codex.fileChange","old.cs",true,true);
+            Check(workspace.HasCodexPending(task.Id),"the live parent stays durably pending during its child operations");
             workspace.PlanMode=true;
-            var planned=await workspace.ExecuteCodexProjectToolAsync("write_file",new Dictionary<string,object>{{"path","snake/blocked.cs"},{"content",""}},"blocked-plan",CancellationToken.None);
+            var planned=await execute("write_file",blockedPath);
             Check(TextResources.IsToolError(planned)&&!File.Exists(Path.Combine(game,"blocked.cs")),"the Codex workspace bridge respects plan-only permissions");
             workspace.PlanMode=false;
             foreach(var file in new Dictionary<string,string>{{"Snake.cs",sourceText},{"Build.ps1",buildScript},{"Test.ps1",testScript}})
             {
                 var args=new Dictionary<string,object>{{"path","snake/"+file.Key},{"content",file.Value}};
-                var written=await workspace.ExecuteCodexProjectToolAsync("write_file",args,"create-"+file.Key,CancellationToken.None);
+                var written=await execute("write_file",serializer.Serialize(args));
                 Check(!TextResources.IsToolError(written)&&File.Exists(Path.Combine(game,file.Key)),"the Codex bridge writes "+file.Key+" in the empty project: "+written);
             }
 
-            var build=await workspace.ExecuteAsync("build_project",project,CancellationToken.None);
+            var build=await execute("build_project",project);
             Check(!TextResources.IsToolError(build)&&build.Contains("Snake.exe")&&File.Exists(Path.Combine(game,"Snake.exe")),
                 "a project script builds and locates an actual Snake EXE: "+build);
-            var failed=await workspace.ExecuteAsync("test_project",project,CancellationToken.None);
+            var failed=await execute("test_project",project);
             Check(TextResources.IsToolError(failed)&&failed.Contains("\"ExitCode\":2"),"project testing reports the original game logic failure: "+failed);
-            var edit=await workspace.ExecuteAsync("edit_file",serializer.Serialize(new {path="snake/Snake.cs",
-                old_text="const int FoodNeeded = 4;",new_text="const int FoodNeeded = 3;"}),CancellationToken.None);
+            var edit=await execute("edit_file",serializer.Serialize(new {path="snake/Snake.cs",
+                old_text="const int FoodNeeded = 4;",new_text="const int FoodNeeded = 3;"}));
             Check(!TextResources.IsToolError(edit)&&File.ReadAllText(source).Contains("FoodNeeded = 3;"),"the Agent file tool corrects the game logic: "+edit);
-            build=await workspace.ExecuteAsync("build_project",project,CancellationToken.None);
-            var passed=await workspace.ExecuteAsync("test_project",project,CancellationToken.None);
+            build=await execute("build_project",project);
+            var passed=await execute("test_project",project);
             Check(!TextResources.IsToolError(build)&&!TextResources.IsToolError(passed)&&passed.Contains("\"ExitCode\":0"),
                 "the repaired EXE rebuilds and passes validation: "+build+" "+passed);
             var validations=workspace.TaskState.DeliveryRecords.FindAll(item=>item.IsValidation);
             Check(validations.Count==2&&!validations[0].Passed&&validations[1].Passed,"delivery retains both validation outcomes");
 
             int before=approval.Calls;
-            var launch=await workspace.ExecuteAsync("launch_app",serializer.Serialize(new {path="snake/Snake.exe",playtest=true}),CancellationToken.None);
+            var launch=await execute("launch_app",serializer.Serialize(new {path="snake/Snake.exe",playtest=true}));
             Check(!TextResources.IsToolError(launch)&&approval.Calls==before+1&&approval.Last.Arguments.Contains("approval_scope"),
                 "the approval binds the playtest scope to the executable: "+launch);
             var app=serializer.DeserializeObject(launch) as System.Collections.Generic.Dictionary<string,object>;
@@ -162,8 +177,8 @@ namespace Dafeiyu.Tests
                     var image=workspace.TakeInspectionResult("snake-capture");
                     Check(!TextResources.IsToolError(capture)&&image!=null&&image.DataUri.StartsWith("data:image/png;base64,",StringComparison.Ordinal),
                         "the approved game canvas is also available to the vision model: "+capture);
-                    var clicked=await workspace.ExecuteAsync("click_app",serializer.Serialize(new {app_handle=handle,x=500,y=500}),CancellationToken.None);
-                    var played=await workspace.ExecuteAsync("play_app_keys",serializer.Serialize(new {app_handle=handle,keys=new[]{"Right","Down","Left"}}),CancellationToken.None);
+                    var clicked=await execute("click_app",serializer.Serialize(new {app_handle=handle,x=500,y=500}));
+                    var played=await execute("play_app_keys",serializer.Serialize(new {app_handle=handle,keys=new[]{"Right","Down","Left"}}));
                     Check(!TextResources.IsToolError(clicked)&&!TextResources.IsToolError(played),"the click and directional keys reached the approved game: "+clicked+" "+played);
                     string marker=Path.Combine(game,"won.txt");
                     for(int i=0;i<30&&!File.Exists(marker);i++)await Task.Delay(100);
@@ -176,6 +191,8 @@ namespace Dafeiyu.Tests
                     if(!process.HasExited){process.CloseMainWindow();if(!process.WaitForExit(3000))process.Kill();}
                 }
             }
+            workspace.RecordCodexOperation(session,task.Id,turn,"codex.turn",null,true);
+            Check(!workspace.HasCodexPending(task.Id),"completing a real Codex build leaves no stale reconciliation record");
         }
 
         static void Check(bool condition,string reason)

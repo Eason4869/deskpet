@@ -110,6 +110,10 @@ namespace Dafeiyu
         readonly AgentExecutionGuard executionGuard=new AgentExecutionGuard();
         public Task<string> ExecuteAsync(string name,string argumentsJson,string callId,CancellationToken token)
         {
+            return ExecuteWithParentAsync(name,argumentsJson,callId,token,null);
+        }
+        Task<string> ExecuteWithParentAsync(string name,string argumentsJson,string callId,CancellationToken token,string activeCodexTurn)
+        {
             if(AgentJobTools.IsJobTool(name))return ExecuteJobAsync(name,argumentsJson,callId,token);
             token.ThrowIfCancellationRequested();if(name=="complete_subagent")return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeA"));if(ChildToolBudget>0 && Interlocked.Increment(ref childToolCalls)>ChildToolBudget)throw new ApiException(TextResources.Get("agentWorkspace.executeAsync.text"));Dictionary<string,object> args;
             try{args=new JavaScriptSerializer{MaxJsonLength=MaxFileBytes*2+4096,RecursionLimit=12}.DeserializeObject(argumentsJson??"{}") as Dictionary<string,object>;}catch(ArgumentException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeB"));}
@@ -134,7 +138,7 @@ namespace Dafeiyu
             else if(IsGitHubAutomationTool(name))resource=GitHubAutomationResource(name,args);
             if(name=="git_status"||name=="git_diff"||name=="git_log")try{resource=AgentGitTools.FindRoot(Resolve(GetString(args,"path",".")),Root,RestrictToRoot,token);}catch(UnauthorizedAccessException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeC"));}catch(ArgumentException ex){return Task.FromResult(TextResources.Format("agentWorkspace.executeAsync.taskFromResult",ex.Message));}catch(IOException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeD"));}
             var invocation=new AgentToolInvocation(name,args,new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,ProjectId=kernelSessionModel==null?Root:kernelSessionModel.ProjectId,AgentId=kernelProfile==null?"":kernelProfile.Id,TaskId=kernelTaskId,CallId=callId},resource??dynamicTools.Where(t=>t.Name==name).Select(t=>t.ApprovalResource).FirstOrDefault());
-            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token));
+            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token,activeCodexTurn));
         }
         async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect)
         {

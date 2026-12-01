@@ -33,7 +33,8 @@ namespace Dafeiyu
         readonly TaskCompletionSource<IDictionary<string, object>> completion = new TaskCompletionSource<IDictionary<string, object>>(TaskCreationOptions.RunContinuationsAsynchronously);
         readonly StringBuilder answer = new StringBuilder();
         readonly HashSet<string> streamed = new HashSet<string>(StringComparer.Ordinal);
-        string threadId, turnId, taskId;
+        readonly SemaphoreSlim developmentCalls = new SemaphoreSlim(1,1);
+        string threadId, turnId, taskId, activeRunId;
         volatile bool unresolvedBuildFailure;
 
         internal CodexWorkRun(AgentWorkspace workspace, AgentSessionModel session, CodexAccessLease lease,
@@ -90,6 +91,7 @@ namespace Dafeiyu
                 }
 
                 string runId = "turn-" + Guid.NewGuid().ToString("N");
+                activeRunId = runId;
                 var data = BuildInput(input, messages, refreshToolset);
                 peer.Notification = ReadNotification;
                 peer.ServerRequest = async (method, parameters, requestCancel) =>
@@ -297,7 +299,13 @@ namespace Dafeiyu
             {
                 if(requestThread!=threadId||requestTurn!=turnId||completion.Task.IsCompleted)
                     return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
-                return await AnswerDevelopmentToolAsync(data,cancel).ConfigureAwait(false);
+                await developmentCalls.WaitAsync(cancel).ConfigureAwait(false);
+                try
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    return await AnswerDevelopmentToolAsync(data,cancel).ConfigureAwait(false);
+                }
+                finally{developmentCalls.Release();}
             }
             if (requestThread != threadId || requestTurn != turnId || completion.Task.IsCompleted) return new { decision = "cancel" };
             if (method == "item/tool/requestUserInput" && questions != null)
@@ -363,8 +371,10 @@ namespace Dafeiyu
             string result;
             try
             {
-                result=await workspace.ExecuteCodexProjectToolAsync(name,new Dictionary<string,object>(args),callId,cancel).ConfigureAwait(false);
+                result=await workspace.ExecuteCodexProjectToolAsync(name,new Dictionary<string,object>(args),callId,cancel,activeRunId).ConfigureAwait(false);
             }
+            catch(ApiException error)
+            {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",error.Message);}
             catch(ArgumentException)
             {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.invalidArguments"));}
             catch(InvalidOperationException)

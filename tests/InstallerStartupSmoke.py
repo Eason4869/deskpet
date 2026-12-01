@@ -167,7 +167,8 @@ def main():
             assert caption in buttons, 'missing carousel control: ' + caption
             user.PostMessageW(buttons[caption], 0x201, 1, 5 | (5 << 16))
             user.PostMessageW(buttons[caption], 0x202, 0, 5 | (5 << 16))
-            time.sleep(.25)
+            # The portrait finishes its 240 ms fade on the next native timer tick.
+            time.sleep(.42)
             path = args.output / f'{name}-role-{index}.png'
             captured = snapshot(hwnd, path)
             if name == 'after' and args.reference_images:

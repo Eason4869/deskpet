@@ -277,16 +277,22 @@ namespace Dafeiyu
             }
         }
 
-        public async Task<string> ExecuteAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
+        public Task<string> ExecuteAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
             Func<Dictionary<string,string>> hashes = null, string repository = null)
         {
-            try { return await ExecuteCoreAsync(invocation, execute, hashes, repository).ConfigureAwait(false); }
+            return ExecuteInTurnAsync(invocation,execute,hashes,repository,null);
+        }
+
+        internal async Task<string> ExecuteInTurnAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
+            Func<Dictionary<string,string>> hashes, string repository, string activeCodexTurn)
+        {
+            try { return await ExecuteCoreAsync(invocation, execute, hashes, repository, activeCodexTurn).ConfigureAwait(false); }
             catch (IOException) { ReconciliationRequired = true; throw; }
             catch (UnauthorizedAccessException) { ReconciliationRequired = true; throw; }
         }
 
         async Task<string> ExecuteCoreAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes, string repository)
+            Func<Dictionary<string,string>> hashes, string repository, string activeCodexTurn)
         {
             using (lease == null ? null : lease())
             using (HoldDirectory(directory, true))
@@ -321,15 +327,23 @@ namespace Dafeiyu
                             return result;
                         }
 
-                        if (records.Any(entry => IsPending(entry.Value))) return RequireReconciliation(invocation);
+                        if (records.Any(entry => IsPending(entry.Value) && !IsActiveCodexParent(entry.Value,invocation,activeCodexTurn)))
+                            return RequireReconciliation(invocation);
                         // Recover an interrupted move after a terminal state was durably recorded.
-                        foreach (var entry in records)
+                        foreach (var entry in records.Where(entry=>IsTerminal(entry.Value)))
                             File.Move(IoPath(entry.Key), IoPath(Path.Combine(archive, RecordName(entry.Key))));
 
                         return await ExecuteNewAsync(invocation, execute, hashes, path, archived, repository).ConfigureAwait(false);
                     }
                 }
             }
+        }
+
+        static bool IsActiveCodexParent(AgentRunRecord record,AgentToolInvocation child,string activeCodexTurn)
+        {
+            return !String.IsNullOrEmpty(activeCodexTurn)&&record.Backend=="codex"&&record.ToolName=="codex.turn"&&
+                record.State=="started"&&record.CallId==activeCodexTurn&&record.ExecutionId==activeCodexTurn&&
+                record.SessionId==child.SessionId&&record.ProjectId==child.ProjectId&&record.TaskId==child.TaskId;
         }
 
         string Replay(AgentToolInvocation invocation, AgentRunRecord old)
@@ -556,11 +570,12 @@ namespace Dafeiyu
     {
         AgentRunJournal runJournal;
         public bool NeedsReconciliation {get{return runJournal!=null&&runJournal.ReconciliationRequired||jobsJournal!=null&&jobsJournal.ReconciliationRequired;}}
-        Task<string> ExecuteRecordedAsync(AgentToolInvocation invocation,CancellationToken token)
+        Task<string> ExecuteRecordedAsync(AgentToolInvocation invocation,CancellationToken token,string activeCodexTurn)
         {
             bool effect=AgentToolCatalog.Definitions.Concat(dynamicTools).Any(t=>t.Name==invocation.ToolName&&!t.ReadOnly);
             if(runJournal==null||!effect)return ExecuteAuthorizedAsync(invocation,token,null);
-            return Task.Run(()=>runJournal.ExecuteAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before),()=>InvocationHashes(invocation),github==null?null:github.Repository),token);
+            return Task.Run(()=>runJournal.ExecuteInTurnAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before),
+                ()=>InvocationHashes(invocation),github==null?null:github.Repository,activeCodexTurn),token);
         }
         Dictionary<string,string> InvocationHashes(AgentToolInvocation invocation)
         {
