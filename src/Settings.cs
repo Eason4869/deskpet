@@ -454,7 +454,7 @@ namespace Dafeiyu
         }
         public void EnsureTextProviders() { EnsureTextProviders(false); }
 
-        internal void EnsureTextProviders(bool requireCatalogModel)
+        internal void EnsureTextProviders(bool reconcileCatalog)
         {
             Text=Text ?? new ConnectionSettings();Text.Normalize();
             var clean=new List<TextProviderSettings>();var ids=new HashSet<string>(StringComparer.Ordinal);
@@ -494,12 +494,11 @@ namespace Dafeiyu
                 active.Normalize();
                 configured=active.Connection;
             }
-            // A persisted default can outlive the provider or model that owned it.
-            // Keep a live caller's same-provider override until the catalog is saved.
-            if(Text.BaseUrl.TrimEnd('/')!=configured.BaseUrl.TrimEnd('/')||Text.EncryptedKey!=configured.EncryptedKey||
-                Text.Protocol!=configured.Protocol||requireCatalogModel&&!active.Models.Contains(Text.Model))
+            // Reconcile persisted defaults that predate an edit to the provider catalog.
+            if(Text.Protocol=="codex-oauth"||reconcileCatalog&&(Text.BaseUrl.TrimEnd('/')!=configured.BaseUrl.TrimEnd('/')||
+                Text.EncryptedKey!=configured.EncryptedKey||Text.Protocol!=configured.Protocol||!active.Models.Contains(Text.Model)))
                 Text=configured.Copy();
-            else if(configured.Model==Text.Model)
+            else if(configured.Model==Text.Model&&configured.BaseUrl==Text.BaseUrl)
                 Text.ContextWindowTokens=active.ContextCapacity(Text.Model);
         }
         public bool SelectTextModel(string providerId,string model)
