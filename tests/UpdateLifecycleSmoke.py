@@ -121,7 +121,18 @@ def setup(runtime, stage, version, fixture_id, mutex, group):
     script = installer / 'DeskPet.iss'
     script.write_text(text, encoding='utf-8-sig')
     shutil.copy2(PROJECT / 'installer/ChineseSimplified.isl', installer / 'ChineseSimplified.isl')
-    for name in ['VersionGuard.iss','RetireRuntime.iss','RetiredFiles.iss']: shutil.copy2(PROJECT/'installer'/name,installer/name)
+    shutil.copytree(PROJECT / 'installer/assets', installer / 'assets', dirs_exist_ok=True)
+    (stage / 'assets').mkdir(exist_ok=True)
+    shutil.copy2(PROJECT / 'assets/deskpet-logo.png', stage / 'assets/deskpet-logo.png')
+    for source in (PROJECT / 'installer').glob('*.iss'):
+        if source.name == 'DeskPet.iss':
+            continue
+        content = source.read_text(encoding='utf-8-sig').replace(APP_ID, fixture_id)
+        content = content.replace(r'Software\Microsoft\Windows\CurrentVersion\Run',
+                                  r'Software\DeskPet.Tests\UpdateFixture' + '\\' + fixture_id)
+        for token, folder in (('{autodesktop}', 'desktop'), ('{userprograms}', 'programs'), ('{group}', 'group')):
+            content = content.replace(token, str(stage / folder))
+        (installer / source.name).write_text(content, encoding='utf-8-sig')
     from tools.runtime_package import BINARIES,write_inno_files
     files=[dict(destination=p.relative_to(runtime).as_posix()) for p in runtime.rglob('*') if p.is_file()]
     write_inno_files(files,runtime,installer/'files.iss')

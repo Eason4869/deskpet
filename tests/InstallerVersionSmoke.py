@@ -35,7 +35,8 @@ for target in ['0.9.4-dev.2','0.9.4']:
     compile_pe(payload,target)
     script=root/('setup-'+target+'.iss')
     script.write_text(
-        '#define ProductVersion "'+target+'"\n[Setup]\n'
+        '#define ProductVersion "'+target+'"\n'
+        '#define DeskPetAppMutex "Local\\DeskPet.VersionFixture.'+uuid.uuid4().hex+'"\n[Setup]\n'
         '#define InformationalVersion "'+target+'+'+'a'*40+'"\n'
         'AppName=DeskPet Version Guard Fixture\nAppVersion='+target+'\n'
         'AppId=DeskPet-Version-Test-'+uuid.uuid4().hex+'\n'
