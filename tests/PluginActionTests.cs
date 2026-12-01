@@ -24,6 +24,16 @@ namespace Dafeiyu.Tests
                 library.SetEnabled("handoff",false);Check(Reject(()=>workspace.ExecuteAsync("read_file","{\"path\":\"preset.md\"}",CancellationToken.None).GetAwaiter().GetResult()),"disable revokes existing workspace binding");
             }
             Check(Reject(()=>PluginActionRuntime.Resolve(request,"conversation-a",root,out installed)),"disable revokes queued binding");library.SetEnabled("handoff",true);Check(Reject(()=>PluginActionRuntime.Resolve(request,"conversation-a",root,out installed)),"re-enable cannot resurrect prior binding");
+            string manifest=Path.Combine(source,"plugin.json");
+            File.WriteAllText(manifest,File.ReadAllText(manifest).Replace("1.0.0","1.1.0").Replace("request","delivery"));
+            using(var preview=new PluginPackageReader(root).Prepare(source,CancellationToken.None))library.Install(preview);
+            var task=new AgentTaskState{Id="selected-delivery",Status="complete",Workspace=root,Goal="private task intent",Notice="private runtime notice"};
+            task.Changes.Add(new AgentChange{Path=Path.Combine(root,"src","example.cs"),Status="modified"});
+            task.DeliveryRecords.Add(new AgentDeliveryRecord{Id="validation",Label="Build",IsValidation=true,ExitCode=0});
+            var delivery=PluginActionRuntime.Prepare(library,"handoff","handoff","conversation-a",root,"",AgentReplyChangeSummary.FromTask(task).ToTask());
+            Check(delivery.DeliveryId==task.Id&&delivery.Input.Contains("src/example.cs")&&delivery.Input.Contains("Build")&&!delivery.Input.Contains(root)&&!delivery.Input.Contains("private"),"delivery input contains selected task files and verification without workspace or private task intent");
+            task.Status="running";
+            Check(Reject(()=>PluginActionRuntime.Prepare(library,"handoff","handoff","conversation-a",root,"",task)),"unfinished task cannot be used as a delivery");
             Console.WriteLine("Plugin action tests: "+count+" passed");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
     }

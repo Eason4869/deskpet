@@ -64,6 +64,7 @@ namespace Dafeiyu
         InstalledPlugin Commit(PluginPreview preview,bool bundled,string origin)
         {
             InstalledPlugin result;
+            string previousFolder=null;
             lock(Gate){
                 if(preview==null||preview.DirectoryPath==null)throw new InvalidOperationException("Plugin preview is no longer available.");
                 var verified=PluginPackageReader.Inspect(preview.DirectoryPath);
@@ -83,11 +84,11 @@ namespace Dafeiyu
                 }
                 var settings=new Dictionary<string,string>();foreach(var setting in verified.Manifest.DeskPet.settings??new PluginSetting[0]){string value;settings[setting.id]=existing!=null&&existing.Settings!=null&&existing.Settings.TryGetValue(setting.id,out value)&&PluginPackageReader.ValidSetting(setting,value)?value:setting.value;}
                 var entry=new Entry{Id=id,Name=verified.Manifest.DeskPet.displayName,Description=verified.Manifest.description,Version=verified.Manifest.version,Folder=folder,Digest=verified.Digest,Generation=Guid.NewGuid().ToString("N"),Enabled=enabled,Settings=settings,Origin=origin};
-                if(existing!=null)state.Plugins.Remove(existing);state.Plugins.Add(entry);if(bundled)state.Bundled.Add(id);
+                if(existing!=null){previousFolder=Folder(existing);state.Plugins.Remove(existing);}state.Plugins.Add(entry);if(bundled)state.Bundled.Add(id);
                 try{Save(state);}catch{Directory.Delete(destination,true);throw;}
                 result=Info(entry);
             }
-            Notify();return result;
+            Notify();DeletePackage(previousFolder);return result;
         }
         public void SetEnabled(string id,bool enabled)
         {
@@ -107,11 +108,29 @@ namespace Dafeiyu
                 if(Directory.Exists(folder)){removed=Path.Combine(root,".removed-"+Guid.NewGuid().ToString("N"));Directory.Move(folder,removed);}
                 state.Plugins.Remove(entry);try{Save(state);}catch{if(removed!=null)Directory.Move(removed,folder);throw;}}
             Notify();
-            if(removed!=null)try{Directory.Delete(removed,true);}catch(IOException){}catch(UnauthorizedAccessException){}
+            DeletePackage(removed);
 
         }
+        void DeletePackage(string path)
+        {
+            if(path==null)return;
+            try{AgentInstructions.RequireWithin(root,path);if(Directory.Exists(path))Directory.Delete(path,true);}
+            catch(IOException){}catch(UnauthorizedAccessException){}catch(InvalidOperationException){}
+        }
         public InstalledPlugin GetComposerCompanion(){return List().FirstOrDefault(p=>p.Enabled&&p.Manifest!=null&&p.Manifest.DeskPet.composerCompanion!=null);}
-        public void Export(string id,string destination){lock(Gate){var plugin=List().First(p=>p.Id==id);if(plugin.Error!=null)throw new InvalidOperationException(plugin.Error);AgentInstructions.RejectLinks(destination);ZipFile.CreateFromDirectory(plugin.DirectoryPath,destination);}}
+        public void Export(string id,string destination){lock(Gate){var plugin=List().First(p=>p.Id==id);if(plugin.Error!=null)throw new InvalidOperationException(plugin.Error);ExportDirectory(plugin.DirectoryPath,destination);}}
+        internal static void ExportDirectory(string directory,string destination)
+        {
+            destination=Path.GetFullPath(destination);
+            AgentInstructions.RejectLinks(destination);
+            string temporary=Path.Combine(Path.GetDirectoryName(destination),".deskpet-export-"+Guid.NewGuid().ToString("N")+".zip");
+            try{
+                ZipFile.CreateFromDirectory(directory,temporary);
+                if(File.Exists(destination))File.Replace(temporary,destination,null);
+                else File.Move(temporary,destination);
+            }
+            finally{if(File.Exists(temporary))File.Delete(temporary);}
+        }
         void Notify(){var handler=Changed;if(handler!=null)handler();}
     }
 }

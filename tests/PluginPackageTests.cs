@@ -34,10 +34,21 @@ namespace Dafeiyu.Tests
                 File.AppendAllText(Path.Combine(preview.DirectoryPath,"preset.md"),"tamper");Check(Reject(()=>library.Install(preview)),"confirmation rejects changed preview");
             }
             library.SaveSettings("sample",new System.Collections.Generic.Dictionary<string,string>{{"style","detailed"}});library.SetEnabled("sample",false);
+            string previous=library.List()[0].DirectoryPath;
             string v2=Package(root,"sample","1.1.0");using(var next=reader.Prepare(v2,CancellationToken.None)){library.Install(next);Check(!library.List()[0].Enabled&&library.List()[0].Settings["style"]=="detailed","update preserves disabled state and valid settings");}
+            Check(!Directory.Exists(previous),"successful update removes superseded package copy");
             string prior=library.List()[0].Generation;
             string v3=Package(root,"sample","1.2.0");using(var next=reader.Prepare(v3,CancellationToken.None))using(var held=new FileStream(Path.Combine(root,"library","registry.json"),FileMode.Open,FileAccess.Read,FileShare.Read)){Check(Reject(()=>library.Install(next)),"blocked registry commit fails update");Check(library.List()[0].Generation==prior&&library.List()[0].Version=="1.1.0","failed update preserves prior version");}
             File.AppendAllText(Path.Combine(library.List()[0].DirectoryPath,"preset.md"),"tamper");Check(library.List()[0].Error!=null&&!library.List()[0].Enabled,"tampered installed package remains visible but inactive");
+            using(var repair=reader.Prepare(v2,CancellationToken.None)){
+                library.Install(repair);Check(library.List()[0].Error==null&&!library.List()[0].Enabled,"same package repairs altered installation and preserves disabled state");
+            }
+            string export=Path.Combine(root,"export.zip");File.WriteAllText(export,"replaced");
+            library.Export("sample",export);
+            using(var exported=reader.Prepare(export,CancellationToken.None))Check(exported.Digest==library.List()[0].Digest,"export atomically replaces an existing ZIP with the selected package");
+            string registered=library.List()[0].DirectoryPath;
+            using(var held=new FileStream(Path.Combine(root,"library","registry.json"),FileMode.Open,FileAccess.Read,FileShare.Read))Check(Reject(()=>library.Remove("sample")),"blocked registry commit fails uninstall");
+            Check(Directory.Exists(registered)&&library.List().Single().Error==null,"failed uninstall restores the registered package");
             Console.WriteLine("Plugin package tests: "+count+" passed");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
     }

@@ -115,7 +115,7 @@ namespace Dafeiyu
         {
             var body=Describe(preview.Manifest,preview.DirectoryPath);body.Children.Add(SourceFiles(preview.DirectoryPath,preview.Files));
             var prior=library.List().FirstOrDefault(p=>p.Id==preview.Manifest.name);if(prior!=null){body.Children.Add(Ui.Text(T("version")+"  "+prior.Version+" → "+preview.Manifest.version,13,Ui.PageInk));if(prior.Manifest!=null)body.Children.Add(new Expander{Header=T("installed"),Content=Describe(prior.Manifest,prior.DirectoryPath)});}
-            body.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=preview.Manifest.name+".zip"};if(picker.ShowDialog()==true){if(File.Exists(picker.FileName))File.Delete(picker.FileName);System.IO.Compression.ZipFile.CreateFromDirectory(preview.DirectoryPath,picker.FileName);}})));
+            body.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=preview.Manifest.name+".zip"};if(picker.ShowDialog()==true)PluginLibrary.ExportDirectory(preview.DirectoryPath,picker.FileName);})));
             if(origin=="ai")body.Children.Add(Button("generate",()=>Draft(editing)));
             var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,20,0,0)};buttons.Children.Add(Button("cancel",()=>overlay.Close()));
             bool update=library.List().Any(p=>p.Id==preview.Manifest.name);var install=Button(update?"update":"install",()=>Guard(delegate{
