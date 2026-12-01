@@ -12,7 +12,8 @@
 - Gmail supports browser authorization and importing a Google desktop app OAuth configuration. New QQ Mail and NetEase personal mail apps connect with client authorization codes.
 - Sending can be enabled independently for each mailbox. Each email requires a review of its recipients, message, and attachments before submission. Connections and sending preferences persist locally.
 - Windows Work conversations can search connected mailboxes, read plain-text messages, and request user review before sending. This works with API models and Codex subscriptions.
-- Discover Skills uses a repository dropdown, refreshes the selected repository, and previews the selected skill alongside the list.
+- Work tool calls on GPT‑6.2 Sol and Astra use Responses with the official OpenAI API. Gmail authorization errors identify whether token exchange or account profile lookup failed.
+- Discover Skills offers four preset repositories and custom sources with per-repository refresh, search, and previews. Large catalogs use a commit archive, and Raw gateway failures fall back to official GitHub downloads.
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
 

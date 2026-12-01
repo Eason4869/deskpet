@@ -21,7 +21,7 @@ namespace Dafeiyu
             internal bool FromZip;
         }
 
-        static readonly string[] presetRepositories={"anthropics/skills","openai/skills"};
+        static readonly string[] presetRepositories={"ComposioHQ/awesome-claude-skills","JimLiu/baoyu-skills","cexll/myclaude","anthropics/skills"};
         readonly ManagedSkillLibrary library;
         readonly SkillRepositoryCatalog catalog;
         readonly SkillRepositoryClient client;
@@ -282,8 +282,6 @@ namespace Dafeiyu
         static string SourceLabel(SkillRepositorySource source)
         {
             if(!String.IsNullOrEmpty(source.Branch))return source.Repository+" · "+source.Branch;
-            if(String.Equals(source.Repository,presetRepositories[0],StringComparison.OrdinalIgnoreCase))return "Anthropic Skills ("+source.Repository+")";
-            if(String.Equals(source.Repository,presetRepositories[1],StringComparison.OrdinalIgnoreCase))return "OpenAI Skills ("+source.Repository+")";
             return source.Repository;
         }
 

@@ -26,6 +26,8 @@ namespace Dafeiyu.Tests
             public readonly Dictionary<string,byte[]> Files=new Dictionary<string,byte[]>();
             public readonly List<string> Requests=new List<string>();
             public bool Fail,Truncated,Tamper,Link,Block;
+            public HttpStatusCode? RawError;
+            public byte[] CommitArchive;
             public Fixture(){Files["SKILL.md"]=Encoding.UTF8.GetBytes(Body("root-helper"));Files["skills/review/SKILL.md"]=Encoding.UTF8.GetBytes(Body("review-helper"));Files["skills/review/references/guide.txt"]=Encoding.UTF8.GetBytes("evidence reference");Files["skills/review/never-run.cmd"]=Encoding.UTF8.GetBytes("@echo no");Files["category/nested/helper/SKILL.md"]=Encoding.UTF8.GetBytes(Body("nested-helper"));Files["invalid/SKILL.md"]=Encoding.UTF8.GetBytes("# no metadata");}
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
             {
@@ -33,15 +35,30 @@ namespace Dafeiyu.Tests
                 if(Block)await Task.Delay(Timeout.Infinite,token);
                 if(Fail)return new HttpResponseMessage((HttpStatusCode)429){Content=new StringContent("sensitive response must not be shown")};
                 string path=Uri.UnescapeDataString(request.RequestUri.AbsolutePath),json=null;
+                if(request.RequestUri.Host=="codeload.github.com"){
+                    if(path!="/demo/skills/zip/"+Commit)throw new InvalidOperationException("Unexpected archive request");
+                    return CommitArchive==null ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                        : new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(CommitArchive)};
+                }
                 if(request.RequestUri.Host=="api.github.com"){
+                    if(path.Contains("/git/blobs/")){
+                        if(!request.Headers.Accept.Any(media=>media.MediaType=="application/vnd.github.raw+json"))
+                            throw new InvalidOperationException("Blob request did not request raw bytes");
+                        string sha=path.Substring(path.LastIndexOf('/')+1);
+                        var blob=Files.Single(f=>Blob(f.Value)==sha);
+                        byte[] content=Tamper&&blob.Key.EndsWith("guide.txt")
+                            ? Encoding.UTF8.GetBytes(new string('x',blob.Value.Length)) : blob.Value;
+                        return new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(content)};
+                    }
                     if(path.EndsWith("/git/trees/"+Commit))json=new JavaScriptSerializer().Serialize(new{truncated=Truncated,tree=Files.Select(f=>new{path=f.Key,mode=Link&&f.Key.EndsWith("guide.txt")?"120000":"100644",type="blob",size=f.Value.Length,sha=Blob(f.Value)}).ToArray()});
                     else if(path.Contains("/commits/"))json="{\"sha\":\""+Commit+"\"}";
                     else json="{\"default_branch\":\"develop\"}";
                     return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json)};
                 }
+                if(RawError.HasValue)return new HttpResponseMessage(RawError.Value){Content=new StringContent("fixture raw gateway unavailable")};
                 string key=path.Substring(("/demo/skills/"+Commit+"/").Length);
-                byte[] content=Files[key];if(Tamper&&key.EndsWith("guide.txt"))content=Encoding.UTF8.GetBytes("changed");
-                return new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(content)};
+                byte[] raw=Files[key];if(Tamper&&key.EndsWith("guide.txt"))raw=Encoding.UTF8.GetBytes("changed");
+                return new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(raw)};
             }
         }
         static void Zip(string path,params string[] entries){using(var zip=ZipFile.Open(path,ZipArchiveMode.Create))foreach(string entry in entries){using(var writer=new StreamWriter(zip.CreateEntry(entry).Open()))writer.Write(entry.EndsWith("SKILL.md")?Body("zip-helper"):"resource");}}
@@ -82,6 +99,43 @@ namespace Dafeiyu.Tests
                     handler.Link=true;var linked=client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();Check(Reject(delegate{client.InstallAsync(linked,linked.Skills.Single(s=>s.Name=="review-helper"),new ManagedSkillLibrary(Path.Combine(root,"linked")),CancellationToken.None).GetAwaiter().GetResult();}),"linked resource blocks installation");handler.Link=false;
                     handler.Fail=true;try{client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();throw new Exception("expected limit error");}catch(InvalidOperationException e){Check(e.Message.Contains("限流")&&!e.Message.Contains("sensitive"),"rate limit is actionable and does not expose response body");}handler.Fail=false;
                     var cancel=new CancellationTokenSource();handler.Block=true;var pending=client.ScanAsync(source,cancel.Token);cancel.Cancel();Check(Reject(delegate{pending.GetAwaiter().GetResult();}),"cancellation reaches in-flight request");handler.Block=false;
+                }
+                var gateway=new Fixture{RawError=HttpStatusCode.BadGateway};
+                using(var client=new SkillRepositoryClient(gateway)){
+                    var snapshot=client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();
+                    Check(snapshot.Skills.Count==3&&gateway.Requests.Count(url=>url.Contains("/git/blobs/"))==4,
+                        "raw gateway errors refresh the catalog from commit-pinned GitHub blobs");
+                    var review=snapshot.Skills.Single(skill=>skill.Name=="review-helper");
+                    var library=new ManagedSkillLibrary(Path.Combine(root,"gateway-library"));
+                    var installed=client.InstallAsync(snapshot,review,library,CancellationToken.None).GetAwaiter().GetResult();
+                    Check(File.ReadAllText(Path.Combine(installed.Directory,"references","guide.txt"))=="evidence reference",
+                        "the blob fallback also installs selected skill resources");
+                    gateway.Tamper=true;
+                    var tampered=new ManagedSkillLibrary(Path.Combine(root,"gateway-tampered"));
+                    Check(Reject(delegate{client.InstallAsync(snapshot,review,tampered,CancellationToken.None).GetAwaiter().GetResult();})&&tampered.List().Count==0,
+                        "a blob fallback with the wrong hash is rejected before installation");
+                    gateway.RawError=HttpStatusCode.NotFound;
+                    gateway.Requests.Clear();
+                    Check(Reject(delegate{client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();})&&
+                        !gateway.Requests.Any(url=>url.Contains("/git/blobs/")),"raw 404 never triggers the gateway fallback");
+                }
+                var large=new Fixture{RawError=HttpStatusCode.BadGateway};
+                for(int i=0;i<60;i++)large.Files.Add("large/entry-"+i+"/SKILL.md",Encoding.UTF8.GetBytes(Body("entry-"+i)));
+                using(var stream=new MemoryStream()){
+                    using(var zip=new ZipArchive(stream,ZipArchiveMode.Create,true))
+                        foreach(var file in large.Files)
+                            using(var entry=zip.CreateEntry("skills-"+Fixture.Commit+"/"+file.Key).Open())
+                                entry.Write(file.Value,0,file.Value.Length);
+                    large.CommitArchive=stream.ToArray();
+                }
+                using(var client=new SkillRepositoryClient(large)){
+                    var snapshot=client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();
+                    Check(snapshot.Skills.Count==63&&snapshot.InvalidCount==1&&large.Requests.Count(url=>url.Contains("codeload.github.com"))==1&&
+                        !large.Requests.Any(url=>url.Contains("raw.githubusercontent.com")||url.Contains("/git/blobs/")),
+                        "large catalogs use one commit archive and skip per-file HTTP downloads");
+                    large.Files["large/entry-59/SKILL.md"]=Encoding.UTF8.GetBytes(Body("entry-58"));
+                    Check(Reject(delegate{client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();}),
+                        "large catalog archive bytes still have to match the commit tree");
                 }
                 string archive=Path.Combine(root,"skills.zip");Zip(archive,"wrapper/skills/a/SKILL.md","wrapper/skills/a/references/guide.txt");
                 using(var zip=new SkillArchive(archive)){Check(zip.Skills.Count==1&&zip.Skills[0].Name=="zip-helper","wrapped ZIP discovers real skills");var item=zip.Install(zip.Skills[0],new ManagedSkillLibrary(Path.Combine(root,"zip-library")));Check(item.Origin.Kind=="zip"&&item.Origin.Commit.Length==64&&File.Exists(Path.Combine(item.Directory,"references","guide.txt")),"ZIP installs resources and archive digest");}

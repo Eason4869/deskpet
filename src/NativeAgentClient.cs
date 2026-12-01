@@ -66,12 +66,20 @@ namespace Dafeiyu
             if(anthropic)system=new StringBuilder(ReplyLanguagePolicy.Apply(system.ToString().Trim()));
             else history.Insert(lastSystemIndex+1,new {role="system",content=ReplyLanguagePolicy.Apply("")});
             string lastFailure=null;int consecutiveFailures=0;
+            Func<object[]> requestTools=()=>{
+                if(workspace!=null)return anthropic?workspace.AnthropicTools:workspace.OpenAITools;
+                if(search==null)return new object[0];
+                object[] tools;WebSearchSession.Schemas(anthropic,out tools);return tools;
+            };
+            bool responses=UseAgentResponses(settings,requestTools());
+            var responsesHistory=responses?new AgentResponsesHistory():null;
             Func<IList<object>,Dictionary<string,object>> requestBody=items=>{
+                var tools=requestTools();
+                if(responses)return responsesHistory.Body(settings,items,tools,stream);
                 var body=new Dictionary<string,object>{{"model",settings.Model},{"messages",items},{"stream",stream}};
                 if(anthropic){body["system"]=system.ToString().Trim();body["max_tokens"]=AgentContextPolicy.Resolve(workspace==null?ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192):workspace.ContextTokenLimit).OutputReserve;}
                 if(stream && !anthropic)body["stream_options"]=new {include_usage=true};
-                if(workspace!=null)body["tools"]=anthropic?workspace.AnthropicTools:workspace.OpenAITools;
-                else if(search!=null){object[] tools;WebSearchSession.Schemas(anthropic,out tools);body["tools"]=tools;}return body;
+                if(workspace!=null||search!=null)body["tools"]=tools;return body;
             };
             if(workspace!=null)workspace.GuidanceFits=guides=>AgentContextBudget.FitsWireBytes(requestBody(history.Concat(guides.Select(g=>(object)new{role="user",content=ChatAttachment.Content(g,anthropic)})).ToList()));
             long tokens=0;
@@ -108,18 +116,23 @@ namespace Dafeiyu
                             long size=Encoding.UTF8.GetByteCount(await content.ReadAsStringAsync().ConfigureAwait(false));
                             if(size>8*1024*1024)throw new ApiException(TextResources.Get("nativeAgentClient.chatAgentAsync.text.alternativeB"));
                             AgentReply reply;
-                            using(var request=Request(settings,ChatPath(settings),content))
+                            using(var request=Request(settings,responses?"responses":ChatPath(settings),content))
                             using(var usage=UsageTracking.BeginRequest(settings,overall.Token))
                             {
                                 overall.Token.ThrowIfCancellationRequested();
                                 if(workspace!=null)workspace.RecordModelRequest();
-                                if(stream)reply=await ReadAgentStreamResponseAsync(settings,request,anthropic,text,reasoning,overall.Token).ConfigureAwait(false);
+                                if(stream)reply=await ReadAgentStreamResponseAsync(settings,request,anthropic,text,reasoning,overall.Token,responses).ConfigureAwait(false);
                                 else
                                 {
                                     byte[] bytes=await SendAsync(settings,request,MaxJsonBytes,overall.Token).ConfigureAwait(false);
-                                    reply=ParseAgentReply(bytes,anthropic);
+                                    reply=responses?ParseAgentResponses(bytes):ParseAgentReply(bytes,anthropic);
                                     if(reply.Reasoning.Length>0)reasoning(reply.Reasoning);
                                     if(reply.Text.Length>0)text(reply.Text);
+                                }
+                                if(responses)
+                                {
+                                    ValidateAdvertisedResponseCalls(reply,(object[])body["tools"]);
+                                    responsesHistory.Remember(reply);
                                 }
                                 usage.Complete();
                             }
@@ -150,6 +163,7 @@ namespace Dafeiyu
                                     var skipped=new AgentToolEvent{Id=call.Id,Name=call.Name,Summary=TextResources.Get("nativeAgentClient.chatAgentAsync.summary"),Status="skipped"};
                                     workspace.RecordTool(skipped,deferred);if(onToolEvent!=null)onToolEvent(skipped.Copy());
                                     if(anthropic)toolResults.Add(new{type="tool_result",tool_use_id=call.Id,content=deferred,is_error=true});
+                                    else if(responses)history.Add(responsesHistory.ToolResult(call.Id,deferred));
                                     else history.Add(new{role="tool",tool_call_id=call.Id,content=deferred});
                                     continue;
                                 }
@@ -179,6 +193,7 @@ namespace Dafeiyu
                                 if(error){string failureKey=call.Name+"\n"+call.Arguments.ToString()+"\n"+result;consecutiveFailures=failureKey==lastFailure?consecutiveFailures+1:1;lastFailure=failureKey;if(consecutiveFailures>=3)throw new ApiException(TextResources.Get("nativeAgentClient.chatAgentAsync.text.alternativeE"));}else{lastFailure=null;consecutiveFailures=0;}
                                 var inspection=workspace==null?null:workspace.TakeInspectionResult(call.Id);
                                 if(anthropic)toolResults.Add(new {type="tool_result",tool_use_id=call.Id,content=inspection==null?(object)result:inspection.Content(result,true),is_error=error});
+                                else if(responses)history.Add(responsesHistory.ToolResult(call.Id,result,inspection));
                                 else if(AgentDevelopmentTools.ProducesImage(call.Name)||call.Name=="launch_app")
                                 {
                                     history.Add(new {role="tool",tool_call_id=call.Id,content=result});
@@ -197,7 +212,7 @@ namespace Dafeiyu
             }
         }
 
-        private async Task<AgentReply> ReadAgentStreamResponseAsync(ConnectionSettings settings,HttpRequestMessage request,bool anthropic,Action<string> onDelta,Action<string> onReasoning,CancellationToken cancel)
+        private async Task<AgentReply> ReadAgentStreamResponseAsync(ConnectionSettings settings,HttpRequestMessage request,bool anthropic,Action<string> onDelta,Action<string> onReasoning,CancellationToken cancel,bool responses)
         {
             request.Headers.Accept.Clear();request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             using(var proxyHttp=settings.UseProxy?ProxyConfiguration.CreateHttpClient(settings.ProxyAddress,false):null)
@@ -212,7 +227,7 @@ namespace Dafeiyu
                         await CheckResponseAsync(response,true,token).ConfigureAwait(false);
                         if(response.Content.Headers.ContentLength>MaxJsonBytes)throw new ApiException(TextResources.Get("nativeAgentClient.readAgentStreamResponseAsync.text"));
                         using(Stream stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            return await AgentEventReader.ReadAsync(stream,anthropic,onDelta,onReasoning,token).ConfigureAwait(false);
+                            return await AgentEventReader.ReadAsync(stream,anthropic,onDelta,onReasoning,token,responses).ConfigureAwait(false);
                     }
                 }
                 catch(OperationCanceledException){if(cancel.IsCancellationRequested)throw;throw new ApiException(TextResources.Get("nativeAgentClient.readAgentStreamResponseAsync.text.alternativeA"));}
@@ -262,6 +277,7 @@ namespace Dafeiyu
         private sealed class AgentReply
         {
             internal string Text="",Reasoning="",Stop="";internal long Tokens;internal object Message;
+            internal object[] ResponsesOutput;
             internal readonly List<AgentCall> Calls=new List<AgentCall>();
         }
         private static ApiException AgentInvalid(){return new ApiException(TextResources.Get("nativeAgentClient.agentInvalid.text"));}
@@ -322,18 +338,19 @@ namespace Dafeiyu
             catch(Exception e){if(!Malformed(e))throw;throw AgentInvalid();}
         }
 
-        private sealed class AgentEventReader
+        private sealed partial class AgentEventReader
         {
-            private readonly bool anthropic;private readonly Action<string> onDelta,onReasoning;
+            private readonly bool anthropic,responses;private readonly Action<string> onDelta,onReasoning;
             private readonly StringBuilder line=new StringBuilder(),data=new StringBuilder(),text=new StringBuilder(),reasoning=new StringBuilder();
             private readonly SortedDictionary<int,AgentCall> calls=new SortedDictionary<int,AgentCall>();
             private readonly SortedDictionary<int,Dictionary<string,object>> blocks=new SortedDictionary<int,Dictionary<string,object>>();
             private readonly HashSet<int> stoppedBlocks=new HashSet<int>();
             private bool cr,completed;private string eventName="",stop="";private int eventSize;private long tokens,inputTokens;
-            private AgentEventReader(bool anthropic,Action<string> onDelta,Action<string> onReasoning){this.anthropic=anthropic;this.onDelta=onDelta;this.onReasoning=onReasoning;}
-            internal static async Task<AgentReply> ReadAsync(Stream stream,bool anthropic,Action<string> onDelta,Action<string> onReasoning,CancellationToken token)
+            private AgentReply completedResponse;
+            private AgentEventReader(bool anthropic,bool responses,Action<string> onDelta,Action<string> onReasoning){this.anthropic=anthropic;this.responses=responses;this.onDelta=onDelta;this.onReasoning=onReasoning;}
+            internal static async Task<AgentReply> ReadAsync(Stream stream,bool anthropic,Action<string> onDelta,Action<string> onReasoning,CancellationToken token,bool responses=false)
             {
-                var parser=new AgentEventReader(anthropic,onDelta,onReasoning);var encoding=new UTF8Encoding(false,true);var decoder=encoding.GetDecoder();
+                var parser=new AgentEventReader(anthropic,responses,onDelta,onReasoning);var encoding=new UTF8Encoding(false,true);var decoder=encoding.GetDecoder();
                 byte[] bytes=new byte[8192];char[] chars=new char[encoding.GetMaxCharCount(bytes.Length)];int total=0;bool? json=null;var prefix=new StringBuilder();var jsonText=new StringBuilder();
                 try
                 {
@@ -361,7 +378,8 @@ namespace Dafeiyu
                 token.ThrowIfCancellationRequested();
                 if(json==true)
                 {
-                    AgentReply reply=ParseAgentReply(encoding.GetBytes(jsonText.ToString()),anthropic);
+                    byte[] body=encoding.GetBytes(jsonText.ToString());
+                    AgentReply reply=responses?ParseAgentResponses(body):ParseAgentReply(body,anthropic);
                     if(onReasoning!=null && reply.Reasoning.Length>0)onReasoning(reply.Reasoning);
                     if(onDelta!=null && reply.Text.Length>0)onDelta(reply.Text);token.ThrowIfCancellationRequested();return reply;
                 }
@@ -370,7 +388,7 @@ namespace Dafeiyu
             private void Character(char c)
             {
                 if(cr){cr=false;if(c=='\n')return;}
-                if(++eventSize>128*1024)throw AgentInvalid();
+                if(++eventSize>(responses?MaxJsonBytes:128*1024))throw AgentInvalid();
                 if(c=='\r' || c=='\n'){FinishLine();cr=c=='\r';}else line.Append(c);
             }
             private void FinishLine()
@@ -382,6 +400,7 @@ namespace Dafeiyu
             }
             private void Dispatch()
             {
+                if(responses){DispatchResponses();return;}
                 if(eventName=="error")throw AgentInvalid();if(data.Length==0)return;
                 if(eventName!="" && eventName!="message" && !(anthropic && (eventName=="message_start" || eventName=="message_delta" || eventName=="message_stop" || eventName=="content_block_start" || eventName=="content_block_delta" || eventName=="content_block_stop" || eventName=="ping")))return;
                 string value=data.ToString(0,data.Length-1);
@@ -463,6 +482,7 @@ namespace Dafeiyu
             }
             private AgentReply Result()
             {
+                if(responses)return completedResponse;
                 var reply=new AgentReply{Text=text.ToString(),Reasoning=reasoning.ToString(),Stop=stop,Tokens=tokens};
                 if(anthropic)foreach(var block in blocks)if(!stoppedBlocks.Contains(block.Key))throw AgentInvalid();
                 foreach(var pair in calls)

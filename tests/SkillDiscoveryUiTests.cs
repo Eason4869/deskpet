@@ -50,11 +50,12 @@ namespace Dafeiyu.Tests
                 var sourcePicker=Control<ComboBox>(panel,"SkillRepositorySource");
                 var refresh=Control<Button>(panel,"RefreshSkillRepositories");
                 var sourceLabels=sourcePicker.Items.Cast<ComboBoxItem>().Select(item=>(string)item.Content).ToArray();
-                Check(sourceLabels.Length==3&&sourceLabels[0].Contains("anthropics/skills")&&sourceLabels[1].Contains("openai/skills")&&sourceLabels[2]=="自定义仓库…",
-                    "source dropdown offers both recommended repositories and one custom option");
+                Check(sourceLabels.SequenceEqual(new[]{"ComposioHQ/awesome-claude-skills","JimLiu/baoyu-skills","cexll/myclaude","anthropics/skills","自定义仓库…"}),
+                    "source dropdown offers exactly the four default repositories in order and one custom option");
                 Point refreshPosition=refresh.TranslatePoint(new Point(),sourcePicker);
                 Check(refreshPosition.X>=sourcePicker.ActualWidth&&Math.Abs(refreshPosition.Y)<3,"refresh sits directly to the right of the source dropdown");
                 if(args.Contains("--live")){
+                    sourcePicker.SelectedIndex=3;Pump();
                     Click(panel,"RefreshSkillRepositories");Wait(panel,180);Console.WriteLine("LIVE "+Control<TextBlock>(panel,"SkillDiscoveryStatus").Text);
                     Check(All<Border>(panel).Any(c=>c.Name=="DiscoveredSkillRow"),"live public repository displays discovered skills");Save(page,evidence,"live-repository-results.png");
                     Control<TextBox>(panel,"SkillDiscoverySearch").Text="brand-guidelines";Pump();SelectSkill(panel,"brand-guidelines");Save(page,evidence,"live-skill-preview.png");Console.WriteLine("LIVE ORIGIN "+Control<TextBlock>(panel,"SkillPreviewOrigin").Text);
