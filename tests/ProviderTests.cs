@@ -53,6 +53,12 @@ namespace Dafeiyu.Tests
    var openai=new TextProviderSettings{Id="openai",Name="OpenAI",Connection=new ConnectionSettings{BaseUrl="https://api.openai.com/v1",Model="gpt-6.2-sol",ApiKey="removed-key"}};
    var mimo=new TextProviderSettings{Id="mimo",Name="MiMo",Connection=new ConnectionSettings{BaseUrl="https://api.xiaomimimo.com/v1",Model="mimo-v2.5-pro",ApiKey="remaining-key"}};
    var codex=new TextProviderSettings{Id="codex",Name="Codex",Connection=new ConnectionSettings{Protocol="codex-oauth",Model="gpt-6.2-sol",OAuthRegistrationId="subscription"}};
+   var legacy=new PetSettings{Text=openai.Connection.Copy(),TextProviders=new List<TextProviderSettings>{mimo.Copy()}};
+   legacy.Text.ImageSupport=CapabilitySupport.Unsupported;
+   legacy.Normalize();
+   Check(legacy.TextProviders.Count==2&&legacy.ActiveTextProviderId!=mimo.Id&&legacy.Text.Model==openai.Connection.Model&&legacy.Text.BaseUrl==openai.Connection.BaseUrl&&
+       legacy.Text.ApiKey=="removed-key"&&legacy.Text.ImageSupport==CapabilitySupport.Unsupported,
+       "a legacy text selection with only a fallback in the catalog keeps its original endpoint, model and capabilities");
    var settings=new PetSettings{ActiveTextProviderId=openai.Id,Text=openai.Connection.Copy(),TextProviders=new List<TextProviderSettings>{codex,mimo}};
    settings.EnsureTextProviders();
    Check(settings.ActiveTextProviderId==mimo.Id&&settings.Text.Model==mimo.Connection.Model&&settings.Text.BaseUrl==mimo.Connection.BaseUrl&&settings.Text.ApiKey=="remaining-key",

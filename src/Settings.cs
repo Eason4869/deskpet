@@ -462,13 +462,17 @@ namespace Dafeiyu
                 if(provider==null || clean.Count>=32)continue;
                 provider.Normalize();if(!ids.Add(provider.Id)){provider.Id=Guid.NewGuid().ToString("N");ids.Add(provider.Id);}clean.Add(provider);
             }
-            if(clean.Count==0)
+            if(String.IsNullOrEmpty(ActiveTextProviderId)&&Text.Protocol!="codex-oauth"&&
+                (clean.Count==0||Text.BaseUrl.Length>0&&Text.Model.Length>0))
             {
-                bool migrateLegacy=String.IsNullOrEmpty(ActiveTextProviderId)&&Text.Protocol!="codex-oauth";
-                var connection=migrateLegacy?Text.Copy():new ConnectionSettings();
-                var initial=new TextProviderSettings{Name=ProviderIdentity.Name(connection),Connection=connection};
-                initial.Normalize();clean.Add(initial);
-                if(migrateLegacy)ActiveTextProviderId=initial.Id;
+                var legacy=clean.Find(p=>p.Connection.Protocol==Text.Protocol&&p.Connection.BaseUrl.TrimEnd('/')==Text.BaseUrl.TrimEnd('/')&&
+                    p.Connection.EncryptedKey==Text.EncryptedKey&&p.Models.Contains(Text.Model));
+                if(legacy==null&&clean.Count<32)
+                {
+                    legacy=new TextProviderSettings{Name=ProviderIdentity.Name(Text),Connection=Text.Copy()};
+                    legacy.Normalize();clean.Add(legacy);
+                }
+                if(legacy!=null)ActiveTextProviderId=legacy.Id;
             }
             TextProviders=clean;
             var active=clean.Find(p=>p.Id==ActiveTextProviderId&&p.Connection.Protocol!="codex-oauth");
