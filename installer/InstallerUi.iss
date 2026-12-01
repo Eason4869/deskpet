@@ -11,7 +11,8 @@ var
   UiPercent: TNewStaticText;
   UiPercentSign, InstallTarget, StageStatus: TLabel;
   ResetDirectory: TNewButton;
-  RoleDots: array[0..4] of TNewButton;
+  RoleDots: array[0..4] of TBitmapImage;
+  DotSurface, ActiveDotSurface: TPngImage;
   RoleBitmaps: array[0..4] of TBitmap;
   HeroFadeFrom, HeroFadeFrame: TBitmap;
   HeroFadeTimer, HeroFadeCallback, HeroLastFrameTick: LongWord;
@@ -68,10 +69,13 @@ begin
   end;
   X := 134;
   for I := 0 to 4 do begin
-    Width := 7; if I = Index then Width := 23;
-    RoleDots[I].Left := ScaleX(X + (Width-26) div 2); X := X + Width + 10;
+    Width := 7;
+    if I = Index then begin
+      Width := 23; RoleDots[I].PngImage.Assign(ActiveDotSurface);
+    end else RoleDots[I].PngImage.Assign(DotSurface);
+    RoleDots[I].SetBounds(ScaleX(X), ScaleY(496), ScaleX(Width), ScaleY(7));
+    X := X + Width + 10;
   end;
-  RefreshStyledButtons;
 end;
 
 procedure StopHeroFade;
@@ -141,12 +145,6 @@ begin
   if HeroFadeTimer = 0 then FinishHeroFade;
 end;
 
-procedure RoleClick(Sender: TObject);
-begin
-  CarouselElapsed := 0;
-  SelectRole(TNewButton(Sender).Tag);
-end;
-
 procedure CarouselTick(Window: HWND; Msg: Cardinal; Id: LongWord; Time: Cardinal);
 begin
   if UiClosing or (CarouselTimer = 0) then Exit;
@@ -174,6 +172,8 @@ begin
     if RoleBitmaps[I] <> nil then RoleBitmaps[I].Free;
   if HeroFadeFrom <> nil then HeroFadeFrom.Free;
   if HeroFadeFrame <> nil then HeroFadeFrame.Free;
+  if DotSurface <> nil then DotSurface.Free;
+  if ActiveDotSurface <> nil then ActiveDotSurface.Free;
   for I := 0 to 11 do
     if SpinnerFrames[I] <> nil then SpinnerFrames[I].Free;
   StopNativeStyle;
@@ -268,12 +268,10 @@ begin
   HeroFadeFrame.Width := RoleBitmaps[0].Width; HeroFadeFrame.Height := RoleBitmaps[0].Height;
   HeroFadeFrom.Width := HeroFadeFrame.Width; HeroFadeFrom.Height := HeroFadeFrame.Height;
   HeroName := UiLabel(HeroPanel, '', 24, 452, 312, 30, 14); HeroName.Alignment := taCenter; HeroName.Font.Style := [fsBold];
+  DotSurface := ReadSurface('dot'); ActiveDotSurface := ReadSurface('dot-active');
   for I := 0 to 4 do begin
-    RoleDots[I] := TNewButton.Create(WizardForm); RoleDots[I].Parent := HeroPanel;
-    RoleDots[I].SetBounds(ScaleX(107+I*30), ScaleY(486), ScaleX(26), ScaleY(26));
-    RoleDots[I].Tag := I; RoleDots[I].OnClick := @RoleClick;
-    case I of 0: Name := 'E包'; 1: Name := '大肥鱼'; 2: Name := '马尔芙'; 3: Name := '小贝'; 4: Name := '咕嘎'; end;
-    RoleDots[I].Caption := Name; RoleDots[I].Hint := '切换至' + Name; RoleDots[I].ShowHint := True; StyleButton(RoleDots[I], 2);
+    RoleDots[I] := TBitmapImage.Create(HeroPanel); RoleDots[I].Parent := HeroPanel;
+    RoleDots[I].Stretch := True;
   end;
   PublishHeroFrame(RoleBitmaps[0]);
   UpdateRoleCaption(0);

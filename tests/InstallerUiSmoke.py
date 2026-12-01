@@ -398,14 +398,14 @@ def complete_install(w):
     end=time.monotonic()+60
     while time.monotonic()<end and not finish_page(w):
         if not args.progress_animation_only:observe_finish_gate(w)
+        if args.progress_animation_only and carousel_started is None and (ROOT/'hero-before.bmp').is_file():
+            carousel_started=time.monotonic()
         for c in controls(w):
             value=text(c)
             if classname(c)=='TNewStaticText' and value.isdigit():
                 values.add(int(value))
                 if 0<int(value)<100 and not captured:
                     snapshot(w,'progress');captured=True
-                    if args.progress_animation_only:
-                        click(find(w,'马尔芙'));carousel_started=time.monotonic()
                 if (carousel_started is not None and time.monotonic()-carousel_started<3.8 and
                         time.monotonic()>=next_carousel_sample):
                     name='carousel-frame-'+str(len(carousel_frames));snapshot(w,name,settle=0)
@@ -477,6 +477,9 @@ def compile_fixture():
             # Slow only the owned fixture's copy loop so several real timer
             # frames can be observed, even on a fast filesystem.
             content=content.replace(needle,needle+'\n  if (CurProgress > 0) and (CurProgress < MaxProgress) then Sleep(20);')
+            needle='  if CurPageID = wpInstalling then WizardForm.CancelButton.Left := ScaleX(849)'
+            assert content.count(needle)==1
+            content=content.replace(needle,'  if CurPageID = wpInstalling then CarouselElapsed := 0;\n'+needle)
             # Exercise animation regardless of the host account's visual-effects preference.
             needle='HeroAnimationsEnabled($1042, 0, Enabled, 0) and (Enabled = 0)'
             assert content.count(needle)==1
@@ -484,10 +487,10 @@ def compile_fixture():
             evidence=str(ROOT.resolve()).replace("'","''")+'\\'
             needle='  CopyHeroBitmap(HeroFadeFrom, HeroImage.Bitmap);'
             assert content.count(needle)==1
-            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (Index = 2) then begin HeroFadeFrom.SaveToFile('{evidence}hero-before.bmp'); RoleBitmaps[Index].SaveToFile('{evidence}hero-after.bmp'); end;")
+            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (Index = 1) then begin HeroFadeFrom.SaveToFile('{evidence}hero-before.bmp'); RoleBitmaps[Index].SaveToFile('{evidence}hero-after.bmp'); end;")
             needle='  PublishHeroFrame(HeroFadeFrame);'
             assert content.count(needle)==1
-            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (HeroTargetRole = 2) then HeroFadeFrame.SaveToFile('{evidence}hero-step-' + IntToStr(HeroFadeElapsed) + '.bmp');")
+            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (HeroTargetRole = 1) then HeroFadeFrame.SaveToFile('{evidence}hero-step-' + IntToStr(HeroFadeElapsed) + '.bmp');")
         content=content.replace(r'DefaultDirName={localappdata}\Programs\EbaoDeskPet','DefaultDirName='+str(DEFAULT_INSTALL))
         # Bound the native reset action too; no fixture control points at the
         # real user's default installation directory.
@@ -663,7 +666,11 @@ try:
         print('Uninstall UI smoke: '+str(passed)+' passed; evidence '+str(ROOT),flush=True)
         raise SystemExit(0)
     if args.progress_animation_only:
-        p=setup();w=path_page();complete_install(w)
+        p=setup();w=path_page()
+        roles={'E包','大肥鱼','马尔芙','小贝','咕嘎'}
+        check(not any(classname(c)=='TNewButton' and text(c) in roles for c in controls(w)),
+              'portrait indicators are visual only and have no native focusable buttons')
+        complete_install(w)
         click(find(w,'完成，稍后启动'));check(p.wait(timeout=20)==0,'animation fixture finishes normally')
         (ROOT/'animation-result.json').write_text(json.dumps({'passed':passed,'root':str(ROOT)},indent=2),encoding='utf-8')
         print('Installer animation evidence: '+str(ROOT),flush=True)

@@ -9,8 +9,7 @@ type
   end;
 var
   StyledButtons: array of TStyledButton;
-  PrimarySurface, SecondarySurface, LinkSurface, DotSurface, ActiveDotSurface,
-    FocusPrimary, FocusSecondary, FocusLink, FocusDot: TPngImage;
+  PrimarySurface, SecondarySurface, LinkSurface, FocusPrimary, FocusSecondary, FocusLink: TPngImage;
   HeaderPreviousProc: LongWord;
   DragHeader, DragForm: HWND;
 
@@ -32,39 +31,24 @@ begin
 end;
 
 procedure RefreshStyledButtons;
-var I, State, X, Y, Width, Height: Integer; Image: TPngImage;
+var I, State: Integer; Image: TPngImage;
 begin
   if WizardForm.CurPageID = wpInstalling then WizardForm.CancelButton.Caption := '取消安装';
   for I := 0 to GetArrayLength(StyledButtons)-1 do begin
-    X := StyledButtons[I].Button.Left; Y := StyledButtons[I].Button.Top;
-    Width := StyledButtons[I].Button.Width; Height := StyledButtons[I].Button.Height;
+    StyledButtons[I].Surface.SetBounds(StyledButtons[I].Button.Left, StyledButtons[I].Button.Top, StyledButtons[I].Button.Width, StyledButtons[I].Button.Height);
     StyledButtons[I].LabelControl.SetBounds(StyledButtons[I].Button.Left, StyledButtons[I].Button.Top + (StyledButtons[I].Button.Height - ScaleY(20)) div 2, StyledButtons[I].Button.Width, ScaleY(22));
     StyledButtons[I].Surface.Visible := StyledButtons[I].Button.Visible;
-    StyledButtons[I].LabelControl.Visible := StyledButtons[I].Button.Visible and (StyledButtons[I].Kind <> 2);
+    StyledButtons[I].LabelControl.Visible := StyledButtons[I].Button.Visible;
     StyledButtons[I].LabelControl.Caption := StyledButtons[I].Button.Caption;
     StyledButtons[I].LabelControl.Enabled := StyledButtons[I].Button.Enabled;
     State := 0;
     if StyleGetFocus = StyledButtons[I].Button.Handle then State := 1;
-    if StyledButtons[I].Kind = 2 then begin
-      Image := DotSurface;
-      if StyledButtons[I].Button.Tag = CurrentRole then Image := ActiveDotSurface;
-      if State = 1 then Image := FocusDot;
-      if State = 0 then begin
-        Y := Y + ScaleY(10); Height := ScaleY(7);
-        if StyledButtons[I].Button.Tag = CurrentRole then
-          begin X := X + ScaleX(1); Width := ScaleX(23); end
-        else begin X := X + ScaleX(9); Width := ScaleX(7); end;
-      end;
-    end else if StyledButtons[I].Kind = 1 then begin
+    if StyledButtons[I].Kind = 1 then begin
       Image := PrimarySurface; if State = 1 then Image := FocusPrimary;
     end else if (StyledButtons[I].Kind = 3) or (StyledButtons[I].Kind = 4) then begin
       Image := LinkSurface; if State = 1 then Image := FocusLink;
     end else begin
       Image := SecondarySurface; if State = 1 then Image := FocusSecondary;
-    end;
-    StyledButtons[I].Surface.SetBounds(X, Y, Width, Height);
-    if StyledButtons[I].Kind = 2 then begin
-      if StyledButtons[I].Button.Tag = CurrentRole then State := State + 2;
     end;
     if State <> StyledButtons[I].LastState then begin
       StyledButtons[I].Surface.PngImage.Assign(Image); StyledButtons[I].LastState := State;
@@ -89,9 +73,9 @@ var Count: Integer;
 begin
   if PrimarySurface = nil then begin
     PrimarySurface := ReadSurface('button-primary'); SecondarySurface := ReadSurface('button-secondary');
-    LinkSurface := ReadSurface('button-link'); DotSurface := ReadSurface('dot'); ActiveDotSurface := ReadSurface('dot-active');
+    LinkSurface := ReadSurface('button-link');
     FocusPrimary := ReadSurface('button-primary-focus'); FocusSecondary := ReadSurface('button-secondary-focus');
-    FocusLink := ReadSurface('button-link-focus'); FocusDot := ReadSurface('dot-focus');
+    FocusLink := ReadSurface('button-link-focus');
   end;
   Count := GetArrayLength(StyledButtons); SetArrayLength(StyledButtons, Count+1);
   StyledButtons[Count].Button := Button; StyledButtons[Count].Kind := Kind; StyledButtons[Count].LastState := -1;
@@ -141,7 +125,7 @@ procedure StopNativeStyle;
 begin
   StopHeaderDrag;
   if PrimarySurface <> nil then begin
-    PrimarySurface.Free; SecondarySurface.Free; LinkSurface.Free; DotSurface.Free; ActiveDotSurface.Free;
-    FocusPrimary.Free; FocusSecondary.Free; FocusLink.Free; FocusDot.Free;
+    PrimarySurface.Free; SecondarySurface.Free; LinkSurface.Free;
+    FocusPrimary.Free; FocusSecondary.Free; FocusLink.Free;
   end;
 end;
