@@ -848,14 +848,25 @@ def compile_fixture():
         assembly=re.search(r'AssemblyVersion="([^"]+)"',release)[1]
     source.write_text(f'[assembly:System.Reflection.AssemblyVersion("{assembly}")][assembly:System.Reflection.AssemblyInformationalVersion("{version}")]'+r'''
 class Fixture {
+    sealed class RunningWindow : System.Windows.Forms.Form {
+        protected override void WndProc(ref System.Windows.Forms.Message message) {
+            if(message.Msg==0xD && message.LParam!=System.IntPtr.Zero && message.WParam.ToInt32()>0) {
+                const string title="桌面伙伴 · Upgrade fixture";
+                int count=System.Math.Min(title.Length,message.WParam.ToInt32()-1);
+                var caption=(title.Substring(0,count)+"\0").ToCharArray();
+                System.Runtime.InteropServices.Marshal.Copy(caption,0,message.LParam,caption.Length);
+                message.Result=new System.IntPtr(count);
+                return;
+            }
+            base.WndProc(ref message);
+        }
+    }
     [System.STAThread]
     static void Main(string[] args) {
         string root=System.AppDomain.CurrentDomain.BaseDirectory;
         if(args.Length==1 && args[0]=="--hold-for-upgrade") {
             using(var mutex=new System.Threading.Mutex(false,@"Local\DeskPet.InstallerUi.{{IDENTITY}}"))
-            using(var window=new System.Windows.Forms.Form {
-                Text="桌面伙伴 · Upgrade fixture", ShowInTaskbar=false
-            }) {
+            using(var window=new RunningWindow {ShowInTaskbar=false}) {
                 window.FormClosing+=delegate {System.IO.File.WriteAllText(System.IO.Path.Combine(root,"graceful-exit.txt"),"saved");};
                 System.Windows.Forms.Application.Run(window);
             }

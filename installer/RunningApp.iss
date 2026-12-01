@@ -1,7 +1,8 @@
 ﻿function NextRunningWindow(Parent, Previous: HWND; ClassName, Caption: LongWord): HWND;
   external 'FindWindowExW@user32.dll stdcall';
-function RunningWindowTitle(Window: HWND; Buffer: String; Capacity: Integer): Integer;
-  external 'GetWindowTextW@user32.dll stdcall';
+function ReadRunningWindowText(Window: HWND; Msg, Capacity: LongWord; Buffer: String;
+  Flags, Timeout: LongWord; var Count: LongWord): LongWord;
+  external 'SendMessageTimeoutW@user32.dll stdcall';
 function RunningWindowThread(Window: HWND; var ProcessId: LongWord): LongWord;
   external 'GetWindowThreadProcessId@user32.dll stdcall';
 function RunningWindowMarker(Window: HWND; Name: String): THandle;
@@ -40,14 +41,18 @@ begin
 end;
 
 function IsDeskPetWindow(Window: HWND): Boolean;
-var Title: String; EndOfPrefix, Count: Integer;
+var Title: String; EndOfPrefix: Integer; Count: LongWord;
 begin
   Result := True;
   if RunningWindowMarker(Window, 'DeskPet.Installer.MainWindow') <> 0 then Exit;
 
-  { Older installed releases expose the localized pet title but no window marker. }
+  { Read the verified process directly. GetWindowText's cached cross-process
+    caption can be empty even when the window answers WM_GETTEXT. }
+  Result := False;
   Title := StringOfChar(#0, 280);
-  Count := RunningWindowTitle(Window, Title, Length(Title));
+  Count := 0;
+  if ReadRunningWindowText(Window, $D, Length(Title), Title, $23, 250, Count) = 0 then Exit;
+  if (Count = 0) or (Count >= Length(Title)) then Exit;
   SetLength(Title, Count);
   EndOfPrefix := Pos(' · ', Title);
   if EndOfPrefix = 0 then EndOfPrefix := Pos('・', Title);
