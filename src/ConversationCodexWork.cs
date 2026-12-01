@@ -23,8 +23,11 @@ namespace Dafeiyu
                 if (active != null || disposed || kernelSession == null || kernelReadFailed)
                     throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
                 var previous = kernelSession.Codex;
-                if (previous != null && !String.IsNullOrEmpty(previous.ThreadId) &&
-                    (provider == null || provider.Id != previous.ProviderId || provider.Connection.OAuthRegistrationId != previous.RegistrationId))
+                bool hasTurn = History.Messages.Any(message => message.Role == "user" && !message.SyntheticInput && message.Source != "guide");
+                bool changingConnection = previous == null ? provider != null :
+                    provider == null || provider.Id != previous.ProviderId || provider.Connection.OAuthRegistrationId != previous.RegistrationId;
+                if (changingConnection && (hasTurn || previous != null && !String.IsNullOrEmpty(previous.ThreadId)) ||
+                    previous != null && !String.IsNullOrEmpty(previous.ThreadId) && !String.Equals(previous.ProjectId, kernelSession.ProjectId, StringComparison.Ordinal))
                     throw new ApiException(TextResources.Get("codexWork.newConversation"));
                 if (provider != null && (provider.Connection.Protocol != "codex-oauth" ||
                     String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) || !provider.Models.Contains(model)))

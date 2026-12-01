@@ -22,7 +22,7 @@ namespace Dafeiyu
             if(Cancelled)return TextResources.Get("agentTaskPanel.refresh.labelCommandCommandId.alternativeA");
             if(TimedOut)return TextResources.Get("agentTaskPanel.refresh.labelCommandCommandId.alternativeB");
             if(!ExitCode.HasValue)return TextResources.Get("delivery.unknown");
-            if(IsValidation)return TextResources.Get(Passed?"delivery.passed":"delivery.failed");
+            if(IsValidation)return Passed?TextResources.Get("delivery.passed"):TextResources.Get("delivery.failed");
             return TextResources.Format("agentTaskPanel.refresh.labelCommandCommandId",ExitCode.Value);
         }
         internal static List<AgentDeliveryRecord> CopyRecords(IEnumerable<AgentDeliveryRecord> records)

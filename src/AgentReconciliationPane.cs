@@ -31,10 +31,10 @@ namespace Dafeiyu
             this.read=read;this.save=save;this.finish=finish;this.resume=resume;this.evidence=evidence;this.sync=sync;
             Name="AgentReconciliationPane";
             var status=new StackPanel();status.Children.Add(notice);
-            retry=ActionButton("reconciliation.retry","RetryReconciliation",Reload);
+            retry=ActionButton(()=>TextResources.Get("reconciliation.retry"),"RetryReconciliation",Reload);
             retry.Visibility=Visibility.Collapsed;status.Children.Add(retry);
-            endTask=ActionButton("reconciliation.end","EndReconciliationTask",async delegate{
-                await finish();rows.Children.Clear();notice.Text=T("reconciliation.ended");endTask.Visibility=Visibility.Collapsed;
+            endTask=ActionButton(()=>TextResources.Get("reconciliation.end"),"EndReconciliationTask",async delegate{
+                await finish();rows.Children.Clear();notice.Text=TextResources.Get("reconciliation.ended");endTask.Visibility=Visibility.Collapsed;
             });
             endTask.Visibility=Visibility.Collapsed;status.Children.Add(endTask);DockPanel.SetDock(status,Dock.Top);page.Children.Add(status);
             scroll=Ui.Scroll(rows);page.Children.Add(scroll);Content=page;
@@ -50,10 +50,9 @@ namespace Dafeiyu
             };
         }
 
-        static string T(string key){return TextResources.Get(key);}
-        Button ActionButton(string key,string name,Func<Task> action)
+        Button ActionButton(Func<string> label,string name,Func<Task> action)
         {
-            var button=LocalizedUi.Button(()=>T(key));button.Name=name;button.Margin=new Thickness(0,4,6,4);
+            var button=LocalizedUi.Button(label);button.Name=name;button.Margin=new Thickness(0,4,6,4);
             button.HorizontalAlignment=HorizontalAlignment.Left;
             button.Click+=async delegate{await Run(action);};return button;
         }
@@ -80,8 +79,8 @@ namespace Dafeiyu
 
         void Ready()
         {
-            endTask.Visibility=Visibility.Collapsed;rows.Children.Clear();notice.Text=T("reconciliation.ready");
-            if(resume!=null)rows.Children.Add(ActionButton("agentTaskPanel.refresh.small.alternativeE","ContinueReviewedTask",async delegate{
+            endTask.Visibility=Visibility.Collapsed;rows.Children.Clear();notice.Text=TextResources.Get("reconciliation.ready");
+            if(resume!=null)rows.Children.Add(ActionButton(()=>TextResources.Get("agentTaskPanel.refresh.small.alternativeE"),"ContinueReviewedTask",async delegate{
                 await resume();rows.Children.Clear();
             }));
         }
@@ -92,15 +91,16 @@ namespace Dafeiyu
             var label=item.Tool+(String.IsNullOrEmpty(item.Target)?"":" · "+item.Target);
             var section=new Expander{Header=Ui.Text(label,13),Content=fields,IsExpanded=Object.ReferenceEquals(item,selected)};
             ChatUi.ProcessExpander(section);section.Expanded+=delegate{selected=item;};rows.Children.Add(section);
-            fields.Children.Add(LocalizedUi.Text(()=>T(item.State=="prepared"?"reconciliation.prepared":item.State=="started"?"reconciliation.started":"reconciliation.unresolved"),12,Ui.Muted));
+            fields.Children.Add(LocalizedUi.Text(()=>item.State=="prepared"?TextResources.Get("reconciliation.prepared"):
+                item.State=="started"?TextResources.Get("reconciliation.started"):TextResources.Get("reconciliation.unresolved"),12,Ui.Muted));
             Button evidenceButton=null;
-            evidenceButton=ActionButton("reconciliation.evidence","OpenReconciliationEvidence",async delegate{
+            evidenceButton=ActionButton(()=>TextResources.Get("reconciliation.evidence"),"OpenReconciliationEvidence",async delegate{
                 selected=item;
                 FrameworkElement more=null;
                 try{if(evidence!=null)more=await evidence(item);}
                 catch(Exception error){more=Ui.Text(error.Message,12,Ui.Muted);}
                 var details=new StackPanel{Margin=new Thickness(12)};
-                var back=ActionButton("reconciliation.back","BackToReconciliation",delegate{
+                var back=ActionButton(()=>TextResources.Get("reconciliation.back"),"BackToReconciliation",delegate{
                     Content=page;return Task.FromResult(true);
                 });
                 details.Children.Add(back);
@@ -109,7 +109,7 @@ namespace Dafeiyu
                 foreach(var entry in item.Before)
                     details.Children.Add(Ui.Text(TextResources.Format("reconciliation.beforeHash",AgentReconciliationItem.ExternalTarget("write_file",entry.Key)??item.Tool,entry.Value),12,Ui.Muted));
                 if(more!=null)details.Children.Add(more);
-                if(item.RemoteEvidence!=null)details.Children.Add(ActionButton("reconciliation.remote","OpenRecordedRemote",delegate{
+                if(item.RemoteEvidence!=null)details.Children.Add(ActionButton(()=>TextResources.Get("reconciliation.remote"),"OpenRecordedRemote",delegate{
                     MarkdownLinkMenu.OpenExternally(new Uri(item.RemoteEvidence));return Task.FromResult(true);
                 }));
                 double offset=scroll.VerticalOffset;
@@ -118,16 +118,17 @@ namespace Dafeiyu
             });
             fields.Children.Add(evidenceButton);
             var decisions=new ComboBox{Name="ReconciliationJudgment",MinWidth=140,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,4,0,4)};
-            foreach(string key in new[]{"occurred","absent","unknown"})
-                decisions.Items.Add(LocalizedUi.With(new ComboBoxItem{Content=T("reconciliation."+key),Tag=key},"Content",()=>T("reconciliation."+key)));
+            decisions.Items.Add(LocalizedUi.With(new ComboBoxItem{Tag="occurred"},"Content",()=>TextResources.Get("reconciliation.occurred")));
+            decisions.Items.Add(LocalizedUi.With(new ComboBoxItem{Tag="absent"},"Content",()=>TextResources.Get("reconciliation.absent")));
+            decisions.Items.Add(LocalizedUi.With(new ComboBoxItem{Tag="unknown"},"Content",()=>TextResources.Get("reconciliation.unknown")));
             decisions.SelectedIndex=item.Judgment=="unknown"?2:-1;
             fields.Children.Add(decisions);
-            var commit=ActionButton("reconciliation.save","SaveReconciliationJudgment",async delegate{
+            var commit=ActionButton(()=>TextResources.Get("reconciliation.save"),"SaveReconciliationJudgment",async delegate{
                 string decision=(string)((ComboBoxItem)decisions.SelectedItem).Tag;
                 selected=item;
                 int remaining=await save(item,decision);
                 if(remaining==0)Ready();
-                else{await Reload();if(decision=="unknown")notice.Text=T("reconciliation.unknownSaved");}
+                else{await Reload();if(decision=="unknown")notice.Text=TextResources.Get("reconciliation.unknownSaved");}
             });
             commit.IsEnabled=decisions.SelectedItem!=null;
             decisions.SelectionChanged+=delegate{commit.IsEnabled=decisions.SelectedItem!=null;};fields.Children.Add(commit);

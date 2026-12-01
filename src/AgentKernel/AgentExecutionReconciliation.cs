@@ -205,7 +205,7 @@ namespace Dafeiyu
                 {
                     var state=CurrentAgentTask;
                     state.Status=end?"review_ended":"interrupted";
-                    state.Notice=TextResources.Get(end?"reconciliation.ended":"agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.stateNotice");
+                    state.Notice=end?TextResources.Get("reconciliation.ended"):TextResources.Get("agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.stateNotice");
                     if(taskStore!=null)
                     {
                         await taskStore.SaveAsync(state).ConfigureAwait(false);

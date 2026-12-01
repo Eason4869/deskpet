@@ -47,10 +47,16 @@ namespace Dafeiyu
             string applicationData, Action<string> saveThread, Action<string> setIssue, CancellationToken cancel)
         {
             taskId = workspace.TaskState.Id;
-            string executable = FindRuntime();
             bool allowShell = settings.AgentTerminalPolicy == AgentTerminalPolicy.Sandboxed;
-            var runtime = StartInfo(executable, workspace.Root, applicationData, binding.RegistrationId, lease, allowShell);
-            using (var peer = new CodexRpcPeer(runtime))
+            object approvalPolicy = settings.AgentPlanMode ? (object)"never" :
+                new { granular = new { sandbox_approval = false, rules = true, mcp_elicitations = false, request_permissions = false, skill_approval = false } };
+            CodexRpcPeer launched;
+            using (var verified = CodexRuntimeLocator.FindVerified())
+            {
+                if (verified == null) throw new ApiException(TextResources.Get("codexWork.runtimeUnavailable"));
+                launched = new CodexRpcPeer(StartInfo(verified.Path, workspace.Root, applicationData, binding.RegistrationId, lease, allowShell));
+            }
+            using (var peer = launched)
             using (var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
                 using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
@@ -58,37 +64,55 @@ namespace Dafeiyu
                     startup.CancelAfter(TimeSpan.FromSeconds(35));
                     await peer.CallAsync("initialize", new { clientInfo = new { name = "deskpet", title = "DeskPet", version = ReleaseInfo.DisplayVersion } }, startup.Token).ConfigureAwait(false);
                     peer.Notify("initialized");
-                    var firstTurn = String.IsNullOrEmpty(binding.ThreadId);
+                    bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId);
                     object arguments = firstTurn ? (object)new
                     {
                         model = binding.Model, cwd = workspace.Root,
+                        developerInstructions = messages.FirstOrDefault(message => message.Role == "system") != null ?
+                            messages.First(message => message.Role == "system").Content : null,
                         sandbox = settings.AgentPlanMode ? "read-only" : "workspace-write",
-                        approvalPolicy = settings.AgentPlanMode ? "never" : "on-request",
+                        approvalPolicy,
                         ephemeral = !settings.SaveChatHistory
                     } : new { threadId = binding.ThreadId, cwd = workspace.Root, model = binding.Model, excludeTurns = true };
                     var loaded = await peer.CallAsync(firstTurn ? "thread/start" : "thread/resume", arguments, startup.Token).ConfigureAwait(false);
                     threadId = CodexRpcPeer.String(CodexRpcPeer.Object(loaded, "thread"), "id");
                     if (String.IsNullOrEmpty(threadId) || !firstTurn && threadId != binding.ThreadId) throw ProtocolError();
-                    if (firstTurn) saveThread(threadId);
+                    if (firstTurn && settings.SaveChatHistory) saveThread(threadId);
                 }
 
                 string runId = "turn-" + Guid.NewGuid().ToString("N");
                 var data = BuildInput(input, messages);
                 peer.Notification = ReadNotification;
-                peer.ServerRequest = (method, parameters) => AnswerRequest(method, parameters, turnCancellation.Token);
+                peer.ServerRequest = async (method, parameters, requestCancel) =>
+                {
+                    using (var prompt = CancellationTokenSource.CreateLinkedTokenSource(turnCancellation.Token, requestCancel))
+                        return await AnswerRequest(method, parameters, prompt.Token).ConfigureAwait(false);
+                };
                 workspace.RecordModelRequest();
                 workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, false);
-                var readAccess = new { type = "restricted", includePlatformDefaults = true, readableRoots = new[] { workspace.Root } };
-                object sandbox = settings.AgentPlanMode ? (object)new { type = "readOnly", access = readAccess } :
-                    new { type = "workspaceWrite", writableRoots = new[] { workspace.Root }, readOnlyAccess = readAccess, networkAccess = false, excludeTmpdirEnvVar = true, excludeSlashTmp = true };
+                // The native Windows sandbox supports OS-account reads plus project writes.
+                // Restricted-read legacy fields are rejected by supported Windows runtimes.
+                object sandbox = settings.AgentPlanMode ? (object)new { type = "readOnly", networkAccess = false } :
+                    new { type = "workspaceWrite", writableRoots = new[] { workspace.Root }, networkAccess = false, excludeTmpdirEnvVar = true, excludeSlashTmp = true };
                 using (var startTurn = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     startTurn.CancelAfter(TimeSpan.FromSeconds(35));
-                    var response = await peer.CallAsync("turn/start", new
+                    IDictionary<string, object> response;
+                    try
                     {
-                        threadId, input = data, cwd = workspace.Root, model = binding.Model,
-                        approvalPolicy = settings.AgentPlanMode ? "never" : "on-request", sandboxPolicy = sandbox
-                    }, startTurn.Token).ConfigureAwait(false);
+                        response = await peer.CallAsync("turn/start", new
+                        {
+                            threadId, input = data, cwd = workspace.Root, model = binding.Model,
+                            approvalPolicy, sandboxPolicy = sandbox
+                        }, startTurn.Token).ConfigureAwait(false);
+                    }
+                    catch (ApiException error)
+                    {
+                        // A correlated rejection before any turn event is definitive.
+                        if (error.Code == "codex_rpc_rejected" && turnId == null)
+                            workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, true, true);
+                        throw;
+                    }
                     string confirmed = CodexRpcPeer.String(CodexRpcPeer.Object(response, "turn"), "id");
                     if (String.IsNullOrEmpty(confirmed) || turnId != null && turnId != confirmed) throw ProtocolError();
                     turnId = confirmed;
@@ -114,10 +138,10 @@ namespace Dafeiyu
                             break;
                         }
                         var guidance = workspace.TakeGuidanceAsync == null ? null : await workspace.TakeGuidanceAsync(cancel).ConfigureAwait(false);
-                        if (guidance != null && guidance.Any(message => message.Role == "user" && message.Source == "guidance"))
+                        if (guidance != null)
                         {
-                            var followUp = guidance.Last(message => message.Role == "user" && message.Source == "guidance");
-                            await peer.CallAsync("turn/steer", new { threadId, expectedTurnId = turnId, input = new[] { new { type = "text", text = followUp.Content } } }, cancel).ConfigureAwait(false);
+                            foreach (var followUp in guidance.Where(message => message.Role == "user"))
+                                await peer.CallAsync("turn/steer", new { threadId, expectedTurnId = turnId, input = BuildInput(followUp.Content, new[] { followUp }) }, cancel).ConfigureAwait(false);
                         }
                     }
                 }
@@ -143,6 +167,14 @@ namespace Dafeiyu
         {
             var entries = new List<object>();
             var builder = new StringBuilder(input ?? "");
+            if (!settings.SaveChatHistory)
+            {
+                var earlier = messages.Where(item => item.Role == "user" || item.Role == "assistant").ToArray();
+                var context = earlier.Take(Math.Max(0, earlier.Length - 1)).Reverse().Take(12).Reverse()
+                    .Select(item => item.Role + ": " + Redact(item.Content ?? "", 1200));
+                string retained = String.Join("\n", context);
+                if (retained.Length > 0) builder.Insert(0, "Prior messages in this work session:\n" + retained + "\n\nCurrent request:\n");
+            }
             var facts = new AgentTaskMemory(workspace.Root).ForPrompt();
             if (facts.Length > 0) builder.Append("\n\n").Append(facts);
             var user = messages.LastOrDefault(item => item.Role == "user");
@@ -280,12 +312,14 @@ namespace Dafeiyu
             {
                 string root = workspace.Root.TrimEnd('\\', '/');
                 string full = Path.GetFullPath(Path.Combine(root, value));
-                return String.Equals(root, full, StringComparison.OrdinalIgnoreCase) ||
-                    full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
+                if (!String.Equals(root, full, StringComparison.OrdinalIgnoreCase) &&
+                    !full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
+                AgentInstructions.RejectLinks(full);
+                return full;
             }
             catch (Exception error)
             {
-                if (error is ArgumentException || error is NotSupportedException || error is PathTooLongException) return null;
+                if (error is ArgumentException || error is NotSupportedException || error is IOException || error is UnauthorizedAccessException) return null;
                 throw;
             }
         }
@@ -299,20 +333,6 @@ namespace Dafeiyu
         static string PlanStep(string status) { return status == "completed" ? "complete" : status == "inProgress" ? "in_progress" : "pending"; }
         static object[] Values(IDictionary<string, object> data, string key) { return CodexRpcPeer.Value(data, key) as object[] ?? new object[0]; }
         static ApiException ProtocolError() { return new ApiException(TextResources.Get("codexWork.protocolError")); }
-
-        static string FindRuntime()
-        {
-            string bundled = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "codex", "codex.exe");
-            if (File.Exists(bundled)) return bundled;
-            foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-            {
-                string directory = entry.Trim().Trim('"');
-                if (!Path.IsPathRooted(directory) || directory.Length < 3 || directory.Substring(1, 2) != ":\\") continue;
-                string binary = Path.Combine(directory, "codex.exe");
-                if (File.Exists(binary)) return binary;
-            }
-            throw new ApiException(TextResources.Get("codexWork.runtimeUnavailable"));
-        }
 
         internal static ProcessStartInfo StartInfo(string executable, string project, string applicationData, string registration, CodexAccessLease lease, bool allowShell)
         {
@@ -329,7 +349,10 @@ namespace Dafeiyu
                 "-c model_providers.openai_chatgpt_plan.wire_api=\"responses\" " +
                 "-c model_providers.openai_chatgpt_plan.requires_openai_auth=false " +
                 "-c model_providers.openai_chatgpt_plan.supports_websockets=false " +
-                "-c shell_environment_policy.inherit=none " +
+                "-c windows.sandbox=unelevated " +
+                "-c shell_environment_policy.inherit=core " +
+                "-c shell_environment_policy.ignore_default_excludes=false " +
+                "-c shell_environment_policy.exclude=['DESKPET_CODEX_ACCESS_TOKEN','HTTP_PROXY','HTTPS_PROXY'] " +
                 "-c allow_login_shell=false " +
                 "-c features.shell_tool=" + (allowShell ? "true" : "false") + " " +
                 "-c features.shell_snapshot=false -c features.apps=false -c features.hooks=false -c features.remote_plugin=false " +

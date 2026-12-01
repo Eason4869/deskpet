@@ -37,7 +37,8 @@ namespace Dafeiyu
             this.pet=pet;this.host=host;session=sessionOverride??pet.Conversation;queue=queueOverride??pet.InputQueue;detailedProcess=pet.Settings.AgentDetailedProcess;user=message.Role=="user";Name=user?"UserMessage":"AssistantMessage";Tag=message.Id;
             HorizontalAlignment=user?HorizontalAlignment.Right:HorizontalAlignment.Stretch;
             Background=Brushes.Transparent;BorderThickness=new Thickness(0);
-            Padding=user?new Thickness(0):new Thickness(2,8,2,4);Margin=new Thickness(0,0,0,user?24:28);
+            bool personal=host is ChatWindow && ((ChatWindow)host).IsPersonalConversation;
+            Padding=user?new Thickness(0):new Thickness(2,8,2,4);Margin=new Thickness(0,0,0,(user?24:28)+(personal?3:0));
             if(user)SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=history,Converter=new ChatWidthConverter(.5,0)});
             var panel=new StackPanel();Child=panel;
             elapsed=Ui.Text("",12,Ui.Brush("#969BA3"));elapsed.Name="ReplyElapsedTime";
@@ -61,7 +62,7 @@ namespace Dafeiyu
                 panel.Children.Add(files);
             }
             Body=new MarkdownView{Text=message.Content,FitContentWidth=user};
-            if(user)panel.Children.Add(new Border{Name="SentUserBubble",HorizontalAlignment=HorizontalAlignment.Right,Background=Ui.Brush("#E8F2FF"),CornerRadius=new CornerRadius(18),Padding=new Thickness(15,10,15,10),Child=Body,Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible});
+            if(user)panel.Children.Add(new Border{Name="SentUserBubble",HorizontalAlignment=HorizontalAlignment.Right,Background=personal?ThemeManager.Brush("#F2F7FF","#263B58"):Ui.Brush("#E8F2FF"),CornerRadius=new CornerRadius(18),Padding=new Thickness(15,10,15,10),Child=Body,Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible});
             else panel.Children.Add(Body);
             state=Ui.Text("",11,Ui.Muted);state.Margin=new Thickness(0,6,0,0);if(!user)panel.Children.Add(state);
             if(!user){panel.Children.Add(agentJobsHost);panel.Children.Add(generatedImagesHost);panel.Children.Add(changeSummaryHost);panel.Children.Add(outputFiles);}

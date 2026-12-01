@@ -92,6 +92,7 @@ namespace Dafeiyu
             public readonly StringBuilder Partial=new StringBuilder();public readonly Stopwatch Checkpoint=Stopwatch.StartNew();
             public readonly StringBuilder Reasoning=new StringBuilder();public readonly Stopwatch ThinkingTime=Stopwatch.StartNew();public readonly Stopwatch ProcessingTime=new Stopwatch();public List<ChatAttachment> Attachments;
             public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
+            public CodexWorkBinding Codex;
             public string ManagedGoal,GoalRevision;
             public AgentTurnRecording TurnRecording;public bool TurnRecordingDisabled;
             public string RelationshipCompanionId,RelationshipEventId;public bool RelationshipWork,RelationshipSucceeded;
@@ -181,7 +182,7 @@ namespace Dafeiyu
                 if(disposed) throw new ObjectDisposedException("ConversationSession");
                 if(active!=null) throw new InvalidOperationException(TextResources.Get("conversationSession.begin.text"));
                 if(checkAdmission!=null)checkAdmission();
-                var admission=EnterRequestActivity();try{op=new Operation { Language=LanguageRequestScope.Capture(),Maintenance=admission,Snapshot=settings.Copy(),Live=settings,History=History,PersonaId=personaId }; op.Snapshot.Text.RequestContextCapacity=ModelContextCapacity.Budget(op.Snapshot.Text,op.Snapshot.AgentContextTokenLimit);op.RelationshipCompanionId=CaptureRelationshipCompanion();op.RelationshipEventId="turn-"+Guid.NewGuid().ToString("N");op.RelationshipWork=settings.AgentEnabled;active=op; LastNotice="";CancelPredictions();}catch{admission.Dispose();throw;}
+                var admission=EnterRequestActivity();try{op=new Operation { Language=LanguageRequestScope.Capture(),Maintenance=admission,Snapshot=settings.Copy(),Live=settings,History=History,PersonaId=personaId,Codex=kernelSession==null||kernelSession.Codex==null?null:kernelSession.Codex.Copy() }; op.Snapshot.Text.RequestContextCapacity=ModelContextCapacity.Budget(op.Snapshot.Text,op.Snapshot.AgentContextTokenLimit);op.RelationshipCompanionId=CaptureRelationshipCompanion();op.RelationshipEventId="turn-"+Guid.NewGuid().ToString("N");op.RelationshipWork=settings.AgentEnabled;active=op; LastNotice="";CancelPredictions();}catch{admission.Dispose();throw;}
                 var goal=GoalOptions==null?null:GoalOptions();
                 if(goal!=null&&!String.IsNullOrEmpty(goal.Goal)&&goal.Goal==op.Snapshot.AgentGoal)
                 {
@@ -231,9 +232,9 @@ namespace Dafeiyu
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationSession.sendTextAsync.text");
 
             text=(text??"").Trim(); if(text.Length==0 || text.Length>8000) throw new ApiException(TextResources.Get("conversationSession.sendTextAsync.text.alternativeB"));
-            ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text));
             Operation op=Begin(settings,ConversationStage.Thinking,delegate
             {
+                ValidateTextRoute(settings);
                 if(checkAdmission!=null)checkAdmission();
                 if(resumeTask!=null&&!CanResumeAgentTask(resumeTask))
                     throw new InvalidOperationException(GoalTaskUnavailableNotice());
@@ -269,8 +270,24 @@ namespace Dafeiyu
             // deadlock when the recorder waits for that same worker to finish.
             Task.Run(delegate { End(op); });
         }
-        private static void ValidateVoice(PetSettings settings)
-        { ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text)); var connection=settings.TranscriptionConnection(); ApiClient.ValidateConnection(connection,ApiClient.AsrPath(connection)); }
+        private void ValidateVoice(PetSettings settings)
+        { ValidateTextRoute(settings); var connection=settings.TranscriptionConnection(); ApiClient.ValidateConnection(connection,ApiClient.AsrPath(connection)); }
+        internal void ValidateTextRoute(PetSettings settings)
+        {
+            lock(gate)
+            {
+                if(kernelSession!=null && kernelSession.Codex!=null)
+                {
+#if PORTABLE
+                    throw new ApiException(TextResources.Get("codexWork.unsupportedHost"));
+#else
+                    if(!settings.AgentEnabled)throw new ApiException(TextResources.Get("codexWork.unsupportedHost"));
+                    return;
+#endif
+                }
+                ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text));
+            }
+        }
         public async Task FinishRecordingAsync(string petName)
         {
             Operation op;
@@ -336,10 +353,12 @@ namespace Dafeiyu
                 if(!present){var message=new ChatMessage("user",guide.Text);message.SetAttachments(guide.Attachments);request.Insert(request.Count-1,message);}
             }
             bool preprocessing=request.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage));if(preprocessing&&op.ImagePreprocessing!=null)op.ImagePreprocessing(true);
-            var automaticStore=ProactiveEvents;var projection=await ImageInput.PrepareAsync(ImageModelResolver.Resolve(op.Snapshot,null),request,token,(message,image,description)=>{if(automaticStore==null || !message.TurnId.StartsWith("proactive-",StringComparison.Ordinal))return false;string eventId=message.TurnId.Substring("proactive-".Length),revision;return automaticRevisions.TryGetValue(eventId,out revision) && automaticStore.TrySetDescription(eventId,op.PersonaId,revision,Convert.FromBase64String(image.Data),description);}).ConfigureAwait(false);
-            if(!projection.Available)throw new ApiException(ImageInputFailure(projection.Notice),projection.Notice);
-
-            request=projection.Messages.ToList();ConversationLog.BudgetRequest(request);
+            if(op.Codex==null)
+            {
+                var automaticStore=ProactiveEvents;var projection=await ImageInput.PrepareAsync(ImageModelResolver.Resolve(op.Snapshot,null),request,token,(message,image,description)=>{if(automaticStore==null || !message.TurnId.StartsWith("proactive-",StringComparison.Ordinal))return false;string eventId=message.TurnId.Substring("proactive-".Length),revision;return automaticRevisions.TryGetValue(eventId,out revision) && automaticStore.TrySetDescription(eventId,op.PersonaId,revision,Convert.FromBase64String(image.Data),description);}).ConfigureAwait(false);
+                if(!projection.Available)throw new ApiException(ImageInputFailure(projection.Notice),projection.Notice);
+                request=projection.Messages.ToList();ConversationLog.BudgetRequest(request);
+            }
             token.ThrowIfCancellationRequested();
             var admission=BeforeUserTurnAcceptedAsync;
             bool admitted=!op.Regenerating&&op.GuidanceId==null&&(op.Source=="text"||op.Source=="asr")&&admission!=null;
@@ -377,9 +396,8 @@ namespace Dafeiyu
                     await ConfigureJobToolsAsync(op,token).ConfigureAwait(false);ConfigureInteractiveTools(op);if(op.AgentStarted!=null)op.AgentStarted();op.Workspace.TakeGuidanceAsync=ct=>ApplyGuidance(op,ct);
                 }
 #if !PORTABLE
-                var codex = op.Snapshot.AgentEnabled ? CodexBinding : null;
-                if (codex != null)
-                    answer = await RunCodexWorkAsync(op, codex, text, request, token).ConfigureAwait(false);
+                if (op.Codex != null)
+                    answer = await RunCodexWorkAsync(op, op.Codex, text, request, token).ConfigureAwait(false);
                 else
 #endif
                 {
@@ -424,7 +442,9 @@ namespace Dafeiyu
             var state=op.Workspace.TaskState;if(state.Guidance==null)state.Guidance=new List<AgentGuidance>();var fresh=new List<AgentGuidance>();var accepted=new List<AgentGuidance>();
             foreach(var guide in pending){
                 if(state.Guidance.Any(g=>g.Id==guide.Id && g.Revision==guide.Revision)){accepted.Add(guide);continue;}
-                var message=new ChatMessage("user",guide.Text);message.SetAttachments(guide.Attachments);var guidanceProjection=await ImageInput.PrepareAsync(ImageModelResolver.Resolve(op.Snapshot,null),new[]{message},cancel).ConfigureAwait(false);if(!guidanceProjection.Available)throw new ApiException(ImageInputFailure(guidanceProjection.Notice),guidanceProjection.Notice);message=guidanceProjection.Messages[0];var proposed=result.Concat(new[]{message}).ToList();
+                var message=new ChatMessage("user",guide.Text);message.SetAttachments(guide.Attachments);
+                if(op.Codex==null){var guidanceProjection=await ImageInput.PrepareAsync(ImageModelResolver.Resolve(op.Snapshot,null),new[]{message},cancel).ConfigureAwait(false);if(!guidanceProjection.Available)throw new ApiException(ImageInputFailure(guidanceProjection.Notice),guidanceProjection.Notice);message=guidanceProjection.Messages[0];}
+                var proposed=result.Concat(new[]{message}).ToList();
                 var candidate=state.Copy();candidate.Guidance.Add(guide.Copy());
                 string blocked=!AgentTaskStore.FitsCheckpoint(candidate)?TextResources.Get("conversationSession.applyGuidance.blockedAgentTaskStoreFitsCheckpoint"):op.Workspace.GuidanceFits!=null && !op.Workspace.GuidanceFits(proposed)?TextResources.Get("conversationSession.applyGuidance.blockedAgentTaskStoreFitsCheckpoint.alternativeA"):null;
                 if(blocked!=null){if(fresh.Count==0)throw new ApiException(blocked);LastNotice=blocked;break;}
@@ -612,9 +632,12 @@ namespace Dafeiyu
         }
         public async Task RegenerateAsync(string id,PetSettings settings,string petName)
         {
-            ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text));
-            lock(gate)History.ForRegeneration(id,"");
-            Operation op=Begin(settings,ConversationStage.Thinking);op.Regenerating=true;op.ReplyId=id;
+            Operation op=Begin(settings,ConversationStage.Thinking,delegate
+            {
+                ValidateTextRoute(settings);
+                if(kernelSession!=null&&kernelSession.Codex!=null)throw new ApiException(TextResources.Get("codexWork.retryAsNewTurn"));
+                History.ForRegeneration(id,"");
+            });op.Regenerating=true;op.ReplyId=id;
             var original=op.History.Messages.First(m=>m.Id==id);op.RelationshipCompanionId=original.RelationshipCompanionId;op.RelationshipEventId=original.RelationshipEventId;op.RelationshipWork=original.RelationshipWork;op.RelationshipSucceeded=original.RelationshipSucceeded || op.History.RelationshipHasSucceeded(op.RelationshipEventId);
             try{await RequestReply(op,"",petName).ConfigureAwait(false);}catch(OperationCanceledException){SetLocalizedNotice(TextResources.Message("conversationSession.regenerateAsync.lastNotice"));throw;}finally{End(op);}
         }

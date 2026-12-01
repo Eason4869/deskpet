@@ -26,43 +26,90 @@ namespace Dafeiyu.Tests
             if (manual.EnvironmentVariables["HTTPS_PROXY"] != "http://127.0.0.1:3210/" ||
                 manual.EnvironmentVariables["DESKPET_CODEX_ACCESS_TOKEN"] != credentials.AccessToken ||
                 manual.Arguments.Contains(credentials.AccessToken) || !manual.Arguments.Contains("features.shell_tool=false") ||
-                !manual.Arguments.Contains("shell_environment_policy.inherit=none"))
+                !manual.Arguments.Contains("shell_environment_policy.inherit=core") ||
+                !manual.Arguments.Contains("shell_environment_policy.ignore_default_excludes=false") ||
+                !manual.Arguments.Contains("shell_environment_policy.exclude=['DESKPET_CODEX_ACCESS_TOKEN','HTTP_PROXY','HTTPS_PROXY']"))
                 throw new Exception("Manual proxy, runtime-only token and disabled command policy must be enforced together.");
             credentials.ProxyMode = "direct";
             var direct = CodexWorkRun.StartInfo("codex.exe", scratch, scratch, "fixture", credentials, true);
             if (direct.EnvironmentVariables["HTTPS_PROXY"] != null || !direct.Arguments.Contains("features.system_proxy_fallback=false"))
                 throw new Exception("Direct connection must not inherit a proxy from the shell.");
+            if (!CodexRuntimeLocator.SupportsVersionBanner("codex-cli 0.171.0-alpha.13.2") ||
+                CodexRuntimeLocator.SupportsVersionBanner("codex-cli 0.170.0"))
+                throw new Exception("The runtime compatibility floor must reject unsupported releases.");
+            var provider = new TextProviderSettings { Id = "fixture", Connection = new ConnectionSettings { Protocol = "codex-oauth", OAuthRegistrationId = "trial" }, Models = new List<string> { "fixture-model" } };
+            using (var existing = new ConversationSession(new ApiClient(), new Silent(), () => null))
+            {
+                existing.ConfigureKernelSession(new AgentSessionModel("existing", "project", "conversation"), null);
+                ChatMessage user;
+                existing.History.BeginTurn("a previously sent native request", "text", out user);
+                bool refused = false;
+                try { existing.SetCodexBinding(provider, "fixture-model"); }
+                catch (ApiException) { refused = true; }
+                if (!refused || existing.CodexBinding != null) throw new Exception("An existing native conversation must not be rebound to Codex.");
+            }
+            using (var subscribed = new ConversationSession(new ApiClient(), new Silent(), () => null))
+            {
+                subscribed.ConfigureKernelSession(new AgentSessionModel("subscribed", "project", "conversation-b"), null);
+                subscribed.SetCodexBinding(provider, "fixture-model");
+                var noApiKey = new PetSettings { AgentEnabled = true };
+                noApiKey.Text.BaseUrl = "https://api.openai.com/v1";
+                noApiKey.Text.ApiKey = "";
+                subscribed.ValidateTextRoute(noApiKey);
+            }
             var started = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--codex-fixture");
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
             using (var peer = new CodexRpcPeer(started))
             {
                 var notifications = new List<string>();
                 var known = new TaskCompletionSource<bool>();
+                var cleared = new TaskCompletionSource<bool>();
                 peer.Notification = (method, data) =>
                 {
                     notifications.Add(method);
                     if (method == "turn/completed") known.TrySetResult(true);
                 };
-                peer.ServerRequest = (method, data) => Task.FromResult<object>(new { decision = method == "item/fileChange/requestApproval" ? "decline" : "cancel" });
-                var result = await peer.CallAsync("turn/start", new { threadId = "th-a" }, timeout.Token);
+                peer.ServerRequest = async (method, data, cancel) =>
+                {
+                    if (method == "item/fileChange/requestApproval") return new { decision = "decline" };
+                    try { await Task.Delay(Timeout.Infinite, cancel).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { cleared.TrySetResult(true); }
+                    return new { decision = "cancel" };
+                };
+                var result = await peer.CallAsync("turn/start", new { threadId = "th-a", prompt = "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a" }, timeout.Token);
                 if (CodexRpcPeer.String(result, "accepted") != "yes") throw new Exception("Reply must match the outgoing request id.");
-                using (timeout.Token.Register(() => known.TrySetCanceled())) await known.Task;
-                if (String.Join(",", notifications) != "item/started,turn/completed") throw new Exception("Notifications must be received in wire order.");
+                using (timeout.Token.Register(() => { known.TrySetCanceled(); cleared.TrySetCanceled(); }))
+                    await Task.WhenAll(known.Task, cleared.Task);
+                if (String.Join(",", notifications) != "item/started,serverRequest/resolved,turn/completed") throw new Exception("Notifications must be received in wire order.");
             }
         }
 
         static int Fixture()
         {
+            Console.InputEncoding = new System.Text.UTF8Encoding(false, true);
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false, true);
             var codec = new JavaScriptSerializer();
             var request = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            var parameters = (Dictionary<string, object>)request["params"];
+            if (!Equals(parameters["prompt"], "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a")) return 4;
             Console.WriteLine(codec.Serialize(new { method = "item/started", @params = new { threadId = "th-a", turnId = "turn-1" } }));
             Console.WriteLine(codec.Serialize(new { id = "approval-1", method = "item/fileChange/requestApproval", @params = new { threadId = "th-a" } }));
             Console.WriteLine(codec.Serialize(new { id = request["id"], result = new { accepted = "yes" } }));
             var decision = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
             if (!Equals(decision["id"], "approval-1") || !codec.Serialize(decision).Contains("decline")) return 2;
+            Console.WriteLine(codec.Serialize(new { id = "question-2", method = "item/tool/requestUserInput", @params = new { threadId = "th-a" } }));
+            Console.WriteLine(codec.Serialize(new { method = "serverRequest/resolved", @params = new { requestId = "question-2", threadId = "th-a" } }));
             Console.WriteLine(codec.Serialize(new { method = "turn/completed", @params = new { threadId = "th-a", turnId = "turn-1" } }));
             if (Console.ReadLine() != null) return 3;
             return 0;
+        }
+
+        sealed class Silent : IReplySpeech
+        {
+            public Task SpeakAsync(string reply, PetSettings settings, CancellationToken cancel) { return Task.FromResult(true); }
+            public void SetVolume(int volume) { }
+            public void Stop() { }
+            public void Dispose() { }
         }
     }
 }

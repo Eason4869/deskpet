@@ -1,4 +1,8 @@
 {
+  "codexWork.enableScope": "Codex 使用 Windows 沙箱。它可按此 Windows 账户的权限读取文件，工作文件的写入限定在当前项目。你可以在用量设置管理订阅使用。",
+  "codexWork.enableTitle": "允许 Codex 在工作会话中运行",
+  "codexWork.retryAsNewTurn": "请在此 Codex 会话中发送一条新消息来继续。",
+  "codexWork.unsupportedHost": "此 Codex 会话需要在 Windows 版工作模式中使用。",
   "workTaskStatus.pendingDesktop": "待确认的任务",
   "workTaskStatus.reconciliationCount": "待核对 {0} 项操作",
   "codexWork.protocolError": "Codex 工作进程连接中断或返回了不支持的响应。",

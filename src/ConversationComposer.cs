@@ -247,6 +247,8 @@ namespace Dafeiyu
                             if(subscription||binding!=null)
                             {
                                 if(queue.IsRunning||session.IsBusy)throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                                if(subscription&&binding==null&&!PermissionChangeDialog.Confirm(host,
+                                    TextResources.Get("codexWork.enableTitle"),TextResources.Get("codexWork.enableScope")))return;
                                 session.SetCodexBinding(subscription?provider:null,selectedModel);
                                 if(subscription){RefreshModels();return;}
                             }

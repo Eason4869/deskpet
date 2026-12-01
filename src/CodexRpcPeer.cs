@@ -12,13 +12,15 @@ namespace Dafeiyu
     internal sealed class CodexRpcPeer : IDisposable
     {
         readonly Process process;
+        readonly StreamWriter input;
         readonly object gate = new object();
         readonly Dictionary<string, TaskCompletionSource<IDictionary<string, object>>> calls = new Dictionary<string, TaskCompletionSource<IDictionary<string, object>>>();
+        readonly Dictionary<string, CancellationTokenSource> requests = new Dictionary<string, CancellationTokenSource>();
         readonly TaskCompletionSource<bool> closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception failure;
         int nextId, disposed;
         internal Action<string, IDictionary<string, object>> Notification;
-        internal Func<string, IDictionary<string, object>, Task<object>> ServerRequest;
+        internal Func<string, IDictionary<string, object>, CancellationToken, Task<object>> ServerRequest;
         internal Task Closed { get { return closed.Task; } }
 
         internal CodexRpcPeer(ProcessStartInfo start)
@@ -35,6 +37,7 @@ namespace Dafeiyu
             {
                 process.ErrorDataReceived += delegate { };
                 if (!process.Start()) throw Error();
+                input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false, true));
                 process.BeginErrorReadLine();
                 var read = Task.Run(() => ReadAsync());
             }
@@ -74,8 +77,8 @@ namespace Dafeiyu
             lock (gate)
             {
                 if (failure != null) throw failure;
-                process.StandardInput.WriteLine(Serializer().Serialize(message));
-                process.StandardInput.Flush();
+                input.WriteLine(Serializer().Serialize(message));
+                input.Flush();
             }
         }
 
@@ -95,14 +98,18 @@ namespace Dafeiyu
                     if (method.Length > 0)
                     {
                         if (id != null) { var response = AnswerAsync(id, method, parameters); }
-                        else if (Notification != null) Notification(method, parameters);
+                        else
+                        {
+                            if (method == "serverRequest/resolved") CancelRequest(Value(parameters, "requestId"));
+                            if (Notification != null) Notification(method, parameters);
+                        }
                         continue;
                     }
                     if (id == null) continue;
                     TaskCompletionSource<IDictionary<string, object>> call;
                     lock (gate) calls.TryGetValue(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture), out call);
                     if (call == null) continue;
-                    if (Value(item, "error") != null) call.TrySetException(Error());
+                    if (Value(item, "error") != null) call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), "codex_rpc_rejected"));
                     else call.TrySetResult(Object(item, "result"));
                 }
                 Fail(Error());
@@ -112,30 +119,65 @@ namespace Dafeiyu
 
         async Task AnswerAsync(object id, string method, IDictionary<string, object> parameters)
         {
+            string key = RequestKey(id);
+            using (var lifetime = new CancellationTokenSource())
+            {
+                lock (gate)
+                {
+                    if (failure != null || requests.ContainsKey(key)) return;
+                    requests[key] = lifetime;
+                }
             try
             {
                 var handler = ServerRequest;
                 if (handler == null)
                     Write(new { id, error = new { code = -32601, message = "Unsupported client request" } });
                 else
-                    Write(new { id, result = await handler(method, parameters).ConfigureAwait(false) });
+                {
+                    var decision = await handler(method, parameters, lifetime.Token).ConfigureAwait(false);
+                    if (!lifetime.IsCancellationRequested) Write(new { id, result = decision });
+                }
             }
             catch (OperationCanceledException)
             {
-                try { Write(new { id, result = new { decision = "cancel" } }); }
+                try { if (!lifetime.IsCancellationRequested) Write(new { id, result = new { decision = "cancel" } }); }
                 catch (Exception) { Fail(Error()); }
             }
             catch (Exception) { Fail(Error()); }
+            finally { lock (gate) requests.Remove(key); }
+            }
+        }
+
+        static string RequestKey(object id)
+        {
+            return (id is string ? "s:" : "n:") + Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        void CancelRequest(object id)
+        {
+            CancellationTokenSource pending;
+            lock (gate) requests.TryGetValue(RequestKey(id), out pending);
+            Stop(pending);
+        }
+
+        static void Stop(CancellationTokenSource pending)
+        {
+            if (pending == null) return;
+            try { pending.Cancel(); }
+            catch (ObjectDisposedException) { }
         }
 
         void Fail(Exception error)
         {
+            CancellationTokenSource[] unanswered;
             lock (gate)
             {
                 if (failure != null) return;
                 failure = error;
                 foreach (var pending in calls.Values) pending.TrySetException(error);
+                unanswered = new List<CancellationTokenSource>(requests.Values).ToArray();
             }
+            foreach (var pending in unanswered) Stop(pending);
             closed.TrySetResult(true);
         }
 
@@ -145,7 +187,7 @@ namespace Dafeiyu
             Fail(Error());
             try
             {
-                process.StandardInput.Close();
+                input.Dispose();
                 if (!process.WaitForExit(1500)) process.Kill();
             }
             catch (InvalidOperationException) { }
