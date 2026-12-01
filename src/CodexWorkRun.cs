@@ -13,7 +13,7 @@ namespace Dafeiyu
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
-        internal const int ToolsetVersion = 3;
+        internal const int ToolsetVersion = 4;
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
             "If the user asks for a runnable EXE, create the actual source and build entry in the workspace. Use deskpet_build_project, inspect its exit code and verify the produced EXE. " +
@@ -80,7 +80,7 @@ namespace Dafeiyu
                     object arguments = firstTurn ? (object)new
                     {
                         model = binding.Model, cwd = workspace.Root,
-                        developerInstructions = ProjectExecutionInstructions + "\n\n" +
+                        developerInstructions = ProjectExecutionInstructions + workspace.DevelopmentExecutionGuidance(true) + "\n\n" +
                             String.Join("\n\n", messages.Where(message => message.Role == "system").Select(message => message.Content)),
                         sandbox = settings.AgentPlanMode ? "read-only" : "workspace-write",
                         approvalPolicy,

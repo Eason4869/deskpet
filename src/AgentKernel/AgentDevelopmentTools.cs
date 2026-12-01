@@ -115,6 +115,22 @@ namespace Dafeiyu
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
         }
 
+        internal string DevelopmentExecutionGuidance(bool codexProjectTool)
+        {
+            if(codexProjectTool)
+            {
+                if(!desktopSession||developmentApproval==null||!dynamicTools.Any(tool=>tool.Name=="test_project"))return "";
+            }
+            else if(!DevelopmentToolAvailable("test_project")||providerCapabilities!=null&&!providerCapabilities.SupportsTools)return "";
+
+            string prefix=codexProjectTool?AgentDevelopmentTools.CodexPrefix:"";
+            return "\n\nFor repeated or latency-sensitive actions, compare the target's timing with model round trips. " +
+                "When the task benefits from a local loop, inspect the target and use "+prefix+"inspect_dev_tools to check available runtimes and test entries. " +
+                "Create a task-specific local program in the workspace to observe state, decide and act at the needed pace. " +
+                "In execution mode, run it via "+prefix+"test_project using a project test entry. Request host execution approval if it needs access to the desktop. " +
+                "Bind it to the approved application, set a deadline and base the completion report on its observed result.";
+        }
+
         internal Task<string> ExecuteCodexProjectToolAsync(string name,Dictionary<string,object> args,string callId,CancellationToken cancel,string activeCodexTurn=null)
         {
             if(AgentDevelopmentTools.IsCodexWorkspaceTool(name))

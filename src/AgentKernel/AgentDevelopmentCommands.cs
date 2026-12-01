@@ -34,6 +34,8 @@ namespace Dafeiyu
                 directory,
                 build = DescribeEntry(build, buildEntry, DefaultOutputDirectory(build, directory)), build_status = EntryStatus(build),
                 test = DescribeEntry(test, testEntry, null), test_status = EntryStatus(test),
+                local_runtimes = new { powershell = BuildTool(BuildKind.PowerShell) != null,
+                    dotnet_sdk = BuildTool(BuildKind.DotNet) != null, node_with_npm = BuildTool(BuildKind.Npm) != null },
                 install = new { available = WinGetPath() != null, packages = (string[])WindowsPackages.Clone() }
             };
         }

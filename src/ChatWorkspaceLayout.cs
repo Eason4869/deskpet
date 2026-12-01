@@ -80,9 +80,12 @@ namespace Dafeiyu
         protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
         {
             base.OnPreviewMouseWheel(e);
-            var scroll=(ScrollViewer)Child;
-            if(e.Handled||e.Delta==0||scroll.ScrollableHeight<=0)return;
+            ScrollContentsFromWheel(Child as ScrollViewer,e);
+        }
 
+        internal static void ScrollContentsFromWheel(ScrollViewer scroll,MouseWheelEventArgs e)
+        {
+            if(e.Handled||e.Delta==0||scroll==null||scroll.ScrollableHeight<=0)return;
             int lines=System.Windows.Forms.SystemInformation.MouseWheelScrollLines;
             if(lines==0)return;
             double distance=lines<0?scroll.ViewportHeight:lines*16.0;

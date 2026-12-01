@@ -67,6 +67,7 @@ namespace Dafeiyu.Tests
                     !workspace.AvailableToolNames.Contains("exec_command"),"structured development tools are available with the free-form terminal disabled");
                 var report=await workspace.ExecuteAsync("inspect_dev_tools","{}",CancellationToken.None);
                 Check(report.Contains("Build.ps1")&&approval.Calls==0,"tool discovery finds the project's script without executing it");
+                Check(report.Contains("\"local_runtimes\"")&&report.Contains("\"powershell\":true"),"local runtime discovery works before a project has a test entry");
                 var denied=await workspace.ExecuteAsync("build_project","{}",CancellationToken.None);
                 Check(TextResources.IsToolError(denied)&&!File.Exists(output)&&approval.Calls==1&&
                     approval.Last.Arguments.Contains("Build.ps1"),"build approval rejected the resolved command in Full mode: "+denied+" (approval calls: "+approval.Calls+")");
@@ -140,6 +141,7 @@ namespace Dafeiyu.Tests
             string buildScript="Set-Location -LiteralPath $PSScriptRoot\n& '"+compiler+"' /nologo /target:winexe /out:Snake.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll Snake.cs\nexit $LASTEXITCODE";
             const string testScript="$game = Start-Process -FilePath (Join-Path $PSScriptRoot 'Snake.exe') -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru\nexit $game.ExitCode";
             Check(serializer.Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_write_file"),"Codex registers the native workspace writer");
+            Check(workspace.DevelopmentExecutionGuidance(true).Contains("via deskpet_test_project"),"Codex Work points to its own local testing tool");
             var blockedPath=serializer.Serialize(new {path="snake/blocked.cs",content=""});
             bool unrelatedBlocked=false;
             workspace.RecordCodexOperation(session,task.Id,"unresolved-external-file","codex.fileChange","old.cs",false);
@@ -148,6 +150,7 @@ namespace Dafeiyu.Tests
             workspace.RecordCodexOperation(session,task.Id,"unresolved-external-file","codex.fileChange","old.cs",true,true);
             Check(workspace.HasCodexPending(task.Id),"the live parent stays durably pending during its child operations");
             workspace.PlanMode=true;
+            Check(workspace.DevelopmentExecutionGuidance(false).Length==0,"plan-only API turns omit instructions for local execution");
             var planned=await execute("write_file",blockedPath);
             Check(TextResources.IsToolError(planned)&&!File.Exists(Path.Combine(game,"blocked.cs")),"the Codex workspace bridge respects plan-only permissions");
             workspace.PlanMode=false;
