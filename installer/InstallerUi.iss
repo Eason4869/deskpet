@@ -416,6 +416,7 @@ begin
     WizardForm.NextButton.Caption := '完成并启动'; LoadFinishOptions;
     if OptionsLoaded and not OptionsLoading then begin
       WizardForm.NextButton.Enabled := True; FinishLater.Enabled := True;
+      WizardForm.ActiveControl := WizardForm.NextButton;
     end;
   end else begin
     UiTitle.Caption := '伙伴正在安家'; UiLead.Caption := '稍等片刻，马上就能见面。';

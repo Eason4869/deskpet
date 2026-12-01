@@ -157,6 +157,16 @@ def keyboard_space(hwnd):
         time.sleep(.15)
     finally:user.AttachThreadInput(caller,owner,False)
 
+def focused_control(w):
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_=[('size',W.DWORD),('flags',W.DWORD),('active',W.HWND),('focus',W.HWND),
+          ('capture',W.HWND),('menu_owner',W.HWND),('move_size',W.HWND),('caret',W.HWND),('caret_bounds',W.RECT)]
+    user.GetWindowThreadProcessId.argtypes=[W.HWND,ctypes.POINTER(W.DWORD)]
+    user.GetGUIThreadInfo.argtypes=[W.DWORD,ctypes.POINTER(GuiThreadInfo)]
+    info=GuiThreadInfo();info.size=ctypes.sizeof(info)
+    assert user.GetGUIThreadInfo(user.GetWindowThreadProcessId(w,None),ctypes.byref(info)),ctypes.WinError(ctypes.get_last_error())
+    return info.focus
+
 def start(command,*,allow_reuse_previous=False,guard_probe=False):
     executable=Path(command[0]).resolve()
     assert executable.is_relative_to(ROOT.resolve()),'refusing to execute a fixture program outside its owned root'
@@ -740,6 +750,7 @@ try:
     edit=path_edit(w);value=ctypes.create_unicode_buffer(str(INSTALL));user.SendMessageW(edit,0xC,0,ctypes.cast(value,ctypes.c_void_p).value)
     check(text(edit)==str(INSTALL),'native directory input is editable: '+repr(text(edit)))
     values=complete_install(w,verify_progress_feedback=True);snapshot(w,'complete')
+    check(focused_control(w)==find(w,'完成并启动'),'completion focuses the main action instead of a title-bar control')
     check_button_feedback(w,'finish',['完成并启动','完成，稍后启动'])
     check(not SHORTCUT.exists() and run_value() is None,'completion choices remain unapplied before Finish')
     shortcut_box=find(w,'创建桌面快捷方式');startup_box=find(w,'开机时启动桌面伙伴')

@@ -53,7 +53,6 @@ def button_feedback():
         ('primary', 150, 46, ('#365be2', '#365be2'), ('#2b4dc7', '#2b4dc7')),
         ('secondary', 130, 45, ('#edf3ff', '#a7baf4'), ('#e0e9fe', '#809af3')),
         ('link', 110, 30, ('#eef3fc', '#eef3fc'), ('#e0e8f9', '#e0e8f9')),
-        ('close', 38, 38, ('#fff0f1', '#fff0f1'), ('#fbdde0', '#fbdde0')),
     )
     for kind, width, height, hover, pressed in styles:
         for state, (fill, outline) in zip(('hover', 'pressed'), (hover, pressed)):
@@ -61,6 +60,18 @@ def button_feedback():
             ImageDraw.Draw(im).rounded_rectangle((S, S, width*S-S, height*S-S),
                 radius=8*S, fill=fill, outline=outline, width=S)
             im.save(ROOT / f'button-{kind}-{state}.png')
+    title_states = (
+        ('chrome-focus', '#f6f8fc', '#788eba'),
+        ('chrome-hover', '#edf1f7', '#edf1f7'),
+        ('chrome-pressed', '#e1e9f4', '#e1e9f4'),
+        ('close-hover', '#faeff1', '#faeff1'),
+        ('close-pressed', '#f2dce2', '#f2dce2'),
+    )
+    for state, fill, outline in title_states:
+        im = Image.new('RGBA', (38*S, 38*S), 'white')
+        ImageDraw.Draw(im).rounded_rectangle((4*S, 4*S, 34*S-1, 34*S-1),
+            radius=8*S, fill=fill, outline=outline, width=S)
+        im.save(ROOT / f'button-{state}.png')
 
 def badge():
     im=Image.new('RGBA',(64*S,64*S));d=ImageDraw.Draw(im)

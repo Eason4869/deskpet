@@ -17,6 +17,7 @@ type
 var
   StyledButtons: array of TStyledButton;
   PrimarySurfaces, SecondarySurfaces, LinkSurfaces: array[0..3] of TPngImage;
+  ChromeSurfaces: array[1..3] of TPngImage;
   CloseSurfaces: array[0..1] of TPngImage;
   StyledButtonCallback: LongWord;
   HeaderPreviousProc: LongWord;
@@ -62,8 +63,9 @@ begin
   else if Kind = 1 then begin Image := PrimarySurfaces[State]; Ink := clWhite; end
   else if Kind = 3 then begin Image := LinkSurfaces[State]; Ink := $00ED6845; end
   else if Kind >= 4 then begin
-    Image := LinkSurfaces[State]; Ink := $0095847A;
-    if (Kind = 5) and (State >= 2) then begin Image := CloseSurfaces[State-2]; Ink := $003327BC; end;
+    Image := LinkSurfaces[0]; Ink := $007A6251;
+    if State > 0 then Image := ChromeSurfaces[State];
+    if (Kind = 5) and (State >= 2) then begin Image := CloseSurfaces[State-2]; Ink := $00483996; end;
   end else Image := SecondarySurfaces[State];
   StyledButtons[Index].Button.Cursor := Pointer;
   StyledButtons[Index].Surface.Cursor := Pointer;
@@ -134,6 +136,7 @@ begin
       PrimarySurfaces[State] := ReadSurface('button-primary' + Suffix);
       SecondarySurfaces[State] := ReadSurface('button-secondary' + Suffix);
       LinkSurfaces[State] := ReadSurface('button-link' + Suffix);
+      if State > 0 then ChromeSurfaces[State] := ReadSurface('button-chrome' + Suffix);
       if State >= 2 then CloseSurfaces[State-2] := ReadSurface('button-close' + Suffix);
     end;
   end;
@@ -148,6 +151,10 @@ begin
   StyledButtons[Count].LabelControl.AutoSize := False; StyledButtons[Count].LabelControl.Alignment := taCenter;
   StyledButtons[Count].LabelControl.Transparent := True; StyledButtons[Count].LabelControl.Font.Size := 10;
   StyledButtons[Count].LabelControl.Font.Height := -ScaleY(13);
+  if Kind >= 4 then begin
+    StyledButtons[Count].LabelControl.Font.Name := 'Segoe UI';
+    StyledButtons[Count].LabelControl.Font.Height := -ScaleY(16);
+  end;
   RefreshStyledButtons;
 end;
 
@@ -190,6 +197,8 @@ begin
       if SecondarySurfaces[I] <> nil then SecondarySurfaces[I].Free;
       if LinkSurfaces[I] <> nil then LinkSurfaces[I].Free;
     end;
+    for I := 1 to 3 do
+      if ChromeSurfaces[I] <> nil then ChromeSurfaces[I].Free;
     for I := 0 to 1 do
       if CloseSurfaces[I] <> nil then CloseSurfaces[I].Free;
   end;
