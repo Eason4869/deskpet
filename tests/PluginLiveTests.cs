@@ -22,16 +22,52 @@ namespace Dafeiyu.Tests
         static async Task Wait(Func<bool> ready,int seconds){var timer=System.Diagnostics.Stopwatch.StartNew();while(!ready()&&timer.Elapsed.TotalSeconds<seconds)await Task.Delay(100);if(!ready())throw new Exception("Timed out waiting for live plugin draft.");}
         [STAThread]public static int Main(string[] args)
         {
-            if((args.Length!=2&&args.Length!=3)||args[0]!="--live"||(args.Length==3&&args[2]!="--install-only")){Console.WriteLine("Usage: PluginLiveTests --live <installed-settings.json> [--install-only]");return 2;}
-            int result=1;app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};app.Startup+=async delegate{try{await Run(args[1],args.Length==3);result=0;}catch(Exception e){Console.Error.WriteLine(e.GetType().Name+": "+e.Message);}finally{app.Shutdown();}};app.Run();return result;
+            if((args.Length!=2&&args.Length!=3&&args.Length!=4)||args[0]!="--live"||(args.Length==3&&args[2]!="--install-only")||(args.Length==4&&args[2]!="--revise-only")){Console.WriteLine("Usage: PluginLiveTests --live <installed-settings.json> [--install-only | --revise-only <plugin.zip>]");return 2;}
+            int result=1;app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};app.Startup+=async delegate{try{await Run(args[1],args.Length==3,args.Length==4?args[3]:null);result=0;}catch(Exception e){Console.Error.WriteLine(e.GetType().Name+": "+e.Message);}finally{app.Shutdown();}};app.Run();return result;
         }
-        static async Task Run(string settingsPath,bool installOnly)
+        static async Task Revise(PetWindow pet,Window host,PluginsPage page,PluginListPanel panel,string source)
+        {
+            using(var original=new PluginPackageReader().Prepare(source,System.Threading.CancellationToken.None))
+                pet.Plugins.Install(original);
+            var selected=pet.Plugins.List().Single(item=>item.Id!="deskpet-composer-companion");
+            pet.Plugins.SetEnabled(selected.Id,false);
+            selected=pet.Plugins.List().Single(item=>item.Id==selected.Id);
+            panel.Draft(selected);
+            await Task.Delay(100);
+            Check(All<TextBlock>(page).Any(text=>text.Text==PluginListPanel.T("aiInput")),"revision shows what text goes to the model");
+            Find<TextBox>(page,"PluginDraftRequest").Text="保留插件 ID、素材和位置。只将显示名称改为『夜间探头小伙伴』，并提高版本。";
+            Click(Find<Button>(page,"GeneratePlugin"));
+            await Wait(()=>All<Button>(page).Any(b=>b.Name=="ConfirmPluginInstall")||
+                           All<Button>(page).Any(b=>b.Name=="GeneratePlugin"&&b.IsEnabled),180);
+            if(!All<Button>(page).Any(b=>b.Name=="ConfirmPluginInstall")){
+                var error=All<TextBlock>(page).Select(t=>t.Text).FirstOrDefault(t=>t.StartsWith(PluginListPanel.T("error")));
+                throw new Exception(error??"Live revision did not reach preview.");
+            }
+            Save(page,"revision-preview.png");
+            Check(pet.Plugins.List().Single(item=>item.Id==selected.Id).Digest==selected.Digest,"real-model revision preview does not replace the installed version");
+            Click(Find<Button>(page,"ConfirmPluginInstall"));
+            var updated=pet.Plugins.List().Single(item=>item.Id==selected.Id);
+            Check(updated.Name=="夜间探头小伙伴"&&new Version(updated.Version)>new Version(selected.Version)&&!updated.Enabled,
+                "confirmed revision retains identity and disabled state with a higher version");
+            string zip=Path.Combine(evidence,"revised-plugin.zip");pet.Plugins.Export(updated.Id,zip);
+            var fresh=new PluginLibrary(Path.Combine(evidence,"fresh","plugins"));
+            using(var exported=new PluginPackageReader().Prepare(zip,System.Threading.CancellationToken.None))fresh.Install(exported);
+            Check(fresh.GetComposerCompanion().Digest==updated.Digest,"revised package exports and imports in a fresh library");
+            Save(page,"revision-installed.png");
+        }
+        static async Task Run(string settingsPath,bool installOnly,string reviseSource)
         {
             evidence=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"plugin-live-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"));Directory.CreateDirectory(evidence);
             var settings=new SettingsStore(settingsPath).Load().Copy();settings.AutoUpdate=false;settings.GreetingEnabled=false;settings.ReadReplies=false;settings.AgentEnabled=true;settings.OnboardingState="completed";settings.AgentWorkspace=Path.Combine(evidence,"project");Directory.CreateDirectory(settings.AgentWorkspace);foreach(var key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
             ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text));Console.WriteLine("Live configured model: "+settings.Text.Model);
             var pet=new PetWindow(null,settings,new SettingsStore(Path.Combine(evidence,"data","settings.json")),null);var page=new PluginsPage(pet);var host=new Window{Content=page,Width=1000,Height=800};host.Show();page.SelectPlugins();await Task.Delay(150);
             Check(pet.Plugins.List().Count==1&&!pet.Plugins.List()[0].Enabled,"fresh bundled example is disabled");var panel=All<PluginListPanel>(page).Single();
+            if(reviseSource!=null){
+                await Revise(pet,host,page,panel,reviseSource);
+                page.Dispose();host.Close();
+                Console.WriteLine("Plugin live revision tests: "+count+" passed; evidence: "+evidence);
+                return;
+            }
             for(int pass=installOnly?1:0;pass<2;pass++){
                 panel.Draft(null);await Task.Delay(60);Find<TextBox>(page,"PluginDraftRequest").Text="请创建一个叫『我的探头小伙伴』的插件，用咕咕嘎嘎，在工作输入框右上方从后面探出半身。只需输入框装饰，不需要工具。";
                 Click(Find<Button>(page,"GeneratePlugin"));await Wait(()=>All<Button>(page).Any(b=>b.Name=="ConfirmPluginInstall")||All<Button>(page).Any(b=>b.Name=="GeneratePlugin"&&b.IsEnabled),180);

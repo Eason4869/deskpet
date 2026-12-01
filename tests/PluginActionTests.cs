@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 namespace Dafeiyu.Tests
 {
     public static class PluginActionTests
@@ -34,7 +36,60 @@ namespace Dafeiyu.Tests
             Check(delivery.DeliveryId==task.Id&&delivery.Input.Contains("src/example.cs")&&delivery.Input.Contains("Build")&&!delivery.Input.Contains(root)&&!delivery.Input.Contains("private"),"delivery input contains selected task files and verification without workspace or private task intent");
             task.Status="running";
             Check(Reject(()=>PluginActionRuntime.Prepare(library,"handoff","handoff","conversation-a",root,"",task)),"unfinished task cannot be used as a delivery");
+            RunQueuedDelivery(root,delivery).GetAwaiter().GetResult();
             Console.WriteLine("Plugin action tests: "+count+" passed");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+        static async Task RunQueuedDelivery(string root,PluginActionRequest action)
+        {
+            var config=new PetSettings{AgentEnabled=true,AgentWorkspace=root,ReadReplies=false,
+                Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="fixture",ToolSupport=CapabilitySupport.Supported}};
+            var transport=new RecordingAgent();
+            using(var session=new ConversationSession(transport,new SilentSpeech(),()=>null,imageConversationId:action.ConversationId))
+            using(var queue=new ConversationQueue(session,()=>config,()=>"Fixture",Path.Combine(root,"queue.json")))
+            {
+                queue.Enqueue("Draft handoff note",null,false,action);
+                await Drain(queue);
+                var reply=session.History.Messages.Last();
+                Check(reply.Status=="complete"&&reply.Content=="Fixture result"&&transport.Calls.Count==1,
+                    "confirmed plugin delivery completes through the native queue and Agent");
+                Check(transport.Calls[0].Contains("selected-delivery")&&transport.Calls[0].Contains("src/example.cs")&&
+                    transport.Tools[0]=="read_file","native Agent receives selected delivery and plugin tool subset (tools: "+transport.Tools[0]+")");
+                queue.Enqueue("Ordinary work request");
+                await Drain(queue);
+                Check(transport.Calls.Count==2&&!transport.Calls[1].Contains("Plugin: Handoff")&&transport.Tools[1]!="read_file",
+                    "ordinary next request uses the session's normal instructions and tool set");
+            }
+        }
+        static async Task Drain(ConversationQueue queue)
+        {
+            for(int n=0;n<500;n++){
+                if(!queue.IsRunning&&queue.Items.Count==0)return;
+                if(!queue.IsRunning&&queue.IsPaused)throw new InvalidOperationException(queue.Notice);
+                await Task.Delay(10);
+            }
+            throw new TimeoutException("Native queue did not finish.");
+        }
+        sealed class RecordingAgent : IConversationApi,IAgentConversationApi
+        {
+            internal readonly List<string> Calls=new List<string>(),Tools=new List<string>();
+            public Task<string> ChatAgentAsync(ConnectionSettings settings,IList<ChatMessage> messages,AgentWorkspace workspace,
+                Action<string> delta,Action<string> reasoning,Action<AgentToolEvent> tool,bool stream,CancellationToken cancel)
+            {
+                Calls.Add(String.Join("\n",messages.Where(message=>message.Role=="system").Select(message=>message.Content)));
+                Tools.Add(workspace.AvailableToolNames);
+                return Task.FromResult("Fixture result");
+            }
+            public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] audio,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string text,CancellationToken cancel){throw new NotSupportedException();}
+            public void Dispose(){}
+        }
+        sealed class SilentSpeech : IReplySpeech
+        {
+            public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel){return Task.FromResult(0);}
+            public void Stop(){}
+            public void SetVolume(int value){}
+            public void Dispose(){}
+        }
     }
 }
