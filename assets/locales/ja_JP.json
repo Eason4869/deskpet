@@ -1322,6 +1322,7 @@
   "conversationComposer.refreshMode.hint": "権限の変更",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "テキスト モデルを選択します。現在は {0}",
   "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "モデルを選択してください",
+  "conversation.modelPicker.choose": "モデルを選択してください",
   "conversationComposer.refreshModels.modelPickerToolTipDescription": "{0}{1}\n切り替え後は次回リクエストより有効となります。",
   "conversationComposer.refreshModels.petSkinName": "{0} は人工知能なので、時々間違いを犯します。答えを注意深く確認してください。",
   "conversationComposer.refreshModels.statusStartsWith": "Enter キーで送信",

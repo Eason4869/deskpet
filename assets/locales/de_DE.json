@@ -1322,6 +1322,7 @@
   "conversationComposer.refreshMode.hint": "Berechtigungen ändern",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "Textmodell wählen, derzeit {0}",
   "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "Modell wählen",
+  "conversation.modelPicker.choose": "Modell wählen",
   "conversationComposer.refreshModels.modelPickerToolTipDescription": "{0}{1}\nGilt nach dem Wechsel für die nächste Anfrage",
   "conversationComposer.refreshModels.petSkinName": "{0} ist eine KI und kann Fehler machen. Prüfen Sie die Antworten sorgfältig.",
   "conversationComposer.refreshModels.statusStartsWith": "Enter zum Senden",

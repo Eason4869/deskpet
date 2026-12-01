@@ -200,11 +200,12 @@ namespace Dafeiyu
             if(predictionSuggestions!=null)predictionSuggestions.RefreshState();
             input.PlainTextMode=pet.Settings.PlainTextEditor;input.ToolTip=TextResources.Format("conversationComposer.refreshModels.toolTipChatUiSendHint",ChatUi.SendHint(pet.Settings));if(status.Text.StartsWith(TextResources.Get("conversationComposer.refreshModels.statusStartsWith")) || status.Text.StartsWith(TextResources.Get("conversationComposer.refreshModels.statusStartsWith.alternativeA")))status.Text=ChatUi.SendHint(pet.Settings);RefreshAction();
             RefreshContextUsage();pet.Settings.EnsureTextProviders();var binding=CodexSelection();
-            var provider=pet.Settings.TextProviders.FirstOrDefault(p=>p.Id==(binding==null?pet.Settings.ActiveTextProviderId:binding.ProviderId));
-            string model=binding!=null?binding.Model:pet.Settings.Text==null?"":pet.Settings.Text.Model;
-            modelLabel.Text=String.IsNullOrWhiteSpace(model)?TextResources.Get("conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace"):provider==null?model:provider.DisplayName(model);
-            if(binding!=null)modelLabel.Text=TextResources.Format("codexWork.modelUsingPlan",modelLabel.Text);
-            string description=provider==null?modelLabel.Text:provider.Name+" · "+modelLabel.Text;
+            var provider=binding==null?pet.Settings.TextProviders.FirstOrDefault(p=>p.Id==pet.Settings.ActiveTextProviderId)
+                :session.SelectedSubscription(pet.Settings,binding);
+            string model=binding==null?pet.Settings.Text.Model:provider==null?"":binding.Model;
+            modelLabel.Text=String.IsNullOrWhiteSpace(model)?TextResources.Get("conversation.modelPicker.choose"):provider==null?model:provider.DisplayName(model);
+            if(binding!=null&&provider!=null)modelLabel.Text=TextResources.Format("codexWork.modelUsingPlan",modelLabel.Text);
+            string description=provider==null||String.IsNullOrWhiteSpace(model)?modelLabel.Text:provider.Name+" · "+modelLabel.Text;
             modelPicker.ToolTip=TextResources.Format("conversationComposer.refreshModels.modelPickerToolTipDescription",description,(String.IsNullOrWhiteSpace(model) || modelLabel.Text==model?"":"\n"+model));LocalizedUi.Automation(modelPicker,()=>(TextResources.Format("conversation.modelPicker.accessibleName",description)));
         }
         void RefreshMode()
@@ -243,16 +244,23 @@ namespace Dafeiyu
                         if(!ReferenceEquals(selectionSession,session))return;
                         try
                         {
+                            var currentProvider=pet.Settings.TextProviders.Find(p=>p.Id==providerId&&p.Models.Contains(selectedModel));
+                            if(currentProvider==null||(currentProvider.Connection.Protocol=="codex-oauth")!=subscription)
+                                throw new ApiException(TextResources.Get("conversation.modelPicker.choose"));
                             if(subscription||binding!=null)
                             {
                                 if(queue.IsRunning||session.IsBusy)throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
                                 if(work&&subscription&&binding==null&&!PermissionChangeDialog.Confirm(host,
                                     TextResources.Get("codexWork.enableTitle"),TextResources.Get("codexWork.enableScope")))return;
-                                if(work)session.SetCodexBinding(subscription?provider:null,selectedModel);
-                                else session.SetCodexChatBinding(subscription?provider:null,selectedModel);
+                                if(work)session.SetCodexBinding(subscription?currentProvider:null,selectedModel);
+                                else session.SetCodexChatBinding(subscription?currentProvider:null,selectedModel);
                                 if(subscription){RefreshModels();return;}
                             }
-                            bool saved=await pet.RunSettingsEditAsync(modelPicker,()=>pet.PersistSettingsAsync(target=>{target.SelectTextModel(providerId,selectedModel);}),"select-model");
+                            bool saved=await pet.RunSettingsEditAsync(modelPicker,()=>pet.PersistSettingsAsync(target=>
+                            {
+                                if(!target.SelectTextModel(providerId,selectedModel))
+                                    throw new ApiException(TextResources.Get("conversation.modelPicker.choose"));
+                            }),"select-model");
                             if(saved){pet.RefreshChatAppearance();RefreshModels();}else status.Text=pet.Notice;
                         }
                         catch(Exception error){Error(error);}
@@ -277,7 +285,7 @@ namespace Dafeiyu
             modelMenu.PlacementTarget=modelPicker;modelMenu.IsOpen=true;
         }
 
-        bool CanSelectCodex(){return host is ChatWindow&&session.KernelSession!=null;}
+        bool CanSelectCodex(){return session.KernelSession!=null;}
         CodexWorkBinding CodexSelection(){return CanSelectCodex()?session.SubscriptionBinding(WorkSettings.AgentEnabled&&!conversationOnly):null;}
         async void Submit(bool opposite=false)
         {

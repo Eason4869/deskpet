@@ -1322,6 +1322,7 @@
   "conversationComposer.refreshMode.hint": "अनुमतियाँ बदलें",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "टेक्स्ट मॉडल चुनें, वर्तमान {0}",
   "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "मॉडल चुनें",
+  "conversation.modelPicker.choose": "मॉडल चुनें",
   "conversationComposer.refreshModels.modelPickerToolTipDescription": "{0}{1}\nबदलने के बाद अगले अनुरोध पर लागू",
   "conversationComposer.refreshModels.petSkinName": "{0} एक AI है और गलतियाँ कर सकता है। उत्तर ध्यान से जाँचें।",
   "conversationComposer.refreshModels.statusStartsWith": "भेजने के लिए Enter",

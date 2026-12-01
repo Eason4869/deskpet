@@ -1322,6 +1322,7 @@
   "conversationComposer.refreshMode.hint": "Ubah izin",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "Pilih model teks, saat ini {0}",
   "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "Pilih model",
+  "conversation.modelPicker.choose": "Pilih model",
   "conversationComposer.refreshModels.modelPickerToolTipDescription": "{0}{1}\nBerlaku untuk permintaan berikutnya setelah beralih",
   "conversationComposer.refreshModels.petSkinName": "{0} adalah AI dan dapat membuat kesalahan. Periksa jawabannya dengan saksama.",
   "conversationComposer.refreshModels.statusStartsWith": "Enter untuk mengirim",

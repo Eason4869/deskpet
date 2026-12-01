@@ -53,6 +53,7 @@
   "aiConfigurationPanel.aiConfigurationPanel.headerSettingsPageHeader.alternativeB": "界面已迁移至 aiConfiguration.conversationModelTab；保留历史译文与兼容证据。",
   "conversationComposer.buildSlashItems.hint.alternativeD": "界面已迁移至 conversation.modelPicker.hint；保留历史译文与兼容证据。",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "界面已迁移至 conversation.modelPicker.accessibleName；保留历史译文与兼容证据。",
+  "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "模型选择提示已迁移至 conversation.modelPicker.choose；保留历史译文。",
   "onboardingLessons.build.add.alternativeBO": "界面已迁移至 onboarding.speechRecognition.help；保留历史译文与兼容证据。",
   "onboardingLessons.build.add.alternativeEG": "界面已迁移至 onboarding.greeting.aiHelp；保留历史译文与兼容证据。",
   "onboardingLessons.build.add.alternativeIM": "界面已迁移至 onboarding.externalTools.credentialsHelp；保留历史译文与兼容证据。",

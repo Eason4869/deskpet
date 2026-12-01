@@ -33,11 +33,11 @@ namespace Dafeiyu
             if (changed != null) changed();
         }
 
-        TextProviderSettings SelectedSubscription(PetSettings settings, CodexWorkBinding binding)
+        internal TextProviderSettings SelectedSubscription(PetSettings settings, CodexWorkBinding binding)
         {
-            return settings.TextProviders.FirstOrDefault(provider => provider.Id == binding.ProviderId &&
+            return settings.TextProviders==null?null:settings.TextProviders.FirstOrDefault(provider => provider!=null&&provider.Id == binding.ProviderId &&
                 CodexOAuth.IsCodex(provider.Connection) && provider.Connection.OAuthRegistrationId == binding.RegistrationId &&
-                provider.Models.Contains(binding.Model));
+                provider.Models!=null&&provider.Models.Contains(binding.Model));
         }
 
         async Task<string> RunCodexChatAsync(Operation op, IList<ChatMessage> messages, CancellationToken cancel)

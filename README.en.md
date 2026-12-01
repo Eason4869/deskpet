@@ -34,7 +34,7 @@ The release includes source, companion packs, an authoring template, and SHA256 
 3. **Configure a model and start chatting.** Open the setup guide or text-model settings. Enter your provider URL, protocol, API key, and model. Save and explicitly test the connection. Double-click your companion for quick chat or open the main window from its context menu.
 4. **Work with project files on Windows.** Switch to Work, bind a project folder, choose a model with tool calling, and review permissions. Plan mode lets you review the work before execution.
 
-Text models support OpenAI and Anthropic-compatible services. On Windows, add Codex in the text model settings and authorize in your browser to use a ChatGPT subscription for Chat and Work. Dictation, spoken replies, image generation, web search, and Gemini Live have separate settings. [Setup guide](docs/configuration-guide.md) · [Models and voice](docs/dialogue-setup.md)
+Text models support OpenAI and Anthropic-compatible services. On Windows, add Codex in the text model settings and authorize in your browser to select ChatGPT subscription models in Chat, Quick Chat, and Work. Dictation, spoken replies, image generation, web search, and Gemini Live have separate settings. [Setup guide](docs/configuration-guide.md) · [Models and voice](docs/dialogue-setup.md)
 
 ## Companions
 

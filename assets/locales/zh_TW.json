@@ -1322,6 +1322,7 @@
   "conversationComposer.refreshMode.hint": "更改權限",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "選擇文字模型，目前 {0}",
   "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "選擇模型",
+  "conversation.modelPicker.choose": "請選擇模型",
   "conversationComposer.refreshModels.modelPickerToolTipDescription": "{0}{1}\n切換後從下一條請求生效",
   "conversationComposer.refreshModels.petSkinName": "{0}是人工智慧，有時會出錯。請仔細核對回答。",
   "conversationComposer.refreshModels.statusStartsWith": "Enter 傳送",

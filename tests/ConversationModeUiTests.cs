@@ -113,6 +113,41 @@ namespace Dafeiyu.Tests
                 Check(((TextBlock)preview.Content).Text.Contains(500000.ToString("N0")),
                     "the context ring immediately uses the selected subscription model's published default");
             }, false);
+            Run("quick chat selects subscription models and prompts after removal", delegate(PetWindow pet)
+            {
+                const string model="gpt-6.1-sol";
+                var provider=new TextProviderSettings { Name="Codex", BrandId="codex",
+                    Connection=new ConnectionSettings { Protocol="codex-oauth", OAuthRegistrationId=new string('b',64), Model=model } };
+                provider.Models.Add(model);
+                pet.Settings.TextProviders.Add(provider);
+                pet.ShowQuickChat();Pump();
+                var quick=Application.Current.Windows.OfType<QuickChatWindow>().Single();
+                try
+                {
+                    var workspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                    var composer=(ConversationComposer)typeof(QuickChatWindow).GetField("composer",hidden).GetValue(quick);
+                    typeof(ConversationComposer).GetMethod("OpenModels",hidden).Invoke(composer,null);
+                    var menu=(ContextMenu)typeof(ConversationComposer).GetField("modelMenu",hidden).GetValue(composer);
+                    var item=menu.Items.OfType<MenuItem>().Single(option=>Equals(option.Tag,provider.Id+"/"+model));
+                    item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    menu.IsOpen=false;Pump();
+                    Check(!workspace.EffectiveSettings().AgentEnabled&&workspace.Session.SubscriptionBinding(false).Model==model&&
+                        workspace.Session.SubscriptionBinding(true)==null,"quick chat uses the ordinary subscription route even with Work as the global default");
+                    workspace.Session.ValidateTextRoute(workspace.EffectiveSettings());
+                    Check(All<TextBlock>(quick).Single(block=>block.Name=="CurrentTextModel").Text.Contains(model),
+                        "the quick picker shows the selected subscription immediately");
+                    pet.Settings.TextProviders.Remove(provider);
+                    quick.RefreshPersona();Pump();
+                    var placeholder=TextResources.Get("conversation.modelPicker.choose");
+                    Check(All<TextBlock>(quick).Single(block=>block.Name=="CurrentTextModel").Text==placeholder,
+                        "a removed subscription displays the choose-model placeholder");
+                    bool rejected=false;
+                    try { workspace.Session.ValidateTextRoute(workspace.EffectiveSettings()); }
+                    catch(ApiException e) { rejected=e.Message==placeholder; }
+                    Check(rejected,"a removed subscription asks for a new model before routing the next request");
+                }
+                finally { quick.Close();Pump(); }
+            }, true);
             Run("unassigned work creates durable date-named folders and keeps the no-project caption", delegate(PetWindow pet)
             {
                 string root=Directory.CreateDirectory(Path.Combine(pet.Store.DirectoryPath,"default-work")).FullName;

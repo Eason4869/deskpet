@@ -169,7 +169,7 @@ namespace Dafeiyu
                 var probe=nextLive.Copy();if(!String.IsNullOrWhiteSpace(probe.BaseUrl)){if(String.IsNullOrWhiteSpace(probe.Model))probe.Model="validation";if(String.IsNullOrEmpty(probe.ApiKey))probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}
                 int mask=(text!=null&&text.HasDraftChanges()?1:0)|(recognition!=null&&recognition.HasDraftChanges()?2:0)|(synthesis!=null?4:0)|(live!=null?8:0);
                 var draft=pet.Settings.Copy();PersonaProfiles.SaveVoices(draft);
-                if(text!=null){draft.TextProviders=nextProviders;if(!CodexOAuth.IsCodex(nextText)){draft.ActiveTextProviderId=text.SelectedProviderId;draft.Text=nextText;}draft.EnsureTextProviders();}
+                if(text!=null){draft.TextProviders=nextProviders;if(!CodexOAuth.IsCodex(nextText)){draft.ActiveTextProviderId=text.SelectedProviderId;draft.Text=nextText;}draft.EnsureTextProviders(true);}
                 if(recognition!=null)draft.ApplyProviders("asr",nextAsrProviders,recognition.SelectedProviderId,nextAsr);
                 if(synthesis!=null){draft.UseCloudVoice=cloud.IsChecked==true;draft.ApplyProviders("speech",nextSpeechProviders,synthesis.SelectedProviderId,nextSpeech);draft.VoiceName=nextVoice;}
                 if(live!=null){draft.ApplyProviders("live",nextLiveProviders,live.SelectedProviderId,nextLive);draft.LiveVoice=nextLiveVoice;}

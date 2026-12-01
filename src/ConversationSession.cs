@@ -284,11 +284,14 @@ namespace Dafeiyu
         }
         internal void ValidateTextRoute(PetSettings settings)
         {
-            if(SubscriptionBinding(settings.AgentEnabled)!=null)
+            var subscription=SubscriptionBinding(settings.AgentEnabled);
+            if(subscription!=null)
             {
 #if PORTABLE
                 throw new ApiException(TextResources.Get("codexWork.unsupportedHost"));
 #else
+                if(SelectedSubscription(settings,subscription)==null)
+                    throw new ApiException(TextResources.Get("conversation.modelPicker.choose"));
                 return;
 #endif
             }

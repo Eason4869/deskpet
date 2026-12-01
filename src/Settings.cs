@@ -413,7 +413,7 @@ namespace Dafeiyu
             if (Y.HasValue && (Double.IsNaN(Y.Value) || Double.IsInfinity(Y.Value))) Y = null;
             Text = Text ?? new ConnectionSettings(); Transcription = Transcription ?? new ConnectionSettings(); Speech = Speech ?? new ConnectionSettings();
             WebSearch=WebSearch??new WebSearchSettings();WebSearch.Normalize();
-            Text.Normalize(); Transcription.Normalize(); Speech.Normalize();EnsureTextProviders();EnsureImageProviders();
+            Text.Normalize(); Transcription.Normalize(); Speech.Normalize();EnsureTextProviders(true);EnsureImageProviders();
             if(PersonaProfileVersion==0 && Speech.Model.StartsWith("mimo-",StringComparison.OrdinalIgnoreCase) && Speech.BaseUrl.Length==0 && Speech.EncryptedKey.Length==0)SpeechUsesTextService=true;
             if(VoiceUsesTextService)MigrateAudioCredentials("asr",Transcription);
             if(SpeechUsesTextService)MigrateAudioCredentials("speech",Speech);
@@ -452,7 +452,9 @@ namespace Dafeiyu
             EnsureImageProviders();var selected=ImageProviders.Find(p=>p.Id==ActiveImageProviderId);
             return selected==null?null:selected.Copy();
         }
-        public void EnsureTextProviders()
+        public void EnsureTextProviders() { EnsureTextProviders(false); }
+
+        internal void EnsureTextProviders(bool requireCatalogModel)
         {
             Text=Text ?? new ConnectionSettings();Text.Normalize();
             var clean=new List<TextProviderSettings>();var ids=new HashSet<string>(StringComparer.Ordinal);
@@ -460,23 +462,45 @@ namespace Dafeiyu
                 if(provider==null || clean.Count>=32)continue;
                 provider.Normalize();if(!ids.Add(provider.Id)){provider.Id=Guid.NewGuid().ToString("N");ids.Add(provider.Id);}clean.Add(provider);
             }
-            if(clean.Count==0) {var initial=new TextProviderSettings{Name=ProviderIdentity.Name(Text),Connection=Text.Copy()};initial.Normalize();clean.Add(initial);}
-            TextProviders=clean;
-            if (clean.Exists(p=>p.Id==ActiveTextProviderId && p.Connection.Protocol=="codex-oauth") || Text.Protocol=="codex-oauth" ||
-                (!clean.Exists(p=>p.Id==ActiveTextProviderId) && clean[0].Connection.Protocol=="codex-oauth"))
+            if(clean.Count==0)
             {
-                var ordinary=clean.Find(p=>p.Connection.Protocol!="codex-oauth");
-                if(ordinary==null)
-                {
-                    ordinary=new TextProviderSettings { Connection=Text.Protocol=="codex-oauth"?new ConnectionSettings():Text.Copy() };
-                    ordinary.Normalize();
-                    clean.Add(ordinary);
-                }
-                ActiveTextProviderId=ordinary.Id;
-                Text=ordinary.Connection.Copy();
+                var legacy=String.IsNullOrEmpty(ActiveTextProviderId)&&Text.Protocol!="codex-oauth"?Text.Copy():new ConnectionSettings();
+                var initial=new TextProviderSettings{Name=ProviderIdentity.Name(legacy),Connection=legacy};
+                initial.Normalize();clean.Add(initial);
             }
-            if(!clean.Exists(p=>p.Id==ActiveTextProviderId))ActiveTextProviderId=clean[0].Id;
-            var active=clean.Find(p=>p.Id==ActiveTextProviderId);if(String.IsNullOrWhiteSpace(active.Connection.BaseUrl)&&active.Models.Count==0&&!String.IsNullOrWhiteSpace(Text.BaseUrl)){active.Connection=Text.Copy();active.Normalize();}if(active.Connection.Model==Text.Model && active.Connection.BaseUrl==Text.BaseUrl)Text.ContextWindowTokens=active.ContextCapacity(Text.Model);
+            TextProviders=clean;
+            var active=clean.Find(p=>p.Id==ActiveTextProviderId&&p.Connection.Protocol!="codex-oauth");
+            if(active==null)
+            {
+                active=clean.Find(p=>p.Connection.Protocol!="codex-oauth"&&
+                    !String.IsNullOrWhiteSpace(p.Connection.BaseUrl)&&!String.IsNullOrWhiteSpace(p.Connection.Model))
+                    ??clean.Find(p=>p.Connection.Protocol!="codex-oauth");
+                if(active==null)
+                {
+                    active=new TextProviderSettings();
+                    active.Normalize();
+                    clean.Add(active);
+                }
+                ActiveTextProviderId=active.Id;
+                Text=active.Connection.Copy();
+                return;
+            }
+
+            var configured=active.Connection;
+            if(String.IsNullOrWhiteSpace(configured.BaseUrl)&&active.Models.Count==0&&
+                !String.IsNullOrWhiteSpace(Text.BaseUrl)&&Text.Protocol!="codex-oauth")
+            {
+                active.Connection=Text.Copy();
+                active.Normalize();
+                configured=active.Connection;
+            }
+            // A persisted default can outlive the provider or model that owned it.
+            // Keep a live caller's same-provider override until the catalog is saved.
+            if(Text.BaseUrl.TrimEnd('/')!=configured.BaseUrl.TrimEnd('/')||Text.EncryptedKey!=configured.EncryptedKey||
+                Text.Protocol!=configured.Protocol||requireCatalogModel&&!active.Models.Contains(Text.Model))
+                Text=configured.Copy();
+            else if(configured.Model==Text.Model)
+                Text.ContextWindowTokens=active.ContextCapacity(Text.Model);
         }
         public bool SelectTextModel(string providerId,string model)
         {

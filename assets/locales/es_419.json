@@ -1322,6 +1322,7 @@
   "conversationComposer.refreshMode.hint": "Cambiar permisos",
   "conversationComposer.refreshModels.automationAutomationPropertiesSetName": "Elegir modelo de texto, actual: {0}",
   "conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace": "Elegir modelo",
+  "conversation.modelPicker.choose": "Elegir modelo",
   "conversationComposer.refreshModels.modelPickerToolTipDescription": "{0}{1}\nSe aplica en la próxima solicitud",
   "conversationComposer.refreshModels.petSkinName": "{0} es una IA y puede equivocarse. Revisa sus respuestas.",
   "conversationComposer.refreshModels.statusStartsWith": "Enter para enviar",

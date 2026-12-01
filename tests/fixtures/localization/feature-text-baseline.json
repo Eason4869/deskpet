@@ -230,6 +230,12 @@
       "argument_count": 0
     },
     {
+      "key": "conversation.modelPicker.choose",
+      "expected": "请选择模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "conversation.modelPicker.accessibleName",
       "expected": "选择对话模型，当前 {0}",
       "format": true,

@@ -34,7 +34,7 @@
 3. **设置模型并开始聊天**。打开 **设置 → 配置引导** 或 **模型配置 → 文字模型**，填写自己的服务地址、协议、API Key 和模型，保存后点连接测试。双击伙伴打开快速对话，右键菜单可打开主窗口。
 4. **在 Windows 处理项目**。切到 **工作**，绑定项目目录，选择支持工具调用的模型并核对权限。可先用计划模式梳理工作，再确认执行。
 
-文字模型支持 OpenAI 和 Anthropic 兼容服务。Windows 也可在 **模型配置 → 文字模型** 添加 Codex，在浏览器授权后用 ChatGPT 订阅进行聊天和工作。听写、朗读、生图、网页搜索和 Gemini Live 可单独配置。[配置引导](docs/configuration-guide.md) · [模型与语音](docs/dialogue-setup.md)
+文字模型支持 OpenAI 和 Anthropic 兼容服务。Windows 也可在 **模型配置 → 文字模型** 添加 Codex，在浏览器授权后，可在聊天、快速对话和工作模式中选择 ChatGPT 订阅模型。听写、朗读、生图、网页搜索和 Gemini Live 可单独配置。[配置引导](docs/configuration-guide.md) · [模型与语音](docs/dialogue-setup.md)
 
 ## 五位伙伴
 

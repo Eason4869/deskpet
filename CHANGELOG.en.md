@@ -22,6 +22,7 @@
 - Installer completion options toggle when you click the checkbox itself. Settings artwork moves above the footer to keep Save, Restore, and Uninstall clear.
 - The uninstall wizard asks for confirmation before removing program files after it opens from the app.
 - When DeskPet is running, Setup can ask it to close normally and then continue after confirmation.
+- The model picker falls back to an available configuration or asks you to choose after a removal. Quick chat supports ChatGPT subscription models.
 
 ## 1.0.9-dev.2 · Development preview
 

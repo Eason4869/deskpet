@@ -342,7 +342,7 @@ namespace Dafeiyu
             selected.ModelContextOverrides.Remove(id);
             selected.ModelCapabilities.Remove(id);
 
-            if(connection.Draft().Model==id)
+            if(selected.Connection.Model==id||connection.Draft().Model==id)
             {
                 selected.Connection.Model=selected.Models.Count==0?"":selected.Models[0];
                 updating=true;
