@@ -76,8 +76,14 @@ namespace Dafeiyu.Tests
                     catch (OperationCanceledException) { cleared.TrySetResult(true); }
                     return new { decision = "cancel" };
                 };
-                await CodexWorkRun.InitializeAsync(peer, timeout.Token);
-                var result = await peer.CallAsync("turn/start", new { threadId = "th-a", prompt = "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a" }, timeout.Token);
+                try { await CodexWorkRun.InitializeAsync(peer, timeout.Token); }
+                catch (Exception error) { throw new InvalidOperationException("The fixture did not complete initialize.", error); }
+                IDictionary<string, object> result;
+                try
+                {
+                    result = await peer.CallAsync("turn/start", new { threadId = "th-a", prompt = "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a" }, timeout.Token);
+                }
+                catch (Exception error) { throw new InvalidOperationException("The fixture did not accept the UTF-8 turn.", error); }
                 if (CodexRpcPeer.String(result, "accepted") != "yes") throw new Exception("Reply must match the outgoing request id.");
                 using (timeout.Token.Register(() => { known.TrySetCanceled(); cleared.TrySetCanceled(); }))
                     await Task.WhenAll(known.Task, cleared.Task);
@@ -87,29 +93,35 @@ namespace Dafeiyu.Tests
 
         static int Fixture()
         {
-            Console.InputEncoding = new System.Text.UTF8Encoding(false, true);
-            Console.OutputEncoding = new System.Text.UTF8Encoding(false, true);
+            var encoding = new System.Text.UTF8Encoding(false, true);
+            using (var input = new StreamReader(Console.OpenStandardInput(), encoding, false))
+            using (var output = new StreamWriter(Console.OpenStandardOutput(), encoding) { AutoFlush = true })
+                return Exchange(input, output);
+        }
+
+        static int Exchange(TextReader input, TextWriter output)
+        {
             var codec = new JavaScriptSerializer();
-            var init = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            var init = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             var startup = CodexRpcPeer.Object(init, "params");
             if (CodexRpcPeer.String(init, "method") != "initialize" ||
                 !Equals(CodexRpcPeer.Value(CodexRpcPeer.Object(startup, "capabilities"), "experimentalApi"), true))
                 return 5;
-            Console.WriteLine(codec.Serialize(new { id = init["id"], result = new { } }));
-            var ready = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            output.WriteLine(codec.Serialize(new { id = init["id"], result = new { } }));
+            var ready = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             if (CodexRpcPeer.String(ready, "method") != "initialized") return 6;
-            var request = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            var request = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             var parameters = (Dictionary<string, object>)request["params"];
             if (!Equals(parameters["prompt"], "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a")) return 4;
-            Console.WriteLine(codec.Serialize(new { method = "item/started", @params = new { threadId = "th-a", turnId = "turn-1" } }));
-            Console.WriteLine(codec.Serialize(new { id = "approval-1", method = "item/fileChange/requestApproval", @params = new { threadId = "th-a" } }));
-            Console.WriteLine(codec.Serialize(new { id = request["id"], result = new { accepted = "yes" } }));
-            var decision = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            output.WriteLine(codec.Serialize(new { method = "item/started", @params = new { threadId = "th-a", turnId = "turn-1" } }));
+            output.WriteLine(codec.Serialize(new { id = "approval-1", method = "item/fileChange/requestApproval", @params = new { threadId = "th-a" } }));
+            output.WriteLine(codec.Serialize(new { id = request["id"], result = new { accepted = "yes" } }));
+            var decision = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             if (!Equals(decision["id"], "approval-1") || !codec.Serialize(decision).Contains("decline")) return 2;
-            Console.WriteLine(codec.Serialize(new { id = "question-2", method = "item/tool/requestUserInput", @params = new { threadId = "th-a" } }));
-            Console.WriteLine(codec.Serialize(new { method = "serverRequest/resolved", @params = new { requestId = "question-2", threadId = "th-a" } }));
-            Console.WriteLine(codec.Serialize(new { method = "turn/completed", @params = new { threadId = "th-a", turnId = "turn-1" } }));
-            if (Console.ReadLine() != null) return 3;
+            output.WriteLine(codec.Serialize(new { id = "question-2", method = "item/tool/requestUserInput", @params = new { threadId = "th-a" } }));
+            output.WriteLine(codec.Serialize(new { method = "serverRequest/resolved", @params = new { requestId = "question-2", threadId = "th-a" } }));
+            output.WriteLine(codec.Serialize(new { method = "turn/completed", @params = new { threadId = "th-a", turnId = "turn-1" } }));
+            if (input.ReadLine() != null) return 3;
             return 0;
         }
 
