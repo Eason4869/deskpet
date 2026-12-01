@@ -63,6 +63,8 @@ user.SendMessageW.restype=W.LPARAM
 user.PostMessageW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]
 user.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
 user.GetClassNameW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
+user.GetWindowThreadProcessId.argtypes=[W.HWND,ctypes.POINTER(W.DWORD)]
+user.GetWindowThreadProcessId.restype=W.DWORD
 user.IsWindowVisible.argtypes=[W.HWND]
 user.IsWindowEnabled.argtypes=[W.HWND]
 user.GetDlgCtrlID.argtypes=[W.HWND]
@@ -80,11 +82,56 @@ class StartupInfo(ctypes.Structure):
 class ProcessInfo(ctypes.Structure):
     _fields_=[('process',W.HANDLE),('thread',W.HANDLE),('pid',W.DWORD),('tid',W.DWORD)]
 
+class JobBasicLimits(ctypes.Structure):
+    _fields_=[('process_time',ctypes.c_longlong),('job_time',ctypes.c_longlong),
+        ('flags',W.DWORD),('minimum_working_set',ctypes.c_size_t),('maximum_working_set',ctypes.c_size_t),
+        ('active_process_limit',W.DWORD),('affinity',ctypes.c_size_t),('priority',W.DWORD),('scheduling',W.DWORD)]
+
+class JobLimits(ctypes.Structure):
+    _fields_=[('basic',JobBasicLimits),('io_counters',ctypes.c_ulonglong*6),
+        ('process_memory',ctypes.c_size_t),('job_memory',ctypes.c_size_t),
+        ('peak_process_memory',ctypes.c_size_t),('peak_job_memory',ctypes.c_size_t)]
+
+class JobAccounting(ctypes.Structure):
+    _fields_=[('times',ctypes.c_longlong*4),('page_faults',W.DWORD),('total_processes',W.DWORD),
+        ('active_processes',W.DWORD),('terminated_processes',W.DWORD)]
+
 kernel.CreateProcessW.argtypes=[W.LPCWSTR,W.LPWSTR,ctypes.c_void_p,ctypes.c_void_p,W.BOOL,W.DWORD,ctypes.c_void_p,W.LPCWSTR,ctypes.POINTER(StartupInfo),ctypes.POINTER(ProcessInfo)]
 kernel.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD]
+kernel.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD]
+kernel.OpenProcess.restype=W.HANDLE
 kernel.GetExitCodeProcess.argtypes=[W.HANDLE,ctypes.POINTER(W.DWORD)]
 kernel.TerminateProcess.argtypes=[W.HANDLE,W.UINT]
 kernel.CloseHandle.argtypes=[W.HANDLE]
+kernel.CreateJobObjectW.argtypes=[ctypes.c_void_p,W.LPCWSTR]
+kernel.CreateJobObjectW.restype=W.HANDLE
+kernel.SetInformationJobObject.argtypes=[W.HANDLE,ctypes.c_int,ctypes.c_void_p,W.DWORD]
+kernel.QueryInformationJobObject.argtypes=[W.HANDLE,ctypes.c_int,ctypes.c_void_p,W.DWORD,ctypes.c_void_p]
+kernel.AssignProcessToJobObject.argtypes=[W.HANDLE,W.HANDLE]
+kernel.ResumeThread.argtypes=[W.HANDLE]
+kernel.ResumeThread.restype=W.DWORD
+
+class FixtureJob:
+    def __init__(self):
+        self.handle=kernel.CreateJobObjectW(None,None)
+        if not self.handle:raise ctypes.WinError(ctypes.get_last_error())
+        limits=JobLimits()
+        limits.basic.flags=0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(self.handle,9,ctypes.byref(limits),ctypes.sizeof(limits)):
+            error=ctypes.WinError(ctypes.get_last_error())
+            self.close()
+            raise error
+
+    def close(self):
+        if self.handle:
+            kernel.CloseHandle(self.handle)
+            self.handle=None
+
+    def is_idle(self):
+        accounting=JobAccounting()
+        if not kernel.QueryInformationJobObject(self.handle,1,ctypes.byref(accounting),ctypes.sizeof(accounting),None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return accounting.active_processes==0
 
 class NativeProcess:
     def __init__(self,info):self.info=info;self.pid=info.pid
@@ -94,7 +141,6 @@ class NativeProcess:
     def wait(self,timeout=30):
         if kernel.WaitForSingleObject(self.info.process,int(timeout*1000))!=0:raise TimeoutError('native installer timeout')
         return self.poll()
-    def kill(self):kernel.TerminateProcess(self.info.process,1)
 
 def check(condition,label):
     global passed
@@ -153,7 +199,6 @@ def set_text(hwnd,value):
     user.SendMessageW(hwnd,0xC,0,ctypes.cast(buffer,ctypes.c_void_p).value)
 
 def keyboard_space(hwnd):
-    user.GetWindowThreadProcessId.argtypes=[W.HWND,ctypes.POINTER(W.DWORD)]
     user.AttachThreadInput.argtypes=[W.DWORD,W.DWORD,W.BOOL]
     user.SetFocus.argtypes=[W.HWND];user.SetFocus.restype=W.HWND
     owner=user.GetWindowThreadProcessId(hwnd,None);caller=kernel.GetCurrentThreadId()
@@ -196,7 +241,6 @@ def focused_control(w):
     class GuiThreadInfo(ctypes.Structure):
         _fields_=[('size',W.DWORD),('flags',W.DWORD),('active',W.HWND),('focus',W.HWND),
           ('capture',W.HWND),('menu_owner',W.HWND),('move_size',W.HWND),('caret',W.HWND),('caret_bounds',W.RECT)]
-    user.GetWindowThreadProcessId.argtypes=[W.HWND,ctypes.POINTER(W.DWORD)]
     user.GetGUIThreadInfo.argtypes=[W.DWORD,ctypes.POINTER(GuiThreadInfo)]
     info=GuiThreadInfo();info.size=ctypes.sizeof(info)
     assert user.GetGUIThreadInfo(user.GetWindowThreadProcessId(w,None),ctypes.byref(info)),ctypes.WinError(ctypes.get_last_error())
@@ -219,8 +263,21 @@ def start(command,*,allow_reuse_previous=False,guard_probe=False):
             assert len(targets)==1 and Path(targets[0]).resolve().is_relative_to(ROOT.resolve()),'every ordinary installer launch requires one explicit owned /DIR'
     si=StartupInfo();si.cb=ctypes.sizeof(si);si.desktop=desktop_name
     info=ProcessInfo();line=ctypes.create_unicode_buffer(subprocess.list2cmdline(list(map(str,command))))
-    assert kernel.CreateProcessW(None,line,None,None,False,0,None,str(ROOT),ctypes.byref(si),ctypes.byref(info)),ctypes.WinError(ctypes.get_last_error())
-    kernel.CloseHandle(info.thread);p=NativeProcess(info)
+    # Inno extracts and launches the UI from a temporary executable. Attach its
+    # launcher before it can create children, including workers that outlive it.
+    if not kernel.CreateProcessW(None,line,None,None,False,4,None,str(ROOT),ctypes.byref(si),ctypes.byref(info)):
+        raise ctypes.WinError(ctypes.get_last_error())  # CREATE_SUSPENDED
+    try:
+        if not kernel.AssignProcessToJobObject(fixture_job.handle,info.process) or kernel.ResumeThread(info.thread)==0xffffffff:
+            raise ctypes.WinError(ctypes.get_last_error())
+    except Exception:
+        kernel.TerminateProcess(info.process,1)
+        kernel.WaitForSingleObject(info.process,5000)
+        kernel.CloseHandle(info.process)
+        raise
+    finally:
+        kernel.CloseHandle(info.thread)
+    p=NativeProcess(info)
     processes.append(p);return p
 
 def setup(*flags,allow_reuse_previous=False):
@@ -243,6 +300,24 @@ def path_page():
         if w:snapshot(w,'failed-page');print('CONTROLS',[(classname(c),text(c)) for c in controls(w)],flush=True)
         raise
     return w
+
+def check_fixture_process_cleanup():
+    global fixture_job
+    launcher=setup()
+    wizard_window=path_page()
+    worker_id=W.DWORD()
+    user.GetWindowThreadProcessId(wizard_window,ctypes.byref(worker_id))
+    check(worker_id.value not in (0,launcher.pid),'native wizard is an Inno launcher child')
+    worker=kernel.OpenProcess(0x00100000,False,worker_id.value)  # SYNCHRONIZE
+    if not worker:raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fixture_job.close()
+        check(kernel.WaitForSingleObject(worker,10000)==0,'closing the fixture job ends the extracted wizard')
+        launcher.wait(timeout=10)
+        check(not INSTALL.exists(),'interrupted fixture leaves the installation path untouched')
+    finally:
+        kernel.CloseHandle(worker)
+    fixture_job=FixtureJob()
 
 def path_edit(w):
     return next(c for c in controls(w) if classname(c)=='TNewPathEdit')
@@ -825,6 +900,7 @@ def finish_regressions():
     for condition,label in results:check(condition,label)
     (ROOT/'finish-regressions.json').write_text(json.dumps({'passed':len(results),'results':results},ensure_ascii=False,indent=2),encoding='utf-8')
 
+fixture_job=FixtureJob()
 try:
     compile_fixture()
     if args.uninstall_ui_only:
@@ -842,6 +918,7 @@ try:
         (ROOT/'animation-result.json').write_text(json.dumps({'passed':passed,'root':str(ROOT)},indent=2),encoding='utf-8')
         print('Installer animation evidence: '+str(ROOT),flush=True)
         raise SystemExit(0)
+    check_fixture_process_cleanup()
     finish_regressions()
     if args.finish_regressions_only:raise SystemExit(0)
     p=start([ROOT/'installer.exe','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR='+str(GUARD_PROBE),'/LOG='+str(ROOT/'target-guard.log')],guard_probe=True)
@@ -932,14 +1009,17 @@ except Exception as failure:
     print('Failed fixture evidence: '+str(ROOT),flush=True)
     raise
 finally:
-    for p in processes:
-        if p.poll() is None:p.kill();p.wait()
-    try:uninstaller=registered_uninstaller()
-    except FileNotFoundError:uninstaller=None
-    if uninstaller is not None and uninstaller.exists():
-        p=start([uninstaller,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']);p.wait(timeout=30)
-    for key in (RUN_KEY,):
-        try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key)
+    fixture_job.close()
+    try:
+        try:uninstaller=registered_uninstaller()
+        except FileNotFoundError:uninstaller=None
+        if uninstaller is not None and uninstaller.exists():
+            fixture_job=FixtureJob()
+            p=start([uninstaller,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']);p.wait(timeout=30)
+            wait(fixture_job.is_idle,'owned cleanup process tree exits')
+    finally:
+        fixture_job.close()
+        try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,RUN_KEY)
         except FileNotFoundError:pass
-    user.CloseDesktop.argtypes=[ctypes.c_void_p];user.CloseDesktop(desktop)
-    for p in processes:kernel.CloseHandle(p.info.process)
+        user.CloseDesktop.argtypes=[ctypes.c_void_p];user.CloseDesktop(desktop)
+        for p in processes:kernel.CloseHandle(p.info.process)
