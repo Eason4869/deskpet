@@ -5516,12 +5516,6 @@
       "argument_count": 0
     },
     {
-      "key": "codexOAuth.workOnly",
-      "expected": "订阅模型仅供工作会话使用。",
-      "format": false,
-      "argument_count": 0
-    },
-    {
       "key": "codexOAuth.workspace",
       "expected": "注册",
       "format": false,
@@ -5613,7 +5607,7 @@
     },
     {
       "key": "codexWork.unsupportedHost",
-      "expected": "此 Codex 会话需要在 Windows 版工作模式中使用。",
+      "expected": "此 Codex 会话需要在 Windows 版使用。",
       "format": false,
       "argument_count": 0
     },
@@ -5932,6 +5926,12 @@
     {
       "key": "workTaskStatus.waitingApproval",
       "expected": "等待审批",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.modes",
+      "expected": "订阅模型可用于 Windows 版的聊天和工作会话。",
       "format": false,
       "argument_count": 0
     }
