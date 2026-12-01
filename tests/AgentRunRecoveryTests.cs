@@ -24,14 +24,16 @@ namespace Dafeiyu.Tests
             string[] files=Directory.GetFiles(root,"*.run",SearchOption.AllDirectories);Check(files.Length>0&&!Encoding.UTF8.GetString(File.ReadAllBytes(files[0])).Contains("written"),"execution journal is protected at rest");
             ExternalOperations(Path.Combine(root,"external"));
             await IndependentJudgments(Path.Combine(root,"individual"));
-                        await InterruptedMigration(Path.Combine(root,"interrupted"));
+            await InterruptedMigration(Path.Combine(root,"interrupted"));
             await ConcurrentExecution(Path.Combine(root,"concurrent"));
             await BackgroundJobMigration(Path.Combine(root,"background-jobs"));
             if(Environment.OSVersion.Platform==PlatformID.Win32NT)
             {
                 BackgroundJournalBlocksResume(root);
                 await SessionReview(Path.Combine(root,"session-review"));
+#if !NET10_0
                 ReviewPaneNavigation(Path.Combine(root,"review-pane"));
+#endif
             }
             await LegacyMigration(Path.Combine(root,"legacy"));
             Directory.Delete(IoPath(root),true);
@@ -243,6 +245,7 @@ namespace Dafeiyu.Tests
             Check(!journal.HasPending("task")&&AgentJobTools.IsFailure(await journal.ExecuteAsync(invocation,UnexpectedEffect)),"acknowledged background operations cannot run under their original key");
         }
 
+#if !NET10_0
         static IEnumerable<T> Elements<T>(System.Windows.DependencyObject element) where T:System.Windows.DependencyObject
         {
             if(element is T)yield return (T)element;
@@ -294,6 +297,7 @@ namespace Dafeiyu.Tests
             if(!button.IsEnabled)throw new Exception("disabled: "+button.Name);
             button.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         }
+#endif
 
         sealed class Offline : IConversationApi,IReplySpeech
         {

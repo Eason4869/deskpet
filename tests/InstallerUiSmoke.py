@@ -483,7 +483,9 @@ def compile_fixture():
     subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'桌面伙伴.exe'),str(source)],check=True,capture_output=True)
     (payload/'payload.bin').write_bytes(os.urandom(24*1024*1024))
     if args.uninstall_ui_only:
-        for index in range(1600):
+        # Actual uninstall log entries keep the native progress bar active long
+        # enough to sample an intermediate value on fast Windows CI runners.
+        for index in range(8000):
             (payload/f'progress-{index:04d}.bin').write_bytes(b'owned uninstall progress fixture')
     include=ROOT/'runtime.iss'
     include.write_text('Source: "'+str(payload/'*')+'"; DestDir: "{app}"; Flags: ignoreversion\n',encoding='utf-8-sig')

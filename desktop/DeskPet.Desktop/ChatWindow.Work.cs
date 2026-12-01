@@ -38,8 +38,8 @@ internal sealed partial class ChatWindow
         stopAgentTask.Name = "StopAgentTask";
         continueAgentTask = LocalizedUi.Button(() => TextResources.Get("agentTaskPanel.refresh.small.alternativeE"), () => owner.Run(ContinueAgentTaskAsync));
         continueAgentTask.Name = "ContinueAgentTask";
-        acknowledgeAgentTask = LocalizedUi.Button(() => TextResources.Get("agentTaskPanel.refresh.small.alternativeD"),
-            () => owner.Run(() => BoundSession.AcknowledgeAgentExecutionsAsync(EffectiveSettings())));
+        acknowledgeAgentTask = LocalizedUi.Button(() => TextResources.Get("reconciliation.title"),
+            () => owner.Run(ShowAgentReconciliationAsync));
         acknowledgeAgentTask.Name = "AcknowledgeAgentExecutions";
         var actions = new WrapPanel { Children = { stopAgentTask, acknowledgeAgentTask, continueAgentTask } };
         acknowledgeAgentTask.Margin = new Thickness(0, 0, 8, 0);
@@ -87,6 +87,89 @@ internal sealed partial class ChatWindow
         queue.Hold();
         try { await session.ResumeAgentTaskAsync(settings, ChatCompanion.Name); }
         finally { if (resumeQueue) queue.Resume(); }
+    }
+
+    private async Task ShowAgentReconciliationAsync()
+    {
+        var session = BoundSession;
+        var task = session.CurrentAgentTask;
+        if (task == null || task.Status != "needs_reconciliation") return;
+        var kernel = session.KernelSession;
+        int epoch = bindingEpoch;
+        PetSettings ReviewSettings()
+        {
+            if (closed || epoch != bindingEpoch || !ReferenceEquals(session, BoundSession) ||
+                !ReferenceEquals(kernel, session.KernelSession))
+                throw AgentRunJournal.OwnershipError();
+            return EffectiveSettings();
+        }
+
+        var rows = Ui.Column();
+        rows.Margin = new Thickness(20);
+        var dialog = LocalizedUi.Window(() => TextResources.Get("reconciliation.title"),
+            new ScrollViewer { Content = rows }, 520, 440);
+        var decisions = new[] { "occurred", "absent", "unknown" };
+        async Task RefreshReviewAsync()
+        {
+            var items = await session.ReadAgentReconciliationAsync(ReviewSettings(), task);
+            rows.Children.Clear();
+            if (items.Count == 0)
+            {
+                await session.SaveAgentJudgmentAsync(ReviewSettings(), task, null, null);
+                dialog.Close();
+                return;
+            }
+
+            foreach (var item in items)
+            {
+                var choice = LocalizedUi.SetOptions(new ComboBox(), () => new[]
+                {
+                    TextResources.Get("reconciliation.occurred"),
+                    TextResources.Get("reconciliation.absent"),
+                    TextResources.Get("reconciliation.unknown")
+                });
+                choice.SelectedIndex = Array.IndexOf(decisions, item.Judgment);
+                var save = LocalizedUi.With(new Button(), "Content", () => TextResources.Get("reconciliation.save"));
+                save.IsEnabled = choice.SelectedIndex >= 0;
+                choice.SelectionChanged += (_, _) => save.IsEnabled = choice.SelectedIndex >= 0;
+                save.Click += (_, _) => owner.Run(async () =>
+                {
+                    if (choice.SelectedIndex < 0) return;
+                    var decision = decisions[choice.SelectedIndex];
+                    rows.IsEnabled = false;
+                    try
+                    {
+                        int remaining = await session.SaveAgentJudgmentAsync(ReviewSettings(), task, item, decision);
+                        if (remaining == 0) dialog.Close();
+                        else await RefreshReviewAsync();
+                    }
+                    finally { rows.IsEnabled = true; }
+                });
+                string label = string.IsNullOrEmpty(item.Target) ? item.Tool : item.Tool + " · " + item.Target;
+                var detail = LocalizedUi.Text(() => TextResources.Format("reconciliation.execution", item.ExecutionId), 12);
+                var state = LocalizedUi.Text(() => item.State == "prepared" ? TextResources.Get("reconciliation.prepared") :
+                    item.State == "started" ? TextResources.Get("reconciliation.started") : TextResources.Get("reconciliation.unresolved"));
+                rows.Children.Add(new Expander
+                {
+                    Header = Ui.Text(label),
+                    Content = Ui.Column(state, detail, Ui.Row(choice, save)),
+                    IsExpanded = rows.Children.Count == 0
+                });
+            }
+            rows.Children.Add(LocalizedUi.Button(() => TextResources.Get("reconciliation.end"), () => owner.Run(async () =>
+            {
+                rows.IsEnabled = false;
+                try
+                {
+                    await session.SaveAgentJudgmentAsync(ReviewSettings(), task, null, null, true);
+                    dialog.Close();
+                }
+                finally { rows.IsEnabled = true; }
+            })));
+        }
+
+        await RefreshReviewAsync();
+        if (rows.Children.Count != 0) await dialog.ShowDialog(this);
     }
 
     internal async Task BindWorkAsync(string? projectId,string? conversationId)

@@ -140,5 +140,6 @@
   "workSettingsPanel.workSettingsPanel.settingRow.alternativeAA": "The Windows Work settings form no longer edits a global or project goal.",
   "providerPickerWindow.providerPickerWindow.text.alternativeA": "Replaced by the shared provider connection instructions for API-key and ChatGPT OAuth choices.",
   "agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.text": "The per-operation review service has its own scoped error message. Keep the earlier translation for the historical text contract.",
-  "agentRunJournal.acknowledge.recordResult": "Operation review now preserves an explicit judgment. Keep the earlier translation for the historical text contract."
+  "agentRunJournal.acknowledge.recordResult": "Operation review now preserves an explicit judgment. Keep the earlier translation for the historical text contract.",
+  "agentTaskPanel.refresh.small.alternativeD": "Both desktop runtimes now open an item-by-item review from the shared reconciliation action."
 }
