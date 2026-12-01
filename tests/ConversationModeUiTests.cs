@@ -77,11 +77,20 @@ namespace Dafeiyu.Tests
             Run("the timeline is restricted to Work mode",delegate(PetWindow pet)
             {
                 var chat=Open(pet);
-                Check(All<WorkTaskStatus>(chat).Single().IsVisible,"Work exposes the timeline");
+                var rail=All<WorkTaskStatus>(chat).Single();
+                Check(!rail.IsVisible,"an empty Work conversation hides the timeline");
+                var workspace=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+                var history=workspace.Session.History;
+                ChatMessage prompt;
+                var reply=history.BeginTurn("Timeline fixture request","text",out prompt);
+                history.LinkAgentTask(reply.Id,"timeline-fixture");
+                history.Update(reply.Id,"Timeline fixture result","complete");
+                chat.ReloadHistory();Pump();
+                Check(rail.IsVisible&&rail.VisibleTaskCount==1,"a Work conversation with task context exposes one marker");
                 Mode(chat,false);
-                Check(!All<WorkTaskStatus>(chat).Single().IsVisible,"Chat hides the timeline");
+                Check(!rail.IsVisible,"Chat hides the timeline");
                 Mode(chat,true);
-                Check(All<WorkTaskStatus>(chat).Single().IsVisible,"Work restores the timeline");
+                Check(rail.IsVisible&&rail.VisibleTaskCount==1,"Work restores the marker for its task");
             },true);
             Run("chat model picker offers the saved ChatGPT subscription", delegate(PetWindow pet)
             {

@@ -137,28 +137,27 @@ namespace Dafeiyu
                     () => { if (AgentChangeSummaryData.FromTask(task).RecordedFileCount > 0) OpenTaskChanges(task); else OpenSummaryTab(); };
             }
             var live = taskMarkers.FirstOrDefault(marker => marker.Id == task.Id);
-            if (live == null)
-            {
-                live = new WorkTaskMarker { Id = task.Id, Jump = () => open() };
-                taskMarkers.Add(live);
-            }
-            if (!String.IsNullOrEmpty(task.Goal)) live.Title = WorkTaskMarker.Excerpt(task.Goal, 112);
-            if (String.IsNullOrEmpty(live.Detail))
-            {
-                var step = task.Plan == null ? null : task.Plan.FirstOrDefault(item => item.Status == "running");
-                var latest = task.Tools == null ? null : task.Tools.LastOrDefault();
-                live.Detail = WorkTaskMarker.Excerpt(step != null ? step.Text : latest != null ? latest.Summary : task.Notice, 300);
-            }
-            live.Status = state;
-            live.Attention = attention || task.Status == "error";
-            live.Complete = task.Status == "complete";
-            live.ActionLabel = action;
-            live.Open = () =>
+            Action openCurrent = () =>
             {
                 var current = session.CurrentAgentTask;
                 if (ReferenceEquals(source, session) && current != null && current.Id == task.Id) open();
             };
-            workTaskStatus.Present(true, taskMarkers, task.Id, live.Open);
+            if (live != null)
+            {
+                if (!String.IsNullOrEmpty(task.Goal)) live.Title = WorkTaskMarker.Excerpt(task.Goal, 112);
+                if (String.IsNullOrEmpty(live.Detail))
+                {
+                    var step = task.Plan == null ? null : task.Plan.FirstOrDefault(item => item.Status == "running");
+                    var latest = task.Tools == null ? null : task.Tools.LastOrDefault();
+                    live.Detail = WorkTaskMarker.Excerpt(step != null ? step.Text : latest != null ? latest.Summary : task.Notice, 300);
+                }
+                live.Status = state;
+                live.Attention = attention || task.Status == "error";
+                live.Complete = task.Status == "complete";
+                live.ActionLabel = action;
+                live.Open = openCurrent;
+            }
+            workTaskStatus.Present(true, taskMarkers, task.Id, openCurrent);
             RefreshTaskMarkerSelection();
         }
 

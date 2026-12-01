@@ -28,18 +28,25 @@ namespace Dafeiyu
                 (!String.IsNullOrEmpty(message.AgentTaskId) || message.WorkMode && message.Status != "pending"))
                 .GroupBy(message => String.IsNullOrEmpty(message.AgentTaskId) ? "turn:" + message.TurnId : message.AgentTaskId))
             {
-                var first = task.First();
                 var last = task.Last();
                 var latestReply = task.LastOrDefault(reply => !String.IsNullOrWhiteSpace(reply.Content));
-                ChatMessage prompt;
-                prompts.TryGetValue(first.TurnId, out prompt);
+                var prompt = task.Select(reply =>
+                {
+                    ChatMessage user;
+                    return prompts.TryGetValue(reply.TurnId, out user) ? user : null;
+                }).FirstOrDefault(user => user != null);
+                var anchor = prompt ?? task.FirstOrDefault(reply => !String.IsNullOrWhiteSpace(reply.Content) ||
+                    !String.IsNullOrWhiteSpace(reply.Reasoning) || reply.ChangeSummary != null ||
+                    (reply.ToolEvents != null && reply.ToolEvents.Count > 0) ||
+                    (reply.GeneratedImages != null && reply.GeneratedImages.Count > 0));
+                if (anchor == null) continue;
                 var snapshot = last.ChangeSummary;
                 string state = snapshot == null ? last.Status : snapshot.Status;
                 markers.Add(new WorkTaskMarker
                 {
                     Id = task.Key,
-                    Anchor = prompt == null ? first.Id : prompt.Id,
-                    Title = Excerpt(prompt == null ? first.Content : prompt.Content, 112),
+                    Anchor = anchor.Id,
+                    Title = Excerpt(anchor.Content, 112),
                     Detail = latestReply == null ? "" : latestReply.Content,
                     Status = AgentTaskProgressText.Status(new AgentTaskState { Status = state ?? "" }),
                     Complete = state == "complete",
@@ -74,7 +81,6 @@ namespace Dafeiyu
         readonly StackPanel ticks = new StackPanel();
         readonly ScrollViewer track;
         readonly Dictionary<string, Mark> marks = new Dictionary<string, Mark>();
-        readonly List<Border> idle = new List<Border>();
         readonly Popup popup;
         readonly Border card;
         readonly TextBlock title, detail, status;
@@ -192,17 +198,17 @@ namespace Dafeiyu
 
         internal void Present(bool work, IList<WorkTaskMarker> entries, string currentId, Action currentAction)
         {
+            if (!work || entries.Count == 0) Reset();
+            if (!work) return;
             pendingId = currentId;
             pendingAction = currentAction;
-            Visibility = work ? Visibility.Visible : Visibility.Collapsed;
-            if (!work) { Reset(); return; }
-            bool rebuild = entries.Count == 0 ? marks.Count > 0 || idle.Count == 0 :
-                !ticks.Children.Cast<FrameworkElement>().Select(element => element.Tag as string)
-                    .SequenceEqual(entries.Select(entry => entry.Id));
+            if (entries.Count == 0) return;
+            bool rebuild = !ticks.Children.Cast<FrameworkElement>().Select(element => element.Tag as string)
+                .SequenceEqual(entries.Select(entry => entry.Id));
             if (rebuild)
             {
                 var retained = new Dictionary<string, Mark>(marks);
-                ticks.Children.Clear(); marks.Clear(); idle.Clear();
+                ticks.Children.Clear(); marks.Clear();
                 foreach (var entry in entries)
                 {
                     Mark mark;
@@ -210,14 +216,6 @@ namespace Dafeiyu
                     ticks.Children.Add(mark.Button);
                     marks.Add(entry.Id, mark);
                 }
-                if (entries.Count == 0)
-                    for (int i = 0; i < 7; i++)
-                    {
-                        var element = new Border { Width = 7, Height = 2, CornerRadius = new CornerRadius(1), Background = AgentUi.Muted,
-                            Opacity = .28 + i * .035, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 5, 0, 5),
-                            RenderTransform = new ScaleTransform(1, 1), IsHitTestVisible = false };
-                        idle.Add(element); ticks.Children.Add(element);
-                    }
             }
             foreach (var entry in entries)
             {
@@ -233,6 +231,7 @@ namespace Dafeiyu
                 if (marks.TryGetValue(previewId, out mark)) FillPreview(mark.Entry);
                 else ClosePreview();
             }
+            Visibility = Visibility.Visible;
         }
 
         Mark MakeMark(WorkTaskMarker entry)
@@ -241,7 +240,7 @@ namespace Dafeiyu
             var line = new Border { Height = 2.5, Width = 8, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0), RenderTransform = mark.Sound };
             mark.Line = line;
-            var button = new Button { Name = "WorkTaskMarker", Tag = entry.Id, Content = line, Width = 35, Height = 16,
+            var button = new Button { Name = "WorkTaskMarker", Tag = entry.Id, Content = line, Width = 35, Height = 12,
                 Padding = new Thickness(0), Background = Brushes.Transparent, BorderThickness = new Thickness(0),
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
             button.Template = markerTemplate;
@@ -390,7 +389,8 @@ namespace Dafeiyu
             selectedId = pendingId = null;
             pendingAction = null;
             StopSound();
-            marks.Clear(); idle.Clear(); ticks.Children.Clear(); track.ScrollToTop();
+            marks.Clear(); ticks.Children.Clear(); track.ScrollToTop();
+            Visibility = Visibility.Collapsed;
         }
 
         internal void OpenPending() { if (pendingId != null && pendingAction != null) pendingAction(); }
@@ -429,7 +429,6 @@ namespace Dafeiyu
             if (level == 0) return;
             level = 0;
             foreach (var mark in marks.Values) mark.Sound.ScaleX = 1;
-            foreach (var line in idle) ((ScaleTransform)line.RenderTransform).ScaleX = 1;
         }
         internal void ApplySound(double peak)
         {
@@ -439,8 +438,6 @@ namespace Dafeiyu
             int index = 0;
             foreach (var mark in marks.Values)
                 mark.Sound.ScaleX = 1 + level * (.55 + .48 * (index++ % 4));
-            foreach (var line in idle)
-                ((ScaleTransform)line.RenderTransform).ScaleX = 1 + level * (.65 + .52 * (index++ % 4));
         }
     }
 }

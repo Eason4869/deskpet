@@ -92,6 +92,11 @@ namespace Dafeiyu.Tests
                 for(int i=0;i<5;i++)session.History.Commit("Earlier question "+i,String.Join("\n\n",Enumerable.Repeat("Earlier project discussion "+i,6)));
                 typeof(PetWindow).GetField("conversation",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,session);chat=new ChatWindow(pet){Width=1150,Height=900};chat.Show();Pump();
                 var rail=All<WorkTaskStatus>(chat).Single();
+                var tasks=(Dictionary<string,AgentTaskState>)typeof(ConversationSession).GetField("agentTasks",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session);
+                tasks[session.PersonaId]=new AgentTaskState{Goal="Unlinked checkpoint",Workspace=root,Status="interrupted"};
+                chat.ReloadHistory(false);Pump();
+                Check(!rail.IsVisible&&rail.VisibleTaskCount==0,"a saved checkpoint without matching conversation context adds no tick");
+                tasks.Remove(session.PersonaId);
                 var firstSend=session.SendTextAsync("完成第一个真实本地文件任务",cfg,pet.Skin.Name);Wait(()=>session.CurrentAgentTask!=null&&session.CurrentAgentTask.Changes.Count==2&&rail.VisibleTaskCount==1);chat.UpdateLayout();Pump();
                 rail.ShowPreview(session.CurrentAgentTask.Id);
                 var taskAction=rail.PreviewAction;
@@ -111,6 +116,10 @@ namespace Dafeiyu.Tests
                 var secondTask=session.History.Messages.Single(m=>m.Id==secondReply).AgentTaskId;
                 Check(rail.VisibleTaskCount==2,"the rail retains both completed tasks after another finishes");
                 var firstMark=All<Button>(rail).Single(button=>Equals(button.Tag,firstTask));
+                var secondMark=All<Button>(rail).Single(button=>Equals(button.Tag,secondTask));
+                chat.UpdateLayout();
+                Check(Math.Abs(secondMark.TranslatePoint(new Point(),rail).Y-firstMark.TranslatePoint(new Point(),rail).Y-12)<.5,
+                    "adjacent tasks use a compact 12-DIP spacing");
                 rail.ShowPreview(firstTask);Pump();
                 Check(rail.PreviewTitle=="完成第一个真实本地文件任务"&&rail.PreviewBody.Contains("第 1 个任务已完成"),"the history marker previews its own request and reply");
                 Check((double)((Border)firstMark.Content).GetAnimationBaseValue(FrameworkElement.WidthProperty)==22,
