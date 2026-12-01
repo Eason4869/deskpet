@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "搜索技能",
   "skillDiscoveryPanel.manageSource": "管理此来源",
   "skillDiscoveryPanel.emptySource": "刷新当前仓库后，技能会显示在这里。",
+  "skillDiscoveryPanel.useProxy": "使用代理",
   "apps.personalMail.qqName": "QQ 邮箱",
   "apps.personalMail.netEaseName": "网易邮箱",
   "apps.personalMail.description": "连接个人邮箱，查看收件箱。",

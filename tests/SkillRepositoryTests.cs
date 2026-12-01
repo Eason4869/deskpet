@@ -28,6 +28,7 @@ namespace Dafeiyu.Tests
             public bool Fail,Truncated,Tamper,Link,Block;
             public HttpStatusCode? RawError;
             public byte[] CommitArchive;
+            public Uri RepositoryRedirect;
             public Fixture(){Files["SKILL.md"]=Encoding.UTF8.GetBytes(Body("root-helper"));Files["skills/review/SKILL.md"]=Encoding.UTF8.GetBytes(Body("review-helper"));Files["skills/review/references/guide.txt"]=Encoding.UTF8.GetBytes("evidence reference");Files["skills/review/never-run.cmd"]=Encoding.UTF8.GetBytes("@echo no");Files["category/nested/helper/SKILL.md"]=Encoding.UTF8.GetBytes(Body("nested-helper"));Files["invalid/SKILL.md"]=Encoding.UTF8.GetBytes("# no metadata");}
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
             {
@@ -41,6 +42,11 @@ namespace Dafeiyu.Tests
                         : new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(CommitArchive)};
                 }
                 if(request.RequestUri.Host=="api.github.com"){
+                    if(RepositoryRedirect!=null&&path.StartsWith("/repos/demo/skills",StringComparison.Ordinal)){
+                        var redirect=new HttpResponseMessage(HttpStatusCode.MovedPermanently);
+                        redirect.Headers.Location=new Uri(RepositoryRedirect.AbsoluteUri+path.Substring("/repos/demo/skills".Length)+request.RequestUri.Query);
+                        return redirect;
+                    }
                     if(path.Contains("/git/blobs/")){
                         if(!request.Headers.Accept.Any(media=>media.MediaType=="application/vnd.github.raw+json"))
                             throw new InvalidOperationException("Blob request did not request raw bytes");
@@ -69,6 +75,17 @@ namespace Dafeiyu.Tests
                 Check(SkillRepositorySource.NormalizeRepository("https://github.com/demo/skills.git/")=="demo/skills","GitHub URL normalizes to owner/repo");
                 foreach(string bad in new[]{"https://evil.test/demo/skills","https://github.com/demo/skills/tree/main","../escape","demo/skills?token=secret","demo/.."})Check(Reject(delegate{SkillRepositorySource.NormalizeRepository(bad);}),"ambiguous or non GitHub repository rejected");
                 var catalog=new SkillRepositoryCatalog(Path.Combine(root,"catalog"));var source=catalog.Add("demo/skills","");Check(new SkillRepositoryCatalog(catalog.DirectoryPath).Sources.Single().Enabled,"repository choice persists without scanning");
+                Check(!catalog.Proxy.UseProxy&&catalog.Proxy.Address==ProxyConfiguration.DefaultAddress,
+                    "an existing repository catalog without proxy fields uses the disabled default");
+                catalog.SetProxy(true,"127.0.0.1:8790");
+                var reopened=new SkillRepositoryCatalog(catalog.DirectoryPath);
+                Check(reopened.Proxy.UseProxy&&reopened.Proxy.Address=="127.0.0.1:8790"&&reopened.Sources.Count==1,
+                    "custom proxy settings and original repository choices survive reopening");
+                Check(Reject(delegate{reopened.SetProxy(true,"https://127.0.0.1:8790/");})&&reopened.Proxy.Address=="127.0.0.1:8790",
+                    "an unsupported proxy address never replaces the last saved setting");
+                reopened.SetProxy(false,reopened.Proxy.Address);
+                Check(!catalog.Proxy.UseProxy&&catalog.Proxy.Address=="127.0.0.1:8790",
+                    "disabling the repository proxy keeps the custom address for later");
                 string mutable=Path.Combine(root,"mutable-source");Directory.CreateDirectory(mutable);File.WriteAllText(Path.Combine(mutable,"SKILL.md"),Body("mutable-helper"));string previewHash=AgentInstructions.Read(Path.Combine(mutable,"SKILL.md")).Hash;File.AppendAllText(Path.Combine(mutable,"SKILL.md"),"\nchanged after preview");var changedLibrary=new ManagedSkillLibrary(Path.Combine(root,"changed-library"));Check(Reject(delegate{changedLibrary.Import(mutable,null,previewHash);})&&changedLibrary.List().Count==0&&!Directory.Exists(Path.Combine(changedLibrary.DirectoryPath,"mutable-helper")),"local import rejects changed preview content before promotion");
                 Check(Reject(delegate{catalog.Add("DEMO/skills","");}),"duplicate sources are rejected ignoring case");
                 var branchCatalog=new SkillRepositoryCatalog(Path.Combine(root,"case-branches"));branchCatalog.Add("demo/skills","Feature");branchCatalog.Add("demo/skills","feature");Check(branchCatalog.Sources.Count==2,"case-distinct Git branches remain readable and removable");
@@ -118,6 +135,16 @@ namespace Dafeiyu.Tests
                     gateway.Requests.Clear();
                     Check(Reject(delegate{client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();})&&
                         !gateway.Requests.Any(url=>url.Contains("/git/blobs/")),"raw 404 never triggers the gateway fallback");
+                }
+                var migrated=new Fixture{RepositoryRedirect=new Uri("https://api.github.com/repositories/123")};
+                using(var client=new SkillRepositoryClient(migrated)){
+                    var snapshot=client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();
+                    Check(snapshot.Skills.Count==3&&snapshot.Repository=="demo/skills"&&migrated.Requests.Any(url=>url.Contains("/repositories/123/git/trees/")),
+                        "GitHub repository migrations follow canonical redirects and retain the selected source");
+                    migrated.RepositoryRedirect=new Uri("https://other.example/repositories/123");
+                    migrated.Requests.Clear();
+                    Check(Reject(delegate{client.ScanAsync(source,CancellationToken.None).GetAwaiter().GetResult();})&&migrated.Requests.Count==1,
+                        "repository redirects cannot send a request to a different host");
                 }
                 var large=new Fixture{RawError=HttpStatusCode.BadGateway};
                 for(int i=0;i<60;i++)large.Files.Add("large/entry-"+i+"/SKILL.md",Encoding.UTF8.GetBytes(Body("entry-"+i)));

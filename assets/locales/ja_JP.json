@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "スキルを検索",
   "skillDiscoveryPanel.manageSource": "この参照元を管理",
   "skillDiscoveryPanel.emptySource": "このリポジトリを更新すると、ここにスキルが表示されます。",
+  "skillDiscoveryPanel.useProxy": "プロキシを使用",
   "apps.personalMail.qqName": "QQ メール",
   "apps.personalMail.netEaseName": "NetEase メール",
   "apps.personalMail.description": "個人用メールボックスに接続して受信トレイを表示します。",

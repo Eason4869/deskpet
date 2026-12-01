@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "스킬 검색",
   "skillDiscoveryPanel.manageSource": "이 출처 관리",
   "skillDiscoveryPanel.emptySource": "이 저장소를 새로 고치면 여기에 스킬이 표시됩니다.",
+  "skillDiscoveryPanel.useProxy": "프록시 사용",
   "apps.personalMail.qqName": "QQ 메일",
   "apps.personalMail.netEaseName": "NetEase 메일",
   "apps.personalMail.description": "개인 메일함에 연결해 받은편지함을 확인하세요.",

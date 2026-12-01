@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "Cari keahlian",
   "skillDiscoveryPanel.manageSource": "Kelola sumber ini",
   "skillDiscoveryPanel.emptySource": "Segarkan repositori ini untuk melihat keahliannya di sini.",
+  "skillDiscoveryPanel.useProxy": "Gunakan proksi",
   "apps.personalMail.qqName": "QQ Mail",
   "apps.personalMail.netEaseName": "NetEase Mail",
   "apps.personalMail.description": "Hubungkan kotak surat pribadi untuk membaca kotak masuk.",

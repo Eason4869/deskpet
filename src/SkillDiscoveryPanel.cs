@@ -28,8 +28,10 @@ namespace Dafeiyu
         readonly Dictionary<string,string> errors=new Dictionary<string,string>();
         readonly StackPanel repositoryControls=new StackPanel(),zipPicker=new StackPanel(),preview=new StackPanel();
         readonly TextBox search=Ui.Field(),repository=Ui.Field(),branch=Ui.Field();
+        readonly TextBox proxyAddress=Ui.Field();
         readonly TextBlock status=Ui.Text("",12,Ui.Muted),count=Ui.Text("",12,Ui.Muted),empty=Ui.Text("",12,Ui.Muted);
         readonly ComboBox sourcePicker=new ComboBox();
+        readonly CheckBox proxyToggle;
         readonly ListBox results=new ListBox();
         readonly Button refresh,cancel,more,closeArchive;
         readonly Border customCard,previewPane;
@@ -58,14 +60,49 @@ namespace Dafeiyu
             var sourceRow=new Grid{Margin=new Thickness(0,0,0,10)};
             sourceRow.ColumnDefinitions.Add(new ColumnDefinition());
             sourceRow.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            sourceRow.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            sourceRow.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            sourceRow.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             sourcePicker.Name="SkillRepositorySource";
             sourcePicker.MinHeight=36;
             sourcePicker.SelectionChanged+=SourceChanged;
             sourceRow.Children.Add(sourcePicker);
+            var proxySettings=new SkillRepositoryCatalog.ProxySettings{Address=ProxyConfiguration.DefaultAddress};
+            Local(()=>proxySettings=catalog.Proxy);
+            proxyToggle=Ui.Toggle(()=>TextResources.Get("skillDiscoveryPanel.useProxy"),proxySettings.UseProxy,ChangeProxy);
+            proxyToggle.Name="UseSkillRepositoryProxy";
+            proxyToggle.Margin=new Thickness(0,0,8,0);
+            proxyToggle.VerticalAlignment=VerticalAlignment.Center;
+            proxyAddress.Name="SkillRepositoryProxyAddress";
+            proxyAddress.Text=proxySettings.Address;
+            proxyAddress.MinHeight=36;
+            proxyAddress.Width=190;
+            proxyAddress.Padding=new Thickness(10,0,10,0);
+            proxyAddress.MaxLength=2048;
+            LocalizedUi.Automation(proxyAddress,()=>TextResources.Get("gitHubApp.management.pushProxyAddress"));
+            proxyAddress.LostKeyboardFocus+=delegate{if(proxyToggle.IsChecked==true)Local(()=>catalog.SetProxy(true,proxyAddress.Text));};
+            var proxyGroup=new DockPanel{Margin=new Thickness(10,0,0,0)};
+            DockPanel.SetDock(proxyToggle,Dock.Left);
+            proxyGroup.Children.Add(proxyToggle);
+            proxyGroup.Children.Add(proxyAddress);
+            Grid.SetColumn(proxyGroup,1);
+            sourceRow.Children.Add(proxyGroup);
+            ShowProxyState(proxySettings.UseProxy);
             refresh=Button(()=>TextResources.Get("skillDiscoveryPanel.renderSources.text.alternativeB"),"RefreshSkillRepositories",RefreshSource);
             refresh.Margin=new Thickness(8,0,0,0);
-            Grid.SetColumn(refresh,1);
+            Grid.SetColumn(refresh,2);
             sourceRow.Children.Add(refresh);
+            sourceRow.SizeChanged+=delegate(object sender,SizeChangedEventArgs args)
+            {
+                bool stacked=args.NewSize.Width<615;
+                if(stacked==(Grid.GetRow(proxyGroup)==1))return;
+                Grid.SetColumnSpan(sourcePicker,stacked?2:1);
+                Grid.SetRow(proxyGroup,stacked?1:0);
+                Grid.SetColumn(proxyGroup,stacked?0:1);
+                Grid.SetColumnSpan(proxyGroup,stacked?3:1);
+                proxyGroup.Margin=stacked?new Thickness(0,8,0,0):new Thickness(10,0,0,0);
+                proxyAddress.Width=stacked?Double.NaN:190;
+            };
             repositoryControls.Children.Add(sourceRow);
 
             repository.Name="SkillRepositoryInput";
@@ -140,6 +177,32 @@ namespace Dafeiyu
             UpdateBusyControls();
             Reload();
             if(activeSource!=null)SetSourceStatus();
+        }
+
+        void ShowProxyState(bool enabled)
+        {
+            proxyAddress.IsEnabled=enabled;
+            proxyAddress.Background=enabled?ThemeManager.CardSurface:ThemeManager.SelectedSurface;
+            proxyAddress.Opacity=enabled?1:0.60;
+        }
+
+        void ChangeProxy(bool enabled)
+        {
+            ShowProxyState(enabled);
+            Local(delegate
+            {
+                if(!enabled)proxyAddress.Text=catalog.Proxy.Address;
+                catalog.SetProxy(enabled,proxyAddress.Text);
+            });
+        }
+
+        async Task<T> UseRepositoryClient<T>(Func<SkillRepositoryClient,Task<T>> operation)
+        {
+            using(var proxy=proxyToggle.IsChecked==true?SkillRepositoryClient.WithProxy(proxyAddress.Text):null)
+            {
+                if(proxy!=null)catalog.SetProxy(true,proxyAddress.Text);
+                return await operation(proxy??client);
+            }
         }
 
         Grid BuildCustomForm()
@@ -410,7 +473,7 @@ namespace Dafeiyu
             {
                 try
                 {
-                    var refreshed=await client.ScanAsync(source,token,progress);
+                    var refreshed=await UseRepositoryClient(repositoryClient=>repositoryClient.ScanAsync(source,token,progress));
                     token.ThrowIfCancellationRequested();
                     catalog.SaveSnapshot(source.Id,refreshed);
                     errors.Remove(source.Id);
@@ -569,7 +632,7 @@ namespace Dafeiyu
                 if(result.FromZip)
                     item=await Task.Run(delegate{token.ThrowIfCancellationRequested();return archive.Install(result.Skill,library);},token);
                 else
-                    item=await client.InstallAsync(result.Snapshot,result.Skill,library,token,progress);
+                    item=await UseRepositoryClient(repositoryClient=>repositoryClient.InstallAsync(result.Snapshot,result.Skill,library,token,progress));
                 return TextResources.Format("skillDiscoveryPanel.install.run",item.Name);
             });
         }

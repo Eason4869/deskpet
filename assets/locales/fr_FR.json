@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "Rechercher des compétences",
   "skillDiscoveryPanel.manageSource": "Gérer cette source",
   "skillDiscoveryPanel.emptySource": "Actualisez ce dépôt pour afficher ses compétences ici.",
+  "skillDiscoveryPanel.useProxy": "Utiliser un proxy",
   "apps.personalMail.qqName": "QQ Mail",
   "apps.personalMail.netEaseName": "NetEase Mail",
   "apps.personalMail.description": "Connectez votre messagerie personnelle pour consulter la boîte de réception.",

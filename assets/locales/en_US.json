@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "Search skills",
   "skillDiscoveryPanel.manageSource": "Manage this source",
   "skillDiscoveryPanel.emptySource": "Refresh this repository to see its skills here.",
+  "skillDiscoveryPanel.useProxy": "Use proxy",
   "apps.personalMail.qqName": "QQ Mail",
   "apps.personalMail.netEaseName": "NetEase Mail",
   "apps.personalMail.description": "Connect your personal mailbox to read its inbox.",

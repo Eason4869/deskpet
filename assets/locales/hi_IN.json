@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "स्किल खोजें",
   "skillDiscoveryPanel.manageSource": "यह स्रोत प्रबंधित करें",
   "skillDiscoveryPanel.emptySource": "इस रिपॉज़िटरी की स्किल देखने के लिए इसे रीफ़्रेश करें।",
+  "skillDiscoveryPanel.useProxy": "प्रॉक्सी इस्तेमाल करें",
   "apps.personalMail.qqName": "QQ Mail",
   "apps.personalMail.netEaseName": "NetEase Mail",
   "apps.personalMail.description": "इनबॉक्स पढ़ने के लिए अपना निजी मेलबॉक्स कनेक्ट करें।",

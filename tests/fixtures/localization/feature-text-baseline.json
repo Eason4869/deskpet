@@ -6500,6 +6500,12 @@
       "argument_count": 0
     },
     {
+      "key": "skillDiscoveryPanel.useProxy",
+      "expected": "使用代理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "apps.personalMail.qqName",
       "expected": "QQ 邮箱",
       "format": false,

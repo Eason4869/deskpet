@@ -21,7 +21,13 @@ namespace Dafeiyu
         public sealed class TreeEntry {public string path {get;set;} public string mode {get;set;} public string type {get;set;} public string sha {get;set;} public long size {get;set;}}
         public sealed class TreeResponse {public bool truncated {get;set;} public List<TreeEntry> tree {get;set;}}
         readonly HttpClient http;
-        public SkillRepositoryClient(HttpMessageHandler handler=null){http=new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=Timeout.InfiniteTimeSpan};http.DefaultRequestHeaders.UserAgent.ParseAdd("DeskPet-SkillDiscovery/1.0");}
+        public SkillRepositoryClient(HttpMessageHandler handler=null):
+            this(new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=Timeout.InfiniteTimeSpan}){}
+        SkillRepositoryClient(HttpClient client){http=client;http.DefaultRequestHeaders.UserAgent.ParseAdd("DeskPet-SkillDiscovery/1.0");}
+        internal static SkillRepositoryClient WithProxy(string address)
+        {
+            return new SkillRepositoryClient(ProxyConfiguration.CreateHttpClient(address,false));
+        }
         public async Task<SkillRepositorySnapshot> ScanAsync(SkillRepositorySource source,CancellationToken token,IProgress<string> progress=null)
         {
             string repository=SkillRepositorySource.NormalizeRepository(source.Repository),branch=SkillRepositorySource.ValidateBranch(source.Branch);
@@ -154,9 +160,8 @@ namespace Dafeiyu
         async Task<byte[]> Bytes(string url,int limit,CancellationToken token,bool allowBlobFallback=false,string accept="application/vnd.github+json")
         {
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(token)){timeout.CancelAfter(TimeSpan.FromSeconds(40));
-                try{using(var request=new HttpRequestMessage(HttpMethod.Get,url)){
-                    if(request.RequestUri.Host=="api.github.com"){request.Headers.Accept.ParseAdd(accept);request.Headers.Add("X-GitHub-Api-Version","2022-11-28");}
-                    using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false)){
+                try{
+                    using(var response=await Get(url,accept,timeout.Token).ConfigureAwait(false)){
                         int status=(int)response.StatusCode;
                         if(allowBlobFallback&&(status==502||status==503||status==504))return null;
                         if(status==403||status==429)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text"));
@@ -165,9 +170,36 @@ namespace Dafeiyu
                         if(response.Content.Headers.ContentLength>limit)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeB"));
                         using(var input=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))using(var output=new MemoryStream()){
                             var buffer=new byte[81920];int count;while((count=await input.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(false))>0){if(output.Length+count>limit)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeB"));output.Write(buffer,0,count);}return output.ToArray();}
-                    }}
+                    }
                 }catch(OperationCanceledException){if(token.IsCancellationRequested)throw;throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeC"));}
                 catch(HttpRequestException){throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeD"));}}
+        }
+
+        async Task<HttpResponseMessage> Get(string url,string accept,CancellationToken token)
+        {
+            var current=new Uri(url);
+            // GitHub retains old repository URLs after a rename. Follow bounded same-origin redirects.
+            for(int redirects=0;;redirects++)
+            {
+                using(var request=new HttpRequestMessage(HttpMethod.Get,current))
+                {
+                    if(current.Host=="api.github.com")
+                    {
+                        request.Headers.Accept.ParseAdd(accept);
+                        request.Headers.Add("X-GitHub-Api-Version","2022-11-28");
+                    }
+                    var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false);
+                    int status=(int)response.StatusCode;
+                    var location=response.Headers.Location;
+                    Uri next;
+                    if(redirects>=2||(status!=301&&status!=302&&status!=307&&status!=308)||location==null||
+                        !Uri.TryCreate(current,location,out next)||next.Scheme!="https"||next.Host!=current.Host||
+                        !next.IsDefaultPort||next.UserInfo.Length!=0)
+                        return response;
+                    response.Dispose();
+                    current=next;
+                }
+            }
         }
         static async Task Workers(int count,Func<int,Task> operation,CancellationToken token)
         {

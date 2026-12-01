@@ -52,6 +52,19 @@ namespace Dafeiyu.Tests
                 var sourceLabels=sourcePicker.Items.Cast<ComboBoxItem>().Select(item=>(string)item.Content).ToArray();
                 Check(sourceLabels.SequenceEqual(new[]{"ComposioHQ/awesome-claude-skills","JimLiu/baoyu-skills","cexll/myclaude","anthropics/skills","自定义仓库…"}),
                     "source dropdown offers exactly the four default repositories in order and one custom option");
+                var useProxy=Control<CheckBox>(panel,"UseSkillRepositoryProxy");
+                var proxyAddress=Control<TextBox>(panel,"SkillRepositoryProxyAddress");
+                Check(useProxy.IsChecked==false&&!proxyAddress.IsEnabled&&proxyAddress.Text=="http://127.0.0.1:7890",
+                    "skill proxy starts off with its default address visibly disabled");
+                var proxyPosition=proxyAddress.TranslatePoint(new Point(),sourcePicker);
+                Check(proxyPosition.X>=sourcePicker.ActualWidth&&Math.Abs(proxyPosition.Y)<3,
+                    "skill proxy controls sit to the right of the source selector on wide layouts");
+                Save(page,evidence,"discovery-proxy-off.png");
+                useProxy.IsChecked=true;Pump();
+                Check(proxyAddress.IsEnabled,"enabling the proxy makes its address editable");
+                Save(page,evidence,"discovery-proxy-on.png");
+                useProxy.IsChecked=false;Pump();
+                Check(!proxyAddress.IsEnabled&&handler.Requests.Count==0,"changing the proxy controls does not implicitly refresh");
                 Point refreshPosition=refresh.TranslatePoint(new Point(),sourcePicker);
                 Check(refreshPosition.X>=sourcePicker.ActualWidth&&Math.Abs(refreshPosition.Y)<3,"refresh sits directly to the right of the source dropdown");
                 if(args.Contains("--live")){

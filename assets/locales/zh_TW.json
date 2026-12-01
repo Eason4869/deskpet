@@ -5589,6 +5589,7 @@
   "skillDiscoveryPanel.searchLabel": "搜尋技能",
   "skillDiscoveryPanel.manageSource": "管理此來源",
   "skillDiscoveryPanel.emptySource": "重新整理目前的儲存庫後，技能會顯示在這裡。",
+  "skillDiscoveryPanel.useProxy": "使用 Proxy",
   "apps.personalMail.qqName": "QQ 郵箱",
   "apps.personalMail.netEaseName": "網易郵箱",
   "apps.personalMail.description": "連線個人信箱，查看收件匣。",

@@ -14,6 +14,7 @@
 - Windows Work conversations can search connected mailboxes, read plain-text messages, and request user review before sending. This works with API models and Codex subscriptions.
 - Work tool calls on GPT‑6.2 Sol and Astra use Responses with the official OpenAI API. Gmail authorization errors identify whether token exchange or account profile lookup failed.
 - Discover Skills offers four preset repositories and custom sources with per-repository refresh, search, and previews. Large catalogs use a commit archive, and Raw gateway failures fall back to official GitHub downloads.
+- Discover Skills has an independent HTTP proxy setting. It defaults to off and remembers the configured address.
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
 
