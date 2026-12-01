@@ -103,8 +103,14 @@ namespace Dafeiyu.Tests
 
                 }
                 ReorderSmoke(pet,chat,quick,api);ReorderSmoke(pet,quick,chat,api);
+                cfg.TextProviders.RemoveAll(provider=>provider.Id=="second");pet.RefreshChatAppearance();
+                Check(Find<TextBlock>(chat,"CurrentTextModel").Text==alias&&Find<TextBlock>(quick,"CurrentTextModel").Text==alias&&
+                    cfg.Text.Model=="fixture"&&cfg.Text.BaseUrl=="http://127.0.0.1:1/v1"&&String.IsNullOrEmpty(cfg.Text.ApiKey),
+                    "removing the selected API provider updates both pickers and the request credentials");
                 cfg.Text=new ConnectionSettings();cfg.TextProviders.Clear();pet.RefreshChatAppearance();var emptyPicker=Find<Button>(quick,"TextModelPicker");Click(emptyPicker);Pump(.05);
-                Check(Find<TextBlock>(quick,"CurrentTextModel").Text=="选择模型" && emptyPicker.ContextMenu.Items.OfType<MenuItem>().Any(m=>m.Name=="ConfigureTextModels" && m.IsEnabled),"empty model list keeps an accessible AI settings action");emptyPicker.ContextMenu.IsOpen=false;
+                Check(Find<TextBlock>(chat,"CurrentTextModel").Text=="请选择模型"&&Find<TextBlock>(quick,"CurrentTextModel").Text=="请选择模型"&&
+                    emptyPicker.ContextMenu.Items.OfType<MenuItem>().Any(m=>m.Name=="ConfigureTextModels"&&m.IsEnabled),
+                    "empty model list keeps an accessible AI settings action");emptyPicker.ContextMenu.IsOpen=false;
                 if(nativeDrag){cfg.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="fixture"};quick.Hide();NativeReorderSmoke(pet,chat,api);}
                 Console.WriteLine("Composer smoke: "+passed+" passed; native drag coverage: "+(nativeDrag?"PASSED":"NOT TESTED")+"; screenshots: "+folder);return 0;
             }
