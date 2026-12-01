@@ -112,7 +112,7 @@ namespace Dafeiyu
         {
             return ExecuteWithParentAsync(name,argumentsJson,callId,token,null);
         }
-        Task<string> ExecuteWithParentAsync(string name,string argumentsJson,string callId,CancellationToken token,string activeCodexTurn)
+        Task<string> ExecuteWithParentAsync(string name,string argumentsJson,string callId,CancellationToken token,string activeCodexTurn,bool codexProjectTool=false)
         {
             if(AgentJobTools.IsJobTool(name))return ExecuteJobAsync(name,argumentsJson,callId,token);
             token.ThrowIfCancellationRequested();if(name=="complete_subagent")return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeA"));if(ChildToolBudget>0 && Interlocked.Increment(ref childToolCalls)>ChildToolBudget)throw new ApiException(TextResources.Get("agentWorkspace.executeAsync.text"));Dictionary<string,object> args;
@@ -122,7 +122,7 @@ namespace Dafeiyu
             string resource=name!=null&&name.StartsWith("github_",StringComparison.Ordinal)&&github!=null?github.Repository+" :: "+AgentPermissionRuntime.ResourceForTool(name,args):null;
             if(AgentDevelopmentTools.Contains(name))
             {
-                try{resource=PrepareDevelopmentTool(name,args,token);}
+                try{resource=PrepareDevelopmentTool(name,args,token,codexProjectTool);}
                 catch(GitHubAppGitException error){return Task.FromResult(GitHubToolError(error.LocalizedMessage()));}
                 catch(ArgumentException error){return Task.FromResult(DevelopmentError(error.Message));}
                 catch(UnauthorizedAccessException error){return Task.FromResult(DevelopmentError(error.Message));}
@@ -138,19 +138,19 @@ namespace Dafeiyu
             else if(IsGitHubAutomationTool(name))resource=GitHubAutomationResource(name,args);
             if(name=="git_status"||name=="git_diff"||name=="git_log")try{resource=AgentGitTools.FindRoot(Resolve(GetString(args,"path",".")),Root,RestrictToRoot,token);}catch(UnauthorizedAccessException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeC"));}catch(ArgumentException ex){return Task.FromResult(TextResources.Format("agentWorkspace.executeAsync.taskFromResult",ex.Message));}catch(IOException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeD"));}
             var invocation=new AgentToolInvocation(name,args,new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,ProjectId=kernelSessionModel==null?Root:kernelSessionModel.ProjectId,AgentId=kernelProfile==null?"":kernelProfile.Id,TaskId=kernelTaskId,CallId=callId},resource??dynamicTools.Where(t=>t.Name==name).Select(t=>t.ApprovalResource).FirstOrDefault());
-            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token,activeCodexTurn));
+            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token,activeCodexTurn,codexProjectTool));
         }
-        async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect)
+        async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect,bool codexProjectTool)
         {
             string name=invocation.ToolName,argumentsJson=invocation.Arguments,callId=invocation.CallId;
             token.ThrowIfCancellationRequested();
             if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text");
-            if(providerCapabilities!=null && !providerCapabilities.CanUseTool(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeA");
+            if(!codexProjectTool && providerCapabilities!=null && !providerCapabilities.CanUseTool(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeA");
             if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeB");
+            if(AgentDevelopmentTools.Contains(name))return await ExecuteDevelopmentToolAsync(invocation,token,beforeEffect,codexProjectTool).ConfigureAwait(false);
             if(IsGitHubAutomationTool(name) ? !GitHubAutomationAvailable(name) : (desktopSession && !DesktopToolAvailable(name)))
                 return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeC");
             if(name=="exec_command")return await ExecuteTerminalAsync(invocation,token,beforeEffect).ConfigureAwait(false);
-            if(AgentDevelopmentTools.Contains(name))return await ExecuteDevelopmentToolAsync(invocation,token,beforeEffect).ConfigureAwait(false);
             if(String.IsNullOrWhiteSpace(callId) || callId.Length>256)throw new ArgumentException(TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeD"));Dictionary<string,object> args;try{args=new JavaScriptSerializer{MaxJsonLength=MaxFileBytes*2+4096,RecursionLimit=12}.DeserializeObject(argumentsJson??"{}") as Dictionary<string,object>;}catch(ArgumentException){return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeE");}if(args==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeE");if(kernelTools!=null && kernelTools.Has(name)){if(readOnly && !kernelTools.IsReadOnly(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeF");var kernelContext=new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,AgentId=kernelProfile==null?"":kernelProfile.Id,CallId=callId,TaskId=kernelTaskId,ProjectId=invocation.ProjectId};return await kernelTools.ExecuteAsync(name,args,kernelContext,token,beforeEffect).ConfigureAwait(false);}var action=AgentPermissionRuntime.ActionForTool(name);var resource=invocation.Resource;
             var decision=await new AgentAuthorizationService(kernelPermissions,kernelApproval).AuthorizeAsync(invocation,token).ConfigureAwait(false);
             if(decision.Effect!=AgentPermissionEffect.Allow){if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=callId,TaskId=kernelTaskId,Tool=name,Action=action,Resource=resource,Result="denied",CreatedUtc=DateTime.UtcNow});return TextResources.Format("agentWorkspace.executeAuthorizedAsync.template",decision.Reason);}

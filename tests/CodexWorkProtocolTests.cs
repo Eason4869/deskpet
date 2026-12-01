@@ -84,8 +84,17 @@ namespace Dafeiyu.Tests
                 peer.ServerRequest = async (method, data, cancel) =>
                 {
                     if (method == "item/fileChange/requestApproval") return new { decision = "decline" };
-                    if (method == "item/tool/call" && CodexRpcPeer.String(data,"tool") == "deskpet_inspect_app")
-                        return CodexWorkRun.DevelopmentReply("window inspected",true,null);
+                    if (method == "item/tool/call" && CodexRpcPeer.String(data,"tool") == "deskpet_capture_app")
+                    {
+                        using (var bitmap = new System.Drawing.Bitmap(16, 12))
+                        using (var png = new MemoryStream())
+                        {
+                            bitmap.SetPixel(5, 4, System.Drawing.Color.CornflowerBlue);
+                            bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                            var frame = AgentImageInspection.Parse("window.png", png.ToArray(), "");
+                            return CodexWorkRun.DevelopmentReply(frame.Summary(), true, frame);
+                        }
+                    }
                     try { await Task.Delay(Timeout.Infinite, cancel).ConfigureAwait(false); }
                     catch (OperationCanceledException) { cleared.TrySetResult(true); }
                     return new { decision = "cancel" };
@@ -160,13 +169,19 @@ namespace Dafeiyu.Tests
             var decision = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             if (!Equals(decision["id"], "approval-1") || !codec.Serialize(decision).Contains("decline")) return 2;
             output.WriteLine(codec.Serialize(new {id="tool-1",method="item/tool/call",@params=new {threadId="th-a",turnId="turn-1",
-                callId="fixture-call",tool="deskpet_inspect_app",arguments=new {app_handle="fixture"}}}));
+                callId="fixture-call",tool="deskpet_capture_app",arguments=new {app_handle="fixture"}}}));
             var call = (Dictionary<string,object>)codec.DeserializeObject(input.ReadLine());
             var toolResult = CodexRpcPeer.Object(call,"result");
             var items = CodexRpcPeer.Value(toolResult,"contentItems") as object[];
-            if (!Equals(call["id"],"tool-1") || !Equals(CodexRpcPeer.Value(toolResult,"success"),true) || items == null || items.Length != 1 ||
-                CodexRpcPeer.String(items[0] as IDictionary<string,object>,"type") != "inputText" ||
-                CodexRpcPeer.String(items[0] as IDictionary<string,object>,"text") != "window inspected") return 7;
+            if (!Equals(call["id"],"tool-1") || !Equals(CodexRpcPeer.Value(toolResult,"success"),true) || items == null || items.Length != 2 ||
+                CodexRpcPeer.String(items[0] as IDictionary<string,object>,"type") != "inputText") return 7;
+            var snapshot = items[1] as IDictionary<string,object>;
+            const string prefix = "data:image/png;base64,";
+            string imageUrl = CodexRpcPeer.String(snapshot,"imageUrl");
+            if (CodexRpcPeer.String(snapshot,"type") != "inputImage" || !imageUrl.StartsWith(prefix,StringComparison.Ordinal)) return 8;
+            using (var png = new MemoryStream(Convert.FromBase64String(imageUrl.Substring(prefix.Length))))
+            using (var bitmap = new System.Drawing.Bitmap(png))
+                if (bitmap.Size.Width != 16 || bitmap.Size.Height != 12 || bitmap.GetPixel(5,4).ToArgb() != System.Drawing.Color.CornflowerBlue.ToArgb()) return 9;
             output.WriteLine(codec.Serialize(new { id = "question-2", method = "item/tool/requestUserInput", @params = new { threadId = "th-a" } }));
             output.WriteLine(codec.Serialize(new { method = "serverRequest/resolved", @params = new { requestId = "question-2", threadId = "th-a" } }));
             output.WriteLine(codec.Serialize(new { method = "turn/completed", @params = new { threadId = "th-a", turnId = "turn-1" } }));

@@ -570,11 +570,11 @@ namespace Dafeiyu
     {
         AgentRunJournal runJournal;
         public bool NeedsReconciliation {get{return runJournal!=null&&runJournal.ReconciliationRequired||jobsJournal!=null&&jobsJournal.ReconciliationRequired;}}
-        Task<string> ExecuteRecordedAsync(AgentToolInvocation invocation,CancellationToken token,string activeCodexTurn)
+        Task<string> ExecuteRecordedAsync(AgentToolInvocation invocation,CancellationToken token,string activeCodexTurn,bool codexProjectTool)
         {
             bool effect=AgentToolCatalog.Definitions.Concat(dynamicTools).Any(t=>t.Name==invocation.ToolName&&!t.ReadOnly);
-            if(runJournal==null||!effect)return ExecuteAuthorizedAsync(invocation,token,null);
-            return Task.Run(()=>runJournal.ExecuteInTurnAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before),
+            if(runJournal==null||!effect)return ExecuteAuthorizedAsync(invocation,token,null,codexProjectTool);
+            return Task.Run(()=>runJournal.ExecuteInTurnAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before,codexProjectTool),
                 ()=>InvocationHashes(invocation),github==null?null:github.Repository,activeCodexTurn),token);
         }
         Dictionary<string,string> InvocationHashes(AgentToolInvocation invocation)

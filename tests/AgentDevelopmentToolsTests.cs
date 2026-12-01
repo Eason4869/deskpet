@@ -24,6 +24,22 @@ namespace Dafeiyu.Tests
             }
         }
 
+        sealed class DesktopFixture : IDesktopObservationCapture
+        {
+            internal byte[] Png;
+            internal int Calls;
+            public DesktopCaptureStatus GetStatus(DesktopCaptureOptions options) {return DesktopCaptureStatus.Ready;}
+            public Task<DesktopObservationFrame> CaptureForegroundAsync(DesktopCaptureOptions options,CancellationToken cancel)
+            {
+                cancel.ThrowIfCancellationRequested();
+                Check(options.Scope==DesktopObservationCaptureScope.FullScreen,"approved screen tool requests one whole-desktop frame");
+                Calls++;
+                var identity=new DesktopObservationIdentity(0,0,0,0,"","","",0,0,400,300,options.Scope);
+                return Task.FromResult(new DesktopObservationFrame((byte[])Png.Clone(),DateTimeOffset.UtcNow,identity));
+            }
+            public bool IsCurrent(DesktopObservationFrame frame) {return frame!=null&&!frame.IsDisposed;}
+        }
+
         public static int Main()
         {
             try { Run().GetAwaiter().GetResult(); Console.WriteLine("Agent development tools: passed"); return 0; }
@@ -39,7 +55,11 @@ namespace Dafeiyu.Tests
             using(var workspace=new AgentWorkspace(root))
             {
                 workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,approval,null,"development-fixture");
-                workspace.ConfigureAccessPolicy(new PetSettings{AgentWorkspace=root,AgentApprovalMode=AgentApprovalMode.Full});
+                var settings=new PetSettings{AgentWorkspace=root,AgentApprovalMode=AgentApprovalMode.Full,DesktopObservationEnabled=false};
+                settings.Text.ToolSupport=CapabilitySupport.Supported;
+                settings.Text.ImageSupport=CapabilitySupport.Unsupported;
+                workspace.ConfigureAccessPolicy(settings);
+                workspace.ConfigureCapabilities(AgentCapabilityResolver.Resolve(settings,null));
                 workspace.ConfigureTerminal(AgentTerminalPolicy.Disabled);
                 workspace.ConfigureDesktopSession();
                 Check(workspace.AvailableToolNames.Contains("build_project")&&workspace.AvailableToolNames.Contains("git_commit")&&
@@ -154,7 +174,9 @@ namespace Dafeiyu.Tests
             Check(validations.Count==2&&!validations[0].Passed&&validations[1].Passed,"delivery retains both validation outcomes");
 
             int before=approval.Calls;
-            var launch=await execute("launch_app",serializer.Serialize(new {path="snake/Snake.exe",playtest=true}));
+            string launchCallId="snake-launch";
+            var launch=await workspace.ExecuteCodexProjectToolAsync("launch_app",new Dictionary<string,object>{{"path","snake/Snake.exe"},{"playtest",true}},
+                launchCallId,CancellationToken.None,turn);
             Check(!TextResources.IsToolError(launch)&&approval.Calls==before+1&&approval.Last.Arguments.Contains("approval_scope"),
                 "the approval binds the playtest scope to the executable: "+launch);
             var app=serializer.DeserializeObject(launch) as System.Collections.Generic.Dictionary<string,object>;
@@ -164,6 +186,15 @@ namespace Dafeiyu.Tests
                 {
                     string handle=(string)app["app_handle"];
                     var target=serializer.Serialize(new {app_handle=handle});
+                    string capture=await workspace.ExecuteCodexProjectToolAsync("capture_app",new Dictionary<string,object>{{"app_handle",handle}},
+                        "snake-capture",CancellationToken.None,turn);
+                    var image=workspace.TakeInspectionResult("snake-capture");
+                    Check(!TextResources.IsToolError(capture)&&image!=null&&image.DataUri.StartsWith("data:image/png;base64,",StringComparison.Ordinal),
+                        "Codex receives the authorized window even with pet observation off and a text-only API model selected: "+capture);
+                    Check(!workspace.AvailableToolNames.Contains("capture_app")&&TextResources.IsToolError(await workspace.ExecuteAsync("capture_app",target,CancellationToken.None)),
+                        "the text-only API model cannot request a window image");
+                    var initial=workspace.TakeInspectionResult(launchCallId);
+                    Check(initial!=null&&launch.Contains("\"snapshot_included\":true"),"an approved playtest launch automatically sends the first frame");
                     string inspected="";
                     for(int i=0;i<30;i++)
                     {
@@ -173,10 +204,6 @@ namespace Dafeiyu.Tests
                     }
                     Check(inspected.Contains("click board to begin"),"the running game is recognized from its programmatic window details: "+inspected);
 
-                    string capture=await workspace.ExecuteAsync("capture_app",target,"snake-capture",CancellationToken.None);
-                    var image=workspace.TakeInspectionResult("snake-capture");
-                    Check(!TextResources.IsToolError(capture)&&image!=null&&image.DataUri.StartsWith("data:image/png;base64,",StringComparison.Ordinal),
-                        "the approved game canvas is also available to the vision model: "+capture);
                     var clicked=await execute("click_app",serializer.Serialize(new {app_handle=handle,x=500,y=500}));
                     var played=await execute("play_app_keys",serializer.Serialize(new {app_handle=handle,keys=new[]{"Right","Down","Left"}}));
                     Check(!TextResources.IsToolError(clicked)&&!TextResources.IsToolError(played),"the click and directional keys reached the approved game: "+clicked+" "+played);
@@ -185,6 +212,7 @@ namespace Dafeiyu.Tests
                     var finished=await workspace.ExecuteAsync("inspect_app",target,CancellationToken.None);
                     Check(File.Exists(marker)&&File.ReadAllText(marker)=="3"&&finished.Contains("Snake fixture - won")&&approval.Calls==before+1,
                         "the game reached its win condition under one target grant: "+finished);
+                    await TestScreenSnapshot(workspace,approval,initial,turn);
                 }
                 finally
                 {
@@ -193,6 +221,37 @@ namespace Dafeiyu.Tests
             }
             workspace.RecordCodexOperation(session,task.Id,turn,"codex.turn",null,true);
             Check(!workspace.HasCodexPending(task.Id),"completing a real Codex build leaves no stale reconciliation record");
+        }
+
+        static async Task TestScreenSnapshot(AgentWorkspace workspace,Approval approval,AgentImageInspection sample,string turn)
+        {
+            var fixture=new DesktopFixture{Png=Convert.FromBase64String(sample.DataUri.Substring(sample.DataUri.IndexOf(',')+1))};
+            workspace.WorkScreenCapture=fixture;
+            Func<string,Task<string>> capture=id=>workspace.ExecuteCodexProjectToolAsync("capture_screen",new Dictionary<string,object>(),
+                id,CancellationToken.None,turn);
+            Check(new JavaScriptSerializer().Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_capture_screen")&&
+                !workspace.AvailableToolNames.Contains("capture_screen"),"screen capture is advertised to Codex and hidden from a text-only API model");
+            int before=approval.Calls;
+            approval.Allow=false;
+            Check(TextResources.IsToolError(await capture("screen-denied"))&&fixture.Calls==0&&approval.Calls==before+1&&workspace.TakeInspectionResult("screen-denied")==null,
+                "declining a screen snapshot never acquires or sends pixels");
+            approval.Allow=true;
+            var result=await capture("screen-approved");
+            var image=workspace.TakeInspectionResult("screen-approved");
+            Check(!TextResources.IsToolError(result)&&image!=null&&image.DataUri==sample.DataUri&&fixture.Calls==1&&approval.Calls==before+2,
+                "a separate approval sends the screen frame to the active model without pet observation");
+            approval.Allow=false;
+            Check(TextResources.IsToolError(await capture("screen-again"))&&fixture.Calls==1&&approval.Calls==before+3,
+                "screen approvals apply to a single capture");
+            approval.Allow=true;
+            var settings=new PetSettings{DesktopObservationEnabled=false};
+            settings.Text.ToolSupport=CapabilitySupport.Supported;
+            settings.Text.ImageSupport=CapabilitySupport.Supported;
+            workspace.ConfigureCapabilities(AgentCapabilityResolver.Resolve(settings,null));
+            result=await workspace.ExecuteAsync("capture_screen","{}","screen-api",CancellationToken.None);
+            image=workspace.TakeInspectionResult("screen-api");
+            Check(!TextResources.IsToolError(result)&&image!=null&&fixture.Calls==2&&approval.Calls==before+4,
+                "the vision-capable API work path also supplies a separately approved snapshot");
         }
 
         static void Check(bool condition,string reason)

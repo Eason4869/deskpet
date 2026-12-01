@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 #if !PORTABLE
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -8,7 +9,6 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using System.Windows.Automation;
 using System.Windows.Forms;
 #endif
@@ -27,7 +27,8 @@ namespace Dafeiyu
         internal static AgentApplicationTarget Launch(string executable, string[] arguments, string directory) { throw Unsupported(); }
         internal object Inspect() { throw Unsupported(); }
         internal object Interact(string controlId, string action, string value) { throw Unsupported(); }
-        internal byte[] Capture() { throw Unsupported(); }
+        internal bool WaitForMainWindow(CancellationToken cancel) { throw Unsupported(); }
+        internal byte[] Capture(CancellationToken cancel = default(CancellationToken)) { throw Unsupported(); }
         internal void SendKeys(string[] keys) { throw Unsupported(); }
         internal void TypeText(string text) { throw Unsupported(); }
         internal void ClickAt(int x, int y) { throw Unsupported(); }
@@ -155,9 +156,26 @@ namespace Dafeiyu
             }
         }
 
-        internal byte[] Capture()
+        internal bool WaitForMainWindow(CancellationToken cancel)
         {
-            try { return ApplicationSnapshots.CaptureWorker.RunAsync(CaptureClient, CancellationToken.None).GetAwaiter().GetResult(); }
+            var elapsed = Stopwatch.StartNew();
+            do
+            {
+                cancel.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    if (disposed || process.HasExited) return false;
+                    process.Refresh();
+                    if (process.MainWindowHandle != IntPtr.Zero) return true;
+                }
+                if (cancel.WaitHandle.WaitOne(75)) cancel.ThrowIfCancellationRequested();
+            } while (elapsed.ElapsedMilliseconds < 2000);
+            return false;
+        }
+
+        internal byte[] Capture(CancellationToken cancel = default(CancellationToken))
+        {
+            try { return ApplicationSnapshots.CaptureWorker.RunAsync(CaptureClient, cancel).GetAwaiter().GetResult(); }
             catch (TimeoutException ex) { throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"), ex); }
         }
 

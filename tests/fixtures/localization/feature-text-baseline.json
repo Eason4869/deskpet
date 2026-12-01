@@ -6074,6 +6074,12 @@
       "argument_count": 0
     },
     {
+      "key": "workDevice.development.captureScreen",
+      "expected": "仅在用户明确要求且确认后，截取一次 Windows 整个桌面。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "workDevice.development.changed",
       "expected": "已获批准的可执行文件或命令发生了变化，请重新请求批准。",
       "format": false,
@@ -6214,6 +6220,18 @@
     {
       "key": "workDevice.development.playtestPermission",
       "expected": "允许在本次任务中截取此目标窗口，并在窗口内键入和点击。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.screenPermission",
+      "expected": "截取所有显示器的当前画面一次，并发送给本次工作会话使用的模型。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.screenTitle",
+      "expected": "整屏快照",
       "format": false,
       "argument_count": 0
     },

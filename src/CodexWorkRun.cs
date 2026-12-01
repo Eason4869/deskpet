@@ -13,12 +13,15 @@ namespace Dafeiyu
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
-        internal const int ToolsetVersion = 2;
+        internal const int ToolsetVersion = 3;
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
             "If the user asks for a runnable EXE, create the actual source and build entry in the workspace. Use deskpet_build_project, inspect its exit code and verify the produced EXE. " +
             "An empty directory needs a project file or Build.ps1 before it can build. Resolve tool failures and retry when possible. " +
-            "If a user approval is needed, request it through the tool. Only report a runnable artifact when you have verified its real path. Do not substitute a pasted build script for the requested artifact.";
+            "If a user approval is needed, request it through the tool. Only report a runnable artifact when you have verified its real path. Do not substitute a pasted build script for the requested artifact. " +
+            "For a request to verify or play an app visually, call deskpet_launch_app with playtest=true. Use the initial window image if returned, and deskpet_capture_app for fresh frames. " +
+            "Read the control tree with deskpet_inspect_app; window handles are valid only for this task. Work snapshots are independent of pet screen observation. " +
+            "Only call deskpet_capture_screen when the user explicitly requests the entire desktop. It needs separate one-time approval.";
         readonly AgentWorkspace workspace;
         readonly AgentSessionModel session;
         readonly CodexAccessLease lease;

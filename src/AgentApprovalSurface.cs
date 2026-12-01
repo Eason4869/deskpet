@@ -120,7 +120,10 @@ namespace Dafeiyu
                 if(args!=null&&args.TryGetValue("isolation",out isolation)&&isolation is string)developmentIsolation=(string)isolation;
             }
             catch(ArgumentException){}catch(InvalidOperationException){}
-            var commandBox=Ui.Field(Bounded(preview),true);commandBox.Name="AgentApprovalArguments";commandBox.FontFamily=new FontFamily("Consolas");commandBox.FontSize=12;commandBox.IsReadOnly=true;commandBox.MaxHeight=112;commandBox.Background=ThemeManager.Brush("#F0F3F8","#151D2A");commandBox.BorderThickness=new Thickness(0);commandBox.ContextMenu=ChatUi.EditorMenu(commandBox,true);body.Children.Add(commandBox);
+            if(request.ToolName!="capture_screen")
+            {
+                var commandBox=Ui.Field(Bounded(preview),true);commandBox.Name="AgentApprovalArguments";commandBox.FontFamily=new FontFamily("Consolas");commandBox.FontSize=12;commandBox.IsReadOnly=true;commandBox.MaxHeight=112;commandBox.Background=ThemeManager.Brush("#F0F3F8","#151D2A");commandBox.BorderThickness=new Thickness(0);commandBox.ContextMenu=ChatUi.EditorMenu(commandBox,true);body.Children.Add(commandBox);
+            }
             var resource=Ui.Text(request.Resource??"",11,Ui.Muted);resource.Name="AgentApprovalResource";resource.Margin=new Thickness(0,7,0,4);body.Children.Add(resource);
             if(request.Action=="shell"){var isolation=LocalizedUi.Text(()=>(request.IsolationDescription??TextResources.Get("agentApprovalSurface.card.text.alternativeA")),11,Ui.Muted);isolation.Margin=new Thickness(0,2,0,4);body.Children.Add(isolation);}
             if(request.Action==AgentDevelopmentTools.Action&&developmentIsolation!=null)
@@ -140,7 +143,7 @@ namespace Dafeiyu
             var root=new DockPanel{Name="AgentApprovalCard",Tag=request.CallId,Margin=new Thickness(20)};DockPanel.SetDock(buttons,Dock.Bottom);root.Children.Add(buttons);var scroll=Ui.Scroll(body);scroll.MaxHeight=Math.Min(420,maxBodyHeight);root.Children.Add(scroll);return root;
         }
         static string Bounded(string value){return value.Length<=24000?value:TextResources.Format("agentApprovalSurface.bounded.template",value.Substring(0,24000));}
-        static string OperationLabel(AgentApprovalRequest request){return request.Action=="shell"?TextResources.Get("agentApprovalSurface.operationLabel.text"):request.Action=="network"?TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeA"):request.Action=="write"?TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeB"):request.ToolName??TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeC");}
+        static string OperationLabel(AgentApprovalRequest request){return request.ToolName=="capture_screen"?TextResources.Get("workDevice.development.screenTitle"):request.Action=="shell"?TextResources.Get("agentApprovalSurface.operationLabel.text"):request.Action=="network"?TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeA"):request.Action=="write"?TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeB"):request.ToolName??TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeC");}
         public void Dispose(){if(disposed)return;disposed=true;if(controller!=null)controller.Changed-=Refresh;operationHost.IsVisibleChanged-=HostVisibilityChanged;operationHost.Closed-=HostClosed;presenters.Remove(this);ClosePresentation();RefreshPresenters();}
     }
 }

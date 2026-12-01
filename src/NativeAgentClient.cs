@@ -178,7 +178,7 @@ namespace Dafeiyu
                                 if(error){string failureKey=call.Name+"\n"+call.Arguments.ToString()+"\n"+result;consecutiveFailures=failureKey==lastFailure?consecutiveFailures+1:1;lastFailure=failureKey;if(consecutiveFailures>=3)throw new ApiException(TextResources.Get("nativeAgentClient.chatAgentAsync.text.alternativeE"));}else{lastFailure=null;consecutiveFailures=0;}
                                 var inspection=workspace==null?null:workspace.TakeInspectionResult(call.Id);
                                 if(anthropic)toolResults.Add(new {type="tool_result",tool_use_id=call.Id,content=inspection==null?(object)result:inspection.Content(result,true),is_error=error});
-                                else if(call.Name=="capture_app")
+                                else if(AgentDevelopmentTools.ProducesImage(call.Name)||call.Name=="launch_app")
                                 {
                                     history.Add(new {role="tool",tool_call_id=call.Id,content=result});
                                     if(inspection!=null)inspectedImages.AddRange(inspection.Content(call.Name+" "+call.Id+"\n"+result,false));

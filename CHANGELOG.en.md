@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.9-dev.3 · Development preview
+
+- In Windows Work mode, an approved playtest attempts an initial target-window snapshot. The agent can take fresh snapshots and inspect the control tree without enabling pet screen observation. An entire-desktop snapshot is sent to the current model after one-time confirmation.
+- Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
+- Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
+
 ## 1.0.9-dev.2 · Development preview
 
 - On Windows, Work conversations show compact markers for tasks with available context at the left edge of the transcript. Click a marker to jump to the original request or hover to preview the result and available action.
