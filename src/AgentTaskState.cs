@@ -23,6 +23,8 @@ namespace Dafeiyu
     [DataContract]public sealed class AgentTaskState
     {
         [DataMember]public int Version=1;
+        [DataMember(EmitDefaultValue=false)] public PluginActionRequest PluginRequest;
+        [DataMember(EmitDefaultValue=false)] public string PluginSource;
         [DataMember(EmitDefaultValue=false)]public string RelationshipCompanionId,RelationshipEventId;
         [DataMember(EmitDefaultValue=false)]internal string ConversationGoal,ConversationGoalRevision;
         [DataMember]public bool RelationshipSucceeded;
@@ -41,7 +43,7 @@ namespace Dafeiyu
         [DataMember]public List<AgentToolEvent> Tools=new List<AgentToolEvent>();
         [DataMember]public List<AgentChildResult> Children=new List<AgentChildResult>();
         [DataMember]public Dictionary<string,string> Outputs=new Dictionary<string,string>();
-        public AgentTaskState Copy(){var c=(AgentTaskState)MemberwiseClone();c.DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords);c.Children=(Children??new List<AgentChildResult>()).Select(child=>child.Copy()).ToList();c.Guidance=(Guidance??new List<AgentGuidance>()).Select(g=>g.Copy()).ToList();c.Plan=(Plan??new List<AgentPlanStep>()).Select(p=>p.Copy()).ToList();c.Changes=(Changes??new List<AgentChange>()).Select(p=>p.Copy()).ToList();c.Commands=(Commands??new List<CommandResult>()).Select(p=>p.Copy()).ToList();c.Tools=(Tools??new List<AgentToolEvent>()).Select(p=>p.Copy()).ToList();c.Outputs=Outputs==null?new Dictionary<string,string>():new Dictionary<string,string>(Outputs);return c;}
+        public AgentTaskState Copy(){var c=(AgentTaskState)MemberwiseClone();c.PluginRequest=PluginRequest==null?null:PluginRequest.Copy();c.DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords);c.Children=(Children??new List<AgentChildResult>()).Select(child=>child.Copy()).ToList();c.Guidance=(Guidance??new List<AgentGuidance>()).Select(g=>g.Copy()).ToList();c.Plan=(Plan??new List<AgentPlanStep>()).Select(p=>p.Copy()).ToList();c.Changes=(Changes??new List<AgentChange>()).Select(p=>p.Copy()).ToList();c.Commands=(Commands??new List<CommandResult>()).Select(p=>p.Copy()).ToList();c.Tools=(Tools??new List<AgentToolEvent>()).Select(p=>p.Copy()).ToList();c.Outputs=Outputs==null?new Dictionary<string,string>():new Dictionary<string,string>(Outputs);return c;}
         public string CheckpointText()
         {
             var s=new StringBuilder();s.AppendLine(TextResources.Get("agentTaskState.checkpointText.sAppendLine.alternativeA")).AppendLine(Goal);

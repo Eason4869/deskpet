@@ -15,7 +15,7 @@ namespace Dafeiyu
         internal ToolsSettingsPanel(PetWindow pet)
         {
             this.pet=pet;Name="ToolsSettingsPanel";Margin=new Thickness(24,22,24,20);RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});RowDefinitions.Add(new RowDefinition());
-            header=new SettingsPageHeader(()=>TextResources.Get("settingsLayout.toolsTitle"),()=>TextResources.Get("settingsLayout.toolsDescription"),()=>new[]{TextResources.Get("webSearch.title"),TextResources.Get("settingsLayout.channelsTab")},new[]{"ToolsWebSearchTab","ToolsChannelsTab"}){Margin=new Thickness(0,0,0,28)};
+            header=new SettingsPageHeader(()=>TextResources.Get("settingsLayout.toolsTitle"),()=>TextResources.Get("extensions.settingsToolsDescription"),()=>new[]{TextResources.Get("webSearch.title"),TextResources.Get("settingsLayout.channelsTab")},new[]{"ToolsWebSearchTab","ToolsChannelsTab"}){Margin=new Thickness(0,0,0,28)};
             Children.Add(header);Grid.SetRow(body,1);Children.Add(body);header.SelectionChanged+=index=>{Show(index);if(SelectionChanged!=null)SelectionChanged();};SelectSection(0);
         }
         void Show(int index)

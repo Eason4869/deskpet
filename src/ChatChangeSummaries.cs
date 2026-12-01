@@ -82,6 +82,7 @@ namespace Dafeiyu
                 var task=message.ChangeSummary!=null&&message.ChangeSummary.TaskId==message.AgentTaskId?message.ChangeSummary.ToTask():currentTask!=null&&currentTask.Id==message.AgentTaskId?currentTask:null;
                 bool undo=task!=null&&currentTask!=null&&task.Id==currentTask.Id&&!session.IsBusy&&currentTask.Status!="running";
                 view.RefreshChangeSummary(message.Status=="pending"?null:task,(snapshot,path)=>{var ignored=ShowRecordedChangeAsync(snapshot,path);},undo?(Action<AgentTaskState,AgentChange>)((snapshot,change)=>{var ignored=RestoreSummaryChangeAsync(sourceSession,snapshot,change);}):null);
+                view.RefreshPluginActions(pet,sourceSession,queue);
             }
         }
         void OpenTaskChanges(AgentTaskState task)

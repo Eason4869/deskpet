@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -98,6 +98,7 @@ namespace Dafeiyu
     public sealed class AgentReplyChangeSummary
     {
         [DataMember] public string TaskId,Workspace,Status;
+        [DataMember(EmitDefaultValue=false)] public string PluginSource;
         [DataMember] public List<AgentChange> Changes=new List<AgentChange>();
         [DataMember(EmitDefaultValue=false)] public List<AgentDeliveryRecord> DeliveryRecords;
         [DataMember(EmitDefaultValue=false)] public List<AgentPlanStep> PendingSteps;
@@ -105,11 +106,11 @@ namespace Dafeiyu
         static List<AgentPlanStep> Pending(IEnumerable<AgentPlanStep> steps)
         {return (steps??Enumerable.Empty<AgentPlanStep>()).Where(s=>s!=null&&s.Status!="complete"&&!String.IsNullOrWhiteSpace(s.Text)).Select(s=>s.Copy()).ToList();}
         public AgentReplyChangeSummary Copy()
-        { return new AgentReplyChangeSummary{TaskId=TaskId,Workspace=Workspace,Status=Status,Changes=CopyChanges(Changes),DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords),PendingSteps=Pending(PendingSteps)}; }
+        { return new AgentReplyChangeSummary{TaskId=TaskId,Workspace=Workspace,Status=Status,PluginSource=PluginSource,Changes=CopyChanges(Changes),DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords),PendingSteps=Pending(PendingSteps)}; }
         public static AgentReplyChangeSummary FromTask(AgentTaskState task)
-        { return task==null?null:new AgentReplyChangeSummary{TaskId=task.Id,Workspace=task.Workspace,Status=task.Status,Changes=CopyChanges(task.Changes),DeliveryRecords=AgentDeliveryRecord.FromTask(task),PendingSteps=Pending(task.Plan)}; }
+        { return task==null?null:new AgentReplyChangeSummary{TaskId=task.Id,Workspace=task.Workspace,Status=task.Status,PluginSource=task.PluginSource,Changes=CopyChanges(task.Changes),DeliveryRecords=AgentDeliveryRecord.FromTask(task),PendingSteps=Pending(task.Plan)}; }
         public AgentTaskState ToTask()
-        { return new AgentTaskState{Id=TaskId,Workspace=Workspace,Status=Status,Changes=CopyChanges(Changes),DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords),Plan=Pending(PendingSteps)}; }
+        { return new AgentTaskState{Id=TaskId,Workspace=Workspace,Status=Status,PluginSource=PluginSource,Changes=CopyChanges(Changes),DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords),Plan=Pending(PendingSteps)}; }
         static List<AgentChange> CopyChanges(IEnumerable<AgentChange> changes)
         { return changes==null?new List<AgentChange>():changes.Where(c=>c!=null).Select(c=>c.Copy()).ToList(); }
     }

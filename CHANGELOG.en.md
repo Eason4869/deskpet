@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.10-dev.1 · Development preview
+
+- On Windows, open Extensions → Plugins to preview and manage plugins from local folders, ZIP files, or AI drafts.
+- The bundled peeking companion starts disabled. Enable it to show the companion behind the upper-right corner of the Work composer.
+- Plugins can add slash commands, delivery card actions, and settings. Confirm an action to run its preset with the native Work agent and the declared read-only tools.
+
 ## 1.0.9-dev.3 · Development preview
 
 - In Windows Work mode, an approved playtest attempts an initial target-window snapshot. The agent can take fresh snapshots and inspect the control tree without enabling pet screen observation. An entire-desktop snapshot is sent to the current model after one-time confirmation.

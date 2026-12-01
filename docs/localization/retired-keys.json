@@ -157,5 +157,12 @@
   "skillDiscoveryPanel.skillDiscoveryPanel.text": "The selected repository picker replaces the old source list controls.",
   "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeA": "The current repository has a dedicated adjacent refresh button.",
   "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeD": "The inline custom repository form replaces the previous add-source caption.",
-  "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeE": "The search field now uses the dedicated skill search label."
+  "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeE": "The search field now uses the dedicated skill search label.",
+  "chatAppShell.initializeAppShell.shellIcons.alternativeH": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "pluginsPage.pluginsPage.pageHeading": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "onboardingLessons.build.add.alternativeGW": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "settingsLayout.toolsDescription": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "onboarding.mcp.overview": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "workMail.error.notConnected": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "pluginsPage.selectSkills.footer": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact."
 }

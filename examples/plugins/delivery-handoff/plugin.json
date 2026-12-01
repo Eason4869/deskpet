@@ -1,0 +1,23 @@
+{
+  "name": "deskpet-delivery-handoff",
+  "version": "1.0.0",
+  "description": "Summarize a selected Work delivery as a handoff note.",
+  "extensions": {
+    "io.github.eason4869.deskpet": {
+      "apiVersion": 1,
+      "displayName": "Delivery handoff",
+      "actions": [
+        {
+          "id": "handoff",
+          "title": "Draft handoff note",
+          "type": "runAgentPreset",
+          "input": "delivery",
+          "preset": "skills/handoff/SKILL.md",
+          "command": "handoff-note",
+          "deliveryCard": true,
+          "tools": []
+        }
+      ]
+    }
+  }
+}

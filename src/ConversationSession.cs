@@ -92,7 +92,7 @@ namespace Dafeiyu
             public ConversationLog History;public string PersonaId,ReplyId,GuidanceId,Source="text";public IList<ChatMessage> SteeringContext;
             public readonly StringBuilder Partial=new StringBuilder();public readonly Stopwatch Checkpoint=Stopwatch.StartNew();
             public readonly StringBuilder Reasoning=new StringBuilder();public readonly Stopwatch ThinkingTime=Stopwatch.StartNew();public readonly Stopwatch ProcessingTime=new Stopwatch();public List<ChatAttachment> Attachments;
-            public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
+            public PluginActionRequest PluginRequest;public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
             public CodexWorkBinding Codex;
             internal bool ReportedContext;
             public string ManagedGoal,GoalRevision;
@@ -228,8 +228,10 @@ namespace Dafeiyu
 
         internal async Task SendQueuedTextAsync(string text,PetSettings settings,string petName,IList<ChatMessage> steeringContext,
             IList<ChatAttachment> attachments,AgentTaskState resumeTask,string kernelInputId,string guidanceId,Action onAgentStarted,
-            string relationshipCompanionId,Action<bool> onImagePreprocessing,Action checkAdmission)
+            string relationshipCompanionId,Action<bool> onImagePreprocessing,Action checkAdmission,PluginActionRequest pluginRequest=null)
         {
+            pluginRequest=pluginRequest??(resumeTask==null?null:resumeTask.PluginRequest);
+            if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,ImageConversationId,settings.AgentWorkspace,out ignored);if(!settings.AgentEnabled||SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
             // Operation completion must remain runnable after a host stops its UI dispatcher.
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationSession.sendTextAsync.text");
 
@@ -241,7 +243,7 @@ namespace Dafeiyu
                 if(resumeTask!=null&&!CanResumeAgentTask(resumeTask))
                     throw new InvalidOperationException(GoalTaskUnavailableNotice());
             });
-            op.AgentStarted=onAgentStarted;op.ImagePreprocessing=onImagePreprocessing;op.KernelInputId=kernelInputId;op.DeferredKernel=BeforeUserTurnAcceptedAsync!=null||files.Any(f=>f.IsImage)||op.History.Messages.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage))||(steeringContext!=null&&steeringContext.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage)))||(resumeTask!=null&&resumeTask.Guidance!=null&&resumeTask.Guidance.Any(g=>g.Attachments!=null&&g.Attachments.Any(a=>a.IsImage)));op.SteeringContext=steeringContext;op.GuidanceId=guidanceId;if(guidanceId!=null)op.Source="guide";
+            op.PluginRequest=pluginRequest;op.AgentStarted=onAgentStarted;op.ImagePreprocessing=onImagePreprocessing;op.KernelInputId=kernelInputId;op.DeferredKernel=BeforeUserTurnAcceptedAsync!=null||files.Any(f=>f.IsImage)||op.History.Messages.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage))||(steeringContext!=null&&steeringContext.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage)))||(resumeTask!=null&&resumeTask.Guidance!=null&&resumeTask.Guidance.Any(g=>g.Attachments!=null&&g.Attachments.Any(a=>a.IsImage)));op.SteeringContext=steeringContext;op.GuidanceId=guidanceId;if(guidanceId!=null)op.Source="guide";
             op.Attachments=files;op.ResumeTask=resumeTask==null?null:resumeTask.Copy();
             if(relationshipCompanionId!=null)op.RelationshipCompanionId=relationshipCompanionId;
             if(!String.IsNullOrWhiteSpace(kernelInputId))op.RelationshipEventId="input-"+kernelInputId;
@@ -350,6 +352,7 @@ namespace Dafeiyu
             if(op.Snapshot.AgentEnabled && op.Snapshot.AgentPlanMode)persona+="\n当前为计划模式：仅分析、阅读并提出计划，不执行写入或修改文件。";
             if(op.ResumeTask!=null)persona+="\n"+op.ResumeTask.CheckpointText();
             if(Relationships!=null){var context=await Task.Run(()=>Relationships.StageContext(op.RelationshipCompanionId)).ConfigureAwait(false);if(!String.IsNullOrEmpty(context))persona+="\n"+context;}
+            if(op.PluginRequest!=null)persona+=PluginActionRuntime.Instructions(op.PluginRequest,ImageConversationId,op.Snapshot.AgentWorkspace);
             persona=ReplyLanguagePolicy.Apply(persona);
             var request=op.Regenerating?op.History.ForRegeneration(op.ReplyId,persona):op.History.ForRequest(persona,text);
             if(!op.Regenerating)request.Last().SetAttachments(op.Attachments);
@@ -393,6 +396,7 @@ namespace Dafeiyu
                 if(op.Snapshot.AgentEnabled && Environment.OSVersion.Platform==PlatformID.Win32NT && agent!=null){
                     var approval=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
                     op.Workspace=OpenAgentWorkspace(op.Snapshot,approval,McpConnections,text);
+                    if(op.PluginRequest!=null)op.Workspace.ConfigurePlugin(op.PluginRequest);
                     var mail=InteractiveWorkMail;
                     if(mail!=null)op.Workspace.ConfigureWorkMail(mail);
                     op.Workspace.SetAttachmentScope(AttachmentDataRoot,request);
@@ -402,6 +406,8 @@ namespace Dafeiyu
                         ConversationGoal=op.ManagedGoal,
                         ConversationGoalRevision=op.GoalRevision,RelationshipCompanionId=op.RelationshipCompanionId,
                         RelationshipEventId=op.RelationshipEventId,RelationshipSucceeded=op.RelationshipSucceeded};
+                    state.PluginRequest=op.PluginRequest;
+                    if(op.PluginRequest!=null)state.PluginSource=op.PluginRequest.PluginId+" @ "+op.PluginRequest.Version+" / "+op.PluginRequest.ActionId;
                     if(state.PersonaId!=op.PersonaId)throw new InvalidOperationException(TextResources.Get("conversationSession.requestReply.text.alternativeA"));
                     op.History.LinkAgentTask(op.ReplyId,state.Id);op.Workspace.TaskChanged=task=>RecordAgentTask(op,task);op.Workspace.BeginTask(state);
                     lock(gate){if(!disposed&&active==op)BeginAgentTurnSegment(op,state.Id);}

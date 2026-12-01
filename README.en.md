@@ -60,15 +60,15 @@ Quick Chat on Windows expands into Full Chat, which remembers its size and maxim
 
 ### GitHub access for the work agent
 
-On Windows, open **Plugins → Apps → GitHub → Manage** and choose a connection method. Use Git Credential Manager for browser authorization, reuse a GitHub CLI login, or enter a fine-grained access token. You can start installing missing components from the connection dialog.
+On Windows, open **Extensions → Apps → GitHub → Manage** and choose a connection method. Use Git Credential Manager for browser authorization, reuse a GitHub CLI login, or enter a fine-grained access token. You can start installing missing components from the connection dialog.
 
 With workspace approval, the agent can create repositories, link a remote, commit selected files, push the current branch with `git_push`, and open a pull request. Repositories start private. A selected-file commit preserves other staged changes.
 
 ### Discover Skills and mailboxes
 
-On Windows, open **Plugins → Skills → Add Skill → Browse in Discover**. Select a preset or custom GitHub repository, then refresh to search and preview skills. The optional HTTP proxy defaults to off and starts with `http://127.0.0.1:7890`.
+On Windows, open **Extensions → Skills → Add Skill → Browse in Discover**. Select a preset or custom GitHub repository, then refresh to search and preview skills. The optional HTTP proxy defaults to off and starts with `http://127.0.0.1:7890`.
 
-Connect Gmail, QQ Mail, or NetEase Mail from **Plugins → Apps**. Gmail needs a Google desktop OAuth configuration with the Gmail API enabled. QQ Mail and NetEase Mail use client authorization codes. Work mode can search and read connected mailboxes. Enable sending for a mailbox to request an email, then review its recipients, message, and attachments before it goes out.
+Connect Gmail, QQ Mail, or NetEase Mail from **Extensions → Apps**. Gmail needs a Google desktop OAuth configuration with the Gmail API enabled. QQ Mail and NetEase Mail use client authorization codes. Work mode can search and read connected mailboxes. Enable sending for a mailbox to request an email, then review its recipients, message, and attachments before it goes out.
 
 ## Other features
 

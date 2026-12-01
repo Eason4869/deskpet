@@ -12,6 +12,7 @@ namespace Dafeiyu
     [DataContract] public sealed class QueuedMessage
     {
         [DataMember] public string Id {get;set;}
+        [DataMember(EmitDefaultValue=false)] public PluginActionRequest PluginRequest {get;set;}
         [DataMember(EmitDefaultValue=false)] public string RelationshipCompanionId {get;set;}
         [DataMember] public string Text {get;set;}
         [DataMember] public bool IsGuidance {get;set;}
@@ -21,7 +22,7 @@ namespace Dafeiyu
         [DataMember] public int Revision {get;set;}
         [DataMember] public List<ChatMessage> Context {get;set;}
         [DataMember] public List<ChatAttachment> Attachments {get;set;}
-        public QueuedMessage Copy(){return new QueuedMessage{Id=Id,RelationshipCompanionId=RelationshipCompanionId,Text=Text,IsGuidance=IsGuidance,ConversationOnly=ConversationOnly,WorkOptions=WorkOptions,Workspace=Workspace,Revision=Revision,Attachments=ChatAttachment.Snapshot(Attachments),Context=Context==null?null:Context.Select(m=>m.Copy()).ToList()};}
+        public QueuedMessage Copy(){return new QueuedMessage{Id=Id,PluginRequest=PluginRequest==null?null:PluginRequest.Copy(),RelationshipCompanionId=RelationshipCompanionId,Text=Text,IsGuidance=IsGuidance,ConversationOnly=ConversationOnly,WorkOptions=WorkOptions,Workspace=Workspace,Revision=Revision,Attachments=ChatAttachment.Snapshot(Attachments),Context=Context==null?null:Context.Select(m=>m.Copy()).ToList()};}
     }
     // One queue belongs to the shared session, so closing or expanding a chat
     // window cannot duplicate requests. Only explicit Resume restarts disk queues.
@@ -153,11 +154,11 @@ namespace Dafeiyu
             return snapshot;
         }
 
-        public void Enqueue(string text,IList<ChatAttachment> attachments=null,bool conversationOnly=false)
+        public void Enqueue(string text,IList<ChatAttachment> attachments=null,bool conversationOnly=false,PluginActionRequest pluginRequest=null)
         {using(session.EnterRequestActivity()){
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.enqueue.text");
-            text=Validate(text);var snapshot=settings();session.ValidateTextRoute(snapshot);
-            lock(gate){Writable();if(Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.enqueue.text.alternativeA"));bool fresh=Current.Count==0 && !running && !session.IsBusy;var entry=CreateEntry(text,files,conversationOnly);Current.Add(entry);try{Save();}catch{Current.Remove(entry);throw;}if(fresh)paused.Remove(session.PersonaId);Notice="";}
+            text=Validate(text);var snapshot=settings();session.ValidateTextRoute(snapshot);if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,session.ImageConversationId,snapshot.AgentWorkspace,out ignored);if(!snapshot.AgentEnabled||session.SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
+            lock(gate){Writable();if(Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.enqueue.text.alternativeA"));bool fresh=Current.Count==0 && !running && !session.IsBusy;var entry=CreateEntry(text,files,conversationOnly);entry.PluginRequest=pluginRequest==null?null:pluginRequest.Copy();Current.Add(entry);try{Save();}catch{Current.Remove(entry);throw;}if(fresh)paused.Remove(session.PersonaId);Notice="";}
             Announce();Kick();
         }}
         public void Edit(string id,string text)
@@ -306,7 +307,7 @@ namespace Dafeiyu
                     try{if(!ownerAllowed())throw new InvalidOperationException(TextResources.Get("desktopObservation.switchCompanion"));var cfg=RequestSettings(entry);if(entry.IsGuidance && !String.IsNullOrEmpty(entry.Workspace) && (!cfg.AgentEnabled || !SameProject(entry.Workspace,cfg.AgentWorkspace)))throw new ApiException(TextResources.Get("conversationQueue.runAsync.text"));AgentTaskState resume=null;if(entry.IsGuidance && cfg.AgentEnabled && SameProject(entry.Workspace,cfg.AgentWorkspace)){var current=session.CurrentAgentTask;if(current!=null && SameProject(current.Workspace,cfg.AgentWorkspace) && session.CanResumeAgentTask(current)){resume=current;if(resume.Guidance==null)resume.Guidance=new List<AgentGuidance>();if(!resume.Guidance.Any(g=>g.Id==entry.Id && g.Revision==entry.Revision))resume.Guidance.Add(new AgentGuidance{Id=entry.Id,Text=entry.Text,Revision=entry.Revision,Attachments=ChatAttachment.Snapshot(entry.Attachments)});if(!AgentTaskStore.FitsCheckpoint(resume))throw new ApiException(TextResources.Get("conversationQueue.runAsync.text.alternativeA"));}}
                         await session.SendQueuedTextAsync(entry.Text,cfg,name(),entry.Context,entry.Attachments,resume,entry.Id,
                             entry.IsGuidance?entry.Id:null,()=>agentStarted=true,entry.RelationshipCompanionId??"",
-                            value=>imagePreprocessing=value,()=>RequireCurrentGoal(entry));}
+                            value=>imagePreprocessing=value,()=>RequireCurrentGoal(entry),entry.PluginRequest);}
                     catch(OperationCanceledException){lock(gate){if(imagePreprocessing){queues[persona].Insert(0,entry);try{Save();}catch(IOException){Notice=TextResources.Get("conversationQueue.runAsync.notice.alternativeD");}catch(UnauthorizedAccessException){Notice=TextResources.Get("conversationQueue.runAsync.notice.alternativeE");}}if(!GoalBlocked(entry))paused.Add(persona);}return;}
                     catch(Exception e)
                     {
