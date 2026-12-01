@@ -236,7 +236,7 @@ begin
   MinimizeButton := TNewButton.Create(WizardForm); MinimizeButton.Parent := HeaderPanel;
   MinimizeButton.SetBounds(ScaleX(908), ScaleY(8), ScaleX(38), ScaleY(38)); MinimizeButton.Caption := '−'; MinimizeButton.OnClick := @MinimizeClick; StyleButton(MinimizeButton, 4);
   CloseButton := TNewButton.Create(WizardForm); CloseButton.Parent := HeaderPanel;
-  CloseButton.SetBounds(ScaleX(950), ScaleY(8), ScaleX(38), ScaleY(38)); CloseButton.Caption := '×'; CloseButton.OnClick := @CloseClick; StyleButton(CloseButton, 4);
+  CloseButton.SetBounds(ScaleX(950), ScaleY(8), ScaleX(38), ScaleY(38)); CloseButton.Caption := '×'; CloseButton.OnClick := @CloseClick; StyleButton(CloseButton, 5);
 
   HeroPanel := TPanel.Create(WizardForm); HeroPanel.Parent := WizardForm;
   HeroPanel.SetBounds(0, ScaleY(54), ScaleX(360), WizardForm.ClientHeight - ScaleY(54));
@@ -346,11 +346,11 @@ begin
   FinishDesktop := TNewCheckBox.Create(WizardForm); FinishDesktop.Parent := WizardForm.FinishedPage;
   FinishDesktop.SetBounds(0, ScaleY(35), ScaleX(548), ScaleY(24)); FinishDesktop.Caption := '  创建桌面快捷方式';
   FinishDesktop.Font.Size := 10; FinishDesktop.Font.Color := $00492D20;
-  FinishDesktop.Font.Height := -ScaleY(13);
+  FinishDesktop.Font.Height := -ScaleY(13); FinishDesktop.Cursor := crHandPoint;
   FinishStartup := TNewCheckBox.Create(WizardForm); FinishStartup.Parent := WizardForm.FinishedPage;
   FinishStartup.SetBounds(0, ScaleY(72), ScaleX(548), ScaleY(24)); FinishStartup.Caption := '  开机时启动桌面伙伴';
   FinishStartup.Font.Size := 10; FinishStartup.Font.Color := $00492D20;
-  FinishStartup.Font.Height := -ScaleY(13);
+  FinishStartup.Font.Height := -ScaleY(13); FinishStartup.Cursor := crHandPoint;
   FinishNotice := UiLabel(WizardForm.FinishedPage, '', 0, 108, 548, 28, 8); FinishNotice.Font.Color := $00A89081;
   CompletionQuiet := UiLabel(WizardForm, '更新后，将继续使用你上次选择的伙伴。', 400, 479, 558, 25, 9); CompletionQuiet.Font.Color := $00A48C7C; CompletionQuiet.Visible := False;
   InstallTarget := UiLabel(WizardForm, '', 400, 578, 400, 25, 8); InstallTarget.Font.Color := $00AA968B; InstallTarget.Visible := False;

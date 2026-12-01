@@ -5,11 +5,20 @@ type
     Button: TNewButton;
     Surface: TBitmapImage;
     LabelControl: TLabel;
+    Window: HWND;
+    Hovered: Boolean;
     Kind, LastState: Integer;
+  end;
+  TButtonMouseTracking = record
+    Size, Flags: LongWord;
+    Window: HWND;
+    HoverTime: LongWord;
   end;
 var
   StyledButtons: array of TStyledButton;
-  PrimarySurface, SecondarySurface, LinkSurface, FocusPrimary, FocusSecondary, FocusLink: TPngImage;
+  PrimarySurfaces, SecondarySurfaces, LinkSurfaces: array[0..3] of TPngImage;
+  CloseSurfaces: array[0..1] of TPngImage;
+  StyledButtonCallback: LongWord;
   HeaderPreviousProc: LongWord;
   DragHeader, DragForm: HWND;
 
@@ -23,6 +32,11 @@ function StyleReleaseCapture: Boolean; external 'ReleaseCapture@user32.dll stdca
 function StyleShowWindow(Window: HWND; Command: Integer): Boolean; external 'ShowWindow@user32.dll stdcall';
 function StyleCallProc(Previous: LongWord; Window: HWND; Msg, WParam, LParam: LongWord): Longint; external 'CallWindowProcW@user32.dll stdcall';
 function StyleIsWindow(Window: HWND): Boolean; external 'IsWindow@user32.dll stdcall';
+function StyleWindowEnabled(Window: HWND): Boolean; external 'IsWindowEnabled@user32.dll stdcall';
+function StyleTrackMouse(var Tracking: TButtonMouseTracking): Boolean; external 'TrackMouseEvent@user32.dll stdcall';
+function StyleSubclass(Window: HWND; Callback, Id, Data: LongWord): Boolean; external 'SetWindowSubclass@comctl32.dll stdcall';
+function StyleRemoveSubclass(Window: HWND; Callback, Id: LongWord): Boolean; external 'RemoveWindowSubclass@comctl32.dll stdcall';
+function StyleDefaultSubclass(Window: HWND; Msg, WParam, LParam: LongWord): Longint; external 'DefSubclassProc@comctl32.dll stdcall';
 
 function ReadSurface(Name: String): TPngImage;
 begin
@@ -30,8 +44,56 @@ begin
   Result.LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png');
 end;
 
+procedure UpdateStyledButton(Index: Integer);
+var State, Kind: Integer; Image: TPngImage; Ink: TColor; Pointer: TCursor; Window: HWND;
+begin
+  Window := StyledButtons[Index].Window;
+  if Window = 0 then Exit;
+  Kind := StyledButtons[Index].Kind;
+  State := 0; Pointer := crHandPoint; Ink := $00774D36;
+  if not StyleWindowEnabled(Window) or not StyleWindowEnabled(WizardForm.Handle) then begin
+    State := 4; Pointer := crDefault; StyledButtons[Index].Hovered := False;
+  end else if (SendMessage(Window, $F2, 0, 0) and 4) <> 0 then State := 3
+  else if StyledButtons[Index].Hovered then State := 2
+  else if StyleGetFocus = Window then State := 1;
+  if State = StyledButtons[Index].LastState then Exit;
+  StyledButtons[Index].LastState := State;
+  if State = 4 then begin Image := SecondarySurfaces[0]; Ink := $00A8A19A; end
+  else if Kind = 1 then begin Image := PrimarySurfaces[State]; Ink := clWhite; end
+  else if Kind = 3 then begin Image := LinkSurfaces[State]; Ink := $00ED6845; end
+  else if Kind >= 4 then begin
+    Image := LinkSurfaces[State]; Ink := $0095847A;
+    if (Kind = 5) and (State >= 2) then begin Image := CloseSurfaces[State-2]; Ink := $003327BC; end;
+  end else Image := SecondarySurfaces[State];
+  StyledButtons[Index].Button.Cursor := Pointer;
+  StyledButtons[Index].Surface.Cursor := Pointer;
+  StyledButtons[Index].LabelControl.Cursor := Pointer;
+  StyledButtons[Index].LabelControl.Font.Color := Ink;
+  StyledButtons[Index].Surface.PngImage.Assign(Image);
+end;
+
+function StyledButtonProc(Window: HWND; Msg, WParam, LParam, Id, Data: LongWord): Longint;
+var Index: Integer; Tracking: TButtonMouseTracking;
+begin
+  Index := Integer(Data);
+  if Msg = $82 then begin { WM_NCDESTROY }
+    StyleRemoveSubclass(Window, StyledButtonCallback, Id);
+    StyledButtons[Index].Window := 0;
+    StyledButtons[Index].Hovered := False;
+  end else if (Msg = $200) and not StyledButtons[Index].Hovered then begin { WM_MOUSEMOVE }
+    StyledButtons[Index].Hovered := True;
+    Tracking.Size := SizeOf(Tracking); Tracking.Flags := 2; Tracking.Window := Window; Tracking.HoverTime := 0;
+    StyleTrackMouse(Tracking);
+  end else if (Msg = $2A3) or (Msg = $18) then StyledButtons[Index].Hovered := False;
+  Result := StyleDefaultSubclass(Window, Msg, WParam, LParam);
+  if not UiClosing and (StyledButtons[Index].Window = Window) then
+    case Msg of
+      $7, $8, $A, $18, $1F, $F3, $200, $201, $202, $215, $2A3: UpdateStyledButton(Index);
+    end;
+end;
+
 procedure RefreshStyledButtons;
-var I, State: Integer; Image: TPngImage;
+var I: Integer; Window: HWND;
 begin
   if WizardForm.CurPageID = wpInstalling then WizardForm.CancelButton.Caption := '取消安装';
   for I := 0 to GetArrayLength(StyledButtons)-1 do begin
@@ -40,22 +102,16 @@ begin
     StyledButtons[I].Surface.Visible := StyledButtons[I].Button.Visible;
     StyledButtons[I].LabelControl.Visible := StyledButtons[I].Button.Visible;
     StyledButtons[I].LabelControl.Caption := StyledButtons[I].Button.Caption;
-    StyledButtons[I].LabelControl.Enabled := StyledButtons[I].Button.Enabled;
-    State := 0;
-    if StyleGetFocus = StyledButtons[I].Button.Handle then State := 1;
-    if StyledButtons[I].Kind = 1 then begin
-      Image := PrimarySurface; if State = 1 then Image := FocusPrimary;
-    end else if (StyledButtons[I].Kind = 3) or (StyledButtons[I].Kind = 4) then begin
-      Image := LinkSurface; if State = 1 then Image := FocusLink;
-    end else begin
-      Image := SecondarySurface; if State = 1 then Image := FocusSecondary;
+    Window := StyledButtons[I].Button.Handle;
+    if StyledButtons[I].Window <> Window then begin
+      StyledButtons[I].Window := Window;
+      StyledButtons[I].LastState := -1;
+      StyleSubclass(Window, StyledButtonCallback, 1, I);
     end;
-    if State <> StyledButtons[I].LastState then begin
-      StyledButtons[I].Surface.PngImage.Assign(Image); StyledButtons[I].LastState := State;
-    end;
-    if (StyleGetLong(StyledButtons[I].Button.Handle, -20) and $80000) = 0 then begin
-      StyleSetLong(StyledButtons[I].Button.Handle, -20, StyleGetLong(StyledButtons[I].Button.Handle, -20) or $80000);
-      StyleAlpha(StyledButtons[I].Button.Handle, 0, 1, 2);
+    UpdateStyledButton(I);
+    if (StyleGetLong(Window, -20) and $80000) = 0 then begin
+      StyleSetLong(Window, -20, StyleGetLong(Window, -20) or $80000);
+      StyleAlpha(Window, 0, 1, 2);
     end;
   end;
 end;
@@ -69,13 +125,17 @@ begin
 end;
 
 procedure StyleButton(Button: TNewButton; Kind: Integer);
-var Count: Integer;
+var Count, State: Integer; Suffix: String;
 begin
-  if PrimarySurface = nil then begin
-    PrimarySurface := ReadSurface('button-primary'); SecondarySurface := ReadSurface('button-secondary');
-    LinkSurface := ReadSurface('button-link');
-    FocusPrimary := ReadSurface('button-primary-focus'); FocusSecondary := ReadSurface('button-secondary-focus');
-    FocusLink := ReadSurface('button-link-focus');
+  if StyledButtonCallback = 0 then begin
+    StyledButtonCallback := CreateCallback(@StyledButtonProc);
+    for State := 0 to 3 do begin
+      case State of 0: Suffix := ''; 1: Suffix := '-focus'; 2: Suffix := '-hover'; 3: Suffix := '-pressed'; end;
+      PrimarySurfaces[State] := ReadSurface('button-primary' + Suffix);
+      SecondarySurfaces[State] := ReadSurface('button-secondary' + Suffix);
+      LinkSurfaces[State] := ReadSurface('button-link' + Suffix);
+      if State >= 2 then CloseSurfaces[State-2] := ReadSurface('button-close' + Suffix);
+    end;
   end;
   Count := GetArrayLength(StyledButtons); SetArrayLength(StyledButtons, Count+1);
   StyledButtons[Count].Button := Button; StyledButtons[Count].Kind := Kind; StyledButtons[Count].LastState := -1;
@@ -88,10 +148,6 @@ begin
   StyledButtons[Count].LabelControl.AutoSize := False; StyledButtons[Count].LabelControl.Alignment := taCenter;
   StyledButtons[Count].LabelControl.Transparent := True; StyledButtons[Count].LabelControl.Font.Size := 10;
   StyledButtons[Count].LabelControl.Font.Height := -ScaleY(13);
-  StyledButtons[Count].LabelControl.Font.Color := $00774D36;
-  if Kind = 1 then StyledButtons[Count].LabelControl.Font.Color := clWhite;
-  if Kind = 3 then StyledButtons[Count].LabelControl.Font.Color := $00ED6845;
-  if Kind = 4 then StyledButtons[Count].LabelControl.Font.Color := $0095847A;
   RefreshStyledButtons;
 end;
 
@@ -122,10 +178,19 @@ begin
 end;
 
 procedure StopNativeStyle;
+var I: Integer;
 begin
   StopHeaderDrag;
-  if PrimarySurface <> nil then begin
-    PrimarySurface.Free; SecondarySurface.Free; LinkSurface.Free;
-    FocusPrimary.Free; FocusSecondary.Free; FocusLink.Free;
+  for I := 0 to GetArrayLength(StyledButtons)-1 do
+    if (StyledButtons[I].Window <> 0) and StyleIsWindow(StyledButtons[I].Window) then
+      StyleRemoveSubclass(StyledButtons[I].Window, StyledButtonCallback, 1);
+  if StyledButtonCallback <> 0 then begin
+    for I := 0 to 3 do begin
+      if PrimarySurfaces[I] <> nil then PrimarySurfaces[I].Free;
+      if SecondarySurfaces[I] <> nil then SecondarySurfaces[I].Free;
+      if LinkSurfaces[I] <> nil then LinkSurfaces[I].Free;
+    end;
+    for I := 0 to 1 do
+      if CloseSurfaces[I] <> nil then CloseSurfaces[I].Free;
   end;
 end;

@@ -7,16 +7,17 @@
 - In Windows Work mode, an approved playtest attempts an initial target-window snapshot. The agent can take fresh snapshots and inspect the control tree without enabling pet screen observation. An entire-desktop snapshot is sent to the current model after one-time confirmation.
 - For tasks that need low-latency feedback, Work agents can create local automation for the current project, run it with approval, and report the observed result.
 - The mouse wheel scrolls the right-side Workspace panel from its title, content, and padding.
-- Work approvals can allow later requests in the current conversation and project until DeskPet exits. Entire-desktop snapshots retain individual approval.
+- Work approvals can allow later requests in the current conversation and project until DeskPet exits. Entire-desktop snapshots and sent emails still require individual approval.
 - The Windows GitHub integration offers Git Credential Manager, GitHub CLI, and personal access tokens, with installation options for missing tools.
 - Gmail supports browser authorization and importing a Google desktop app OAuth configuration. New QQ Mail and NetEase personal mail apps connect with client authorization codes.
 - Sending can be enabled independently for each mailbox. Each email requires a review of its recipients, message, and attachments before submission. Connections and sending preferences persist locally.
 - Windows Work conversations can search connected mailboxes, read plain-text messages, and request user review before sending. This works with API models and Codex subscriptions.
 - Work tool calls on GPT‑6.2 Sol and Astra use Responses with the official OpenAI API. Gmail authorization errors identify whether token exchange or account profile lookup failed.
-- Discover Skills offers four preset repositories and custom sources with per-repository refresh, search, and previews. Large catalogs use a commit archive, and Raw gateway failures fall back to official GitHub downloads.
-- Discover Skills has an independent HTTP proxy setting. It defaults to off and remembers the configured address.
+- Discover Skills offers Composio, baoyu-skills, myclaude, and Anthropic presets alongside custom repositories. Refresh, search, and preview each repository individually. Large catalogs use a commit archive, Raw gateway failures fall back to official GitHub downloads, and renamed repositories can follow GitHub's redirects.
+- Discover Skills has an independent HTTP proxy setting. It defaults to off, starts with `http://127.0.0.1:7890`, and remembers the configured address.
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
+- Installer window controls, setup actions, and completion buttons show a hand cursor and distinct hover and pressed states.
 
 ## 1.0.9-dev.2 · Development preview
 

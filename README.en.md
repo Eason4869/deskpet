@@ -2,7 +2,7 @@
 
 # DeskPet · 桌面伙伴
 
-A desktop companion for everyday interactions, conversations, and project work. Version 1.0.8 brings reversible, continuous transitions, a livelier Companion Home, and better workspace goals and GitHub pushing.
+A desktop companion for everyday interactions, conversations, and project work. The current development preview is **1.0.9-dev.3**. It adds task-scoped app snapshots, mailbox tools, and conversation-level approvals to Windows Work mode.
 
 [Download the stable release](https://github.com/Eason4869/deskpet/releases/latest) · [Quick start](#quick-start) · [Changelog](CHANGELOG.en.md) · [Report an issue](https://github.com/Eason4869/deskpet/issues)
 
@@ -16,7 +16,7 @@ A desktop companion for everyday interactions, conversations, and project work. 
 | **Light and dark themes** | Select the sun or moon for a direct switch, or the monitor to follow the system. Appearance offers Flow, Ripple, Refraction, Zipper, and Random. Switch back mid-animation to reverse it, or keep working while it plays. Theme sounds have their own switch and volume. |
 | **Companion Home** | Cards rise into view, the relationship ring draws clockwise, and journey entries appear from oldest to newest. Reduced motion shows the final state immediately. |
 | **Scheduled tasks** | Start from one of six illustrated templates, describe what to do and when in chat, or fill out a form. |
-| **Windows workspace** | Reopen a side chat from its conversation's work summary. Connect to GitHub through CLI device authorization or a PAT to create repos, commit, push, and open pull requests. |
+| **Windows workspace** | Jump to a task from the markers on the left. Reopen a side chat or review file changes, verification results, and deliverables in the work summary. |
 
 ## Download and install
 
@@ -34,7 +34,7 @@ The release includes source, companion packs, an authoring template, and SHA256 
 3. **Configure a model and start chatting.** Open the setup guide or text-model settings. Enter your provider URL, protocol, API key, and model. Save and explicitly test the connection. Double-click your companion for quick chat or open the main window from its context menu.
 4. **Work with project files on Windows.** Switch to Work, bind a project folder, choose a model with tool calling, and review permissions. Plan mode lets you review the work before execution.
 
-Text models use OpenAI Chat Completions or Anthropic-compatible protocols. Requests go to the service you configure, which sets any usage charges. Dictation, spoken replies, image generation, web search, and Gemini Live have separate settings. [Setup guide](docs/configuration-guide.md) · [Models and voice](docs/dialogue-setup.md)
+Text models support OpenAI and Anthropic-compatible services. On Windows, add Codex in the text model settings and authorize in your browser to use a ChatGPT subscription for Chat and Work. Dictation, spoken replies, image generation, web search, and Gemini Live have separate settings. [Setup guide](docs/configuration-guide.md) · [Models and voice](docs/dialogue-setup.md)
 
 ## Companions
 
@@ -60,9 +60,15 @@ Quick Chat on Windows expands into Full Chat, which remembers its size and maxim
 
 ### GitHub access for the work agent
 
-On Windows, open **Plugins → GitHub → Manage**. DeskPet can use an existing GitHub CLI login or open GitHub device authorization. After approval, select **Connect with GitHub CLI**. A fine-grained PAT is also supported.
+On Windows, open **Plugins → Apps → GitHub → Manage** and choose a connection method. Use Git Credential Manager for browser authorization, reuse a GitHub CLI login, or enter a fine-grained access token. You can start installing missing components from the connection dialog.
 
 With workspace approval, the agent can create repositories, link a remote, commit selected files, push the current branch with `git_push`, and open a pull request. Repositories start private. A selected-file commit preserves other staged changes.
+
+### Discover Skills and mailboxes
+
+On Windows, open **Plugins → Skills → Add Skill → Browse in Discover**. Select a preset or custom GitHub repository, then refresh to search and preview skills. The optional HTTP proxy defaults to off and starts with `http://127.0.0.1:7890`.
+
+Connect Gmail, QQ Mail, or NetEase Mail from **Plugins → Apps**. Gmail needs a Google desktop OAuth configuration with the Gmail API enabled. QQ Mail and NetEase Mail use client authorization codes. Work mode can search and read connected mailboxes. Enable sending for a mailbox to request an email, then review its recipients, message, and attachments before it goes out.
 
 ## Other features
 

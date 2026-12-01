@@ -224,6 +224,35 @@ def snapshot(w,name,settle=.2):
     gdi.DeleteObject.argtypes=[ctypes.c_void_p];gdi.DeleteDC.argtypes=[ctypes.c_void_p];user.ReleaseDC.argtypes=[W.HWND,ctypes.c_void_p]
     gdi.DeleteObject(bmp);gdi.DeleteDC(mem);user.ReleaseDC(w,dc)
 
+def check_button_feedback(w,phase,captions):
+    from PIL import Image, ImageChops, ImageStat
+
+    def crop(hwnd,name):
+        snapshot(w,name,settle=0)
+        window,button=W.RECT(),W.RECT()
+        user.GetWindowRect(w,ctypes.byref(window))
+        user.GetWindowRect(hwnd,ctypes.byref(button))
+        with Image.open(ROOT/(name+'.png')) as image:
+            return image.crop((button.left-window.left,button.top-window.top,button.right-window.left,button.bottom-window.top))
+
+    def difference(left,right):
+        return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
+
+    for index,caption in enumerate(captions):
+        button=find(w,caption)
+        assert button and user.IsWindowEnabled(button),caption
+        name=f'{phase}-button-{index}'
+        idle=crop(button,name+'-idle')
+        user.SendMessageW(button,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
+        hovered=crop(button,name+'-hover')
+        check(difference(idle,hovered)>3,caption+' highlights on hover')
+        user.SendMessageW(button,0xF3,1,0)  # BM_SETSTATE
+        pressed=crop(button,name+'-pressed')
+        check(difference(hovered,pressed)>3,caption+' shows a distinct pressed surface')
+        user.SendMessageW(button,0xF3,0,0)
+        user.SendMessageW(button,0x2A3,0,0)  # WM_MOUSELEAVE
+        check(difference(idle,crop(button,name+'-leave'))<1,caption+' restores its idle or focus surface on leave')
+
 def run_value():
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,RUN_KEY) as key:return winreg.QueryValueEx(key,'DafeiyuDeskPet')[0]
@@ -390,7 +419,7 @@ def observe_finish_gate(w):
     wait(lambda:FINISH_READY.exists() and finish_page(w),'initialized completion choices and actions are published together')
     completion_state(w,'finish-ready')
 
-def complete_install(w):
+def complete_install(w,verify_progress_feedback=False):
     click(find(w,'开始安装'))
     values=set();captured=False;animation_samples=[]
     carousel_started=None;carousel_frames=[];next_carousel_sample=0.0
@@ -406,6 +435,8 @@ def complete_install(w):
                 values.add(int(value))
                 if 0<int(value)<100 and not captured:
                     snapshot(w,'progress');captured=True
+                    if verify_progress_feedback:
+                        check_button_feedback(w,'progress',['取消安装'])
                 if (carousel_started is not None and time.monotonic()-carousel_started<3.8 and
                         time.monotonic()>=next_carousel_sample):
                     name='carousel-frame-'+str(len(carousel_frames));snapshot(w,name,settle=0)
@@ -466,6 +497,18 @@ def check_carousel_transition(frames):
 
 def compile_fixture():
     script=ROOT/'script';shutil.copytree(PROJECT/'installer',script)
+    # This desktop does not receive physical input. Both the styled and native
+    # handlers track the real cursor and immediately leave after a synthetic move.
+    # Let the test drive enter and leave while retaining native focus and press handling.
+    style=script/'NativeStyle.iss'
+    style_source=style.read_text(encoding='utf-8-sig')
+    mouse_tracking='    StyleTrackMouse(Tracking);'
+    native_dispatch='  Result := StyleDefaultSubclass(Window, Msg, WParam, LParam);'
+    assert style_source.count(mouse_tracking)==1,'unexpected native button mouse tracking hook'
+    assert style_source.count(native_dispatch)==1,'unexpected native button message dispatch'
+    style_source=style_source.replace(mouse_tracking,'    { The isolated fixture sends WM_MOUSELEAVE explicitly. }')
+    style_source=style_source.replace(native_dispatch,'  if Msg = $200 then Result := 0 else '+native_dispatch.strip())
+    style.write_text(style_source,encoding='utf-8-sig')
     shutil.copytree(PROJECT/'assets',ROOT/'assets',ignore=shutil.ignore_patterns('*'))
     # Only the two tracked assets referenced outside the installer folder.
     for name in ('pet.ico','deskpet-logo.png'):shutil.copy2(PROJECT/'assets'/name,ROOT/'assets'/name)
@@ -687,6 +730,7 @@ try:
     check(text(path_edit(w))==str(DEFAULT_INSTALL),'native focused button supports Space and bounded fixture reset-to-default')
     set_text(path_edit(w),str(INSTALL))
     check(not SHORTCUT.exists() and run_value() is None,'path selection has no completion side effects')
+    check_button_feedback(w,'path',['−','×','恢复默认','浏览文件夹…','开始安装'])
     click(find(w,'×'))
     dialog=wait(lambda:next((d for d in windows() if classname(d)=='#32770'),None),'cancel confirmation')
     yes=wait(lambda:next((c for c in controls(dialog) if user.GetDlgCtrlID(c)==6),None),'native cancellation confirmation button')
@@ -695,7 +739,8 @@ try:
     p=setup('/DIR='+str(ROOT/'initial'));w=path_page()
     edit=path_edit(w);value=ctypes.create_unicode_buffer(str(INSTALL));user.SendMessageW(edit,0xC,0,ctypes.cast(value,ctypes.c_void_p).value)
     check(text(edit)==str(INSTALL),'native directory input is editable: '+repr(text(edit)))
-    values=complete_install(w);snapshot(w,'complete')
+    values=complete_install(w,verify_progress_feedback=True);snapshot(w,'complete')
+    check_button_feedback(w,'finish',['完成并启动','完成，稍后启动'])
     check(not SHORTCUT.exists() and run_value() is None,'completion choices remain unapplied before Finish')
     shortcut_box=find(w,'创建桌面快捷方式');startup_box=find(w,'开机时启动桌面伙伴')
     check(user.SendMessageW(shortcut_box,0xF0,0,0)==1 and user.SendMessageW(startup_box,0xF0,0,0)==0,'new install defaults to shortcut on and startup off')
