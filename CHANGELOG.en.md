@@ -2,6 +2,17 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [1.0.9](https://github.com/Eason4869/deskpet/releases/tag/v1.0.9) · Production release
+
+Includes the changes from 1.0.9-dev.1 through dev.3. The new Work mode and subscription features below primarily target Windows; macOS continues with Apple Silicon and Intel preview packages.
+
+- **ChatGPT subscription models:** Add Codex in model settings, authorize in the browser, and configure a proxy. Chat, Quick Chat, and Work can select authorized models. Removing a provider or model selects a remaining configuration or asks you to choose a model. Voice and image generation remain separately configured.
+- **Work tasks and delivery:** Compact task markers provide context navigation, hover previews, and subtle motion driven by system playback. Review interrupted operations individually and inspect file changes, validation, and pending work in delivery cards. Context usage prefers service-reported data, and tasks without a project receive their own workspace directory.
+- **Local development and app interaction:** Within approved permissions, agents can write project files, build apps, run commands and Git operations, and inspect target-app snapshots and control trees. Agents can create local automation for low-latency tasks without enabling pet screen observation. Conversation approvals apply only to the current conversation and project; entire-desktop snapshots and each sent email still require individual approval.
+- **GitHub and mailboxes:** Connect GitHub through Credential Manager, CLI, or an access token. Gmail supports browser OAuth, while QQ Mail and NetEase personal mail use client authorization codes. Work conversations can search and read all three mailbox types, and send after enabling sending and reviewing each email.
+- **Discover Skills:** Choose Composio, Baoyu Skills, myclaude, Anthropic, or a custom repository, with search, previews, independent refresh, and an optional HTTP proxy. GitHub archive loading, gateway fallbacks, and moved repository handling are improved.
+- **Windows and installation:** Hover previews use fine borders and light shadows. Task preview flicker and Workspace wheel scrolling are fixed. The installer cycles companions automatically, adds button feedback, offers to close the running app during upgrades, and confirms before uninstalling. Close highlights, icon alignment, completion checkbox hit areas, and settings artwork placement are corrected.
+
 ## 1.0.9-dev.3 · Development preview
 
 - In Windows Work mode, an approved playtest attempts an initial target-window snapshot. The agent can take fresh snapshots and inspect the control tree without enabling pet screen observation. An entire-desktop snapshot is sent to the current model after one-time confirmation.

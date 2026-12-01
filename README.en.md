@@ -2,7 +2,7 @@
 
 # DeskPet · 桌面伙伴
 
-A desktop companion for everyday interactions, conversations, and project work. The current development preview is **1.0.9-dev.3**. It adds task-scoped app snapshots, mailbox tools, and conversation-level approvals to Windows Work mode.
+A desktop companion for everyday interactions, conversations, and project work. The current stable release is **1.0.9**, bringing ChatGPT subscription models, work task navigation and delivery, task-scoped app snapshots, and GitHub and mailbox tools.
 
 [Download the stable release](https://github.com/Eason4869/deskpet/releases/latest) · [Quick start](#quick-start) · [Changelog](CHANGELOG.en.md) · [Report an issue](https://github.com/Eason4869/deskpet/issues)
 

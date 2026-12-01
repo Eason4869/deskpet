@@ -2,7 +2,7 @@
 
 # DeskPet · 桌面伙伴
 
-让桌面上的伙伴陪你互动、聊天和处理项目。当前开发预览为 **1.0.9-dev.3**，Windows 工作模式增加按任务授权的应用快照、邮箱工具和会话级审批。
+让桌面上的伙伴陪你互动、聊天和处理项目。当前正式版为 **1.0.9**，带来 ChatGPT 订阅模型、工作任务导航与交付、按任务授权的应用快照，以及 GitHub 和邮箱工具。
 
 [下载正式版](https://github.com/Eason4869/deskpet/releases/latest) · [快速开始](#快速开始) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/Eason4869/deskpet/issues)
 
