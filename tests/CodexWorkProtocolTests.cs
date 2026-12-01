@@ -65,7 +65,13 @@ namespace Dafeiyu.Tests
                 var noApiKey = new PetSettings { AgentEnabled = true };
                 noApiKey.Text.BaseUrl = "https://api.openai.com/v1";
                 noApiKey.Text.ApiKey = "";
+                noApiKey.TextProviders.Add(provider.Copy());
                 subscribed.ValidateTextRoute(noApiKey);
+                noApiKey.TextProviders.Clear();
+                bool removedProviderRejected = false;
+                try { subscribed.ValidateTextRoute(noApiKey); }
+                catch (ApiException error) { removedProviderRejected = error.Message == TextResources.Get("conversation.modelPicker.choose"); }
+                if (!removedProviderRejected) throw new Exception("A removed subscription must prompt for a model before starting a Work request.");
             }
             var started = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--codex-fixture");
             string trace = Path.Combine(scratch, "stdio-fixture-trace.log");
