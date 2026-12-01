@@ -28,6 +28,8 @@ var
   CarouselElapsed: Integer;
   StepLabels: array[0..2] of TLabel;
   MinimizeButton, CloseButton: TNewButton;
+  FinishCheckboxCallback: LongWord;
+  FinishCheckboxWindows: array[0..1] of HWND;
 
 #include "NativeStyle.iss"
 
@@ -44,6 +46,65 @@ function BlendHero(Destination: LongWord; X, Y, Width, Height: Integer; Source: 
 function CopyHero(Destination: LongWord; X, Y, Width, Height: Integer; Source: LongWord;
   SourceX, SourceY: Integer; RasterOp: LongWord): Boolean;
   external 'BitBlt@gdi32.dll stdcall';
+
+type
+  TFinishCheckboxSize = record Width, Height: Integer; end;
+  TFinishCheckboxRect = record Left, Top, Right, Bottom: Integer; end;
+
+function FinishCheckboxClientRect(Window: HWND; var Area: TFinishCheckboxRect): Boolean;
+  external 'GetClientRect@user32.dll stdcall';
+function OpenFinishCheckboxTheme(Window: HWND; ClassName: String): THandle;
+  external 'OpenThemeData@uxtheme.dll stdcall';
+function CloseFinishCheckboxTheme(Theme: THandle): Longint;
+  external 'CloseThemeData@uxtheme.dll stdcall';
+function MeasureFinishCheckboxGlyph(Theme, DC: THandle; Part, State: Integer; Area: LongWord;
+  SizeKind: Integer; var Glyph: TFinishCheckboxSize): Longint;
+  external 'GetThemePartSize@uxtheme.dll stdcall';
+
+function FinishCheckboxGlyphHit(Window: HWND; LParam: LongWord): Boolean;
+var Area: TFinishCheckboxRect; Glyph: TFinishCheckboxSize; Theme: THandle; X, Y, Top: Integer;
+begin
+  Result := False;
+  if not FinishCheckboxClientRect(Window, Area) then Exit;
+  Glyph.Width := ScaleX(13); Glyph.Height := ScaleY(13);
+  Theme := OpenFinishCheckboxTheme(Window, 'Button');
+  if Theme <> 0 then begin
+    { BP_CHECKBOX / CBS_UNCHECKEDNORMAL, at the actual button's theme DPI. }
+    if MeasureFinishCheckboxGlyph(Theme, 0, 3, 1, 0, 1, Glyph) <> 0 then begin
+      Glyph.Width := ScaleX(13);
+      Glyph.Height := ScaleY(13);
+    end;
+    CloseFinishCheckboxTheme(Theme);
+  end;
+  X := Integer(LParam and $FFFF); Y := Integer((LParam shr 16) and $FFFF);
+  Top := (Area.Bottom - Glyph.Height) div 2;
+  Result := (X < Glyph.Width) and (Y >= Top) and (Y < Top + Glyph.Height);
+end;
+
+function FinishCheckboxProc(Window: HWND; Msg, WParam, LParam, Id, Data: LongWord): Longint;
+begin
+  if Msg = $82 then begin { WM_NCDESTROY }
+    StyleRemoveSubclass(Window, FinishCheckboxCallback, Id);
+    FinishCheckboxWindows[Integer(Data)] := 0;
+  end;
+  if (Msg = $201) or (Msg = $202) or (Msg = $203) then
+    if not FinishCheckboxGlyphHit(Window, LParam) then begin
+      { Release a native press dragged off the square without generating a click. }
+      if Msg = $202 then SendMessage(Window, $1F, 0, 0);
+      Result := 0;
+      Exit;
+    end;
+  Result := StyleDefaultSubclass(Window, Msg, WParam, LParam);
+end;
+
+procedure LimitFinishCheckboxClicks;
+begin
+  if FinishCheckboxCallback = 0 then FinishCheckboxCallback := CreateCallback(@FinishCheckboxProc);
+  FinishCheckboxWindows[0] := FinishDesktop.Handle;
+  FinishCheckboxWindows[1] := FinishStartup.Handle;
+  StyleSubclass(FinishCheckboxWindows[0], FinishCheckboxCallback, 1, 0);
+  StyleSubclass(FinishCheckboxWindows[1], FinishCheckboxCallback, 1, 1);
+end;
 
 function UiLabel(Parent: TWinControl; Caption: String; X, Y, Width, Height, Size: Integer): TLabel;
 begin
@@ -176,6 +237,9 @@ begin
   if ActiveDotSurface <> nil then ActiveDotSurface.Free;
   for I := 0 to 11 do
     if SpinnerFrames[I] <> nil then SpinnerFrames[I].Free;
+  for I := 0 to 1 do
+    if (FinishCheckboxWindows[I] <> 0) and StyleIsWindow(FinishCheckboxWindows[I]) then
+      StyleRemoveSubclass(FinishCheckboxWindows[I], FinishCheckboxCallback, 1);
   StopNativeStyle;
 end;
 
@@ -346,11 +410,11 @@ begin
   FinishDesktop := TNewCheckBox.Create(WizardForm); FinishDesktop.Parent := WizardForm.FinishedPage;
   FinishDesktop.SetBounds(0, ScaleY(35), ScaleX(548), ScaleY(24)); FinishDesktop.Caption := '  创建桌面快捷方式';
   FinishDesktop.Font.Size := 10; FinishDesktop.Font.Color := $00492D20;
-  FinishDesktop.Font.Height := -ScaleY(13); FinishDesktop.Cursor := crHandPoint;
+  FinishDesktop.Font.Height := -ScaleY(13);
   FinishStartup := TNewCheckBox.Create(WizardForm); FinishStartup.Parent := WizardForm.FinishedPage;
   FinishStartup.SetBounds(0, ScaleY(72), ScaleX(548), ScaleY(24)); FinishStartup.Caption := '  开机时启动桌面伙伴';
   FinishStartup.Font.Size := 10; FinishStartup.Font.Color := $00492D20;
-  FinishStartup.Font.Height := -ScaleY(13); FinishStartup.Cursor := crHandPoint;
+  FinishStartup.Font.Height := -ScaleY(13);
   FinishNotice := UiLabel(WizardForm.FinishedPage, '', 0, 108, 548, 28, 8); FinishNotice.Font.Color := $00A89081;
   CompletionQuiet := UiLabel(WizardForm, '更新后，将继续使用你上次选择的伙伴。', 400, 479, 558, 25, 9); CompletionQuiet.Font.Color := $00A48C7C; CompletionQuiet.Visible := False;
   InstallTarget := UiLabel(WizardForm, '', 400, 578, 400, 25, 8); InstallTarget.Font.Color := $00AA968B; InstallTarget.Visible := False;
@@ -413,7 +477,7 @@ begin
     WizardForm.OuterNotebook.Height := ScaleY(138); WizardForm.InnerNotebook.Height := ScaleY(138);
     WizardForm.NextButton.SetBounds(ScaleX(835), ScaleY(562), ScaleX(124), ScaleY(46));
     UiTitle.Caption := '安装完成，欢迎回家'; UiLead.Caption := '桌面伙伴已准备就绪，现在可以开始陪伴了。';
-    WizardForm.NextButton.Caption := '完成并启动'; LoadFinishOptions;
+    WizardForm.NextButton.Caption := '完成并启动'; LimitFinishCheckboxClicks; LoadFinishOptions;
     if OptionsLoaded and not OptionsLoading then begin
       WizardForm.NextButton.Enabled := True; FinishLater.Enabled := True;
       WizardForm.ActiveControl := WizardForm.NextButton;

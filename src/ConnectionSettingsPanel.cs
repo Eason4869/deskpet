@@ -34,6 +34,7 @@ namespace Dafeiyu
             var footer=new StackPanel{Margin=new Thickness(0,14,0,0)};var row=new WrapPanel();var save=LocalizedUi.Button(()=>(TextResources.Get("connectionSettingsPanel.connectionSettingsPanel.text.alternativeI")),true);save.Name="SaveConnections";save.Click+=async delegate {await SaveAsync();};row.Children.Add(save);
             footer.Children.Add(row);
             notice=LocalizedUi.Text(()=>(TextResources.Get("connectionSettingsPanel.connectionSettingsPanel.text.alternativeJ")),11,Ui.Muted);notice.Name="ConnectionNotice";notice.Margin=new Thickness(0,10,0,0);footer.Children.Add(notice);Grid.SetRow(footer,1);Children.Add(footer);SettingsConstructionTrace.Mark("panel.ctor.done");
+            SettingsSurface.SetFixedFooter(this,footer);
         }
         void EnsureSection(int index)
         {

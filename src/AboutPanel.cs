@@ -75,6 +75,7 @@ namespace Dafeiyu
             var footer=new DockPanel{Margin=new Thickness(0,12,0,0)};uninstall=LocalizedUi.Button(()=>(TextResources.Get("aboutPanel.aboutPanel.text.alternativeI")));uninstall.Name="UninstallApplication";uninstall.Foreground=Ui.Brush("#AC4A57");uninstall.Margin=new Thickness(12,0,0,0);uninstall.Click+=delegate{Uninstall();};DockPanel.SetDock(uninstall,Dock.Right);footer.Children.Add(uninstall);
             var cache=LocalizedUi.Button(()=>(TextResources.Get("cache.title")));cache.Name="ClearCache";cache.Foreground=Ui.Muted;cache.Margin=new Thickness(12,0,0,0);cache.Click+=delegate{var dialog=new CacheMaintenanceWindow(pet.Store.DirectoryPath){Owner=Window.GetWindow(this)};dialog.ShowDialog();};DockPanel.SetDock(cache,Dock.Right);cache.Visibility=Visibility.Collapsed;footer.Children.Add(cache);
             footer.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("aboutPanel.aboutPanel.text.alternativeJ")),11,Ui.Muted));var footerBorder=new Border{Child=footer,BorderBrush=Ui.Line,BorderThickness=new Thickness(0,1,0,0)};Grid.SetRow(footerBorder,2);Children.Add(footerBorder);
+            SettingsSurface.SetFixedFooter(this,footerBorder);
             initializing=false;RefreshNetwork();updates.Changed+=Refresh;Refresh();
         }
         static TextBlock Heading(string text,double size){var label=Ui.Text(text,size);label.FontWeight=FontWeights.SemiBold;return label;}

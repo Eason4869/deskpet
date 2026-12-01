@@ -65,7 +65,7 @@ begin
   else if Kind >= 4 then begin
     Image := LinkSurfaces[0]; Ink := $007A6251;
     if State > 0 then Image := ChromeSurfaces[State];
-    if (Kind = 5) and (State >= 2) then begin Image := CloseSurfaces[State-2]; Ink := $00483996; end;
+    if (Kind = 5) and (State >= 2) then begin Image := CloseSurfaces[State-2]; Ink := clWhite; end;
   end else Image := SecondarySurfaces[State];
   StyledButtons[Index].Button.Cursor := Pointer;
   StyledButtons[Index].Surface.Cursor := Pointer;

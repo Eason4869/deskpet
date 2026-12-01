@@ -104,8 +104,13 @@ namespace Dafeiyu.Tests
                 { var config = Config(fixture); config.Protocol = "anthropic"; Equal("ok", await Chat(api, config, null, CancellationToken.None)); }
             });
             Run("stream refusal gives actionable guidance without retry or leaked body", async delegate {
+                const string refusal = "{\"error\":{\"type\":\"invalid_request_error\",\"code\":\"unsupported_parameter\",\"param\":\"stream\",\"message\":\"secret-key-and-body\"}}";
+                using(var fixture = new Fixture(refusal, "", false, "application/json", 400)) using(var api = new ApiClient())
+                { await Fails(delegate { return Chat(api, Config(fixture), null, CancellationToken.None); }, TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeD")); Equal(1, fixture.Requests); }
+            });
+            Run("unstructured HTTP 400 keeps generic guidance without retry or leaked body", async delegate {
                 using(var fixture = new Fixture("secret-key-and-body", "", false, "application/json", 400)) using(var api = new ApiClient())
-                { await Fails(delegate { return Chat(api, Config(fixture), null, CancellationToken.None); }, "关闭流式"); Equal(1, fixture.Requests); }
+                { await Fails(delegate { return Chat(api, Config(fixture), null, CancellationToken.None); }, TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeE"), TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeD")); Equal(1, fixture.Requests); }
             });
             Run("redirect never forwards credentials or exposes response content", async delegate {
                 using(var fixture = new Fixture("secret-key-and-body", "", false, "application/json", 302)) using(var api = new ApiClient())
@@ -149,8 +154,16 @@ namespace Dafeiyu.Tests
         { using(var fixture = new Fixture(first, last, false)) using(var api = new ApiClient()) { var config = Config(fixture); config.Protocol = protocol; return await Chat(api, config, null, CancellationToken.None); } }
         private static async Task Bad(string first, string last, string protocol, string expected)
         { await Fails(delegate { return Reply(first, last, protocol); }, expected); }
-        private static async Task Fails(Func<Task<string>> request, string expected)
-        { try { await request(); throw new Exception("invalid response accepted"); } catch(ApiException e) { Assert(e.Message.Contains(expected), "missing guidance: " + e.Message); Assert(!e.Message.Contains("secret") && !e.Message.Contains("dummy-key"), "response or credentials leaked"); } }
+        private static async Task Fails(Func<Task<string>> request, string expected, string unexpected = null)
+        {
+            try { await request(); throw new Exception("invalid response accepted"); }
+            catch(ApiException e)
+            {
+                Assert(e.Message.Contains(expected), "missing guidance: " + e.Message);
+                Assert(unexpected==null || !e.Message.Contains(unexpected), "unexpected guidance: " + e.Message);
+                Assert(!e.Message.Contains("secret") && !e.Message.Contains("dummy-key"), "response or credentials leaked");
+            }
+        }
         private static async Task<T> Within<T>(Task<T> task)
         { if(await Task.WhenAny(task, Task.Delay(1800)) != task) throw new Exception("first delta was buffered until EOF"); return await task; }
         private static void Run(string name, Func<Task> test)

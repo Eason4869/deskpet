@@ -26,6 +26,7 @@ namespace Dafeiyu
             var root=new Grid();root.RowDefinitions.Add(new RowDefinition());root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(14)});
             var body=new StackPanel{Margin=new Thickness(16,10,16,10)};
             var close=Ui.Button("×");close.Name="DismissCompanionInstallation";close.HorizontalAlignment=HorizontalAlignment.Right;close.Padding=new Thickness(7,0,7,0);close.MinHeight=22;LocalizedUi.Set(close,"ToolTip",()=>TextResources.Get("common.close"));close.Click+=delegate{status.Dismiss();Hide();};body.Children.Add(close);
+            CloseButtonFeedback.Apply(close);
             message=Ui.Text("",13);message.Name="CompanionInstallationMessage";message.TextWrapping=TextWrapping.Wrap;body.Children.Add(message);
             var actions=new StackPanel{Orientation=Orientation.Horizontal};cancel=LocalizedUi.Button(()=>TextResources.Get("dialog.cancelDownload"));cancel.Name="CancelCompanionInstallation";cancel.Click+=delegate{pet.CancelCompanionSelection(status.Request);};actions.Children.Add(cancel);
             retry=LocalizedUi.Button(()=>TextResources.Get("common.retry"));retry.Name="RetryCompanionInstallation";retry.Click+=async delegate{var skin=pet.Catalog.FindPicker(status.PickerKey);if(skin!=null)await pet.RequestSkinAsync(skin,(CompanionSelectionOrigin)Enum.Parse(typeof(CompanionSelectionOrigin),status.Origin),null);};actions.Children.Add(retry);body.Children.Add(actions);

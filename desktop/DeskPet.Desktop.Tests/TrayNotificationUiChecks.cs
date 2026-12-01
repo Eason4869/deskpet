@@ -1,12 +1,15 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Dafeiyu;
 using DeskPet.Desktop;
 
@@ -25,6 +28,26 @@ internal static class TrayNotificationUiChecks
         var cards=new List<TrayNotificationWindow>();
         TrayNotificationWindow Card(Func<string>? message=null){var card=new TrayNotificationWindow(()=>TextResources.Get("common.close"),message??(()=>"Your companion has a new update ready to view."),()=>TextResources.Get("common.close"),()=>opened++);cards.Add(card);return card;}
         try{
+            var appearance=Card();appearance.ShowNearTray(host);Pump();
+            var close=Named<Button>(appearance,"CloseDialog");
+            var presenter=close.GetVisualDescendants().OfType<ContentPresenter>().Single(p=>p.Name=="PART_ContentPresenter");
+            var glyph=(Avalonia.Controls.Shapes.Path)close.Content!;
+            var closeBounds=close.Bounds;
+            bool FillIs(IBrush? brush,Color color)=>brush is ISolidColorBrush solid&&solid.Color==color;
+            foreach(string theme in new[]{"light","dark"})
+            {
+                DesktopTheme.Apply(theme);Pump();
+                var idleStroke=((ISolidColorBrush)glyph.Stroke!).Color;
+                var center=close.TranslatePoint(new Point(close.Bounds.Width/2,close.Bounds.Height/2),appearance)!.Value;
+                appearance.MouseMove(center);Pump();
+                Check(FillIs(presenter.Background,Color.Parse("#D92536"))&&FillIs(glyph.Stroke,Colors.White),"native popup close uses red hover and white glyph in "+theme);
+                appearance.MouseDown(center,MouseButton.Left);Pump();
+                Check(close.IsPressed&&FillIs(presenter.Background,Color.Parse("#B91E2D"))&&FillIs(glyph.Stroke,Colors.White),"native popup close uses deeper red while pressed in "+theme);
+                var outside=new Point(-20,-20);appearance.MouseMove(outside);appearance.MouseUp(outside,MouseButton.Left);Pump();
+                Check(appearance.IsVisible&&close.Bounds==closeBounds&&FillIs(presenter.Background,Colors.Transparent)&&FillIs(glyph.Stroke,idleStroke),"native popup close restores its normal styling and keeps its size on drag-away in "+theme);
+            }
+            appearance.Close();DesktopTheme.Apply("light");host.Activate();Pump();
+
             var card=Card();card.ShowNearTray(host);Pump();
             Check(card.IsVisible&&card.Owner==null&&!card.ShowActivated&&!card.ShowInTaskbar&&card.Topmost&&host.IsActive,"native tray reminder is independent, passive, and preserves current conversation focus");
             var frame=(Border)card.Content!;Check(card.WindowDecorations==WindowDecorations.None&&frame.CornerRadius.TopLeft==20&&((ISolidColorBrush)frame.Background!).Color==Color.Parse("#FAFAFB"),"native tray reminder uses the shared rounded application popup surface");

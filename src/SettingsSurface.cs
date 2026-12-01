@@ -11,7 +11,10 @@ namespace Dafeiyu
     {
         internal const double GroupSpacing=36;
         internal const double BodyWidth=684;
+        static readonly DependencyProperty FixedFooterProperty=DependencyProperty.RegisterAttached("FixedFooter",typeof(FrameworkElement),typeof(SettingsSurface));
         static ControlTemplate expanderTemplate,sliderTemplate;
+        internal static void SetFixedFooter(DependencyObject page,FrameworkElement footer){page.SetValue(FixedFooterProperty,footer);}
+        internal static FrameworkElement GetFixedFooter(DependencyObject page){return page==null?null:(FrameworkElement)page.GetValue(FixedFooterProperty);}
         internal static ScrollViewer Scroll(UIElement body,double horizontalInset=0)
         {
             var scroll=Ui.Scroll(body);

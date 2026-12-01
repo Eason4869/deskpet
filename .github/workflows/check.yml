@@ -75,6 +75,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Personal mailbox integration failed' }
           .\Build.ps1 -Target WorkMailHostTests
           if ($LASTEXITCODE) { throw 'Work mailbox integration failed' }
+      - name: Verify settings artwork clears footer controls
+        shell: powershell
+        run: .\Build.ps1 -Target AboutSmoke -TestArguments '--artwork-only'
       - name: Build and run tests
         shell: powershell
         run: |

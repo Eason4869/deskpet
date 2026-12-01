@@ -1,5 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Shapes;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -31,7 +34,15 @@ internal static class DialogUi
         Prepare(window,resizable);
         var overlay=new Grid();overlay.Children.Add(content);
         var close=LocalizedUi.Button(()=>TextResources.Get("common.close"),window.Close);close.Name="CloseDialog";close.Width=close.Height=close.MinHeight=28;close.Padding=new Thickness(6);close.Margin=new Thickness(0,14,14,0);close.HorizontalAlignment=HorizontalAlignment.Right;close.VerticalAlignment=VerticalAlignment.Top;close.Background=Brushes.Transparent;close.BorderBrush=Brushes.Transparent;close.BorderThickness=new Thickness(0);
-        var caption=close.Content;close.Content=new Avalonia.Controls.Shapes.Path{Data=Geometry.Parse("M4,4 L16,16 M16,4 L4,16"),Width=16,Height=16,Stretch=Stretch.Uniform,Stroke=SettingsVisual.Muted,StrokeThickness=1.5};
+        close.Classes.Add(DesktopAppearance.CloseActionClass);close.Foreground=SettingsVisual.Muted;
+        var caption=close.Content;
+        var icon=new Avalonia.Controls.Shapes.Path{Data=Geometry.Parse("M4,4 L16,16 M16,4 L4,16"),Width=16,Height=16,Stretch=Stretch.Uniform,StrokeThickness=1.5};
+        icon.Bind(Shape.StrokeProperty,new Binding(nameof(ContentPresenter.Foreground))
+        {
+            RelativeSource=new RelativeSource(RelativeSourceMode.FindAncestor){AncestorType=typeof(ContentPresenter)},
+            FallbackValue=SettingsVisual.Muted
+        });
+        close.Content=icon;
         LiveTextBindings.TakeRender(close,"Content",caption);LocalizedUi.Automation(close,()=>TextResources.Get("common.close"));LocalizedUi.Tooltip(close,()=>TextResources.Get("common.close"));overlay.Children.Add(close);
         var frame=new Border{Name="ApplicationDialogFrame",Child=overlay,CornerRadius=new CornerRadius(20),Background=DesktopTheme.Brush("#FAFAFB"),BorderBrush=DesktopTheme.Brush("#DDDEE1"),BorderThickness=new Thickness(1)};
         frame.PointerPressed+=(_,e)=>{if(e.GetCurrentPoint(frame).Properties.IsLeftButtonPressed&&e.GetPosition(frame).Y<48&&e.Source is TextBlock)window.BeginMoveDrag(e);};window.Content=frame;

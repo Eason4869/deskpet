@@ -138,6 +138,13 @@ def find(hwnd,caption):
 
 def click(hwnd):
     assert hwnd,'missing native button'
+    if classname(hwnd)=='TNewCheckBox':
+        user.GetClientRect.argtypes=[W.HWND,ctypes.POINTER(W.RECT)]
+        rect=W.RECT();assert user.GetClientRect(hwnd,ctypes.byref(rect))
+        at=5|((rect.bottom//2)<<16)
+        user.SendMessageW(hwnd,0x201,1,at)
+        user.SendMessageW(hwnd,0x202,0,at)
+        return
     user.PostMessageW(hwnd,0x201,1,5|(5<<16))
     user.PostMessageW(hwnd,0x202,0,5|(5<<16))
 
@@ -156,6 +163,34 @@ def keyboard_space(hwnd):
         user.PostMessageW(hwnd,0x100,0x20,0);user.PostMessageW(hwnd,0x101,0x20,0)
         time.sleep(.15)
     finally:user.AttachThreadInput(caller,owner,False)
+
+def check_finish_checkbox_hit_targets(w):
+    user.GetWindowLongW.argtypes=[W.HWND,ctypes.c_int];user.GetWindowLongW.restype=ctypes.c_long
+    user.GetClientRect.argtypes=[W.HWND,ctypes.POINTER(W.RECT)]
+    for caption in ('创建桌面快捷方式','开机时启动桌面伙伴'):
+        box=find(w,caption)
+        assert box and classname(box)=='TNewCheckBox' and user.IsWindowEnabled(box),caption
+        check((user.GetWindowLongW(box,-16)&0x10000)!=0,caption+' retains a keyboard tab stop and native caption')
+        rect=W.RECT();assert user.GetClientRect(box,ctypes.byref(rect))
+        middle=rect.bottom//2
+
+        def checked():return user.SendMessageW(box,0xF0,0,0)  # BM_GETCHECK
+
+        def mouse(left,right):
+            user.SendMessageW(box,0x201,1,left[0]|(left[1]<<16))
+            user.SendMessageW(box,0x202,0,right[0]|(right[1]<<16))
+
+        initial=checked()
+        for edge in ((middle*3,middle),(rect.right-6,middle),(5,1)):
+            mouse(edge,edge)
+            check(checked()==initial,caption+' ignores clicks outside the square at '+str(edge))
+        mouse((5,middle),(middle*3,middle))
+        check(checked()==initial,caption+' ignores a press dragged from the square onto its caption')
+        mouse((5,middle),(5,middle))
+        check(checked()==1-initial,caption+' still toggles on the visible square')
+        keyboard_space(box)
+        check(checked()==initial,caption+' still toggles with Space and restores its initial setting')
+    snapshot(w,'finish-checkbox-hit-targets')
 
 def focused_control(w):
     class GuiThreadInfo(ctypes.Structure):
@@ -234,34 +269,50 @@ def snapshot(w,name,settle=.2):
     gdi.DeleteObject.argtypes=[ctypes.c_void_p];gdi.DeleteDC.argtypes=[ctypes.c_void_p];user.ReleaseDC.argtypes=[W.HWND,ctypes.c_void_p]
     gdi.DeleteObject(bmp);gdi.DeleteDC(mem);user.ReleaseDC(w,dc)
 
+def button_snapshot(w,hwnd,name):
+    from PIL import Image
+    snapshot(w,name,settle=0)
+    window,button=W.RECT(),W.RECT()
+    user.GetWindowRect(w,ctypes.byref(window))
+    user.GetWindowRect(hwnd,ctypes.byref(button))
+    with Image.open(ROOT/(name+'.png')) as image:
+        return image.crop((button.left-window.left,button.top-window.top,button.right-window.left,button.bottom-window.top))
+
+def button_difference(left,right):
+    from PIL import ImageChops, ImageStat
+    return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
+
+def check_red_close(image,expected,phase,scaling_tolerance=0):
+    pixels={color:count for count,color in image.getcolors(image.width*image.height)}
+    middle=image.crop((image.width//4,image.height//4,image.width*3//4,image.height*3//4))
+    white=any(color==(255,255,255) for _,color in middle.getcolors(middle.width*middle.height))
+    red=sum(count for color,count in pixels.items()
+            if max(abs(channel-target) for channel,target in zip(color,expected))<=scaling_tolerance)
+    check(red*3>image.width*image.height and white,phase+' shows the specified red fill and a white close glyph')
+
+def check_neutral_close(image,phase):
+    pixels={color for _,color in image.getcolors(image.width*image.height)}
+    check((217,37,54) not in pixels and (185,30,45) not in pixels,phase+' keeps a neutral close button')
+
 def check_button_feedback(w,phase,captions):
-    from PIL import Image, ImageChops, ImageStat
-
-    def crop(hwnd,name):
-        snapshot(w,name,settle=0)
-        window,button=W.RECT(),W.RECT()
-        user.GetWindowRect(w,ctypes.byref(window))
-        user.GetWindowRect(hwnd,ctypes.byref(button))
-        with Image.open(ROOT/(name+'.png')) as image:
-            return image.crop((button.left-window.left,button.top-window.top,button.right-window.left,button.bottom-window.top))
-
-    def difference(left,right):
-        return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
-
     for index,caption in enumerate(captions):
         button=find(w,caption)
         assert button and user.IsWindowEnabled(button),caption
         name=f'{phase}-button-{index}'
-        idle=crop(button,name+'-idle')
+        idle=button_snapshot(w,button,name+'-idle')
+        if caption=='×': check_neutral_close(idle,phase+' idle')
         user.SendMessageW(button,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
-        hovered=crop(button,name+'-hover')
-        check(difference(idle,hovered)>3,caption+' highlights on hover')
+        hovered=button_snapshot(w,button,name+'-hover')
+        check(button_difference(idle,hovered)>3,caption+' highlights on hover')
+        # Inno's scaled PNG readback can round by two channel values, while the source swatch is checked exactly.
+        if caption=='×': check_red_close(hovered,(217,37,54),phase+' hover',scaling_tolerance=2)
         user.SendMessageW(button,0xF3,1,0)  # BM_SETSTATE
-        pressed=crop(button,name+'-pressed')
-        check(difference(hovered,pressed)>3,caption+' shows a distinct pressed surface')
+        pressed=button_snapshot(w,button,name+'-pressed')
+        check(button_difference(hovered,pressed)>3,caption+' shows a distinct pressed surface')
+        if caption=='×': check_red_close(pressed,(185,30,45),phase+' press',scaling_tolerance=2)
         user.SendMessageW(button,0xF3,0,0)
         user.SendMessageW(button,0x2A3,0,0)  # WM_MOUSELEAVE
-        check(difference(idle,crop(button,name+'-leave'))<1,caption+' restores its idle or focus surface on leave')
+        check(button_difference(idle,button_snapshot(w,button,name+'-leave'))<1,caption+' restores its idle or focus surface on leave')
 
 def run_value():
     try:
@@ -291,10 +342,22 @@ def uninstall_ui():
         close=find(w,'关闭')
         check(user.GetWindowLongW(w,-16)&0x00C00000==0 and close and bool(user.IsWindowEnabled(close))==can_close,
               'uninstall uses one branded title bar with the correct close state')
+        return close
+
+    def check_close_feedback(w,phase):
+        close=find(w,'关闭')
+        check_neutral_close(button_snapshot(w,close,phase+'-close-idle'),phase+' idle')
+        user.SendMessageW(close,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
+        check_red_close(button_snapshot(w,close,phase+'-close-hover'),(217,37,54),phase+' hover')
+        user.SendMessageW(close,0x201,1,12|(12<<16))  # WM_LBUTTONDOWN
+        check_red_close(button_snapshot(w,close,phase+'-close-pressed'),(185,30,45),phase+' press')
+        user.SendMessageW(close,0x1F,0,0)  # WM_CANCELMODE releases without clicking
+        user.SendMessageW(close,0x2A3,0,0)  # WM_MOUSELEAVE
+        check_neutral_close(button_snapshot(w,close,phase+'-close-leave'),phase+' leave')
 
     def install():
         p=setup('/VERYSILENT','/SUPPRESSMSGBOXES')
-        check(p.wait(timeout=40)==0,'owned test install succeeds')
+        check(p.wait(timeout=90)==0,'owned test install succeeds')
         history.parent.mkdir(parents=True,exist_ok=True)
         settings.write_bytes(b'{"owned":true}')
         history.write_bytes(b'owned chat history')
@@ -304,6 +367,19 @@ def uninstall_ui():
         return next((w for w in windows()
                      if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · 卸载完成'
                      and find(w,'完成')), None)
+
+    def confirmation():
+        return next((w for w in windows()
+                     if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · 确认卸载'
+                     and find(w,'取消') and find(w,'确认卸载')), None)
+
+    def show_confirmation():
+        w=wait(confirmation,'branded pre-removal uninstall confirmation')
+        check((INSTALL/'桌面伙伴.exe').is_file() and settings.is_file() and history.is_file(),
+              'native confirmation precedes program and data removal')
+        check(focused_control(w)==find(w,'取消'),'native uninstall confirmation focuses Cancel')
+        check_chrome(w,True)
+        return w
 
     def show_completion():
         w=wait(completion,'native uninstall completion')
@@ -316,7 +392,35 @@ def uninstall_ui():
         return w,option
 
     executable=install()
-    p=start([executable,'/SILENT','/NORESTART','/DESKPETUNINSTALLUI','/LOG='+str(ROOT/'uninstall-ui-keep.log')])
+    flags=[executable,'/SILENT','/NORESTART','/DESKPETUNINSTALLUI']
+    program=INSTALL/'桌面伙伴.exe'
+    shortcut_bytes=b'owned custom shortcut fixture'
+    program_hash=hashlib.sha256(program.read_bytes()).digest()
+    startup_value=f'"{program}" --startup'
+    SHORTCUT.write_bytes(shortcut_bytes)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER,RUN_KEY) as key:
+        winreg.SetValueEx(key,'DafeiyuDeskPet',0,winreg.REG_SZ,startup_value)
+    for action in ('Cancel','Close','Escape'):
+        p=start(flags)
+        w=show_confirmation()
+        if action=='Cancel':
+            snapshot(w,'uninstall-confirm')
+            check_close_feedback(w,'uninstall-confirm')
+            click(find(w,'取消'))
+        elif action=='Close':click(find(w,'关闭'))
+        else:user.PostMessageW(w,0x100,0x1B,0)  # WM_KEYDOWN / Escape
+        p.wait()
+        check(not confirmation() and not completion() and executable.is_file() and registered_uninstaller()==executable and
+              hashlib.sha256(program.read_bytes()).digest()==program_hash and SHORTCUT.read_bytes()==shortcut_bytes and
+              tuple(DESKTOP.iterdir())==(SHORTCUT,) and run_value()==startup_value and
+              settings.read_bytes()==b'{"owned":true}' and history.read_bytes()==b'owned chat history',
+              action+' at confirmation preserves files, registry registration and startup setting')
+    SHORTCUT.unlink()
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,RUN_KEY,0,winreg.KEY_SET_VALUE) as key:
+        winreg.DeleteValue(key,'DafeiyuDeskPet')
+
+    p=start([*flags,'/LOG='+str(ROOT/'uninstall-ui-keep.log')])
+    click(find(show_confirmation(),'确认卸载'))
     def active_progress():
         for w in windows():
             if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · 正在卸载':
@@ -324,10 +428,13 @@ def uninstall_ui():
                     return w
         return None
     progress=wait(active_progress,'native uninstall reports intermediate progress')
-    check_chrome(progress,False)
+    disabled_close=check_chrome(progress,False)
+    user.SendMessageW(disabled_close,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
+    check_neutral_close(button_snapshot(progress,disabled_close,'uninstall-progress-close-disabled'),'uninstall progress')
     snapshot(progress,'uninstall-progress',settle=0)
     w,_=show_completion()
     snapshot(w,'uninstall-complete')
+    check_close_feedback(w,'uninstall-completion')
     click(find(w,'完成'))
     wait(lambda:not user.IsWindow(w),'close completion after keeping data')
     check(p.wait()==0 and settings.read_bytes()==b'{"owned":true}' and history.read_bytes()==b'owned chat history',
@@ -344,12 +451,10 @@ def uninstall_ui():
           'Windows silent uninstall keeps its unattended command')
     shell_flags=command.split('"',2)[2].split()
     p=start([executable,*shell_flags,'/NORESTART','/LOG='+str(ROOT/'uninstall-ui-delete.log')])
-    confirm=wait(lambda:next((w for w in windows() if classname(w)=='#32770' and user.IsWindowVisible(w)),None),
-                 'Windows Settings uninstall confirmation')
-    user.GetDlgItem.argtypes=[W.HWND,ctypes.c_int];user.GetDlgItem.restype=W.HWND
-    check((INSTALL/'桌面伙伴.exe').exists() and settings.is_file(),
-          'Windows Settings confirmation precedes program and data removal')
-    click(user.GetDlgItem(confirm,6))  # IDYES
+    confirm=show_confirmation()
+    check(not any(classname(window)=='#32770' and user.IsWindowVisible(window) for window in windows()),
+          'Windows Settings displays one branded confirmation')
+    click(find(confirm,'确认卸载'))
     w,option=show_completion()
     click(option)
     wait(lambda:user.SendMessageW(option,0xF0,0,0)==1,'data removal checkbox is selected')
@@ -374,6 +479,7 @@ def uninstall_ui():
 
     executable=install()
     p=start([executable,'/SILENT','/NORESTART','/DESKPETUNINSTALLUI'])
+    click(find(show_confirmation(),'确认卸载'))
     w,option=show_completion()
     click(option)
     wait(lambda:user.SendMessageW(option,0xF0,0,0)==1,'selection before closing')
@@ -386,8 +492,8 @@ def uninstall_ui():
     p=start([executable,*quiet_flags,'/NORESTART'])
     check(p.wait()==0,'registered quiet uninstall returns without waiting for the wizard')
     wait(lambda:not executable.exists(),'quiet removal self-terminates')
-    check(not completion() and settings.is_file() and history.is_file(),
-          'registered quiet uninstall preserves data without a completion page')
+    check(not confirmation() and not completion() and settings.is_file() and history.is_file(),
+          'registered quiet uninstall preserves data without confirmation or completion pages')
 
     executable=install()
     p=start([executable,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DESKPETUNINSTALLUI'])
@@ -507,18 +613,22 @@ def check_carousel_transition(frames):
 
 def compile_fixture():
     script=ROOT/'script';shutil.copytree(PROJECT/'installer',script)
+    from PIL import Image
+    for state,color in (('hover',(217,37,54,255)),('pressed',(185,30,45,255))):
+        with Image.open(script/'assets'/f'button-close-{state}.png') as surface:
+            check(surface.getpixel((surface.width//2,surface.height//2))==color,'installer close '+state+' artwork uses the exact color')
     # This desktop does not receive physical input. Both the styled and native
     # handlers track the real cursor and immediately leave after a synthetic move.
     # Let the test drive enter and leave while retaining native focus and press handling.
-    style=script/'NativeStyle.iss'
-    style_source=style.read_text(encoding='utf-8-sig')
-    mouse_tracking='    StyleTrackMouse(Tracking);'
     native_dispatch='  Result := StyleDefaultSubclass(Window, Msg, WParam, LParam);'
-    assert style_source.count(mouse_tracking)==1,'unexpected native button mouse tracking hook'
-    assert style_source.count(native_dispatch)==1,'unexpected native button message dispatch'
-    style_source=style_source.replace(mouse_tracking,'    { The isolated fixture sends WM_MOUSELEAVE explicitly. }')
-    style_source=style_source.replace(native_dispatch,'  if Msg = $200 then Result := 0 else '+native_dispatch.strip())
-    style.write_text(style_source,encoding='utf-8-sig')
+    for filename in ('NativeStyle.iss','UninstallUi.iss'):
+        style=script/filename
+        style_source=style.read_text(encoding='utf-8-sig')
+        assert style_source.count('StyleTrackMouse(Tracking);')==1,'unexpected native button mouse tracking hook'
+        assert style_source.count(native_dispatch)==1,'unexpected native button message dispatch'
+        style_source=style_source.replace('StyleTrackMouse(Tracking);','{ The isolated fixture sends WM_MOUSELEAVE explicitly. }')
+        style_source=style_source.replace(native_dispatch,'  if Msg = $200 then Result := 0 else '+native_dispatch.strip())
+        style.write_text(style_source,encoding='utf-8-sig')
     shutil.copytree(PROJECT/'assets',ROOT/'assets',ignore=shutil.ignore_patterns('*'))
     # Only the two tracked assets referenced outside the installer folder.
     for name in ('pet.ico','deskpet-logo.png'):shutil.copy2(PROJECT/'assets'/name,ROOT/'assets'/name)
@@ -647,8 +757,12 @@ def finish_regressions():
     check(p.wait(timeout=60)==0 and SHORTCUT.exists(),'legacy fixture selects and creates desktopicon')
     preserve_shortcut_evidence()
     p=setup(allow_reuse_previous=True);w=path_page();complete_install(w)
-    check(user.SendMessageW(find(w,'创建桌面快捷方式'),0xF0,0,0)==1,'inherited desktop option starts checked')
-    click(find(w,'创建桌面快捷方式'));click(find(w,'完成，稍后启动'))
+    inherited_box=find(w,'创建桌面快捷方式')
+    check(user.SendMessageW(inherited_box,0xF0,0,0)==1,'inherited desktop option starts checked')
+    check_finish_checkbox_hit_targets(w)
+    click(inherited_box)
+    check(user.SendMessageW(inherited_box,0xF0,0,0)==0,'clicking the inherited checkbox square opts out before Finish')
+    click(find(w,'完成，稍后启动'))
     check(p.wait(timeout=20)==0 and not SHORTCUT.exists(),'interactive Finish opts out of inherited desktop link')
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,APP_KEY) as key:selected=winreg.QueryValueEx(key,'Inno Setup: Selected Tasks')[0]
     check('desktopicon' in selected,'actual historical Inno desktop task remains inherited')

@@ -6,6 +6,8 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Threading;
 namespace Dafeiyu.Tests
 {
@@ -23,6 +25,29 @@ namespace Dafeiyu.Tests
         { typeof(MessageUpdatePump).GetMethod("Receive", Hidden).Invoke(pump, new object[] { Snapshot(id, text) }); }
         static ChatMessage Snapshot(string id, string text) { var message = new ChatMessage("assistant", text); typeof(ChatMessage).GetProperty("Id").SetValue(message, id, null); return message; }
         static DispatcherTimer Clock(MessageUpdatePump pump) { return (DispatcherTimer)typeof(MessageUpdatePump).GetField("timer", Hidden).GetValue(pump); }
+        static void CheckCloseFeedback(Button button, string label)
+        {
+            foreach (var state in new[] { new { Property = UIElement.IsMouseOverProperty, Color = "#FFD92536" },
+                new { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Color = "#FFB91E2D" } })
+            {
+                var trigger = button.Template.Triggers.OfType<MultiTrigger>().FirstOrDefault(t =>
+                    t.Conditions.Any(condition => condition.Property == state.Property && Equals(condition.Value, true)) &&
+                    t.Conditions.Any(condition => condition.Property == UIElement.IsEnabledProperty && Equals(condition.Value, true)));
+                Check(trigger != null && trigger.Setters.OfType<Setter>().Any(setter =>
+                    setter.Property == Border.BackgroundProperty && setter.Value.ToString() == state.Color), label + " uses the shared red accent when enabled");
+                Check(trigger.Setters.OfType<Setter>().Any(setter =>
+                    setter.Property == TextElement.ForegroundProperty && setter.Value.ToString() == "#FFFFFFFF"), label + " uses a white close glyph on red");
+            }
+            button.Measure(new Size(56, 56));
+            button.Arrange(new Rect(0, 0, 56, 56));
+            var content = (ContentPresenter)button.Template.FindName("CloseGlyph", button);
+            var glyph = (System.Windows.Shapes.Path)((Canvas)((Viewbox)button.Content).Child).Children[0];
+            Check(ReferenceEquals(content.Content, button.Content) && VisualTreeHelper.GetParent(glyph) != null,
+                label + " still renders the original close icon");
+            content.SetValue(TextElement.ForegroundProperty, Brushes.White);
+            Pump(15);
+            Check(glyph.Stroke.ToString() == "#FFFFFFFF", label + " carries the presenter color to the rendered X");
+        }
         [STAThread]
         public static int Main()
         {
@@ -32,6 +57,10 @@ namespace Dafeiyu.Tests
                 var cfg = new PetSettings { AutoUpdate = false, GreetingEnabled = false, ReadReplies = false, ShowPredictedMessages = false };
                 foreach (var key in cfg.Hotkeys.Keys.ToArray()) cfg.Hotkeys[key] = "";
                 pet = new PetWindow(null, cfg, new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "resource-" + Guid.NewGuid().ToString("N"), "settings.json")), null);
+                CheckCloseFeedback(ShellIcons.Button("close", "Close window", null), "window close");
+                CheckCloseFeedback(UiIcons.Button("close", "Dismiss"), "dialog and quick chat close");
+                Check(!ShellIcons.Button("minimize", "Minimize", null).Template.Triggers.OfType<MultiTrigger>().Any(),
+                    "minimize retains its standard chrome feedback");
                 var received = new List<ChatMessage>(); var pump = new MessageUpdatePump(pet.Conversation, received.Add);
                 Check(!Clock(pump).IsEnabled, "message pump has no idle polling timer");
                 Task.Run(delegate { for (int i = 0; i < 100; i++) Receive(pump, "one", i.ToString()); Receive(pump, "two", "other"); }).Wait();

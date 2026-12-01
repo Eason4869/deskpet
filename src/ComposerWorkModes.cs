@@ -34,6 +34,8 @@ namespace Dafeiyu
             chip.MinHeight = 27;
             chip.VerticalAlignment = VerticalAlignment.Center;
             chip.Content = row;
+            CloseButtonFeedback.Apply(chip);
+            CloseButtonFeedback.BindInk(workModeChipLabel, TextBlock.ForegroundProperty, Ui.Muted);
             chip.Visibility = Visibility.Collapsed;
             chip.Click += delegate { ChangeComposerWorkMode(""); };
             chip.MouseEnter += delegate { PaintWorkModeChip(); };
@@ -49,6 +51,7 @@ namespace Dafeiyu
             bool close = workModeChip.IsMouseOver || workModeChip.IsKeyboardFocusWithin;
             var image = UiIcons.Image(close ? "close" : shownWorkMode == "plan" ? "list" : "target", Ui.Muted);
             image.Width = image.Height = 15;
+            CloseButtonFeedback.BindIcon(image);
             workModeChipIcon.Child = image;
         }
 

@@ -65,6 +65,7 @@ namespace Dafeiyu
             Background=Brushes.Transparent;Foreground=AgentUi.Ink;FontFamily=new FontFamily("Global User Interface");
             var body=new StackPanel();var header=new DockPanel();
             var close=Ui.Button("×");close.Name="DismissRelationshipFeedback";LocalizedUi.Set(close,"ToolTip",()=>(TextResources.Get("relationship.feedback.dismiss")));close.MinWidth=26;close.Padding=new Thickness(6,0,6,0);close.Click+=delegate{Close();};DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
+            CloseButtonFeedback.Apply(close);
             close.VerticalAlignment=VerticalAlignment.Center;close.Margin=new Thickness(8,0,0,0);
             var avatar=new Image{Source=SkinCatalog.GetAvatar(pet.Skin),Width=42,Height=42,Margin=new Thickness(0,0,10,0),VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(avatar,Dock.Left);header.Children.Add(avatar);
             var name=Ui.InlineText(()=>(pet.Skin.DisplayName),14,AgentUi.Ink);LocalizedUi.Set(name,"ToolTip",()=>(pet.Skin.DisplayName));header.Children.Add(name);body.Children.Add(header);

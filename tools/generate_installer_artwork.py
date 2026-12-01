@@ -64,8 +64,8 @@ def button_feedback():
         ('chrome-focus', '#f6f8fc', '#788eba'),
         ('chrome-hover', '#edf1f7', '#edf1f7'),
         ('chrome-pressed', '#e1e9f4', '#e1e9f4'),
-        ('close-hover', '#faeff1', '#faeff1'),
-        ('close-pressed', '#f2dce2', '#f2dce2'),
+        ('close-hover', '#D92536', '#D92536'),
+        ('close-pressed', '#B91E2D', '#B91E2D'),
     )
     for state, fill, outline in title_states:
         im = Image.new('RGBA', (38*S, 38*S), 'white')
