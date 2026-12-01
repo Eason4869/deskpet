@@ -81,7 +81,7 @@ namespace Dafeiyu.Tests
                 var unknown=await workspace.ExecuteAsync("install_dev_tool","{\"package\":\"https://example.invalid/setup.exe\"}",CancellationToken.None);
                 Check(TextResources.IsToolError(unrelated)&&TextResources.IsToolError(unknown)&&approval.Calls==before,
                     "arbitrary process IDs and arbitrary installer URLs never reach approval or execution");
-                await TestGit(approval,root);
+                await TestGit(approval);
                 await TestSnake(workspace,approval,root);
             }
         }
@@ -156,9 +156,9 @@ namespace Dafeiyu.Tests
             }
         }
 
-        static async Task TestGit(Approval approval,string root)
+        static async Task TestGit(Approval approval)
         {
-            string repo=Directory.CreateDirectory(Path.Combine(root,"git-fixture")).FullName;
+            string repo=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"deskpet-devtools-git-"+Guid.NewGuid().ToString("N"))).FullName;
             try
             {
                 using(var workspace=new AgentWorkspace(repo,false))
