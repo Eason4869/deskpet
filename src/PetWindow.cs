@@ -293,6 +293,7 @@ namespace Dafeiyu
             SourceInitialized+=delegate
             {
                 handle=new WindowInteropHelper(this).Handle;
+                DesktopInterop.MarkInstallerMainWindow(handle);
                 HwndSource.FromHwnd(handle).AddHook(WindowMessage);
                 DesktopInterop.MakeToolWindow(handle);DesktopInterop.SetClickThrough(handle,Settings.ClickThrough || !petDisplayed);
                 hotkeys=new HotkeyRegistry(handle);
@@ -1397,6 +1398,7 @@ namespace Dafeiyu
         }
         void CleanupClosedWindow()
         {
+            if(handle!=IntPtr.Zero)DesktopInterop.UnmarkInstallerMainWindow(handle);
             if(preferenceSaves!=null)preferenceSaves.Dispose();if(preferenceMaintenance!=null)preferenceMaintenance.Dispose();if(explicitSettingsMaintenance!=null)explicitSettingsMaintenance.Dispose();exitWindowEnabled.Clear();
             if(imChannels!=null)imChannels.Dispose();
             DisposeGmailApp();

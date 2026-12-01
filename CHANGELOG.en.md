@@ -21,6 +21,7 @@
 - The main window, quick chat, installer, and uninstaller show a centered white X on red when hovered. Dialogs and sidebar tabs keep their usual highlight.
 - Installer completion options toggle when you click the checkbox itself. Settings artwork moves above the footer to keep Save, Restore, and Uninstall clear.
 - The uninstall wizard asks for confirmation before removing program files after it opens from the app.
+- When DeskPet is running, Setup can ask it to close normally and then continue after confirmation.
 
 ## 1.0.9-dev.2 · Development preview
 

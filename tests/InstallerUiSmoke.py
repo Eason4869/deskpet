@@ -29,6 +29,7 @@ parser.add_argument('--mutate-unready-finish',action='store_true',help='Mutation
 parser.add_argument('--finish-regressions-only',action='store_true',help='Run the focused completion state/ownership regressions only.')
 parser.add_argument('--progress-animation-only',action='store_true',help='Check the progress ring and portrait animation during native extraction.')
 parser.add_argument('--uninstall-ui-only',action='store_true',help='Check native uninstall progress, completion and optional data removal.')
+parser.add_argument('--running-app-only',action='store_true',help='Check the installer prompt for an existing running DeskPet instance.')
 args=parser.parse_args()
 PROJECT=Path(__file__).resolve().parents[1]
 ROOT=PROJECT/'work'/('installer-ui-'+uuid.uuid4().hex)
@@ -318,6 +319,73 @@ def check_fixture_process_cleanup():
     finally:
         kernel.CloseHandle(worker)
     fixture_job=FixtureJob()
+
+def check_running_app_startup():
+    executable=INSTALL/'桌面伙伴.exe'
+    marker=INSTALL/'graceful-exit.txt'
+    check(setup('/VERYSILENT','/SUPPRESSMSGBOXES').wait(timeout=90)==0,'startup fixture establishes the exact registered installation')
+    original=executable.read_bytes()
+
+    def startup_prompt(caption):
+        def locate():
+            return next((button for window in windows() if user.IsWindowVisible(window)
+                         for button in [find(window,caption)] if button),None)
+        return wait(locate,'setup startup button '+caption)
+
+    def hold(path):
+        app=start([path,'--hold-for-upgrade'])
+        window=wait(lambda:next((w for w in windows() if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · Upgrade fixture'),None),
+                    'running fixture with the installed app mutex')
+        return app,window
+
+    app,_=hold(executable)
+    silent=setup('/VERYSILENT','/SUPPRESSMSGBOXES')
+    check(silent.wait()!=0 and app.poll() is None and not marker.exists(),
+          'an unattended attempt leaves the running installation intact')
+
+    pending=setup()
+    startup_prompt('退出并继续')
+    click(startup_prompt('取消'))
+    check(pending.wait()!=0 and app.poll() is None and not marker.exists() and executable.read_bytes()==original,
+          'cancel leaves the running registered instance and installed file intact')
+
+    pending=setup()
+    confirm=startup_prompt('退出并继续')
+    user.GetAncestor.argtypes=[W.HWND,W.UINT]
+    user.GetAncestor.restype=W.HWND
+    prompt=user.GetAncestor(confirm,2)  # GA_ROOT
+    snapshot(prompt,'running-deskpet-confirm')
+    check(app.poll() is None and not marker.exists(),'the new prompt appears before any graceful close request')
+    click(confirm)
+    w=path_page()
+    check(app.wait()==0 and marker.read_text(encoding='utf-8')=='saved' and executable.read_bytes()==original,
+          'confirmation saves and closes the registered app before proceeding to the wizard')
+    click(find(w,'×'))
+    dialog=wait(lambda:next((window for window in windows() if classname(window)=='#32770' and user.IsWindowVisible(window)),None),
+                'cancel setup after closing the fixture')
+    yes=wait(lambda:next((button for button in controls(dialog) if user.GetDlgCtrlID(button)==6),None),
+             'native cancellation confirmation button')
+    click(yes)
+    check(pending.wait()!=0,'canceling the wizard after confirmation does not overwrite existing files')
+    check(executable.read_bytes()==original,'the installed app remains available after setup cancellation')
+
+    foreign=ROOT/'unregistered';foreign.mkdir()
+    other=foreign/executable.name;shutil.copy2(executable,other)
+    app,window=hold(other)
+    pending=setup()
+    click(startup_prompt('退出并继续'))
+    click(startup_prompt('关闭安装程序'))
+    check(pending.wait()!=0 and app.poll() is None and not (foreign/marker.name).exists(),
+          'a matching window title and mutex outside the registered path cannot be closed')
+    user.PostMessageW(window,0x10,0,0)
+    check(app.wait()==0,'the fixture closes its own unrelated process')
+    uninstaller=registered_uninstaller()
+    check(start([uninstaller,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']).wait(timeout=90)==0,
+          'startup fixture removes only its registered installation')
+    wait(lambda:not executable.exists(),'startup fixture program removal')
+    marker.unlink()
+    wait(lambda:not uninstaller.exists(),'startup fixture uninstaller removal')
+    if INSTALL.is_dir():INSTALL.rmdir()
 
 def path_edit(w):
     return next(c for c in controls(w) if classname(c)=='TNewPathEdit')
@@ -778,10 +846,28 @@ def compile_fixture():
         release=(PROJECT/'src/ReleaseInfo.cs').read_text(encoding='utf-8-sig')
         version=re.search(r'DisplayVersion="([^"]+)"',release)[1]
         assembly=re.search(r'AssemblyVersion="([^"]+)"',release)[1]
-    source.write_text(f'[assembly:System.Reflection.AssemblyVersion("{assembly}")][assembly:System.Reflection.AssemblyInformationalVersion("{version}")]'+'class Fixture {static void Main(){System.IO.File.AppendAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory,"launch.txt"),"launch\\n");}}',encoding='utf-8')
+    source.write_text(f'[assembly:System.Reflection.AssemblyVersion("{assembly}")][assembly:System.Reflection.AssemblyInformationalVersion("{version}")]'+r'''
+class Fixture {
+    [System.STAThread]
+    static void Main(string[] args) {
+        string root=System.AppDomain.CurrentDomain.BaseDirectory;
+        if(args.Length==1 && args[0]=="--hold-for-upgrade") {
+            using(var mutex=new System.Threading.Mutex(false,@"Local\DeskPet.InstallerUi.{{IDENTITY}}"))
+            using(var window=new System.Windows.Forms.Form {
+                Text="桌面伙伴 · Upgrade fixture", ShowInTaskbar=false
+            }) {
+                window.FormClosing+=delegate {System.IO.File.WriteAllText(System.IO.Path.Combine(root,"graceful-exit.txt"),"saved");};
+                System.Windows.Forms.Application.Run(window);
+            }
+            return;
+        }
+        System.IO.File.AppendAllText(System.IO.Path.Combine(root,"launch.txt"),"launch\n");
+    }
+}
+'''.replace('{{IDENTITY}}',IDENTITY),encoding='utf-8-sig')
     payload=ROOT/'runtime';payload.mkdir()
     csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'桌面伙伴.exe'),str(source)],check=True,capture_output=True)
+    subprocess.run([str(csc),'/nologo','/target:winexe','/r:System.Windows.Forms.dll','/out:'+str(payload/'桌面伙伴.exe'),str(source)],check=True,capture_output=True)
     (payload/'payload.bin').write_bytes(os.urandom(24*1024*1024))
     if args.uninstall_ui_only:
         # Actual uninstall log entries keep the native progress bar active long
@@ -922,6 +1008,10 @@ try:
         click(find(w,'完成，稍后启动'));check(p.wait(timeout=20)==0,'animation fixture finishes normally')
         (ROOT/'animation-result.json').write_text(json.dumps({'passed':passed,'root':str(ROOT)},indent=2),encoding='utf-8')
         print('Installer animation evidence: '+str(ROOT),flush=True)
+        raise SystemExit(0)
+    check_running_app_startup()
+    if args.running_app_only:
+        print('Installer running app smoke: '+str(passed)+' passed; evidence '+str(ROOT),flush=True)
         raise SystemExit(0)
     check_fixture_process_cleanup()
     finish_regressions()

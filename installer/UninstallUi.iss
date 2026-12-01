@@ -39,7 +39,7 @@ begin
         Log('Could not register the DeskPet uninstall wizard.');
 end;
 
-function HasUninstallArgument(Argument: String): Boolean;
+function HasSetupArgument(Argument: String): Boolean;
 var I: Integer;
 begin
   Result := True;
@@ -272,8 +272,8 @@ var WorkerId: Integer;
 begin
   { Explicit interactive entries pass /SILENT to suppress Inno's own
     dialogs. Bare and unattended runs keep Inno's built-in flow. }
-  ShowUninstallWizard := UninstallSilent and HasUninstallArgument('/DESKPETUNINSTALLUI') and
-    not HasUninstallArgument('/VERYSILENT') and not HasUninstallArgument('/SUPPRESSMSGBOXES');
+  ShowUninstallWizard := UninstallSilent and HasSetupArgument('/DESKPETUNINSTALLUI') and
+    not HasSetupArgument('/VERYSILENT') and not HasSetupArgument('/SUPPRESSMSGBOXES');
   Result := True;
   if not ShowUninstallWizard then Exit;
   if not HighContrastActive then begin

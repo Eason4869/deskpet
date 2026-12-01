@@ -106,7 +106,7 @@ def setup(runtime, stage, version, fixture_id, mutex, group):
     installer = stage / 'installer'
     installer.mkdir(exist_ok=True)
     text = (PROJECT / 'installer/DeskPet.iss').read_text(encoding='utf-8-sig')
-    text = text.replace(APP_ID, fixture_id).replace('AppMutex=Local\\Dafeiyu.DeskPet.Installation', 'AppMutex=' + mutex)
+    text = text.replace(APP_ID, fixture_id).replace('Local\\Dafeiyu.DeskPet.Installation', mutex)
     text = text.replace('DefaultGroupName=桌面伙伴', 'DefaultGroupName=' + group).replace('AppName=桌面伙伴', 'AppName=DeskPet Update Fixture')
     # The fixture uses an absolute icon reference and its own start-menu group.
     text = text.replace('SetupIconFile=..\\assets\\pet.ico', 'SetupIconFile=' + str(PROJECT / 'assets/pet.ico'))
