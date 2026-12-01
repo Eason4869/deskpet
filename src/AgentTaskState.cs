@@ -86,6 +86,16 @@ namespace Dafeiyu
             PublishTask();
         }
         void EnsureTask(){lock(taskGate)if(task==null)task=new AgentTaskState{Workspace=Root};}
+        internal void RecordDeliveryCommand(AgentDeliveryRecord evidence)
+        {
+            EnsureTask();
+            lock (taskGate)
+            {
+                if (task.DeliveryRecords.Count >= 64) task.DeliveryRecords.RemoveAt(0);
+                task.DeliveryRecords.Add(evidence);
+            }
+            PublishTask();
+        }
         internal void PublishTask()
         {
             EnsureTask();AgentTaskState snapshot;lock(taskGate){task.Changes=Changes.ToList();task.Commands=CommandResults.Reverse().Take(8).Reverse().ToList();task.UpdatedUtc=DateTime.UtcNow;snapshot=task.Copy();}

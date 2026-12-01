@@ -73,6 +73,7 @@ namespace Dafeiyu
                             messages.First(message => message.Role == "system").Content : null,
                         sandbox = settings.AgentPlanMode ? "read-only" : "workspace-write",
                         approvalPolicy,
+                        dynamicTools = workspace.DevelopmentToolsForCodex(),
                         ephemeral = !settings.SaveChatHistory
                     } : new { threadId = binding.ThreadId, cwd = workspace.Root, model = binding.Model, excludeTurns = true };
                     var loaded = await peer.CallAsync(firstTurn ? "thread/start" : "thread/resume", arguments, startup.Token).ConfigureAwait(false);
@@ -251,7 +252,7 @@ namespace Dafeiyu
             if (terminal && kind == "commandExecution")
             {
                 object reportedExit = CodexRpcPeer.Value(item, "exitCode");
-                workspace.RecordCodexCommand(new AgentDeliveryRecord
+                workspace.RecordDeliveryCommand(new AgentDeliveryRecord
                 {
                     Id = id, Label = label.Length > 0 ? label : "Codex", ExitCode = reportedExit is int ? (int?)reportedExit : null,
                     FinishedUtc = DateTime.UtcNow, NotRun = CodexRpcPeer.String(item, "status") == "declined"
@@ -285,6 +286,12 @@ namespace Dafeiyu
         async Task<object> AnswerRequest(string method, IDictionary<string, object> data, CancellationToken cancel)
         {
             string requestThread = CodexRpcPeer.String(data, "threadId"), requestTurn = CodexRpcPeer.String(data, "turnId");
+            if(method=="item/tool/call")
+            {
+                if(requestThread!=threadId||requestTurn!=turnId||completion.Task.IsCompleted)
+                    return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
+                return await AnswerDevelopmentToolAsync(data,cancel).ConfigureAwait(false);
+            }
             if (requestThread != threadId || requestTurn != turnId || completion.Task.IsCompleted) return new { decision = "cancel" };
             if (method == "item/tool/requestUserInput" && questions != null)
             {
@@ -330,6 +337,43 @@ namespace Dafeiyu
                 await AgentAuthorizationService.AwaitCancellation(approvals.ApproveAsync(request), cancel).ConfigureAwait(false) :
                 await cancellable.ApproveAsync(request, cancel).ConfigureAwait(false);
             return new { decision = accepted ? "accept" : "decline" };
+        }
+
+        async Task<object> AnswerDevelopmentToolAsync(IDictionary<string,object> data,CancellationToken cancel)
+        {
+            string toolName=CodexRpcPeer.String(data,"tool"),id=CodexRpcPeer.String(data,"callId");
+            var args=CodexRpcPeer.Object(data,"arguments");
+            string prefix=AgentDevelopmentTools.CodexPrefix;
+            if(!toolName.StartsWith(prefix,StringComparison.Ordinal)||CodexRpcPeer.String(data,"namespace").Length!=0||
+                args==null||id.Length==0||id.Length>160)
+                return DevelopmentReply(TextResources.Get("workDevice.development.invalidArguments"),false,null);
+            string name=toolName.Substring(prefix.Length),callId="codex-dev-"+id;
+            if(!AgentDevelopmentTools.Contains(name))
+                return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
+            var item=new AgentToolEvent{Id=callId,Name=name,Summary=name,Status="running"};
+            workspace.RecordTool(item);
+            tool(item.Copy());
+            string result;
+            try
+            {
+                result=await workspace.ExecuteAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel).ConfigureAwait(false);
+            }
+            catch(ArgumentException)
+            {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.invalidArguments"));}
+            catch(InvalidOperationException)
+            {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.unavailable"));}
+            bool success=!TextResources.IsToolError(result);
+            item.Status=success?"complete":"error";
+            workspace.RecordTool(item,result);
+            tool(item.Copy());
+            return DevelopmentReply(result,success,workspace.TakeInspectionResult(callId));
+        }
+
+        internal static object DevelopmentReply(string result,bool success,AgentImageInspection image)
+        {
+            var content=new List<object>{new {type="inputText",text=result??""}};
+            if(image!=null)content.Add(new {type="inputImage",imageUrl=image.DataUri});
+            return new {success,contentItems=content};
         }
 
         string SafePath(string value)
@@ -420,16 +464,6 @@ namespace Dafeiyu
             try { return HasCodexPending(TaskState.Id); }
             catch (IOException) { return true; }
             catch (UnauthorizedAccessException) { return true; }
-        }
-
-        internal void RecordCodexCommand(AgentDeliveryRecord evidence)
-        {
-            lock (taskGate)
-            {
-                if (task.DeliveryRecords.Count >= 64) task.DeliveryRecords.RemoveAt(0);
-                task.DeliveryRecords.Add(evidence);
-            }
-            PublishTask();
         }
 
         internal void SetCodexPlan(IEnumerable<AgentPlanStep> plan)

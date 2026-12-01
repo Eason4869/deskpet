@@ -106,10 +106,30 @@ namespace Dafeiyu
             var header=new DockPanel{Margin=new Thickness(0,0,32,10)};var icon=UiIcons.Image(request.Action=="shell"?"terminal":request.Action=="network"?"globe":"file",Ui.Blue);icon.Width=icon.Height=20;icon.Margin=new Thickness(0,2,10,0);DockPanel.SetDock(icon,Dock.Left);header.Children.Add(icon);
             var title=new StackPanel();title.Children.Add(LocalizedUi.With(new TextBlock{Text=TextResources.Get("agentApprovalSurface.card.text"),FontSize=14,FontWeight=FontWeights.SemiBold,Foreground=Ui.Ink},"Text",()=>(TextResources.Get("agentApprovalSurface.card.text"))));title.Children.Add(LocalizedUi.Text(()=>OperationLabel(request),11,Ui.Muted));header.Children.Add(title);body.Children.Add(header);
             string preview=request.Arguments??"";
-            if(request.Action=="shell")try{var args=new JavaScriptSerializer{MaxJsonLength=8*1024*1024}.DeserializeObject(preview) as Dictionary<string,object>;object command;if(args!=null&&args.TryGetValue("command",out command)&&command is string)preview=(string)command;}catch(ArgumentException){}catch(InvalidOperationException){}
+            string developmentIsolation=null;
+            if(request.Action=="shell"||request.Action==AgentDevelopmentTools.Action)try
+            {
+                var args=new JavaScriptSerializer{MaxJsonLength=8*1024*1024}.DeserializeObject(preview) as Dictionary<string,object>;
+                object command,arguments,isolation;
+                if(args!=null&&args.TryGetValue("command",out command)&&command is string)
+                {
+                    preview=(string)command;
+                    if(args.TryGetValue("command_arguments",out arguments)&&arguments is object[])
+                        preview=String.Join(" ",new[]{preview}.Concat(((object[])arguments).OfType<string>()).Select(WindowsCommandRunner.Quote));
+                }
+                if(args!=null&&args.TryGetValue("isolation",out isolation)&&isolation is string)developmentIsolation=(string)isolation;
+            }
+            catch(ArgumentException){}catch(InvalidOperationException){}
             var commandBox=Ui.Field(Bounded(preview),true);commandBox.Name="AgentApprovalArguments";commandBox.FontFamily=new FontFamily("Consolas");commandBox.FontSize=12;commandBox.IsReadOnly=true;commandBox.MaxHeight=112;commandBox.Background=ThemeManager.Brush("#F0F3F8","#151D2A");commandBox.BorderThickness=new Thickness(0);commandBox.ContextMenu=ChatUi.EditorMenu(commandBox,true);body.Children.Add(commandBox);
             var resource=Ui.Text(request.Resource??"",11,Ui.Muted);resource.Name="AgentApprovalResource";resource.Margin=new Thickness(0,7,0,4);body.Children.Add(resource);
             if(request.Action=="shell"){var isolation=LocalizedUi.Text(()=>(request.IsolationDescription??TextResources.Get("agentApprovalSurface.card.text.alternativeA")),11,Ui.Muted);isolation.Margin=new Thickness(0,2,0,4);body.Children.Add(isolation);}
+            if(request.Action==AgentDevelopmentTools.Action&&developmentIsolation!=null)
+            {
+                var isolation=LocalizedUi.Text(()=>developmentIsolation=="AppContainer"?
+                    TextResources.Get("agentAccessPolicy.approveAsync.isolationDescriptionPolicySandbox"):
+                    TextResources.Get("agentAccessPolicy.approveAsync.isolationDescriptionPolicySandbox.alternativeA"),11,Ui.Muted);
+                isolation.Margin=new Thickness(0,2,0,4);body.Children.Add(isolation);
+            }
             if(!String.IsNullOrWhiteSpace(request.ReviewReason))body.Children.Add(Ui.Text(request.ReviewReason,11,Ui.Muted));
             var details=new StackPanel();details.Children.Add(LocalizedUi.Text(()=>(TextResources.Format("agentApprovalSurface.card.template",request.ProjectId,request.TaskId,request.CallId)),11,Ui.Muted));
             var raw=Ui.Field(Bounded(request.Arguments??""),true);raw.IsReadOnly=true;raw.MaxHeight=120;raw.FontSize=11;raw.ContextMenu=ChatUi.EditorMenu(raw,true);details.Children.Add(raw);

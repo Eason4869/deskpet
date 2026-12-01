@@ -1,0 +1,176 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace Dafeiyu.Tests
+{
+    public static class AgentDevelopmentToolsTests
+    {
+        sealed class Approval : IAgentApprovalProvider
+        {
+            internal bool Allow;
+            internal int Calls;
+            internal AgentApprovalRequest Last;
+            public Task<bool> ApproveAsync(AgentApprovalRequest request)
+            {
+                Calls++;
+                Last=request;
+                return Task.FromResult(Allow);
+            }
+        }
+
+        public static int Main()
+        {
+            try { Run().GetAwaiter().GetResult(); Console.WriteLine("Agent development tools: passed"); return 0; }
+            catch(Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+
+        static async Task Run()
+        {
+            string root=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"devtools-"+Guid.NewGuid().ToString("N"))).FullName;
+            string output=Path.Combine(root,"built.txt");
+            File.WriteAllText(Path.Combine(root,"Build.ps1"),"Set-Content -LiteralPath (Join-Path $PSScriptRoot 'built.txt') -Value 'compiled'; exit 0");
+            var approval=new Approval();
+            using(var workspace=new AgentWorkspace(root))
+            {
+                workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,approval,null,"development-fixture");
+                workspace.ConfigureAccessPolicy(new PetSettings{AgentWorkspace=root,AgentApprovalMode=AgentApprovalMode.Full});
+                workspace.ConfigureTerminal(AgentTerminalPolicy.Disabled);
+                workspace.ConfigureDesktopSession();
+                Check(workspace.AvailableToolNames.Contains("build_project")&&workspace.AvailableToolNames.Contains("git_commit")&&
+                    workspace.AvailableToolNames.Contains("install_dev_tool")&&workspace.AvailableToolNames.Contains("launch_app")&&
+                    !workspace.AvailableToolNames.Contains("exec_command"),"structured development tools are available with the free-form terminal disabled");
+                var report=await workspace.ExecuteAsync("inspect_dev_tools","{}",CancellationToken.None);
+                Check(report.Contains("Build.ps1")&&approval.Calls==0,"tool discovery finds the project's script without executing it");
+                var denied=await workspace.ExecuteAsync("build_project","{}",CancellationToken.None);
+                Check(TextResources.IsToolError(denied)&&!File.Exists(output)&&approval.Calls==1&&
+                    approval.Last.Arguments.Contains("Build.ps1"),"build approval rejected the resolved command in Full mode: "+denied+" (approval calls: "+approval.Calls+")");
+                approval.Allow=true;
+                var result=await workspace.ExecuteAsync("build_project","{}",CancellationToken.None);
+                Check(!TextResources.IsToolError(result)&&result.Contains("\"ExitCode\":0")&&File.ReadAllText(output).Trim()=="compiled",
+                    "approved structured build runs the real project script and reports its exit code");
+                int before=approval.Calls;
+                var unrelated=await workspace.ExecuteAsync("inspect_app","{\"app_handle\":\"1\"}",CancellationToken.None);
+                var unknown=await workspace.ExecuteAsync("install_dev_tool","{\"package\":\"https://example.invalid/setup.exe\"}",CancellationToken.None);
+                Check(TextResources.IsToolError(unrelated)&&TextResources.IsToolError(unknown)&&approval.Calls==before,
+                    "arbitrary process IDs and arbitrary installer URLs never reach approval or execution");
+                await TestGit(approval);
+                await TestSnake(workspace,approval,root);
+            }
+        }
+
+        static async Task TestGit(Approval approval)
+        {
+            string repo=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"deskpet-devtools-git-"+Guid.NewGuid().ToString("N"))).FullName;
+            try
+            {
+                using(var workspace=new AgentWorkspace(repo,false))
+                {
+                    workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,approval,null,"git-fixture");
+                    workspace.ConfigureDesktopSession();
+                    await CheckGitCommands(workspace,repo);
+                }
+            }
+            finally
+            {
+                foreach(string file in Directory.GetFiles(repo,"*",SearchOption.AllDirectories))
+                    File.SetAttributes(file,File.GetAttributes(file)&~FileAttributes.ReadOnly);
+                Directory.Delete(repo,true);
+            }
+        }
+
+        static async Task CheckGitCommands(AgentWorkspace workspace,string repo)
+        {
+            File.WriteAllText(Path.Combine(repo,"selected.txt"),"selected change");
+            File.WriteAllText(Path.Combine(repo,"other.txt"),"leave untracked");
+            var init=await workspace.ExecuteAsync("git_initialize","{}",CancellationToken.None);
+            Check(!TextResources.IsToolError(init)&&Directory.Exists(Path.Combine(repo,".git")),"structured Git initializes the selected project: "+init);
+            File.AppendAllText(Path.Combine(repo,".git","config"),"\n[user]\n\tname = DeskPet Fixture\n\temail = deskpet@example.invalid\n");
+            var commit=await workspace.ExecuteAsync("git_commit","{\"paths\":[\"selected.txt\"],\"message\":\"Add selected file\"}",CancellationToken.None);
+            var branch=await workspace.ExecuteAsync("git_branch","{\"branch\":\"fixture-branch\"}",CancellationToken.None);
+            var status=await workspace.ExecuteAsync("git_status","{}",CancellationToken.None);
+            Check(!TextResources.IsToolError(commit)&&branch.Contains("fixture-branch")&&status.Contains("other.txt")&&!status.Contains("selected.txt"),
+                "structured Git commits the selected path and creates the requested branch: "+commit+" "+branch+" "+status);
+        }
+
+        static async Task TestSnake(AgentWorkspace workspace,Approval approval,string root)
+        {
+            var serializer=new JavaScriptSerializer();
+            string game=Directory.CreateDirectory(Path.Combine(root,"snake")).FullName;
+            var project=serializer.Serialize(new {path="snake"});
+            string source=Path.Combine(game,"Snake.cs");
+            using(var resource=typeof(AgentDevelopmentToolsTests).Assembly.GetManifestResourceStream("Dafeiyu.Tests.DevelopmentSnake"))
+            using(var file=File.Create(source))resource.CopyTo(file);
+
+            string compiler=Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(),"csc.exe").Replace("'","''");
+            File.WriteAllText(Path.Combine(game,"Build.ps1"),
+                "Set-Location -LiteralPath $PSScriptRoot\n& '"+compiler+"' /nologo /target:winexe /out:Snake.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll Snake.cs\nexit $LASTEXITCODE");
+            File.WriteAllText(Path.Combine(game,"Test.ps1"),
+                "$game = Start-Process -FilePath (Join-Path $PSScriptRoot 'Snake.exe') -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru\nexit $game.ExitCode");
+
+            var build=await workspace.ExecuteAsync("build_project",project,CancellationToken.None);
+            Check(!TextResources.IsToolError(build)&&build.Contains("Snake.exe")&&File.Exists(Path.Combine(game,"Snake.exe")),
+                "a project script builds and locates an actual Snake EXE: "+build);
+            var failed=await workspace.ExecuteAsync("test_project",project,CancellationToken.None);
+            Check(TextResources.IsToolError(failed)&&failed.Contains("\"ExitCode\":2"),"project testing reports the original game logic failure: "+failed);
+            var edit=await workspace.ExecuteAsync("edit_file",serializer.Serialize(new {path="snake/Snake.cs",
+                old_text="const int FoodNeeded = 4;",new_text="const int FoodNeeded = 3;"}),CancellationToken.None);
+            Check(!TextResources.IsToolError(edit)&&File.ReadAllText(source).Contains("FoodNeeded = 3;"),"the Agent file tool corrects the game logic: "+edit);
+            build=await workspace.ExecuteAsync("build_project",project,CancellationToken.None);
+            var passed=await workspace.ExecuteAsync("test_project",project,CancellationToken.None);
+            Check(!TextResources.IsToolError(build)&&!TextResources.IsToolError(passed)&&passed.Contains("\"ExitCode\":0"),
+                "the repaired EXE rebuilds and passes validation: "+build+" "+passed);
+            var validations=workspace.TaskState.DeliveryRecords.FindAll(item=>item.IsValidation);
+            Check(validations.Count==2&&!validations[0].Passed&&validations[1].Passed,"delivery retains both validation outcomes");
+
+            int before=approval.Calls;
+            var launch=await workspace.ExecuteAsync("launch_app",serializer.Serialize(new {path="snake/Snake.exe",playtest=true}),CancellationToken.None);
+            Check(!TextResources.IsToolError(launch)&&approval.Calls==before+1&&approval.Last.Arguments.Contains("approval_scope"),
+                "the approval binds the playtest scope to the executable: "+launch);
+            var app=serializer.DeserializeObject(launch) as System.Collections.Generic.Dictionary<string,object>;
+            using(var process=Process.GetProcessById((int)app["process_id"]))
+            {
+                try
+                {
+                    string handle=(string)app["app_handle"];
+                    var target=serializer.Serialize(new {app_handle=handle});
+                    string inspected="";
+                    for(int i=0;i<30;i++)
+                    {
+                        inspected=await workspace.ExecuteAsync("inspect_app",target,CancellationToken.None);
+                        if(!TextResources.IsToolError(inspected))break;
+                        await Task.Delay(100);
+                    }
+                    Check(inspected.Contains("click board to begin"),"the running game is recognized from its programmatic window details: "+inspected);
+
+                    string capture=await workspace.ExecuteAsync("capture_app",target,"snake-capture",CancellationToken.None);
+                    var image=workspace.TakeInspectionResult("snake-capture");
+                    Check(!TextResources.IsToolError(capture)&&image!=null&&image.DataUri.StartsWith("data:image/png;base64,",StringComparison.Ordinal),
+                        "the approved game canvas is also available to the vision model: "+capture);
+                    var clicked=await workspace.ExecuteAsync("click_app",serializer.Serialize(new {app_handle=handle,x=500,y=500}),CancellationToken.None);
+                    var played=await workspace.ExecuteAsync("play_app_keys",serializer.Serialize(new {app_handle=handle,keys=new[]{"Right","Down","Left"}}),CancellationToken.None);
+                    Check(!TextResources.IsToolError(clicked)&&!TextResources.IsToolError(played),"the click and directional keys reached the approved game: "+clicked+" "+played);
+                    string marker=Path.Combine(game,"won.txt");
+                    for(int i=0;i<30&&!File.Exists(marker);i++)await Task.Delay(100);
+                    var finished=await workspace.ExecuteAsync("inspect_app",target,CancellationToken.None);
+                    Check(File.Exists(marker)&&File.ReadAllText(marker)=="3"&&finished.Contains("Snake fixture - won")&&approval.Calls==before+1,
+                        "the game reached its win condition under one target grant: "+finished);
+                }
+                finally
+                {
+                    if(!process.HasExited){process.CloseMainWindow();if(!process.WaitForExit(3000))process.Kill();}
+                }
+            }
+        }
+
+        static void Check(bool condition,string reason)
+        {
+            if(!condition)throw new Exception(reason);
+            Console.WriteLine("PASS "+reason);
+        }
+    }
+}

@@ -127,7 +127,14 @@ namespace Dafeiyu
             }
             catch (OperationCanceledException)
             {
-                try { if (!lifetime.IsCancellationRequested) Write(new { id, result = new { decision = "cancel" } }); }
+                try
+                {
+                    if(!lifetime.IsCancellationRequested)
+                    {
+                        object result=method=="item/tool/call"?CodexWorkRun.DevelopmentReply("",false,null):(object)new {decision="cancel"};
+                        Write(new {id,result});
+                    }
+                }
                 catch (Exception) { Fail(Error()); }
             }
             catch (Exception) { Fail(Error()); }

@@ -91,14 +91,15 @@ namespace Dafeiyu
         internal void ConfigureAgentProfile(AgentProfile profile){kernelProfile=profile;if(profile!=null)kernelPermissions=new AgentProfileRegistry().PermissionRuntime(profile.Id);kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);RegisterMcpTools();BuildSchemas();}
         internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit){ConfigureKernel(permissions,audit,null,null,null);}
         internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit,IAgentApprovalProvider approval,ExecutionClaimStore claims,string taskId){ConfigureKernel(permissions,audit,approval,claims,taskId,null);}
-        internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit,IAgentApprovalProvider approval,ExecutionClaimStore claims,string taskId,AgentSessionModel sessionModel){kernelPermissions=permissions??AgentPermissionRuntime.DefaultWorkspacePolicy();kernelAudit=audit;kernelApproval=approval;githubHumanApproval=approval!=null;kernelClaims=claims;kernelTaskId=taskId;kernelSessionModel=sessionModel;kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);if(kernelClaims!=null){subagents=new AgentSubagentManager(kernelClaims);subagentScheduler=new AgentSubagentScheduler(subagents,4);}RegisterMcpTools();BuildSchemas();}
-        internal void ConfigureDesktopSession(){desktopSession=true;BuildSchemas();}
+        internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit,IAgentApprovalProvider approval,ExecutionClaimStore claims,string taskId,AgentSessionModel sessionModel){kernelPermissions=permissions??AgentPermissionRuntime.DefaultWorkspacePolicy();kernelAudit=audit;kernelApproval=approval;developmentApproval=approval;githubHumanApproval=approval!=null;kernelClaims=claims;kernelTaskId=taskId;kernelSessionModel=sessionModel;kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);if(kernelClaims!=null){subagents=new AgentSubagentManager(kernelClaims);subagentScheduler=new AgentSubagentScheduler(subagents,4);}RegisterMcpTools();BuildSchemas();}
+        internal void ConfigureDesktopSession(){desktopSession=true;ConfigureDevelopmentTools();BuildSchemas();}
         internal int CumulativeTokenLimit {get;set;}
         internal AgentPermissionRuntime FreezePermissions(){return kernelPermissions.Copy();}
         bool DesktopToolAvailable(string name)
         {
             IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection) && !connection.Connected)return false;
             if(name=="exec_command")return TerminalAvailable;
+            if(AgentDevelopmentTools.Contains(name))return DevelopmentToolAvailable(name);
             if(name=="ask_user")return QuestionProvider!=null;
             if(name=="generate_image")return ImageGenerator!=null;
             if(name=="spawn_subagent" || name=="interrupt_subagent" || name=="get_subagent" || name=="wait_subagents")return childWorkers!=null;
@@ -115,6 +116,16 @@ namespace Dafeiyu
             if(args==null)return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeB"));
             if(name=="exec_command")NormalizeTerminalArguments(args);
             string resource=name!=null&&name.StartsWith("github_",StringComparison.Ordinal)&&github!=null?github.Repository+" :: "+AgentPermissionRuntime.ResourceForTool(name,args):null;
+            if(AgentDevelopmentTools.Contains(name))
+            {
+                try{resource=PrepareDevelopmentTool(name,args,token);}
+                catch(GitHubAppGitException error){return Task.FromResult(GitHubToolError(error.LocalizedMessage()));}
+                catch(ArgumentException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(UnauthorizedAccessException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(IOException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(PlatformNotSupportedException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(InvalidOperationException error){return Task.FromResult(DevelopmentError(error.Message));}
+            }
             if(IsGitHubPushTool(name) && GitHubAutomationAvailable(name))
             {
                 string pushError=PrepareGitHubPush(token,out resource);
@@ -135,6 +146,7 @@ namespace Dafeiyu
             if(IsGitHubAutomationTool(name) ? !GitHubAutomationAvailable(name) : (desktopSession && !DesktopToolAvailable(name)))
                 return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeC");
             if(name=="exec_command")return await ExecuteTerminalAsync(invocation,token,beforeEffect).ConfigureAwait(false);
+            if(AgentDevelopmentTools.Contains(name))return await ExecuteDevelopmentToolAsync(invocation,token,beforeEffect).ConfigureAwait(false);
             if(String.IsNullOrWhiteSpace(callId) || callId.Length>256)throw new ArgumentException(TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeD"));Dictionary<string,object> args;try{args=new JavaScriptSerializer{MaxJsonLength=MaxFileBytes*2+4096,RecursionLimit=12}.DeserializeObject(argumentsJson??"{}") as Dictionary<string,object>;}catch(ArgumentException){return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeE");}if(args==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeE");if(kernelTools!=null && kernelTools.Has(name)){if(readOnly && !kernelTools.IsReadOnly(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeF");var kernelContext=new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,AgentId=kernelProfile==null?"":kernelProfile.Id,CallId=callId,TaskId=kernelTaskId,ProjectId=invocation.ProjectId};return await kernelTools.ExecuteAsync(name,args,kernelContext,token,beforeEffect).ConfigureAwait(false);}var action=AgentPermissionRuntime.ActionForTool(name);var resource=invocation.Resource;
             var decision=await new AgentAuthorizationService(kernelPermissions,kernelApproval).AuthorizeAsync(invocation,token).ConfigureAwait(false);
             if(decision.Effect!=AgentPermissionEffect.Allow){if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=callId,TaskId=kernelTaskId,Tool=name,Action=action,Resource=resource,Result="denied",CreatedUtc=DateTime.UtcNow});return TextResources.Format("agentWorkspace.executeAuthorizedAsync.template",decision.Reason);}
@@ -628,7 +640,7 @@ namespace Dafeiyu
             return (int)value;
         }
         private static string Clip(string value) { return value.Length <= MaxResultChars ? value : TextResources.Format("agentWorkspace.clip.template",value.Substring(0, MaxResultChars - 20)); }
-        public void Dispose(){if(disposed)return;disposed=true;DisposeProjectTools();if(childWorkers!=null)childWorkers.Dispose();foreach(var transport in mcpTransports){var disposable=transport as IDisposable;if(disposable!=null)disposable.Dispose();}mcpTransports.Clear();if(github!=null){github.Dispose();github=null;}}
+        public void Dispose(){if(disposed)return;disposed=true;DisposeDevelopmentApps();DisposeProjectTools();if(childWorkers!=null)childWorkers.Dispose();foreach(var transport in mcpTransports){var disposable=transport as IDisposable;if(disposable!=null)disposable.Dispose();}mcpTransports.Clear();if(github!=null){github.Dispose();github=null;}}
         readonly Dictionary<string,IMcpConnectionState> mcpAvailability=new Dictionary<string,IMcpConnectionState>();
         private void RegisterMcpTools(){if(kernelTools==null)return;dynamicTools.RemoveAll(d=>d.Name.StartsWith("mcp_",StringComparison.Ordinal));foreach(var transport in mcpTransports){try{foreach(var definition in new McpToolAdapter(transport).Register(kernelTools)){bool exists=false;foreach(var current in dynamicTools)if(current.Name==definition.Name){exists=true;break;}if(!exists)dynamicTools.Add(definition);var state=transport as IMcpConnectionState;if(state!=null)mcpAvailability[definition.Name]=state;}}catch(Exception e){throw new ApiException(TextResources.Format("agentWorkspace.registerMcpTools.template",e.Message));}}}
         private void BuildSchemas()

@@ -60,6 +60,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Codex subscription authorization failed' }
           .\Build.ps1 -Target CodexWorkProtocolTests
           if ($LASTEXITCODE) { throw 'Codex stdio protocol failed' }
+      - name: Verify structured Windows development and scoped playtest
+        shell: powershell
+        run: .\Build.ps1 -Target AgentDevelopmentToolsTests
       - name: Build and run tests
         shell: powershell
         run: |

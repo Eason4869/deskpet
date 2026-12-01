@@ -10,6 +10,7 @@ namespace Dafeiyu
         internal const int MaximumBytes=3*1024*1024;
         readonly byte[] bytes;
         internal readonly string Name,MediaType,Question;internal readonly int Width,Height;
+        internal string DataUri {get{return "data:"+MediaType+";base64,"+Convert.ToBase64String(bytes);}}
         AgentImageInspection(string name,byte[] bytes,string mime,int width,int height,string question){Name=name;this.bytes=bytes;MediaType=mime;Width=width;Height=height;Question=question;}
         internal object[] Content(string summary,bool anthropic){var parts=new List<object>();parts.Add(new{type="text",text=summary+(String.IsNullOrWhiteSpace(Question)?"":TextResources.Format("agentImageInspection.content.parts",Question))});string data=Convert.ToBase64String(bytes);if(anthropic)parts.Add(new{type="image",source=new{type="base64",media_type=MediaType,data=data}});else parts.Add(new{type="image_url",image_url=new{url="data:"+MediaType+";base64,"+data}});return parts.ToArray();}
         internal string Summary(){return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new{name=Name,media_type=MediaType,width=Width,height=Height,bytes=bytes.Length,vision_input=true});}

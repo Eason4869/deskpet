@@ -84,6 +84,8 @@ namespace Dafeiyu.Tests
                 peer.ServerRequest = async (method, data, cancel) =>
                 {
                     if (method == "item/fileChange/requestApproval") return new { decision = "decline" };
+                    if (method == "item/tool/call" && CodexRpcPeer.String(data,"tool") == "deskpet_inspect_app")
+                        return CodexWorkRun.DevelopmentReply("window inspected",true,null);
                     try { await Task.Delay(Timeout.Infinite, cancel).ConfigureAwait(false); }
                     catch (OperationCanceledException) { cleared.TrySetResult(true); }
                     return new { decision = "cancel" };
@@ -157,6 +159,14 @@ namespace Dafeiyu.Tests
             output.WriteLine(codec.Serialize(new { id = request["id"], result = new { accepted = "yes" } }));
             var decision = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             if (!Equals(decision["id"], "approval-1") || !codec.Serialize(decision).Contains("decline")) return 2;
+            output.WriteLine(codec.Serialize(new {id="tool-1",method="item/tool/call",@params=new {threadId="th-a",turnId="turn-1",
+                callId="fixture-call",tool="deskpet_inspect_app",arguments=new {app_handle="fixture"}}}));
+            var call = (Dictionary<string,object>)codec.DeserializeObject(input.ReadLine());
+            var toolResult = CodexRpcPeer.Object(call,"result");
+            var items = CodexRpcPeer.Value(toolResult,"contentItems") as object[];
+            if (!Equals(call["id"],"tool-1") || !Equals(CodexRpcPeer.Value(toolResult,"success"),true) || items == null || items.Length != 1 ||
+                CodexRpcPeer.String(items[0] as IDictionary<string,object>,"type") != "inputText" ||
+                CodexRpcPeer.String(items[0] as IDictionary<string,object>,"text") != "window inspected") return 7;
             output.WriteLine(codec.Serialize(new { id = "question-2", method = "item/tool/requestUserInput", @params = new { threadId = "th-a" } }));
             output.WriteLine(codec.Serialize(new { method = "serverRequest/resolved", @params = new { requestId = "question-2", threadId = "th-a" } }));
             output.WriteLine(codec.Serialize(new { method = "turn/completed", @params = new { threadId = "th-a", turnId = "turn-1" } }));
