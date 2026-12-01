@@ -94,9 +94,10 @@ namespace Dafeiyu
         internal sealed class StdioProcess:IDisposable
         {
             internal TextReader Output;internal TextWriter Input;internal IntPtr Job,Process;internal Task ErrorDrain;bool disposed;
+            internal bool WaitForExit(int milliseconds){return Process==IntPtr.Zero||WaitForSingleObject(Process,(uint)milliseconds)==0;}
             public void Dispose(){if(disposed)return;disposed=true;if(Job!=IntPtr.Zero){TerminateJobObject(Job,130);CloseHandle(Job);Job=IntPtr.Zero;}if(Process!=IntPtr.Zero){WaitForSingleObject(Process,2000);CloseHandle(Process);Process=IntPtr.Zero;}if(Input!=null)Input.Dispose();if(Output!=null)Output.Dispose();if(ErrorDrain!=null)try{ErrorDrain.Wait(2000);}catch(AggregateException){}}
         }
-        internal static StdioProcess StartStdio(AgentCommand command)
+        internal static StdioProcess StartStdio(AgentCommand command,System.Collections.Generic.IDictionary<string,string> environmentOverrides=null)
         {
             if(!IsWindowsHost)throw new PlatformNotSupportedException();
             var result=new StdioProcess();var process=new ProcessInfo();SafeFileHandle inputRead=null,inputWrite=null,outputRead=null,outputWrite=null,errorRead=null,errorWrite=null;IntPtr environment=IntPtr.Zero;
@@ -106,7 +107,7 @@ namespace Dafeiyu
                 Check(SetHandleInformation(inputWrite,1,0));Check(SetHandleInformation(outputRead,1,0));Check(SetHandleInformation(errorRead,1,0));
                 result.Job=CreateJobObject(IntPtr.Zero,null);if(result.Job==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());var limits=new JobLimits();limits.Basic.LimitFlags=0x2000;Check(SetInformationJobObject(result.Job,9,ref limits,(uint)Marshal.SizeOf(typeof(JobLimits))));
                 var start=new StartupInfo{Size=Marshal.SizeOf(typeof(StartupInfo)),Flags=0x100,Input=inputRead.DangerousGetHandle(),Output=outputWrite.DangerousGetHandle(),Error=errorWrite.DangerousGetHandle()};var line=new StringBuilder(Quote(command.Executable));foreach(string arg in command.Arguments)line.Append(' ').Append(Quote(arg));if(line.Length>30000)throw new ArgumentException(TextResources.Get("windowsCommandRunner.startStdio.text"));
-                environment=BuildEnvironment();WindowsSandboxLease.CreateWithHandles(command.Executable,line,environment,command.Workspace,ref start,out process,IntPtr.Zero);result.Process=process.Process;Check(AssignProcessToJobObject(result.Job,process.Process));
+                environment=BuildEnvironment(overrides:environmentOverrides);WindowsSandboxLease.CreateWithHandles(command.Executable,line,environment,command.Workspace,ref start,out process,IntPtr.Zero);result.Process=process.Process;Check(AssignProcessToJobObject(result.Job,process.Process));
                 inputRead.Dispose();inputRead=null;outputWrite.Dispose();outputWrite=null;errorWrite.Dispose();errorWrite=null;
                 result.Input=new StreamWriter(new FileStream(inputWrite,FileAccess.Write),new UTF8Encoding(false)){AutoFlush=true};inputWrite=null;result.Output=new StreamReader(new FileStream(outputRead,FileAccess.Read),new UTF8Encoding(false));outputRead=null;
                 var error=errorRead;errorRead=null;result.ErrorDrain=Task.Factory.StartNew(()=>Drain(error,new BoundedOutput(),""),CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
@@ -114,10 +115,10 @@ namespace Dafeiyu
             }catch{if(process.Process!=IntPtr.Zero)TerminateProcess(process.Process,130);result.Dispose();throw;}
             finally{if(environment!=IntPtr.Zero)Marshal.FreeHGlobal(environment);if(process.Thread!=IntPtr.Zero)CloseHandle(process.Thread);foreach(var handle in new[]{inputRead,inputWrite,outputRead,outputWrite,errorRead,errorWrite})if(handle!=null)handle.Dispose();}
         }
-        internal static StdioProcess StartStdioRaw(string executable,string arguments,string directory)
+        internal static StdioProcess StartStdioRaw(string executable,string arguments,string directory,System.Collections.Generic.IDictionary<string,string> environmentOverrides=null)
         {
             int count;IntPtr parsed=CommandLineToArgvW("fixture.exe "+(arguments??""),out count);if(parsed==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
-            try{var values=new string[Math.Max(0,count-1)];for(int i=1;i<count;i++)values[i-1]=Marshal.PtrToStringUni(Marshal.ReadIntPtr(parsed,i*IntPtr.Size));return StartStdio(new AgentCommand{Executable=executable,Workspace=String.IsNullOrWhiteSpace(directory)?Environment.CurrentDirectory:directory,Arguments=values});}finally{LocalFree(parsed);}
+            try{var values=new string[Math.Max(0,count-1)];for(int i=1;i<count;i++)values[i-1]=Marshal.PtrToStringUni(Marshal.ReadIntPtr(parsed,i*IntPtr.Size));return StartStdio(new AgentCommand{Executable=executable,Workspace=String.IsNullOrWhiteSpace(directory)?Environment.CurrentDirectory:directory,Arguments=values},environmentOverrides);}finally{LocalFree(parsed);}
         }
         [DllImport("shell32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern IntPtr CommandLineToArgvW(string command,out int count);
         [DllImport("kernel32.dll")]static extern IntPtr LocalFree(IntPtr memory);

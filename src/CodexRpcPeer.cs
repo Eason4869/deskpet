@@ -1,8 +1,8 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -11,8 +11,8 @@ namespace Dafeiyu
 {
     internal sealed class CodexRpcPeer : IDisposable
     {
-        readonly Process process;
-        readonly StreamWriter input;
+        readonly WindowsCommandRunner.StdioProcess process;
+        readonly TextWriter input;
         readonly object gate = new object();
         readonly Dictionary<string, TaskCompletionSource<IDictionary<string, object>>> calls = new Dictionary<string, TaskCompletionSource<IDictionary<string, object>>>();
         readonly Dictionary<string, CancellationTokenSource> requests = new Dictionary<string, CancellationTokenSource>();
@@ -25,27 +25,14 @@ namespace Dafeiyu
 
         internal CodexRpcPeer(ProcessStartInfo start)
         {
-            start.UseShellExecute = false;
-            start.CreateNoWindow = true;
-            start.RedirectStandardInput = true;
-            start.RedirectStandardOutput = true;
-            start.RedirectStandardError = true;
-            start.StandardOutputEncoding = new UTF8Encoding(false);
-            start.StandardErrorEncoding = new UTF8Encoding(false);
-            process = new Process { StartInfo = start };
-            try
-            {
-                process.ErrorDataReceived += delegate { };
-                if (!process.Start()) throw Error();
-                input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false, true));
-                process.BeginErrorReadLine();
-                var read = Task.Run(() => ReadAsync());
-            }
-            catch
-            {
-                process.Dispose();
-                throw;
-            }
+            // .NET Framework's implicit Console.InputEncoding writer can send a UTF-8
+            // preamble before application code writes to StandardInput.
+            var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry entry in start.EnvironmentVariables)
+                environment[(string)entry.Key] = (string)entry.Value;
+            process = WindowsCommandRunner.StartStdioRaw(start.FileName, start.Arguments, start.WorkingDirectory, environment);
+            input = process.Input;
+            var read = Task.Run(() => ReadAsync());
         }
 
         static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }; }
@@ -88,7 +75,7 @@ namespace Dafeiyu
             {
                 for (;;)
                 {
-                    string line = await process.StandardOutput.ReadLineAsync().ConfigureAwait(false);
+                    string line = await process.Output.ReadLineAsync().ConfigureAwait(false);
                     if (line == null) break;
                     var item = Serializer().DeserializeObject(line) as IDictionary<string, object>;
                     if (item == null) throw Error();
@@ -188,7 +175,7 @@ namespace Dafeiyu
             try
             {
                 input.Dispose();
-                if (!process.WaitForExit(1500)) process.Kill();
+                process.WaitForExit(1500);
             }
             catch (InvalidOperationException) { }
             catch (IOException) { }
