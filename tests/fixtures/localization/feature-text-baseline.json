@@ -5934,6 +5934,18 @@
       "expected": "订阅模型可用于 Windows 版的聊天和工作会话。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "contextUsage.publishedCapacity",
+      "expected": "\n总容量采用公开规格",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "contextUsage.reported",
+      "expected": "上下文窗口（服务端用量）\n",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
