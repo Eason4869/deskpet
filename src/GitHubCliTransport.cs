@@ -157,21 +157,27 @@ namespace Dafeiyu
 
         static SortedDictionary<string, string> ProcessEnvironment(bool interactive, string proxyAddress)
         {
-            var result = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string name in EnvironmentNames)
-            {
-                string value = Environment.GetEnvironmentVariable(name);
-                if (!String.IsNullOrEmpty(value)) result[name] = value;
-            }
+            var result = ConnectionEnvironment(proxyAddress);
             result["GH_TELEMETRY"] = "0";
             result["GH_NO_UPDATE_NOTIFIER"] = "1";
-            if (!String.IsNullOrEmpty(proxyAddress)) result["HTTPS_PROXY"] = ProxyConfiguration.Endpoint(proxyAddress).AbsoluteUri;
             if (!interactive)
             {
                 result["GH_PROMPT_DISABLED"] = "1";
                 result["GH_PAGER"] = "cat";
                 result["NO_COLOR"] = "1";
             }
+            return result;
+        }
+
+        internal static SortedDictionary<string,string> ConnectionEnvironment(string proxyAddress)
+        {
+            var result = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in EnvironmentNames)
+            {
+                string value = Environment.GetEnvironmentVariable(name);
+                if (!String.IsNullOrEmpty(value)) result[name] = value;
+            }
+            if (!String.IsNullOrEmpty(proxyAddress)) result["HTTPS_PROXY"] = ProxyConfiguration.Endpoint(proxyAddress).AbsoluteUri;
             return result;
         }
 
@@ -224,7 +230,7 @@ namespace Dafeiyu
             throw RequestFailed();
         }
 
-        static void Stop(Process process)
+        internal static void Stop(Process process)
         {
             try
             {

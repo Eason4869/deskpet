@@ -145,7 +145,7 @@ namespace Dafeiyu
             return result;
         }
 
-        internal static string Serialize(Dictionary<string, string> value) { return Serializer().Serialize(value); }
+        internal static string Serialize(object value) { return Serializer().Serialize(value); }
 
         static object Field(Dictionary<string, object> json, string name)
         {

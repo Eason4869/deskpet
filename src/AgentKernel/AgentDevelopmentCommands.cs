@@ -21,7 +21,7 @@ namespace Dafeiyu
         static readonly string NpmCli = Path.Combine("node_modules", "npm", "bin", "npm-cli.js");
         static readonly string[] WindowsPackages =
         {
-            "Git.Git", "Microsoft.PowerShell", "Microsoft.DotNet.SDK.10", "OpenJS.NodeJS.LTS", "JRSoftware.InnoSetup"
+            "Git.Git", "GitHub.cli", "Microsoft.PowerShell", "Microsoft.DotNet.SDK.10", "OpenJS.NodeJS.LTS", "JRSoftware.InnoSetup"
         };
 
         internal static object Inspect(string directory)
@@ -278,8 +278,12 @@ namespace Dafeiyu
             string home = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if (String.IsNullOrEmpty(home)) return null;
             string path = Path.Combine(home, "Microsoft", "WindowsApps", "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe", "winget.exe");
+            if(File.Exists(path))return path;
+            path=Path.Combine(home,"Microsoft","WindowsApps","winget.exe");
             return File.Exists(path) ? path : null;
         }
+
+        internal static bool CanInstallPackages {get{return WinGetPath()!=null;}}
 
         static string DotNetPath()
         {

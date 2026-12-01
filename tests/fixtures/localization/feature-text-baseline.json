@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "resources": [
     {
+      "key": "gitHubApp.gcmConnect",
+      "expected": "使用 Git Credential Manager 连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.gcmCredentialsUnavailable",
+      "expected": "Git Credential Manager 中没有可用的 GitHub 登录。请先登录，再重试连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.gcmLogin",
+      "expected": "通过凭据管理器登录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.gcmLoginPending",
+      "expected": "请在浏览器完成 GitHub 登录，然后返回这里连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.gcmUnavailable",
+      "expected": "未找到 Git Credential Manager。请通过 Git for Windows 安装。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "agentApprovalSurface.allowForSession",
       "expected": "本会话全部允许",
       "format": false,
@@ -6286,6 +6316,570 @@
     {
       "key": "workDevice.development.wingetUnavailable",
       "expected": "未找到 WinGet。请安装或启用 Microsoft 应用安装程序。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.management.connectionMethod",
+      "expected": "连接方式",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.methodCredentialManager",
+      "expected": "Git Credential Manager（推荐）",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.gcmHint",
+      "expected": "复用本机 GitHub 登录。首次使用时，在浏览器完成授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.gcmDetected",
+      "expected": "已检测到 Git Credential Manager",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.installCredentialManager",
+      "expected": "安装 Git 与凭据管理器",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.installGitHubCli",
+      "expected": "安装 GitHub CLI",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.repositoryAndProxy",
+      "expected": "仓库与代理设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.openedInstallPage",
+      "expected": "已打开官方安装页。安装后返回这里连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.installingDependency",
+      "expected": "正在安装所选组件…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.installComplete",
+      "expected": "安装已完成。可以继续连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gitHubApp.installFailed",
+      "expected": "组件安装失败。可以重试，或先检查 WinGet。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.browserMethod",
+      "expected": "Google 浏览器授权（推荐）",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.customMethod",
+      "expected": "使用自己的 OAuth 客户端",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.browserHeading",
+      "expected": "Google 浏览器授权",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.customHeading",
+      "expected": "自己的 Google OAuth 客户端",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.browserHint",
+      "expected": "用 Google 账号授权，完成后回到 DeskPet。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.customHint",
+      "expected": "导入在 Google Cloud 下载的桌面应用 OAuth JSON，再到浏览器授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.clientReady",
+      "expected": "OAuth 客户端已就绪，可授权只读邮箱访问。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.clientMissing",
+      "expected": "还缺少桌面 OAuth 客户端配置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.cloudSetup",
+      "expected": "打开 Google Cloud 配置页",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.browserSignIn",
+      "expected": "在浏览器授权",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.importClient",
+      "expected": "导入 OAuth 配置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.management.clientImported",
+      "expected": "已导入配置，可以在浏览器授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "gmailApp.disconnectBeforeImport",
+      "expected": "请先断开 Gmail 连接，再导入其他 OAuth 客户端配置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "skillDiscoveryPanel.sourceLabel",
+      "expected": "仓库来源",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "skillDiscoveryPanel.customSource",
+      "expected": "自定义仓库…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "skillDiscoveryPanel.useSource",
+      "expected": "使用此来源",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "skillDiscoveryPanel.searchLabel",
+      "expected": "搜索技能",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "skillDiscoveryPanel.manageSource",
+      "expected": "管理此来源",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "skillDiscoveryPanel.emptySource",
+      "expected": "刷新当前仓库后，技能会显示在这里。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.qqName",
+      "expected": "QQ 邮箱",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.netEaseName",
+      "expected": "网易邮箱",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.description",
+      "expected": "连接个人邮箱，查看收件箱。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.setup",
+      "expected": "客户端授权",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.qqSetup",
+      "expected": "登录网页版，打开「设置 → 账号与安全 → 安全设置」，开启 IMAP 服务并生成授权码。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.netEaseSetup",
+      "expected": "登录网页版，在「设置 → POP3/SMTP/IMAP」开启 IMAP，并新增授权密码。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.email",
+      "expected": "邮箱地址",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.authorizationCode",
+      "expected": "客户端授权码",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.web",
+      "expected": "打开网页版",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.help",
+      "expected": "查看授权说明",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.connect",
+      "expected": "验证并连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.connecting",
+      "expected": "正在验证邮箱连接…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.connected",
+      "expected": "邮箱已连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.disconnected",
+      "expected": "已断开邮箱连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.inbox",
+      "expected": "查看收件箱",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.inboxTitle",
+      "expected": "{0} · 收件箱",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "apps.personalMail.refreshInbox",
+      "expected": "刷新收件箱",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.loadingInbox",
+      "expected": "正在读取邮件…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.emptyInbox",
+      "expected": "收件箱没有邮件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.chooseMessage",
+      "expected": "选择邮件查看正文。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.personalMail.noSubject",
+      "expected": "无主题",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.allow",
+      "expected": "允许发送邮件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.compose",
+      "expected": "写邮件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.authorizing",
+      "expected": "正在等待 Google 浏览器授权…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.addressQQ",
+      "expected": "请输入完整的 @qq.com 邮箱地址。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.addressNetEase",
+      "expected": "请输入完整的 163.com、126.com 或 yeah.net 邮箱地址。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.authorizationCode",
+      "expected": "请输入邮箱网页版生成的客户端授权码。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.notConnected",
+      "expected": "请先连接邮箱。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.authentication",
+      "expected": "邮箱认证失败。请确认客户端服务已启用，授权码仍然有效。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.connection",
+      "expected": "无法连接邮箱服务，请检查网络后重试。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.messageChanged",
+      "expected": "邮件已变更或移动，请刷新收件箱。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.messageTooLarge",
+      "expected": "这封邮件的正文太长，请在网页版查看。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.noPlainText",
+      "expected": "这封邮件没有可显示的纯文本正文。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.storage",
+      "expected": "无法读取或保存本机邮箱凭据。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "personalMail.error.connectionChanged",
+      "expected": "邮箱连接已改变，请重新打开并核对邮件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.disabled",
+      "expected": "此邮箱未启用发信。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.rejected",
+      "expected": "邮件服务拒绝了发送请求，请检查账号和邮件内容。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.unknown",
+      "expected": "无法确认邮件是否已发送。再次发送前，请先查看已发送邮件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.wrongAccount",
+      "expected": "请使用当前已连接的邮箱账号授权和发送。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.addresses",
+      "expected": "请填写有效的邮箱地址，多个地址用逗号分隔。每封最多 25 位收件人。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.content",
+      "expected": "请输入有效的主题或正文，并检查文本长度。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.attachment",
+      "expected": "无法读取附件，请重新选择文件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.attachmentLimit",
+      "expected": "每封邮件最多添加 8 个附件，总大小不超过 8 MB。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.title",
+      "expected": "写邮件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.reviewTitle",
+      "expected": "审核此封邮件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.sender",
+      "expected": "发件人",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.to",
+      "expected": "收件人",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.cc",
+      "expected": "抄送",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.bcc",
+      "expected": "密送",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.subject",
+      "expected": "主题",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.body",
+      "expected": "正文",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.attachments",
+      "expected": "附件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.addAttachments",
+      "expected": "添加附件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.removeAttachment",
+      "expected": "移除附件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.none",
+      "expected": "无",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.preview",
+      "expected": "预览并审核",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.edit",
+      "expected": "返回编辑",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.confirm",
+      "expected": "确认发送",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.reviewHint",
+      "expected": "核对收件地址、正文和附件，再确认发送这封邮件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.preparing",
+      "expected": "正在准备邮件预览…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.sending",
+      "expected": "正在发送这封邮件…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailCompose.sent",
+      "expected": "已发送。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "apps.gmail.descriptionWithSend",
+      "expected": "连接 Gmail 后可搜索和阅读邮件。发送权限默认关闭。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "mailSend.error.gmailScope",
+      "expected": "Google 未授予发信权限。请重新打开开关并允许发送邮件。",
       "format": false,
       "argument_count": 0
     }

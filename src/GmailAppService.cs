@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.ExceptionServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Dafeiyu.Maintenance;
@@ -18,8 +19,10 @@ namespace Dafeiyu
         public bool IsConfigured { get; internal set; }
         public bool IsConnected { get; internal set; }
         public bool HasLocalCredentials { get; internal set; }
+        internal bool IsSendEnabled { get; set; }
         public string EmailAddress { get; internal set; }
         public string ErrorMessage { get; internal set; }
+        internal bool HasImportedClient { get; set; }
         internal long ConnectionVersion { get; set; }
     }
 
@@ -72,15 +75,20 @@ namespace Dafeiyu
         public GmailAppStatus GetStatus()
         {
             var status = new GmailAppStatus();
-            GmailAppOAuthClient client = null;
-            try { client = RequireClient(); }
-            catch (GmailAppException error) { status.ErrorMessage = error.Message; }
-            status.IsConfigured = client != null;
             try
             {
                 using (EnterActivity())
                 lock (lifecycle)
                 {
+                    GmailAppOAuthClient client = null;
+                    try
+                    {
+                        bool imported;
+                        client = RequireClient(out imported);
+                        status.HasImportedClient = imported;
+                    }
+                    catch (GmailAppException error) { status.ErrorMessage = error.Message; }
+                    status.IsConfigured = client != null;
                     status.HasLocalCredentials = store.Exists;
                     var credentials = store.Read();
                     if (credentials == null || client == null) return status;
@@ -93,6 +101,26 @@ namespace Dafeiyu
             return status;
         }
 
+        internal Task ImportClientAsync(string source, CancellationToken cancellationToken)
+        {
+            return RunAsync(RequestTimeout, cancellationToken, cancel => Task.Run(() =>
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (String.IsNullOrWhiteSpace(source)) throw new GmailAppException(TextResources.Get("gmailApp.invalidConfig"));
+                var client = GmailAppOAuthClient.Read(source);
+                if (client == null) throw new GmailAppException(TextResources.Get("gmailApp.invalidConfig"));
+                lock (lifecycle)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    if (store.Exists) throw new GmailAppException(TextResources.Get("gmailApp.disconnectBeforeImport"));
+                    store.WriteClient(client);
+                    connectionVersion++;
+                }
+                NotifyConnectionChanged();
+                return true;
+            }, cancel));
+        }
+
         public Task<GmailAppStatus> ConnectAsync(CancellationToken cancellationToken)
         {
             return RunAsync(SignInTimeout, cancellationToken, ConnectCoreAsync);
@@ -100,27 +128,19 @@ namespace Dafeiyu
 
         async Task<GmailAppStatus> ConnectCoreAsync(CancellationToken cancel)
         {
-            var client = RequireClient();
+            bool imported;
+            var client = RequireClient(out imported);
             GmailAppCredentials previous;
             try { previous = store.Read(); }
             catch (GmailAppException) { previous = null; }
-            var status = new GmailAppStatus { IsConfigured = true };
+            var status = new GmailAppStatus { IsConfigured = true, HasImportedClient = imported };
             if (previous != null && previous.ClientId == client.Id) return MarkConnected(status, previous);
 
-            var authorization = await GmailAppOAuth.AuthorizeAsync(client, openBrowser, cancel).ConfigureAwait(false);
-            var data = await RequestAsync(TokenEndpoint, null, new[]
-            {
-                GmailAppOAuth.Pair("grant_type", "authorization_code"), GmailAppOAuth.Pair("code", authorization.Code),
-                GmailAppOAuth.Pair("code_verifier", authorization.Verifier), GmailAppOAuth.Pair("redirect_uri", authorization.RedirectUri),
-                GmailAppOAuth.Pair("client_id", client.Id), GmailAppOAuth.Pair("client_secret", client.Secret)
-            }, cancel).ConfigureAwait(false);
-            var credentials = ReadTokens(data, client.Id, null);
+            var credentials = await AuthorizeAsync(client, null, cancel).ConfigureAwait(false);
             ExceptionDispatchInfo failure;
             try
             {
-                var profile = await RequestAsync(GmailEndpoint + "profile?fields=emailAddress", credentials.AccessToken, null, cancel).ConfigureAwait(false);
-                credentials.EmailAddress = GmailAppJson.String(profile, "emailAddress");
-                if (!GmailAppJson.IsEmail(credentials.EmailAddress)) throw InvalidResponse();
+                credentials.EmailAddress = await ReadAccountAsync(credentials, cancel).ConfigureAwait(false);
                 cancel.ThrowIfCancellationRequested();
                 ChangeConnection(credentials);
                 return MarkConnected(status, credentials);
@@ -134,6 +154,93 @@ namespace Dafeiyu
                 await TryRevokeAsync(credentials.RefreshToken, rollback.Token).ConfigureAwait(false);
             failure.Throw();
             return null;
+        }
+
+        async Task<GmailAppCredentials> AuthorizeAsync(GmailAppOAuthClient client, string sendAccount, CancellationToken cancel)
+        {
+            var authorization = await GmailAppOAuth.AuthorizeAsync(client, openBrowser, cancel, sendAccount).ConfigureAwait(false);
+            var data = await RequestAsync(TokenEndpoint, null, new[]
+            {
+                GmailAppOAuth.Pair("grant_type", "authorization_code"), GmailAppOAuth.Pair("code", authorization.Code),
+                GmailAppOAuth.Pair("code_verifier", authorization.Verifier), GmailAppOAuth.Pair("redirect_uri", authorization.RedirectUri),
+                GmailAppOAuth.Pair("client_id", client.Id), GmailAppOAuth.Pair("client_secret", client.Secret)
+            }, cancel).ConfigureAwait(false);
+            return ReadTokens(data, client.Id, null, sendAccount != null);
+        }
+
+        async Task<string> ReadAccountAsync(GmailAppCredentials credentials, CancellationToken cancel)
+        {
+            var profile = await RequestAsync(GmailEndpoint + "profile?fields=emailAddress", credentials.AccessToken, null, cancel).ConfigureAwait(false);
+            string address = GmailAppJson.String(profile, "emailAddress");
+            if (!GmailAppJson.IsEmail(address)) throw InvalidResponse();
+            return address;
+        }
+
+        internal Task SetSendEnabledAsync(bool enabled, long expectedConnection, CancellationToken cancellationToken)
+        {
+            return RunAsync(enabled ? SignInTimeout : RequestTimeout, cancellationToken, async cancel =>
+            {
+                VerifyConnection(expectedConnection);
+                var client = RequireClient();
+                var credentials = RequireCredentials(client);
+                if (credentials.SendEnabled == enabled) return true;
+                if (enabled && !credentials.CanSend)
+                {
+                    var upgraded = await AuthorizeAsync(client, credentials.EmailAddress, cancel).ConfigureAwait(false);
+                    upgraded.EmailAddress = await ReadAccountAsync(upgraded, cancel).ConfigureAwait(false);
+                    if (!String.Equals(credentials.EmailAddress, upgraded.EmailAddress, StringComparison.OrdinalIgnoreCase))
+                        throw new GmailAppException(TextResources.Get("mailSend.error.wrongAccount"));
+                    credentials = upgraded;
+                }
+                cancel.ThrowIfCancellationRequested();
+                credentials.SendEnabled = enabled;
+                ChangeConnection(credentials);
+                return true;
+            });
+        }
+
+        internal Task SendAsync(MailSendMessage message, long expectedConnection, CancellationToken cancellationToken)
+        {
+            return RunAsync(ReadTimeout, cancellationToken, async cancel =>
+            {
+                VerifyConnection(expectedConnection);
+                var client = RequireClient();
+                var credentials = RequireCredentials(client);
+                if (message == null || !String.Equals(credentials.EmailAddress, message.Sender, StringComparison.OrdinalIgnoreCase))
+                    throw new GmailAppException(TextResources.Get("mailSend.error.wrongAccount"));
+                if (!credentials.SendEnabled) throw new GmailAppException(TextResources.Get("mailSend.error.disabled"));
+                if (credentials.ExpiresUtc <= DateTimeOffset.UtcNow.AddMinutes(1))
+                    credentials = await RefreshAsync(client, credentials, cancel).ConfigureAwait(false);
+                if (!credentials.SendEnabled) throw new GmailAppException(TextResources.Get("mailSend.error.disabled"));
+                string raw;
+                using (var output = new MemoryStream())
+                using (var mime = message.CreateMime())
+                {
+                    var options = MimeKit.FormatOptions.Default.Clone();
+                    options.NewLineFormat = MimeKit.NewLineFormat.Dos;
+                    mime.WriteTo(options, output, cancel);
+                    raw = Convert.ToBase64String(output.ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                }
+                cancel.ThrowIfCancellationRequested();
+                // Base64url contains no characters that need JSON escaping.
+                using (var body = new StringContent("{\"raw\":\"" + raw + "\"}", Encoding.UTF8, "application/json"))
+                {
+                    try
+                    {
+                        var result = await RequestWithContentAsync(GmailEndpoint + "messages/send?fields=id", credentials.AccessToken, body, cancel).ConfigureAwait(false);
+                        if (IsMessageId(GmailAppJson.String(result, "id"))) return true;
+                    }
+                    catch (GmailHttpException error)
+                    {
+                        int status = (int)error.Status;
+                        if (status >= 400 && status < 500 && status != 408)
+                            throw new GmailAppException(TextResources.Get("mailSend.error.rejected"));
+                    }
+                    catch (GmailAppException) { }
+                    catch (OperationCanceledException) { }
+                }
+                throw new GmailAppException(TextResources.Get("mailSend.error.unknown"));
+            });
         }
 
         public Task<GmailAppDisconnectResult> DisconnectAsync(CancellationToken cancellationToken)
@@ -237,15 +344,21 @@ namespace Dafeiyu
         async Task<T> ReadAsync<T>(Func<string, Task<T>> read, CancellationToken cancel)
         {
             var client = RequireClient();
-            var credentials = store.Read();
-            if (credentials == null) throw new GmailAppException(TextResources.Get("gmailApp.notConnected"));
-            if (credentials.ClientId != client.Id) throw new GmailAppException(TextResources.Get("gmailApp.clientChanged"));
+            var credentials = RequireCredentials(client);
             bool refreshed = credentials.ExpiresUtc <= DateTimeOffset.UtcNow.AddMinutes(1);
             if (refreshed) credentials = await RefreshAsync(client, credentials, cancel).ConfigureAwait(false);
             try { return await read(credentials.AccessToken).ConfigureAwait(false); }
             catch (GmailHttpException error) { if (error.Status != HttpStatusCode.Unauthorized || refreshed) throw; }
             credentials = await RefreshAsync(client, credentials, cancel).ConfigureAwait(false);
             return await read(credentials.AccessToken).ConfigureAwait(false);
+        }
+
+        GmailAppCredentials RequireCredentials(GmailAppOAuthClient client)
+        {
+            var credentials = store.Read();
+            if (credentials == null) throw new GmailAppException(TextResources.Get("gmailApp.notConnected"));
+            if (credentials.ClientId != client.Id) throw new GmailAppException(TextResources.Get("gmailApp.clientChanged"));
+            return credentials;
         }
 
         async Task<GmailAppCredentials> RefreshAsync(GmailAppOAuthClient client, GmailAppCredentials current, CancellationToken cancel)
@@ -267,11 +380,12 @@ namespace Dafeiyu
             }
             var credentials = ReadTokens(data, client.Id, current);
             // Preserve a rotated refresh token once Google has returned it.
-            store.Write(credentials);
+            if (credentials.SendEnabled != current.SendEnabled) ChangeConnection(credentials);
+            else store.Write(credentials);
             return credentials;
         }
 
-        static GmailAppCredentials ReadTokens(Dictionary<string, object> data, string clientId, GmailAppCredentials current)
+        static GmailAppCredentials ReadTokens(Dictionary<string, object> data, string clientId, GmailAppCredentials current, bool requestedSend = false)
         {
             string access = GmailAppJson.String(data, "access_token"), refresh = GmailAppJson.String(data, "refresh_token");
             string scope = GmailAppJson.String(data, "scope");
@@ -279,22 +393,35 @@ namespace Dafeiyu
             if (current != null && refresh.Length == 0) refresh = current.RefreshToken;
             if (!GmailAppJson.IsCredential(access) || !GmailAppJson.IsCredential(refresh) || expires <= 0 || expires > 86400
                 || !String.Equals(GmailAppJson.String(data, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase)) throw InvalidResponse();
-            if ((scope.Length != 0 || current == null) && !String.Equals(scope.Trim(), GmailAppOAuth.Scope, StringComparison.Ordinal))
-                throw new GmailAppException(TextResources.Get("gmailApp.scopeError"));
+            bool canSend = current != null && current.CanSend;
+            if (scope.Length != 0 || current == null)
+            {
+                var scopes = new HashSet<string>(scope.Split((char[])null, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
+                canSend = scopes.Remove(GmailAppOAuth.SendScope);
+                if (!scopes.Remove(GmailAppOAuth.Scope) || scopes.Count != 0 || (current == null && !requestedSend && canSend))
+                    throw new GmailAppException(TextResources.Get("gmailApp.scopeError"));
+                if (requestedSend && !canSend)
+                    throw new GmailAppException(TextResources.Get("mailSend.error.gmailScope"));
+            }
             return new GmailAppCredentials
             {
                 ClientId = clientId, AccessToken = access, RefreshToken = refresh,
+                CanSend = canSend, SendEnabled = canSend && current != null && current.SendEnabled,
                 EmailAddress = current == null ? null : current.EmailAddress, ExpiresUtc = DateTimeOffset.UtcNow.AddSeconds(expires)
             };
         }
 
-        async Task<Dictionary<string, object>> RequestAsync(string url, string token, KeyValuePair<string, string>[] form, CancellationToken cancel)
+        Task<Dictionary<string, object>> RequestAsync(string url, string token, KeyValuePair<string, string>[] form, CancellationToken cancel)
         {
-            using (var request = new HttpRequestMessage(form == null ? HttpMethod.Get : HttpMethod.Post, url))
+            return RequestWithContentAsync(url, token, form == null ? null : new FormUrlEncodedContent(form), cancel);
+        }
+
+        async Task<Dictionary<string, object>> RequestWithContentAsync(string url, string token, HttpContent content, CancellationToken cancel)
+        {
+            using (var request = new HttpRequestMessage(content == null ? HttpMethod.Get : HttpMethod.Post, url) { Content = content })
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
                 if (token != null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                if (form != null) request.Content = new FormUrlEncodedContent(form);
                 deadline.CancelAfter(RequestTimeout);
                 try
                 {
@@ -375,7 +502,15 @@ namespace Dafeiyu
 
         GmailAppOAuthClient RequireClient()
         {
-            var client = GmailAppOAuthClient.Read(manifest);
+            bool imported;
+            return RequireClient(out imported);
+        }
+
+        GmailAppOAuthClient RequireClient(out bool imported)
+        {
+            var localClient = store.ReadClient();
+            imported = localClient != null;
+            var client = localClient ?? GmailAppOAuthClient.Read(manifest);
             if (client == null) throw new GmailAppException(TextResources.Get("gmailApp.missingConfig"));
             return client;
         }
@@ -383,6 +518,7 @@ namespace Dafeiyu
         GmailAppStatus MarkConnected(GmailAppStatus status, GmailAppCredentials credentials)
         {
             status.HasLocalCredentials = status.IsConnected = true;
+            status.IsSendEnabled = credentials.SendEnabled;
             status.EmailAddress = credentials.EmailAddress;
             lock (lifecycle) status.ConnectionVersion = connectionVersion;
             return status;
@@ -407,6 +543,11 @@ namespace Dafeiyu
                 else store.Write(credentials);
                 connectionVersion++;
             }
+            NotifyConnectionChanged();
+        }
+
+        void NotifyConnectionChanged()
+        {
             var changed = ConnectionChanged;
             if (changed != null) changed();
         }

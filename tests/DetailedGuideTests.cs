@@ -21,6 +21,18 @@ namespace Dafeiyu.Tests
         static IEnumerable<T> All<T>(DependencyObject node) where T : DependencyObject { if (node is T) yield return (T)node; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) foreach (var e in All<T>(VisualTreeHelper.GetChild(node, i))) yield return e; }
         static Button Button(DependencyObject window, string name) { return All<Button>(window).Single(b => b.Name == name); }
         static void Click(DependencyObject window, string name) { var button = Button(window, name); Check(button.IsEnabled, "enabled action: " + name); button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Pump(); }
+        static void StartApprovalWithoutSynchronizationContext(OnboardingWindow guide)
+        {
+            var button=Button(guide,"GuideApprovalDemo");Check(button.IsEnabled,"enabled action: GuideApprovalDemo");
+            var previous=SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(null);
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+            Pump();
+        }
         internal static void Go(OnboardingWindow guide, string id) { typeof(OnboardingWindow).GetField("index", hidden).SetValue(guide, Array.FindIndex(OnboardingLessons.All, l => l.Id == OnboardingLessons.ResolveLessonId(id))); typeof(OnboardingWindow).GetMethod("Navigate", hidden).Invoke(guide, null); Pump(); }
         static void Capture(Window window, string path) { var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32); bitmap.Render(window); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap)); using (var output = File.Create(path)) png.Save(output); }
         static void CheckGuideLayout(OnboardingWindow guide,string root)
@@ -74,11 +86,13 @@ namespace Dafeiyu.Tests
                 Go(guide, "speech.intro"); settings.HostWindow.Width = 700; settings.HostWindow.Height = 560; Pump(); Check(guide.ActualHeight <= DesktopInterop.WorkArea(new System.Windows.Interop.WindowInteropHelper(guide).Handle).Height && All<ScrollViewer>(guide).Any(), "guide remains scrollable within a small desktop work area"); Capture(guide, Path.Combine(root, "guide-small-card.png")); Capture(settings.HostWindow, Path.Combine(root, "guide-small-settings.png"));
                 CheckGuideLayout(guide,root);
                 Go(guide,"work.approval");Check(!Button(guide,"GuideNext").IsEnabled&&!app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow"),"approval practice requires an explicit user action");
-                Click(guide,"GuideApprovalDemo");Pump();var approval=app.Windows.OfType<Window>().Single(w=>w.Name=="AgentApprovalWindow");
+                StartApprovalWithoutSynchronizationContext(guide);var approval=app.Windows.OfType<Window>().Single(w=>w.Name=="AgentApprovalWindow");
                 Check(approval.IsVisible&&approval.Owner is ChatWindow&&approval.Owner.IsVisible&&approval.WindowStyle==WindowStyle.None&&!All<FrameworkElement>(guide).Any(e=>e.Name=="AgentApprovalCard"),"permission practice uses the real owned operation window");
                 Check(All<TextBlock>(approval).Any(t=>t.Text==TextResources.Get("onboardingWindow.showApprovalDemo.reviewReason")),"permission practice clearly identifies its inert scope");
+                Check(!All<Button>(approval).Any(b=>b.Name=="AllowAgentSession"),"permission practice cannot grant access for a real session");
                 Check(guide.TargetName=="RejectAgentOperation"&&guide.HighlightVisible,"guide spotlight locates the actual approval controls");Capture(approval,Path.Combine(root,"guide-real-approval.png"));Click(approval,"RejectAgentOperation");Pump();Check(Button(guide,"GuideNext").IsEnabled&&!cfg.OnboardingVerifiedLessons.Contains("work.approval"),"rejecting completes practice without claiming terminal verification");
-                Click(guide,"GuideApprovalDemo");Pump();Check(app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow"),"permission practice can be repeated explicitly");Go(guide,"work.terminal");Pump();Check(!app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow")&&!pet.Conversation.IsBusy,"leaving permission practice cancels its pending request without running a command");
+                Check(guide.TargetName==OnboardingLessons.All.Single(l=>l.Id=="work.approval").Target,"approval completion restores the lesson spotlight without a synchronization context");
+                StartApprovalWithoutSynchronizationContext(guide);Check(app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow"),"permission practice can be repeated explicitly");Go(guide,"work.terminal");Pump();Check(!app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow")&&!pet.Conversation.IsBusy,"leaving permission practice cancels its pending request without running a command");
                 Go(guide,"mcp.intro");var mcpHost=app.Windows.OfType<ChatWindow>().Single(w=>w.IsVisible);Check(All<FrameworkElement>(mcpHost).Any(e=>e.Name=="McpSettingsPanel"&&e.IsVisible)&&All<FrameworkElement>(mcpHost).Any(e=>e.Name=="AddMcpServer"&&e.IsVisible),"MCP lesson locates the Plugins page outside settings");Check(pet.McpConnections.Status.Length==0,"reading MCP lessons never connects or starts a server");Go(guide,"work.terminal");Check(settings.FindControl("AgentTerminalPolicy")!=null&&settings.FindControl("WorkSettingsPanel")!=null,"returning from MCP restores work settings navigation");
                 Go(guide, "finish.summary"); Capture(guide, Path.Combine(root, "guide-summary.png")); Check(All<TextBlock>(guide).Any(t => t.Text.Contains("实际验证 1")), "summary distinguishes actual verification from reading and skipped items"); Click(guide, "GuideNext"); Check(guide.CurrentLessonId=="finish.congratulations"&&guide.IsVisible,"summary enters the dedicated congratulations page before finishing");Click(guide,"GuideNext"); Check(cfg.OnboardingState == "completed" && !pet.GuideWorkspacePractice && settings.FindControl("SettingsNavigation").IsEnabled, "finishing restores all guide locks");
                 Console.WriteLine("Detailed guide tests: " + checks + " passed; screenshots: " + root); return 0;

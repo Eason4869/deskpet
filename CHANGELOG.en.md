@@ -8,6 +8,10 @@
 - For tasks that need low-latency feedback, Work agents can create local automation for the current project, run it with approval, and report the observed result.
 - The mouse wheel scrolls the right-side Workspace panel from its title, content, and padding.
 - Work approvals can allow later requests in the current conversation and project until DeskPet exits. Entire-desktop snapshots retain individual approval.
+- The Windows GitHub integration offers Git Credential Manager, GitHub CLI, and personal access tokens, with installation options for missing tools.
+- Gmail supports browser authorization and importing a Google desktop app OAuth configuration. New QQ Mail and NetEase personal mail apps connect with client authorization codes.
+- Sending can be enabled independently for each mailbox. Each email requires a review of its recipients, message, and attachments before submission. Connections and sending preferences persist locally.
+- Discover Skills uses a repository dropdown, refreshes the selected repository, and previews the selected skill alongside the list.
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
 

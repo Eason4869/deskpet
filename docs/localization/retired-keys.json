@@ -141,5 +141,20 @@
   "providerPickerWindow.providerPickerWindow.text.alternativeA": "Replaced by the shared provider connection instructions for API-key and ChatGPT OAuth choices.",
   "agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.text": "The per-operation review service has its own scoped error message. Keep the earlier translation for the historical text contract.",
   "agentRunJournal.acknowledge.recordResult": "Operation review now preserves an explicit judgment. Keep the earlier translation for the historical text contract.",
-  "agentTaskPanel.refresh.small.alternativeD": "Both desktop runtimes now open an item-by-item review from the shared reconciliation action."
+  "agentTaskPanel.refresh.small.alternativeD": "Both desktop runtimes now open an item-by-item review from the shared reconciliation action.",
+  "apps.connect": "Connection actions now describe the provider-specific authorization or verification step.",
+  "apps.management.authorization": "The app management dialogs use the shared connection method label.",
+  "apps.gmail.description": "The Gmail card now describes search and lists sending as disabled by default.",
+  "apps.gmail.management.permissions": "The Gmail dialog explains authorization in the selected method and offers a separate optional sending switch.",
+  "skillDiscoveryPanel.refreshSources.setStatus": "Refresh acts on the selected repository in the source picker.",
+  "skillDiscoveryPanel.renderPreview.text.alternativeC": "The selected skill preview now displays its shortened repository path and provenance separately.",
+  "skillDiscoveryPanel.renderResults.text.alternativeA": "Discovery uses an empty-state message for the active repository.",
+  "skillDiscoveryPanel.renderResults.text.alternativeG": "The skill list shows a compact selection row and a separate detail pane.",
+  "skillDiscoveryPanel.renderSources.headerSourcesCount": "The source picker replaces the repository count heading.",
+  "skillDiscoveryPanel.renderSources.text": "The source picker and inline source options replace the repository checklist hint.",
+  "skillDiscoveryPanel.skillDiscoveryPanel.header": "The source picker labels the active repository directly.",
+  "skillDiscoveryPanel.skillDiscoveryPanel.text": "The selected repository picker replaces the old source list controls.",
+  "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeA": "The current repository has a dedicated adjacent refresh button.",
+  "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeD": "The inline custom repository form replaces the previous add-source caption.",
+  "skillDiscoveryPanel.skillDiscoveryPanel.text.alternativeE": "The search field now uses the dedicated skill search label."
 }

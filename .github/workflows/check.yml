@@ -63,6 +63,16 @@ jobs:
       - name: Verify structured Windows development and scoped playtest
         shell: powershell
         run: .\Build.ps1 -Target AgentDevelopmentToolsTests
+      - name: Verify GitHub credentials and repository operations
+        shell: powershell
+        run: .\Build.ps1 -Target GitHubToolsTests
+      - name: Verify Gmail and personal mailbox integration
+        shell: powershell
+        run: |
+          .\Build.ps1 -Target GmailAppServiceTests
+          if ($LASTEXITCODE) { throw 'Gmail integration failed' }
+          .\Build.ps1 -Target PersonalMailServiceTests
+          if ($LASTEXITCODE) { throw 'Personal mailbox integration failed' }
       - name: Build and run tests
         shell: powershell
         run: |

@@ -21,6 +21,23 @@ namespace Dafeiyu.Tests
         static void Click(DependencyObject page,string name){Control<Button>(page,name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();}
         static void Pump(){Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(delegate{}));}
         static void Save(FrameworkElement page,string name){page.UpdateLayout();var bitmap=new RenderTargetBitmap((int)Math.Ceiling(page.ActualWidth),(int)Math.Ceiling(page.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(page);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var file=File.Create(Path.Combine(evidence,name)))encoder.Save(file);}
+        static void CaptureAppManagement(Window dialog,string name)
+        {
+            double width=dialog.Width;
+            string theme=ThemeManager.Mode;
+            try
+            {
+                dialog.Width=578;
+                ThemeManager.Apply("light");Pump();
+                Control<ScrollViewer>(dialog,"AppManagementScroll").ScrollToTop();Pump();
+                Save((FrameworkElement)dialog.Content,name);
+            }
+            finally
+            {
+                dialog.Width=width;
+                ThemeManager.Apply(theme);Pump();
+            }
+        }
         static string Skill(string root,string name,string description){string directory=Path.Combine(root,name);Directory.CreateDirectory(directory);File.WriteAllText(Path.Combine(directory,"SKILL.md"),"---\nname: "+name+"\ndescription: "+description+"\n---\n\n# Local instructions\nRead this fixture when the user asks for its workflow.\n");File.WriteAllText(Path.Combine(directory,"never-run.cmd"),"@echo unexpected>\""+Path.Combine(root,"executed.txt")+"\"");return directory;}
         static void Inside(FrameworkElement page,FrameworkElement child){Point at=child.TranslatePoint(new Point(),page);Check(at.X>=-1&&at.X+child.ActualWidth<=page.ActualWidth+1,child.Name+" stays inside the narrow page");}
         static void WithManagementDialog(PluginsPage page,Window host,string action,string name,Action<Window> verify)
@@ -116,13 +133,31 @@ namespace Dafeiyu.Tests
                 }
                 WithManagementDialog(page,host,"ManageGitHubApp","GitHubAppManagement",dialog=>
                 {
-                    Check(Control<Button>(dialog,"ConnectGitHubCli").IsVisible&&Control<Button>(dialog,"AuthorizeGitHubCli").IsVisible&&
-                        Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible&&String.IsNullOrEmpty(pet.Settings.GitHubCliAccount),
-                        "GitHub management keeps explicit CLI authorization and PAT connection available");
+                    var method=Control<ComboBox>(dialog,"GitHubConnectionMethod");
+                    Check(method.Items.Count==3&&method.SelectedIndex==2&&Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible,
+                        "GitHub management defaults to the credential method already connected");
+                    Check(!All<Button>(dialog).Any(button=>button.Name=="ConnectGitHubCli"||button.Name=="ConnectGitHubCredentialManager"),
+                        "The PAT method presents only its own controls");
+                    method.SelectedIndex=0;Pump();
+                    bool hasManager=GitHubCredentialManager.Find()!=null;
+                    Check(Control<Button>(dialog,"ConnectGitHubCredentialManager").IsVisible==hasManager&&
+                        Control<Button>(dialog,"AuthorizeGitHubCredentialManager").IsVisible==hasManager&&
+                        Control<Button>(dialog,"InstallGitHubCredentialManager").IsVisible!=hasManager&&
+                        !All<PasswordBox>(dialog).Any(box=>box.Name=="GitHubAppToken"),
+                        "The recommended Git Credential Manager method offers browser authorization or installation");
+                    method.SelectedIndex=1;Pump();
+                    bool hasCli=GitHubCliTransport.Find()!=null;
+                    Check(Control<Button>(dialog,"ConnectGitHubCli").IsVisible==hasCli&&
+                        Control<Button>(dialog,"AuthorizeGitHubCli").IsVisible==hasCli&&
+                        Control<Button>(dialog,"InstallGitHubCli").IsVisible!=hasCli&&
+                        !All<Button>(dialog).Any(button=>button.Name=="ConnectGitHubCredentialManager")&&
+                        String.IsNullOrEmpty(pet.Settings.GitHubLocalAccount),
+                        "The GitHub CLI method offers its own authorization or installation");
                     Check(Equals(Control<Button>(dialog,"OpenGitHubWeb").Tag,new Uri("https://github.com/login")),
                         "GitHub management links to the public sign-in page");
                     Check(Control<Button>(dialog,"DisconnectGitHubApp").IsVisible,
                         "a connected GitHub account can disconnect from the management window");
+                    Control<Expander>(dialog,"GitHubConnectionAdvanced").IsExpanded=true;Pump();
                     var proxySwitch=Control<CheckBox>(dialog,"UseGitHubPushProxy");
                     var proxyAddress=Control<TextBox>(dialog,"GitHubPushProxyAddress");
                     Check(proxySwitch.IsChecked==false&&!proxyAddress.IsEnabled,"GitHub push uses a direct connection by default");
@@ -151,21 +186,102 @@ namespace Dafeiyu.Tests
                         !GitHubAppConnection.IsConnected(pet.Store.Load()),"disconnect saves the cleared connection and refreshes the dialog");
                     Check(pet.Store.Load().GitHub.UseProxy&&pet.Store.Load().GitHub.ProxyAddress=="http://127.0.0.1:17890/",
                         "Disconnect clears the account and retains the independent GitHub push network setting");
+                    method.SelectedIndex=0;
+                    Control<Expander>(dialog,"GitHubConnectionAdvanced").IsExpanded=false;
+                    CaptureAppManagement(dialog,"plugins-github-gcm.png");
                 });
                 ThemeManager.Apply("dark");Pump();
                 WithManagementDialog(page,host,"ManageGmailApp","GmailAppManagement",dialog=>
                 {
-                    Check(!Control<Button>(dialog,"GmailConnect").IsEnabled&&!Control<Button>(dialog,"GmailView").IsVisible,
-                        "DeskPet mail access remains gated by the OAuth client and account");
+                    var method=Control<ComboBox>(dialog,"GmailConnectionMethod");
+                    Check(method.Items.Count==2&&method.SelectedIndex==0,"Gmail defaults to the recommended browser method");
+                    var connect=Control<Button>(dialog,"GmailConnect");
+                    var import=Control<Button>(dialog,"GmailImportOAuthClient");
+                    var cloud=Control<Button>(dialog,"OpenGmailCloudSetup");
+                    var gmailSend=Control<CheckBox>(dialog,"GmailAllowSending");
+                    Check(!connect.IsVisible&&import.IsVisible&&cloud.IsVisible&&!Control<Button>(dialog,"GmailView").IsVisible,
+                        "A missing client offers setup and import instead of an authorization or mailbox action");
+                    Check(!gmailSend.IsVisible,"Gmail requires a connected account before sending can be enabled");
+                    Check(Equals(cloud.Tag,new Uri("https://console.cloud.google.com/auth/clients")),"Gmail setup opens Google's OAuth clients page");
+                    CaptureAppManagement(dialog,"plugins-gmail-browser.png");
+                    method.SelectedIndex=1;Pump();
+                    Check(Control<TextBlock>(dialog,"GmailConnectionMethodHeading").Text==TextResources.Get("apps.gmail.management.customHeading")&&import.IsVisible&&!connect.IsVisible,
+                        "Selecting a custom client shows its setup actions and explanation");
+                    string clientFile=Path.Combine(fixture,"gmail-desktop-client.json");
+                    File.WriteAllText(clientFile,"{\"installed\":{\"client_id\":\"123-plugins-ui.apps.googleusercontent.com\",\"client_secret\":\"desktop-fixture\"}}");
+                    pet.GmailApp.ImportClientAsync(clientFile,System.Threading.CancellationToken.None).GetAwaiter().GetResult();
+                    gmailCard.Refresh();Pump();
+                    Check(connect.IsVisible&&connect.IsEnabled&&cloud.IsVisible&&!Control<Button>(dialog,"GmailView").IsVisible,
+                        "An imported client enables browser authorization without opening the mailbox");
+                    method.SelectedIndex=0;Pump();
+                    Check(connect.IsVisible&&!import.IsVisible&&!cloud.IsVisible,
+                        "The ready recommended method presents browser authorization without client setup actions");
                     var gmailWeb=Control<Button>(dialog,"OpenGmailWeb");
                     Check(gmailWeb.IsEnabled&&Equals(gmailWeb.Tag,new Uri("https://mail.google.com/")),
-                        "Gmail web sign-in is usable even when the OAuth client is missing");
+                        "Gmail keeps its separate web mailbox link");
                     Check(Equals(Control<Button>(dialog,"ManageGoogleAccountAccess").Tag,new Uri("https://myaccount.google.com/connections")),
                         "Gmail management links to Google Account permissions");
                     Save((FrameworkElement)dialog.Content,"plugins-gmail-management-dark.png");
+                    new GmailAppTokenStore(pet.Store.DirectoryPath).Write(new GmailAppCredentials
+                    {
+                        ClientId="123-plugins-ui.apps.googleusercontent.com", EmailAddress="fixture@example.test",
+                        AccessToken="plugin-ui-fixture-access", RefreshToken="plugin-ui-fixture-refresh", ExpiresUtc=DateTimeOffset.UtcNow.AddHours(1)
+                    });
+                    gmailCard.Refresh();Pump();
+                    Check(gmailSend.IsVisible&&gmailSend.IsEnabled&&gmailSend.IsChecked==false&&Control<Button>(dialog,"GmailView").IsVisible,
+                        "A connected Gmail account can read mail with sending disabled by default");
+                    CaptureAppManagement(dialog,"plugins-gmail-connected.png");
                 });
+                foreach(var provider in new[]
+                {
+                    new { Id="QQMail", Image="qq-mail", Web="https://mail.qq.com/", Setup="apps.personalMail.qqSetup", Provider=PersonalMailProvider.QQ, Address="fixture@qq.com" },
+                    new { Id="NetEaseMail", Image="netease-mail", Web="https://email.163.com/", Setup="apps.personalMail.netEaseSetup", Provider=PersonalMailProvider.NetEase, Address="fixture@126.com" }
+                })
+                {
+                    var card=Control<PersonalMailConnectionRow>(page,provider.Id+"AppRow");
+                    Check(All<Button>(card).Single().Name=="Manage"+provider.Id+"App",provider.Id+" exposes its own management card");
+                    PasswordBox enteredCode=null;
+                    WithManagementDialog(page,host,"Manage"+provider.Id+"App",provider.Id+"AppManagement",dialog=>
+                    {
+                        var address=Control<TextBox>(dialog,provider.Id+"Email");
+                        enteredCode=Control<PasswordBox>(dialog,provider.Id+"AuthorizationCode");
+                        var connect=Control<Button>(dialog,provider.Id+"Connect");
+                        var viewInbox=Control<Button>(dialog,provider.Id+"Inbox");
+                        var disconnect=Control<Button>(dialog,provider.Id+"Disconnect");
+                        var allowSending=Control<CheckBox>(dialog,provider.Id+"AllowSending");
+                        Check(address.IsVisible&&enteredCode.IsVisible&&enteredCode.Password.Length==0&&!connect.IsEnabled,
+                            provider.Id+" starts with an empty masked client authorization code field");
+                        Check(Equals(Control<Button>(dialog,provider.Id+"Web").Tag,new Uri(provider.Web))&&
+                            Control<TextBlock>(dialog,provider.Id+"SetupInstructions").Text==TextResources.Get(provider.Setup),
+                            provider.Id+" links to the provider and explains its authorization steps");
+                        Check(!viewInbox.IsVisible&&!disconnect.IsVisible,
+                            provider.Id+" shows mailbox actions after validation");
+                        Check(!allowSending.IsVisible,
+                            provider.Id+" requires a connected account before sending can be enabled");
+                        CaptureAppManagement(dialog,"plugins-"+provider.Image+"-setup.png");
+                        address.Text=provider.Address;
+                        enteredCode.Password="fixture-client-code";
+                        Pump();
+                        Check(connect.IsEnabled,provider.Id+" enables manual validation after both fields are entered");
+
+                        var accounts=new PersonalMailStore(pet.Store.DirectoryPath,provider.Provider);
+                        accounts.Write(new PersonalMailAccount(provider.Address,PersonalMailService.HostForEmail(provider.Provider,provider.Address),
+                            "fixture-client-code",Guid.NewGuid().ToString("N")));
+                        card.Refresh();Pump();
+                        Check(viewInbox.IsVisible&&disconnect.IsVisible&&!address.IsVisible&&allowSending.IsVisible&&allowSending.IsChecked==false,
+                            provider.Id+" shows its connected mailbox and defaults to read-only use");
+                        CaptureAppManagement(dialog,"plugins-"+provider.Image+"-connected.png");
+                        allowSending.IsChecked=true;Pump();
+                        Check(accounts.Read().SendEnabled,provider.Id+" saves explicit permission for its connected account");
+                        Click(dialog,provider.Id+"Disconnect");
+                        Check(accounts.Read()==null&&!viewInbox.IsVisible&&!allowSending.IsVisible,
+                            provider.Id+" clears its account and send permission on disconnect");
+                    });
+                    Check(enteredCode!=null&&enteredCode.Password.Length==0,provider.Id+" clears the draft authorization code when the dialog closes");
+                }
                 ThemeManager.Apply("light");Pump();
                 host.Width=1050;Pump();
+                VerifyMailReview(host);
                 Click(page,"PluginsMcpTab");
                 Check(ReferenceEquals(Control<TextBox>(page,"McpServerName"),mcpName)&&mcpName.Text=="unsaved plugin fixture",
                     "visiting Apps preserves the unsaved MCP editor");
@@ -180,6 +296,68 @@ namespace Dafeiyu.Tests
                 Console.WriteLine("Plugins UI tests: "+checks+" passed. Evidence: "+evidence);return 0;
             }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
             finally{if(host!=null)host.Close();if(page!=null)page.Dispose();if(pet!=null)pet.Close();app.Shutdown();}
+        }
+
+        static void VerifyMailReview(Window owner)
+        {
+            var delivery=new System.Threading.Tasks.TaskCompletionSource<bool>();
+            MailSendMessage approved=null;
+            int sends=0;
+            var composer=new MailComposeWindow(owner,"sender@example.test",(message,token)=>
+            {
+                approved=message;
+                sends++;
+                return delivery.Task;
+            });
+            composer.Show();
+            Pump();
+            try
+            {
+                Check(!Control<Button>(composer,"ConfirmMailSend").IsVisible,"send confirmation is available only after reviewing a draft");
+                Control<TextBox>(composer,"MailDraftTo").Text="recipient@example.test";
+                Control<TextBox>(composer,"MailDraftCc").Text="copy@example.test";
+                Control<TextBox>(composer,"MailDraftBcc").Text="blind@example.test";
+                var subject=Control<TextBox>(composer,"MailDraftSubject");
+                subject.Text="Review required";
+                Control<TextBox>(composer,"MailDraftBody").Text="A concrete email body.";
+                Click(composer,"ReviewMailDraft");
+                var review=Control<StackPanel>(composer,"MailComposeReview");
+                var reviewedBody=Control<TextBox>(review,"ReviewedMailBody");
+                Check(sends==0&&reviewedBody.IsReadOnly&&reviewedBody.Text=="A concrete email body.",
+                    "opening the read-only review makes no send request");
+                Check(new[]{"sender@example.test","recipient@example.test","copy@example.test","blind@example.test","Review required"}
+                    .All(value=>All<TextBlock>(review).Any(text=>text.Text.Contains(value))),"mail review exposes sender and all recipient fields");
+                Save((FrameworkElement)composer.Content,"plugins-mail-review-light.png");
+
+                Click(composer,"EditReviewedMail");
+                subject.Text="Verified subject";
+                Click(composer,"ReviewMailDraft");
+                subject.Text="Draft edit after preview";
+                Click(composer,"ConfirmMailSend");
+                Click(composer,"ConfirmMailSend");
+                Check(sends==1&&approved.Subject=="Verified subject","confirmation dispatches the approved snapshot exactly once");
+                composer.Close();
+                Check(composer.IsVisible,"mail window remains open while transport result is pending");
+
+                delivery.SetException(new IOException("fixture transport uncertainty"));
+                Pump();
+                Check(!Control<Button>(composer,"ConfirmMailSend").IsVisible&&subject.Text=="Draft edit after preview"&&
+                    Control<TextBlock>(composer,"MailComposeStatus").Text==TextResources.Get("mailSend.error.unknown"),
+                    "unknown delivery preserves the draft and requires a fresh review before another attempt");
+                delivery=new System.Threading.Tasks.TaskCompletionSource<bool>();
+                Click(composer,"ReviewMailDraft");
+                Click(composer,"ConfirmMailSend");
+                delivery.SetResult(true);
+                Pump();
+                Check(sends==2&&!Control<Button>(composer,"ConfirmMailSend").IsVisible&&
+                    Control<TextBlock>(composer,"MailComposeStatus").Text==TextResources.Get("mailCompose.sent"),
+                    "successful delivery clears the draft and removes further confirmation");
+            }
+            finally
+            {
+                if(!delivery.Task.IsCompleted){delivery.TrySetCanceled();Pump();}
+                if(composer.IsVisible)composer.Close();
+            }
         }
     }
 }

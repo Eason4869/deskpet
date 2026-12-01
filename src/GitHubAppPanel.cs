@@ -21,7 +21,12 @@ namespace Dafeiyu
         readonly TextBlock connection = Ui.Text("", 12, Ui.Muted), dialogConnection = Ui.Text("", 12, Ui.Muted);
         readonly TextBlock status = Ui.Text("", 12, Ui.Muted);
         readonly StackPanel details = new StackPanel { Name = "GitHubAppSettings" };
+        readonly ComboBox connectionMethod = new ComboBox { Name="GitHubConnectionMethod", MinHeight=38, Margin=new Thickness(0,0,0,10) };
+        readonly ContentControl methodDetails = new ContentControl { HorizontalContentAlignment=HorizontalAlignment.Stretch };
+        readonly StackPanel managerMethod = new StackPanel(), cliMethod = new StackPanel(), patMethod = new StackPanel();
         readonly Button manage, connect, disconnect;
+        readonly Button connectManager, loginManager, installManager, connectCli, loginCli, installCli;
+        readonly TextBlock managerAvailability = Ui.Text("",12,Ui.Muted), cliAvailability = Ui.Text("",12,Ui.Muted);
         readonly CheckBox usePushProxy;
         AppManagementWindow management;
         CancellationTokenSource pending;
@@ -47,28 +52,59 @@ namespace Dafeiyu
             disconnect.Click += async delegate { await DisconnectAsync(); };
             AppManagementWindow.AddActions(connectionSection, web, disconnect);
 
-            var auth = AppManagementWindow.AddSection(details, () => TextResources.Get("apps.management.authorization"));
-            AddHint(auth, () => TextResources.Get("gitHubApp.management.cliHint"), 0);
-            var connectCli = LocalizedUi.Button(() => TextResources.Get("gitHubApp.cliConnect"), true);
+            var auth = AppManagementWindow.AddSection(details, () => TextResources.Get("apps.management.connectionMethod"));
+            LocalizedUi.Automation(connectionMethod, () => TextResources.Get("apps.management.connectionMethod"));
+            connectionMethod.Items.Add(LocalizedUi.With(new ComboBoxItem(),"Content",() => TextResources.Get("gitHubApp.methodCredentialManager")));
+            connectionMethod.Items.Add(new ComboBoxItem{Content="GitHub CLI"});
+            connectionMethod.Items.Add(LocalizedUi.With(new ComboBoxItem(),"Content",() => TextResources.Get("gitHubApp.token")));
+            auth.Children.Add(connectionMethod);
+            auth.Children.Add(new Border { Child=methodDetails, Background=ThemeManager.FieldSurface, BorderBrush=ThemeManager.CardBorder,
+                BorderThickness=new Thickness(1), CornerRadius=new CornerRadius(9), Padding=new Thickness(12) });
+
+            AddHint(managerMethod, () => TextResources.Get("gitHubApp.gcmHint"),0);
+            managerAvailability.Margin=new Thickness(0,8,0,0);
+            managerMethod.Children.Add(managerAvailability);
+            connectManager=LocalizedUi.Button(() => TextResources.Get("gitHubApp.gcmConnect"),true);
+            connectManager.Name="ConnectGitHubCredentialManager";
+            connectManager.Click+=async delegate{await ConnectCredentialManagerAsync();};
+            loginManager=LocalizedUi.Button(() => TextResources.Get("gitHubApp.gcmLogin"));
+            loginManager.Name="AuthorizeGitHubCredentialManager";
+            loginManager.Click+=delegate{OpenCredentialManagerLogin();};
+            installManager=LocalizedUi.Button(() => TextResources.Get("gitHubApp.installCredentialManager"),true);
+            installManager.Name="InstallGitHubCredentialManager";
+            installManager.Click+=async delegate{await InstallDependencyAsync(true);};
+            AppManagementWindow.AddActions(managerMethod,loginManager,connectManager,installManager);
+
+            AddHint(cliMethod, () => TextResources.Get("gitHubApp.management.cliHint"), 0);
+            cliAvailability.Margin=new Thickness(0,8,0,0);
+            cliMethod.Children.Add(cliAvailability);
+            connectCli = LocalizedUi.Button(() => TextResources.Get("gitHubApp.cliConnect"),true);
             connectCli.Name = "ConnectGitHubCli";
             connectCli.Click += async delegate { await ConnectCliAsync(); };
-            var loginCli = LocalizedUi.Button(() => TextResources.Get("gitHubApp.cliLogin"));
+            loginCli = LocalizedUi.Button(() => TextResources.Get("gitHubApp.cliLogin"));
             loginCli.Name = "AuthorizeGitHubCli";
             loginCli.Click += delegate { OpenCliLogin(); };
-            AppManagementWindow.AddActions(auth, connectCli, loginCli);
-            auth.Children.Add(new Border { Height = 1, Background = ThemeManager.CardBorder, Margin = new Thickness(0, 7, 0, 0) });
+            installCli=LocalizedUi.Button(() => TextResources.Get("gitHubApp.installGitHubCli"),true);
+            installCli.Name="InstallGitHubCli";
+            installCli.Click+=async delegate{await InstallDependencyAsync(false);};
+            AppManagementWindow.AddActions(cliMethod,loginCli,connectCli,installCli);
+
             token.Name = "GitHubAppToken";
-            AddField(auth, () => TextResources.Get("gitHubApp.token"), token);
-            AddHint(auth, () => TextResources.Get("gitHubApp.hint"), 5);
-            AddHint(auth, () => TextResources.Get("gitHubApp.tokenHint"), 4);
+            AddField(patMethod, () => TextResources.Get("gitHubApp.token"), token);
+            AddHint(patMethod, () => TextResources.Get("gitHubApp.hint"), 5);
+            AddHint(patMethod, () => TextResources.Get("gitHubApp.tokenHint"), 4);
             var createToken = AppManagementWindow.WebLink(() => TextResources.Get("gitHubApp.tokenPage"),
                 "OpenGitHubTokenSettings", "https://github.com/settings/personal-access-tokens/new");
-            connect = LocalizedUi.Button(() => TextResources.Get("gitHubApp.connect"));
+            connect = LocalizedUi.Button(() => TextResources.Get("gitHubApp.connect"),true);
             connect.Name = "ConnectGitHubApp";
             connect.Click += async delegate { await ConnectAsync(); };
-            AppManagementWindow.AddActions(auth, connect, createToken);
+            AppManagementWindow.AddActions(patMethod, createToken, connect);
 
-            var repositorySection = AppManagementWindow.AddSection(details, () => TextResources.Get("gitHubApp.repository"));
+            var advancedBody=new StackPanel{Margin=new Thickness(0,10,0,0)};
+            var advanced=new Expander{Name="GitHubConnectionAdvanced",Content=advancedBody,
+                Header=LocalizedUi.InlineText(() => TextResources.Get("gitHubApp.repositoryAndProxy"),13,Ui.Muted)};
+            ChatUi.ProcessExpander(advanced);details.Children.Add(advanced);
+            var repositorySection = AppManagementWindow.AddSection(advancedBody, () => TextResources.Get("gitHubApp.repository"));
             repository.Name = "GitHubAppDefaultRepository";
             repository.MaxLength = 300;
             repository.Text = pet.Settings.GitHubRepository ?? "";
@@ -79,7 +115,7 @@ namespace Dafeiyu
             saveRepository.Click += async delegate { await SaveRepositoryAsync(); };
             AppManagementWindow.AddActions(repositorySection, saveRepository);
 
-            var pushNetwork = AppManagementWindow.AddSection(details, () => TextResources.Get("gitHubApp.management.pushNetwork"));
+            var pushNetwork = AppManagementWindow.AddSection(advancedBody, () => TextResources.Get("gitHubApp.management.pushNetwork"));
             pushProxyAddress.Name = "GitHubPushProxyAddress";
             pushProxyAddress.MaxLength = 300;
             usePushProxy = SettingsSurface.Toggle(() => TextResources.Get("gitHubApp.management.pushProxy"),
@@ -95,12 +131,28 @@ namespace Dafeiyu
             status.Name = "GitHubAppStatus";
             status.Visibility = Visibility.Collapsed;
             token.PasswordChanged += delegate { Refresh(); };
+            connectionMethod.SelectionChanged+=delegate
+            {
+                methodDetails.Content=connectionMethod.SelectedIndex==2?patMethod:connectionMethod.SelectedIndex==1?cliMethod:managerMethod;
+                if(connectionMethod.SelectedIndex!=2)token.Clear();
+                if(pending==null)status.Visibility=Visibility.Collapsed;
+                Refresh();
+            };
+            connectionMethod.SelectedIndex=PreferredMethod();
             Refresh();
+        }
+
+        int PreferredMethod()
+        {
+            if(GitHubClient.UsesCredentialManager(pet.Settings))return 0;
+            if(GitHubClient.UsesCli(pet.Settings))return 1;
+            return GitHubAppConnection.ReadToken(pet.Settings).Length!=0?2:0;
         }
 
         void OpenManagement()
         {
             if (disposed || management != null) return;
+            connectionMethod.SelectedIndex=PreferredMethod();
             Refresh();
             var current = pet.Settings.GitHub;
             usePushProxy.IsChecked = current != null && current.UseProxy;
@@ -138,20 +190,46 @@ namespace Dafeiyu
         {
             if (disposed) return;
             bool connected = GitHubAppConnection.IsConnected(pet.Settings);
-            string account = GitHubClient.UsesCli(pet.Settings) ? pet.Settings.GitHubCliAccount : login;
+            string account = UsesLocalAccount(pet.Settings) ? pet.Settings.GitHubLocalAccount : login;
             Func<string> label = () => !connected ? TextResources.Get("gitHubApp.disconnected") :
                 String.IsNullOrEmpty(account) ? TextResources.Get("gitHubApp.connected") : TextResources.Format("gitHubApp.connectedAs", account);
             LocalizedUi.Set(connection, "Text", label);
             LocalizedUi.Set(dialogConnection, "Text", label);
             disconnect.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+            bool managerAvailable=GitHubCredentialManager.Find()!=null, cliAvailable=GitHubCliTransport.Find()!=null;
+            connectManager.Visibility=loginManager.Visibility=managerAvailable?Visibility.Visible:Visibility.Collapsed;
+            installManager.Visibility=managerAvailable?Visibility.Collapsed:Visibility.Visible;
+            connectCli.Visibility=loginCli.Visibility=cliAvailable?Visibility.Visible:Visibility.Collapsed;
+            installCli.Visibility=cliAvailable?Visibility.Collapsed:Visibility.Visible;
+            LocalizedUi.Set(managerAvailability,"Text",() => managerAvailable?TextResources.Get("gitHubApp.gcmDetected"):TextResources.Get("gitHubApp.gcmUnavailable"));
+            LocalizedUi.Set(cliAvailability,"Text",() => TextResources.Get("gitHubApp.cliUnavailable"));
+            cliAvailability.Visibility=cliAvailable?Visibility.Collapsed:Visibility.Visible;
             using (var value = token.SecurePassword) connect.IsEnabled = value.Length > 0 ||
-                (GitHubClient.UsesCli(pet.Settings) && GitHubAppConnection.ReadToken(pet.Settings).Length > 0);
+                (UsesLocalAccount(pet.Settings) && GitHubAppConnection.ReadToken(pet.Settings).Length > 0);
+        }
+
+        async Task InstallDependencyAsync(bool manager)
+        {
+            if(pending!=null||disposed)return;
+            if(!AgentDevelopmentCommands.CanInstallPackages)
+            {
+                MarkdownLinkMenu.OpenExternally(new Uri(manager?"https://git-scm.com/install/windows":"https://cli.github.com/"));
+                ShowStatus(() => TextResources.Get("gitHubApp.openedInstallPage"));
+                return;
+            }
+            await RunAsync("installGitHubDependency",async cancel => {
+                ShowStatus(() => TextResources.Get("gitHubApp.installingDependency"));
+                var command=AgentDevelopmentCommands.Install(Environment.SystemDirectory,manager?"Git.Git":"GitHub.cli");
+                var result=await Task.Run(() => WindowsCommandRunner.Run(command,600,cancel,true),cancel);
+                cancel.ThrowIfCancellationRequested();
+                return result.ExitCode==0&&!result.TimedOut&&!result.Cancelled;
+            },TimeSpan.FromMinutes(10),() => TextResources.Get("gitHubApp.installComplete"),() => TextResources.Get("gitHubApp.installFailed"));
         }
 
         async Task ConnectAsync()
         {
             string value = token.Password.Trim();
-            if (value.Length == 0 && GitHubClient.UsesCli(pet.Settings)) value = GitHubAppConnection.ReadToken(pet.Settings);
+            if (value.Length == 0 && UsesLocalAccount(pet.Settings)) value = GitHubAppConnection.ReadToken(pet.Settings);
             if (!Regex.IsMatch(value, @"\Agithub_pat_[A-Za-z0-9_]{20,500}\z"))
             {
                 ShowStatus(() => TextResources.Get("gitHubApp.invalidToken"));
@@ -166,7 +244,7 @@ namespace Dafeiyu
                     var next = PublicConnection(settings.GitHub, "github");
                     next.ApiKey = value;
                     settings.GitHub = next;
-                    settings.GitHubCliAccount = null;
+                    settings.GitHubLocalAccount = null;
                 })) return false;
                 login = confirmedLogin;
                 token.Clear();
@@ -178,20 +256,53 @@ namespace Dafeiyu
         {
             var cli = GitHubCliTransport.Find();
             if (cli == null) { ShowStatus(() => TextResources.Get("gitHubApp.cliUnavailable")); return; }
-            await RunAsync("connectGitHubCli", async cancel => {
+            await ConnectLocalAccountAsync(GitHubClient.CliProtocol,"connectGitHubCli",proxy => GitHubClient.ForCli(null,"",cli,proxy));
+        }
+
+        async Task ConnectCredentialManagerAsync()
+        {
+            var manager=GitHubCredentialManager.Find();
+            if(manager==null){ShowStatus(() => TextResources.Get("gitHubApp.gcmUnavailable"));return;}
+            await ConnectLocalAccountAsync(GitHubClient.CredentialManagerProtocol,"connectGitHubCredentialManager",
+                proxy => GitHubClient.ForCredentialManager(null,"",manager,proxy));
+        }
+
+        static bool UsesLocalAccount(PetSettings settings)
+        {return GitHubClient.UsesCli(settings)||GitHubClient.UsesCredentialManager(settings);}
+
+        Task ConnectLocalAccountAsync(string protocol,string action,Func<string,GitHubClient> clientForProxy)
+        {
+            return RunAsync(action, async cancel => {
                 string account;
-                using (var client = GitHubClient.ForCli(null, "", cli, GitHubClient.ConfiguredProxyAddress(pet.Settings.GitHub)))
+                using (var client = clientForProxy(GitHubClient.ConfiguredProxyAddress(pet.Settings.GitHub)))
                     account = await client.GetAuthenticatedLoginAsync(cancel);
                 cancel.ThrowIfCancellationRequested();
                 return await pet.PersistSettingsAsync(settings => {
                     var previous = settings.GitHub;
-                    var connectionSettings = PublicConnection(previous, GitHubClient.CliProtocol);
+                    var connectionSettings = PublicConnection(previous, protocol);
                     if (previous != null && GitHubClient.IsPublicEndpoint(previous.BaseUrl))
                         connectionSettings.EncryptedKey = previous.EncryptedKey;
                     settings.GitHub = connectionSettings;
-                    settings.GitHubCliAccount = account;
+                    settings.GitHubLocalAccount = account;
                 });
             });
+        }
+
+        void OpenCredentialManagerLogin()
+        {
+            if(pending!=null||disposed)return;
+            var manager=GitHubCredentialManager.Find();
+            if(manager==null){ShowStatus(() => TextResources.Get("gitHubApp.gcmUnavailable"));return;}
+            try
+            {
+                manager.OpenLogin(GitHubClient.ConfiguredProxyAddress(pet.Settings.GitHub));
+                ShowStatus(() => TextResources.Get("gitHubApp.gcmLoginPending"));
+            }
+            catch(Exception error)
+            {
+                if(!GitHubAppConnection.IsOperationError(error))throw;
+                ShowStatus(() => TextResources.Get("gitHubApp.failed"));
+            }
         }
 
         void OpenCliLogin()
@@ -216,7 +327,7 @@ namespace Dafeiyu
             await RunAsync("disconnectGitHub", async cancel => {
                 if (!await pet.PersistSettingsAsync(settings => {
                     settings.GitHub = PublicConnection(settings.GitHub, "github");
-                    settings.GitHubCliAccount = null;
+                    settings.GitHubLocalAccount = null;
                 })) return false;
                 login = null;
                 token.Clear();
@@ -269,23 +380,26 @@ namespace Dafeiyu
             });
         }
 
-        async Task RunAsync(string action, Func<CancellationToken, Task<bool>> work)
+        async Task RunAsync(string action, Func<CancellationToken, Task<bool>> work, TimeSpan? timeLimit=null,
+            Func<string> success=null,Func<string> failed=null)
         {
             if (pending != null || disposed) return;
-            using (var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
+            using (var cancel = new CancellationTokenSource(timeLimit??TimeSpan.FromSeconds(20)))
             {
                 pending = cancel;
                 status.Visibility = Visibility.Collapsed;
                 try
                 {
                     bool saved = await pet.RunSettingsEditAsync(details, () => work(cancel.Token), action);
-                    if (!disposed) ShowStatus(() => saved ? TextResources.Get("gitHubApp.saved") : TextResources.Get("gitHubApp.saveFailed"));
+                    if (!disposed) ShowStatus(saved ? success??(() => TextResources.Get("gitHubApp.saved")) : failed??(() => TextResources.Get("gitHubApp.saveFailed")));
                 }
                 catch (OperationCanceledException) { if (!disposed) ShowStatus(() => TextResources.Get("gitHubApp.timeout")); }
                 catch (Exception error)
                 {
                     if (!GitHubAppConnection.IsOperationError(error)) throw;
-                    if (!disposed) ShowStatus(() => TextResources.Get("gitHubApp.failed"));
+                    var apiError=error as ApiException;
+                    if (!disposed) ShowStatus(failed??(() => apiError!=null&&apiError.Code==GitHubCredentialManager.CredentialsError
+                        ? TextResources.Get("gitHubApp.gcmCredentialsUnavailable") : TextResources.Get("gitHubApp.failed")));
                 }
                 finally { pending = null; if (!disposed) Refresh(); }
             }
@@ -318,6 +432,8 @@ namespace Dafeiyu
 
         internal static bool IsConnected(PetSettings settings)
         {
+            if(GitHubClient.UsesCredentialManager(settings))
+                return GitHubClient.IsPublicEndpoint(settings.GitHub.BaseUrl)&&!String.IsNullOrWhiteSpace(settings.GitHubLocalAccount)&&GitHubCredentialManager.Find()!=null;
             return GitHubClient.UsesCli(settings) ? GitHubCliTransport.Find() != null : ReadToken(settings).Length != 0;
         }
 
@@ -325,7 +441,7 @@ namespace Dafeiyu
         {
             if (previous.GitHub == null || current.GitHub == null) return false;
             return previous.GitHub.Protocol == current.GitHub.Protocol && previous.GitHub.BaseUrl == current.GitHub.BaseUrl &&
-                previous.GitHub.EncryptedKey == current.GitHub.EncryptedKey && previous.GitHubCliAccount == current.GitHubCliAccount;
+                previous.GitHub.EncryptedKey == current.GitHub.EncryptedKey && previous.GitHubLocalAccount == current.GitHubLocalAccount;
         }
 
         internal static bool IsOperationError(Exception error)

@@ -68,6 +68,7 @@ namespace Dafeiyu.Tests
                 GitHubAppApi();
                 CreateRepositoryWithoutAnExistingBinding();
                 AuthenticatedTransportChecksAccountBeforeWriting();
+                CredentialManagerChecksAccountBeforeUsingCredential();
                 GitHubAccountRequestUsesConfiguredProxy();
                 AgentGitHubWorkflow();
                 AgentPushUsesProjectOrigin();
@@ -92,6 +93,34 @@ namespace Dafeiyu.Tests
                 }
                 Console.WriteLine("GitHub tools tests: "+checks+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
+        }
+
+        static void CredentialManagerChecksAccountBeforeUsingCredential()
+        {
+            var handler=new Handler();
+            var factory=typeof(GitHubClient).GetMethod("WithCredentialProvider",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            Check(factory!=null,"GitHub accepts a credential obtained from the local credential manager");
+            int reads=0;
+            Func<CancellationToken,Task<string>> credentialProvider=token=>Task.FromResult("fixture-credential-"+(++reads));
+            using(var client=(GitHubClient)factory.Invoke(null,new object[]{"fixture/sample","fixture-user",credentialProvider,handler,null}))
+            {
+                client.CreateAppPullRequestAsync("Title","Body","feature","main",CancellationToken.None).GetAwaiter().GetResult();
+                Check(reads==1&&handler.Requests.SequenceEqual(new[]{"GET https://api.github.com/user auth=Bearer fixture-credential-1",
+                    "POST https://api.github.com/repos/fixture/sample/pulls auth=Bearer fixture-credential-1"}),
+                    "the verified credential is reused for the HTTP mutation without reselecting the account");
+                var push=client.GetPushAuthenticationAsync(CancellationToken.None).GetAwaiter().GetResult();
+                Check(push.Login=="fixture-user"&&push.Token=="fixture-credential-2"&&reads==2,
+                    "Git HTTPS push receives the same credential whose account was verified");
+            }
+            handler.Requests.Clear();
+            using(var wrong=(GitHubClient)factory.Invoke(null,new object[]{"fixture/sample","another-user",credentialProvider,handler,null}))
+            {
+                bool rejected=false;
+                try{wrong.CreateAppPullRequestAsync("Title","Body","feature","main",CancellationToken.None).GetAwaiter().GetResult();}
+                catch(ApiException){rejected=true;}
+                Check(rejected&&handler.Requests.Count==1&&handler.Requests[0].StartsWith("GET https://api.github.com/user "),
+                    "a mismatched cached account cannot reach the mutation endpoint");
+            }
         }
 
         static void GitHubAppApi()

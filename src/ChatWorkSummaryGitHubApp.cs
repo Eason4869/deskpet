@@ -86,7 +86,8 @@ namespace Dafeiyu
             string workspacePath = project.Workspace;
             string projectId = project.Id;
             string configuredLink = project.GitHubRepositoryLink;
-            bool requiresGitHub = action == GitHubWorkspaceAction.PullRequest;
+            bool usesCredentialManagerForPush=action==GitHubWorkspaceAction.Push&&GitHubClient.UsesCredentialManager(pet.Settings);
+            bool requiresGitHub = action == GitHubWorkspaceAction.PullRequest||usesCredentialManagerForPush;
             var connection = requiresGitHub ? pet.Settings.Copy() : null;
             if (requiresGitHub && !GitHubAppConnection.IsConnected(connection))
             {
@@ -110,7 +111,7 @@ namespace Dafeiyu
                     var snapshot = await Task.Run(() => git.Inspect(workspacePath, repository, action, cancel.Token), cancel.Token);
                     using (var client = requiresGitHub ? GitHubClient.ForConnection(snapshot.Repository, connection) : null)
                     {
-                        string baseBranch = client == null ? null : await client.GetDefaultBranchAsync(cancel.Token);
+                        string baseBranch = action == GitHubWorkspaceAction.PullRequest ? await client.GetDefaultBranchAsync(cancel.Token) : null;
                         cancel.CancelAfter(Timeout.InfiniteTimeSpan);
                         cancel.Token.ThrowIfCancellationRequested();
                         if (closed || !ReferenceEquals(sourceSession, session)) return;
@@ -128,8 +129,14 @@ namespace Dafeiyu
                                 return;
                             }
 
-                            attemptedMutation = true;
                             cancel.CancelAfter(TimeSpan.FromSeconds(action == GitHubWorkspaceAction.Push ? 95 : 25));
+                            if(usesCredentialManagerForPush)
+                            {
+                                var authentication=await client.GetPushAuthenticationAsync(cancel.Token);
+                                if(authentication==null)throw new ApiException(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
+                                git=new GitHubAppGit(authentication:authentication,proxyAddress:GitHubClient.ConfiguredProxyAddress(connection.GitHub));
+                            }
+                            attemptedMutation = true;
                             if (action == GitHubWorkspaceAction.Commit)
                             {
                                 await Task.Run(() => git.Commit(snapshot, confirmation.Title, cancel.Token), cancel.Token);
