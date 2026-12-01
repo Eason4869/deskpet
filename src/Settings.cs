@@ -464,9 +464,11 @@ namespace Dafeiyu
             }
             if(clean.Count==0)
             {
-                var legacy=String.IsNullOrEmpty(ActiveTextProviderId)&&Text.Protocol!="codex-oauth"?Text.Copy():new ConnectionSettings();
-                var initial=new TextProviderSettings{Name=ProviderIdentity.Name(legacy),Connection=legacy};
+                bool migrateLegacy=String.IsNullOrEmpty(ActiveTextProviderId)&&Text.Protocol!="codex-oauth";
+                var connection=migrateLegacy?Text.Copy():new ConnectionSettings();
+                var initial=new TextProviderSettings{Name=ProviderIdentity.Name(connection),Connection=connection};
                 initial.Normalize();clean.Add(initial);
+                if(migrateLegacy)ActiveTextProviderId=initial.Id;
             }
             TextProviders=clean;
             var active=clean.Find(p=>p.Id==ActiveTextProviderId&&p.Connection.Protocol!="codex-oauth");

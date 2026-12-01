@@ -45,6 +45,8 @@ namespace Dafeiyu.Tests
                 Call(asyncScheduler,"Request");Pump();Check(Pending(asyncScheduler),"dispatcher responds while asynchronous save is held");
                 release.SetResult(true);Wait((Task<bool>)Call(asyncScheduler,"FlushAsync"));Check(!Pending(asyncScheduler),"async save drains before flush completes");((IDisposable)asyncScheduler).Dispose();
                 var cfg=new PetSettings{UiLanguage="zh_CN",AutoUpdate=false,GreetingEnabled=false,Wander=false,FollowCursor=false,SaveChatHistory=false,OnboardingState="completed"};foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";
+                cfg.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:9",Model="fixture-original"};cfg.EnsureTextProviders();
+                string providerId=cfg.ActiveTextProviderId;cfg.TextProviders.Single().Models.AddRange(new[]{"explicit-latest-model","newer-provider"});
                 var store=new SettingsStore(path);store.Save(cfg);pet=new PetWindow(null,cfg,store,null);pet.Show();
                 // Showing the pet queues a real visit write; drain startup producers before reserving maintenance.
                 Wait(pet.AgentJobs.InitializeAsync());Wait(pet.Relationships.FlushAsync());
@@ -69,7 +71,7 @@ namespace Dafeiyu.Tests
                 Check(Writes(store)==before,"new pointer drag suspends an already pending debounce");
                 volume.RaiseEvent(new DragCompletedEventArgs(0,0,false){RoutedEvent=Thumb.DragCompletedEvent});Pump(400);FlushPet(pet);
                 Check(Writes(store)==before+1&&store.Load().Volume==64,"resumed drag commits newest value once");
-                cfg.Volume=71;Call(pet,"RequestPreferenceSave");cfg.Text.Model="explicit-latest-model";pet.SaveSettings();before=Writes(store);Pump(400);
+                cfg.Volume=71;Call(pet,"RequestPreferenceSave");Check(cfg.SelectTextModel(providerId,"explicit-latest-model"),"select a configured model during a pending preference save");pet.SaveSettings();before=Writes(store);Pump(400);
                 Check(Writes(store)==before&&store.Load().Text.Model=="explicit-latest-model"&&store.Load().Volume==71,"ordinary pending state cannot overwrite explicit model save");
                 cfg.Volume=74;Call(pet,"RequestPreferenceSave");UiLanguageChange.Apply(store,cfg,"en_US");Pump(400);FlushPet(pet);
                 Check(store.Load().UiLanguage=="en_US"&&store.Load().Volume==74,"pending preference commit preserves a newer language selection");
@@ -78,7 +80,7 @@ namespace Dafeiyu.Tests
                 Wait(pet.FlushDeferredSettingsAsync());Check(store.Load().Volume==69,"maintenance drain saves the latest deferred preference");
                 cfg.Scale=1.2;Call(pet,"RequestPreferenceSave");Wait(store.RestoreDefaultPreferencesAsync(cfg,pet.DataMaintenance));pet.ApplyRestoredPreferences();Pump(400);
                 Check(Math.Abs(cfg.Scale-new PetSettings().Scale)<.001&&Math.Abs(store.Load().Scale-cfg.Scale)<.001,"restore defaults supersedes older pending preferences");
-                var oldPatch=store.CapturePreferences(cfg,"Volume");cfg.Text.Model="newer-provider";cfg.Volume=81;new SettingsStore(path).Save(cfg);
+                var oldPatch=store.CapturePreferences(cfg,"Volume");Check(cfg.SelectTextModel(providerId,"newer-provider"),"select a newer configured model before replaying an older preference patch");cfg.Volume=81;new SettingsStore(path).Save(cfg);
                 Wait(store.SavePreferencePatchAsync(oldPatch));Check(store.Load().Volume==81&&store.Load().Text.Model=="newer-provider","older accepted patch cannot overwrite newer full save across stores");
                 cfg.Volume=82;var languagePatch=store.CapturePreferences(cfg,"Volume");new SettingsStore(path).SaveUiLanguage(cfg,"zh_CN");Wait(store.SavePreferencePatchAsync(languagePatch));
                 Check(store.Load().UiLanguage=="zh_CN"&&store.Load().Volume==82,"cross-store language save preserves pending preference and language");
