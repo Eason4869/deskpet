@@ -58,6 +58,8 @@ namespace Dafeiyu.Tests
                 subscribed.ValidateTextRoute(noApiKey);
             }
             var started = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--codex-fixture");
+            string trace = Path.Combine(scratch, "stdio-fixture-trace.log");
+            started.EnvironmentVariables["DESKPET_TEST_CODEX_TRACE"] = trace;
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
             using (var peer = new CodexRpcPeer(started))
             {
@@ -77,7 +79,11 @@ namespace Dafeiyu.Tests
                     return new { decision = "cancel" };
                 };
                 try { await CodexWorkRun.InitializeAsync(peer, timeout.Token); }
-                catch (Exception error) { throw new InvalidOperationException("The fixture did not complete initialize.", error); }
+                catch (Exception error)
+                {
+                    string details = File.Exists(trace) ? File.ReadAllText(trace) : "The fixture wrote no startup trace.";
+                    throw new InvalidOperationException("The fixture did not complete initialize. " + details, error);
+                }
                 IDictionary<string, object> result;
                 try
                 {
@@ -93,21 +99,44 @@ namespace Dafeiyu.Tests
 
         static int Fixture()
         {
+            string trace = Environment.GetEnvironmentVariable("DESKPET_TEST_CODEX_TRACE");
+            Action<string> record = value =>
+            {
+                if (!String.IsNullOrEmpty(trace)) File.AppendAllText(trace, value + Environment.NewLine);
+            };
+            record("Started fixture.");
             var encoding = new System.Text.UTF8Encoding(false, true);
-            using (var input = new StreamReader(Console.OpenStandardInput(), encoding, false))
-            using (var output = new StreamWriter(Console.OpenStandardOutput(), encoding) { AutoFlush = true })
-                return Exchange(input, output);
+            try
+            {
+                using (var input = new StreamReader(Console.OpenStandardInput(), encoding, false))
+                using (var output = new StreamWriter(Console.OpenStandardOutput(), encoding) { AutoFlush = true })
+                {
+                    record("Opened redirected streams.");
+                    return Exchange(input, output, record);
+                }
+            }
+            catch (Exception error)
+            {
+                record(error.GetType().Name + " " + error.HResult.ToString("x8"));
+                return 9;
+            }
         }
 
-        static int Exchange(TextReader input, TextWriter output)
+        static int Exchange(TextReader input, TextWriter output, Action<string> record)
         {
             var codec = new JavaScriptSerializer();
-            var init = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
+            var first = input.ReadLine();
+            record(first == null ? "Initialize reached EOF." : "Read initialize line.");
+            var init = (Dictionary<string, object>)codec.DeserializeObject(first);
             var startup = CodexRpcPeer.Object(init, "params");
             if (CodexRpcPeer.String(init, "method") != "initialize" ||
                 !Equals(CodexRpcPeer.Value(CodexRpcPeer.Object(startup, "capabilities"), "experimentalApi"), true))
+            {
+                record("Initialize parameters did not match.");
                 return 5;
+            }
             output.WriteLine(codec.Serialize(new { id = init["id"], result = new { } }));
+            record("Wrote initialize response.");
             var ready = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
             if (CodexRpcPeer.String(ready, "method") != "initialized") return 6;
             var request = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
