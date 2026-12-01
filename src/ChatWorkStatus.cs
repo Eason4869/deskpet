@@ -2,111 +2,20 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Windows.Threading;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace Dafeiyu
 {
-    internal sealed class WorkTaskStatus : Border
-    {
-        readonly Grid layout = new Grid();
-        readonly TextBlock title, status;
-        readonly Button action;
-        readonly StackPanel indicator;
-        readonly Border dot;
-        Action invoke;
-        string change = "";
-        bool narrow;
-
-        internal WorkTaskStatus()
-        {
-            Name = "WorkTaskStatus";
-            Padding = new Thickness(12, 5, 7, 5);
-            Margin = new Thickness(0, 0, 0, 7);
-            CornerRadius = new CornerRadius(10);
-            BorderThickness = new Thickness(1);
-            BorderBrush = Ui.Line;
-            Background = ThemeManager.Brush("#F7F8FA", "#191F2A");
-            Child = layout;
-            Visibility = Visibility.Collapsed;
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 36 });
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            layout.ColumnDefinitions.Add(new ColumnDefinition());
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            title = Label(13, AgentUi.Ink);
-            title.FontWeight = FontWeights.SemiBold;
-            title.Margin = new Thickness(0, 0, 12, 0);
-            layout.Children.Add(title);
-            dot = new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-            status = Label(12, AgentUi.Muted);
-            indicator = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            indicator.Children.Add(dot);
-            indicator.Children.Add(status);
-            layout.Children.Add(indicator);
-
-            action = Ui.Button("");
-            action.Name = "WorkTaskAction";
-            action.MinWidth = 0;
-            action.Padding = new Thickness(9, 4, 9, 4);
-            action.VerticalAlignment = VerticalAlignment.Center;
-            action.Click += delegate { var current = invoke; if (current != null) current(); };
-            layout.Children.Add(action);
-            ArrangeStatus(false);
-            SizeChanged += delegate { if (narrow != (ActualWidth < 535)) ArrangeStatus(ActualWidth < 535); };
-        }
-
-        static TextBlock Label(double size, Brush brush)
-        {
-            return new TextBlock { FontSize = size, Foreground = brush, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        }
-
-        void ArrangeStatus(bool compact)
-        {
-            narrow = compact;
-            layout.RowDefinitions[0].MinHeight = compact ? 22 : 36;
-            Grid.SetColumnSpan(title, compact ? 3 : 1);
-            Grid.SetRow(indicator, compact ? 1 : 0);
-            Grid.SetColumn(indicator, compact ? 0 : 1);
-            Grid.SetColumnSpan(indicator, compact ? 2 : 1);
-            Grid.SetRow(action, compact ? 1 : 0);
-            Grid.SetColumn(action, 2);
-        }
-
-        internal void Present(string identity, string heading, string state, string actionText, bool attention, bool completed, Action execute)
-        {
-            if (String.IsNullOrEmpty(identity))
-            {
-                Visibility = Visibility.Collapsed;
-                invoke = null;
-                change = "";
-                return;
-            }
-            string next = identity + "\n" + state;
-            if (Visibility == Visibility.Visible && next != change && SystemParameters.ClientAreaAnimation)
-                indicator.BeginAnimation(OpacityProperty, new DoubleAnimation(0.50, 1, TimeSpan.FromMilliseconds(120)) { FillBehavior = FillBehavior.Stop });
-            change = next;
-            title.Text = heading;
-            title.ToolTip = heading;
-            status.Text = state;
-            dot.Background = attention ? ThemeManager.Brush("#A65D14", "#E6AA68") : completed ? ThemeManager.Brush("#227443", "#77CCA3") : Ui.Blue;
-            action.Content = actionText;
-            action.IsEnabled = execute != null;
-            invoke = execute;
-            Visibility = Visibility.Visible;
-        }
-
-        internal void OpenPending()
-        {
-            if (Visibility == Visibility.Visible && invoke != null) invoke();
-        }
-    }
-
     public sealed partial class ChatWindow
     {
         readonly WorkTaskStatus workTaskStatus = new WorkTaskStatus();
+        IList<WorkTaskMarker> taskMarkers = new List<WorkTaskMarker>();
+        DispatcherTimer taskJump;
+        double? taskJumpDestination;
         AgentApprovalController statusApprovals;
         AgentQuestionController statusQuestions;
         string reconciliationStamp;
@@ -128,17 +37,42 @@ namespace Dafeiyu
             statusQuestions = null;
             reconciliationStamp = null;
             reconciliationCount = null;
+            StopTaskJump();
+            taskMarkers = new List<WorkTaskMarker>();
+            workTaskStatus.Reset();
         }
 
         void RefreshWorkStatus()
         {
             if (closed) return;
             if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(new Action(RefreshWorkStatus)); return; }
+            if (reloading) return;
+            bool work = WorkEntry;
+            scroll.Margin = work ? new Thickness(34, 0, -18, 0) : new Thickness(0, 0, -18, 0);
             var source = session;
-            var task = source.CurrentAgentTask;
-            if (!WorkEntry || task == null)
+            if (!work)
             {
-                workTaskStatus.Present(null, null, null, null, false, false, null);
+                taskMarkers = new List<WorkTaskMarker>();
+                workTaskStatus.Present(false, taskMarkers, null, null);
+                return;
+            }
+            var task = source.CurrentAgentTask;
+            var history = source.History.Messages;
+            taskMarkers = WorkTaskMarker.FromHistory(history);
+            foreach (var item in taskMarkers)
+            {
+                var marker = item;
+                marker.Jump = () => JumpToTask(source, marker);
+                marker.Open = () =>
+                {
+                    if (ReferenceEquals(source, session) && !ShowTaskDelivery(marker.Id))
+                        JumpToTask(source, marker);
+                };
+            }
+            if (task == null)
+            {
+                workTaskStatus.Present(true, taskMarkers, null, null);
+                RefreshTaskMarkerSelection();
                 return;
             }
 
@@ -195,18 +129,116 @@ namespace Dafeiyu
                 state = AgentTaskProgressText.Status(task);
                 if (task.Status == "running" && task.Plan != null && task.Plan.Count > 0)
                     state = TextResources.Format("workTaskStatus.progress", state, task.Plan.Count(step => step.Status == "complete"), task.Plan.Count);
-                var reply = source.History.Messages.LastOrDefault(message => message.Role == "assistant" && message.AgentTaskId == task.Id);
+                var reply = history.LastOrDefault(message => message.Role == "assistant" && message.AgentTaskId == task.Id);
                 bool delivery = reply != null && reply.Status != "pending" &&
                     (reply.ChangeSummary != null && reply.ChangeSummary.HasDelivery || ReplyFileReference.Parse(reply.Content, task.Workspace).Count > 0);
                 action = delivery ? TextResources.Get("workTaskStatus.delivery") : TextResources.Get("workTaskStatus.details");
                 open = delivery ? (Action)(() => { if (!ShowTaskDelivery(task.Id)) OpenSummaryTab(); }) :
                     () => { if (AgentChangeSummaryData.FromTask(task).RecordedFileCount > 0) OpenTaskChanges(task); else OpenSummaryTab(); };
             }
-            workTaskStatus.Present(task.Id, task.Goal, state, action, attention, task.Status == "complete", () =>
+            var live = taskMarkers.FirstOrDefault(marker => marker.Id == task.Id);
+            if (live == null)
+            {
+                live = new WorkTaskMarker { Id = task.Id, Jump = () => open() };
+                taskMarkers.Add(live);
+            }
+            if (!String.IsNullOrEmpty(task.Goal)) live.Title = WorkTaskMarker.Excerpt(task.Goal, 112);
+            if (String.IsNullOrEmpty(live.Detail))
+            {
+                var step = task.Plan == null ? null : task.Plan.FirstOrDefault(item => item.Status == "running");
+                var latest = task.Tools == null ? null : task.Tools.LastOrDefault();
+                live.Detail = WorkTaskMarker.Excerpt(step != null ? step.Text : latest != null ? latest.Summary : task.Notice, 300);
+            }
+            live.Status = state;
+            live.Attention = attention || task.Status == "error";
+            live.Complete = task.Status == "complete";
+            live.ActionLabel = action;
+            live.Open = () =>
             {
                 var current = session.CurrentAgentTask;
                 if (ReferenceEquals(source, session) && current != null && current.Id == task.Id) open();
-            });
+            };
+            workTaskStatus.Present(true, taskMarkers, task.Id, live.Open);
+            RefreshTaskMarkerSelection();
+        }
+
+        void InitializeWorkTaskRail()
+        {
+            taskJump = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            Grid.SetRow(workTaskStatus, 1);
+            Panel.SetZIndex(workTaskStatus, 4);
+            messageArea.Children.Add(workTaskStatus);
+            scroll.ScrollChanged += delegate { RefreshTaskMarkerSelection(); };
+            scroll.SizeChanged += delegate { workTaskStatus.Fit(scroll.ActualHeight); };
+            scroll.PreviewMouseWheel += delegate { StopTaskJump(); };
+            scroll.PreviewMouseDown += delegate { StopTaskJump(); };
+        }
+
+        EventHandler taskJumpTick;
+        void StopTaskJump()
+        {
+            if (taskJump != null)
+            {
+                taskJump.Stop();
+                if (taskJumpTick != null) taskJump.Tick -= taskJumpTick;
+            }
+            taskJumpTick = null;
+            taskJumpDestination = null;
+        }
+
+        void JumpToTask(ConversationSession source, WorkTaskMarker marker)
+        {
+            if (closed || !ReferenceEquals(source, session) || String.IsNullOrEmpty(marker.Anchor)) return;
+            StopTaskJump();
+            if (filePreview != null && filePreview.HasConversation) filePreview.SelectConversation();
+            ChatMessageView view;
+            if (!rendered.TryGetValue(marker.Anchor, out view))
+            {
+                var history = source.History.Messages;
+                var target = history.FirstOrDefault(message => message.Id == marker.Anchor);
+                if (target == null) return;
+                visibleTurns = Math.Max(visibleTurns, history.SkipWhile(message => message.TurnId != target.TurnId).Select(message => message.TurnId).Distinct().Count());
+                ReloadHistory(false);
+                if (!rendered.TryGetValue(marker.Anchor, out view)) return;
+            }
+            UpdateLayout();
+            double start = scroll.VerticalOffset;
+            double end = Math.Min(scroll.ScrollableHeight, Math.Max(0, start + view.TranslatePoint(new Point(), scroll).Y - 20));
+            taskJumpDestination = end;
+            workTaskStatus.SelectTask(marker.Id);
+            if (!SystemParameters.ClientAreaAnimation || Math.Abs(end - start) < 3)
+            {
+                scroll.ScrollToVerticalOffset(end);
+                return;
+            }
+            var clock = Stopwatch.StartNew();
+            taskJumpTick = delegate
+            {
+                if (closed || !ReferenceEquals(source, session)) { StopTaskJump(); return; }
+                double progress = SystemParameters.ClientAreaAnimation ? Math.Min(1, clock.Elapsed.TotalMilliseconds / 245) : 1;
+                scroll.ScrollToVerticalOffset(start + (end - start) * (1 - Math.Pow(1 - progress, 3)));
+                if (progress < 1) return;
+                taskJump.Stop();
+                taskJump.Tick -= taskJumpTick;
+                taskJumpTick = null;
+            };
+            taskJump.Tick += taskJumpTick;
+            taskJump.Start();
+        }
+
+        void RefreshTaskMarkerSelection()
+        {
+            if (reloading || taskMarkers.Count == 0 || taskJump.IsEnabled) return;
+            if (taskJumpDestination.HasValue && Math.Abs(scroll.VerticalOffset - taskJumpDestination.Value) < 3) return;
+            taskJumpDestination = null;
+            WorkTaskMarker selected = null;
+            foreach (var marker in taskMarkers)
+            {
+                ChatMessageView view;
+                if (marker.Anchor == null || !rendered.TryGetValue(marker.Anchor, out view) || !view.IsVisible) continue;
+                if (selected == null || view.TranslatePoint(new Point(), scroll).Y <= scroll.ViewportHeight * .42) selected = marker;
+            }
+            workTaskStatus.SelectTask((selected ?? taskMarkers.Last()).Id);
         }
 
         internal void OpenPendingWork(string taskId)

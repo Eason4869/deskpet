@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.9-dev.2 · Development preview
+
+- On Windows, Work conversations show task markers at the left edge of the transcript. Click a marker to jump to the original request or hover to preview the result and available action.
+- Idle markers animate in response to system playback. Reduced motion uses static markers and immediate navigation.
+
 ## 1.0.9-dev.1 · Development preview
 
 - Windows work conversations show task status and the next action above the composer, including approval, questions, recovery, and delivery.

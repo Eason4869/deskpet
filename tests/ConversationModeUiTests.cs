@@ -74,6 +74,15 @@ namespace Dafeiyu.Tests
             Run("chat section plus creates a draft in that section",delegate(PetWindow pet){var chat=Open(pet);var sidebar=All<ProjectSidebar>(chat).Single();var section=sidebar.CreateSection("生活");All<Button>(sidebar).Single(b=>b.Name=="NewChatInSection_"+section.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var draft=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);Check(draft.IsDraft&&draft.Definition.Mode=="chat"&&draft.Definition.SectionId==section.Id&&draft.ProjectId==ProjectCatalogStore.UnassignedProjectId,"chat plus did not create a draft under its section");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.ProjectStore.Load().UnassignedConversations.Single(c=>c.Id==draft.Id).SectionId==section.Id,"submitted chat lost the chosen section");},false);
             Run("first full-window open in work mode exposes project selection",delegate(PetWindow pet){var chat=Open(pet);Check(Picker(chat),"initial work window has no enabled project picker");Check(chat.CanChooseProject,"initial work window cannot choose project");Check(!String.IsNullOrEmpty(chat.ConversationId),"initial open did not create a draft workspace");Check(!ProjectCatalogStore.AllConversations(pet.Projects).Any(),"opening an empty window saved a conversation");},true);
             Run("first full-window open in chat mode hides project selection",delegate(PetWindow pet){var chat=Open(pet);Check(!All<Button>(chat).Any(b=>b.Name=="ConversationProjectPicker"),"chat mode exposes project selection");Check(!chat.CanChooseProject,"chat mode allows programmatic project selection");},false);
+            Run("the timeline is restricted to Work mode",delegate(PetWindow pet)
+            {
+                var chat=Open(pet);
+                Check(All<WorkTaskStatus>(chat).Single().IsVisible,"Work exposes the timeline");
+                Mode(chat,false);
+                Check(!All<WorkTaskStatus>(chat).Single().IsVisible,"Chat hides the timeline");
+                Mode(chat,true);
+                Check(All<WorkTaskStatus>(chat).Single().IsVisible,"Work restores the timeline");
+            },true);
             Run("chat model picker offers the saved ChatGPT subscription", delegate(PetWindow pet)
             {
                 var provider=new TextProviderSettings { Name="Codex", BrandId="codex",

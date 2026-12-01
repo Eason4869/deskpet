@@ -36,7 +36,6 @@ namespace Dafeiyu
         FrameworkElement projectHeader;
         AgentQuestionSurface questionSurface;
         internal void SetProjectHeader(FrameworkElement header){if(projectHeader!=null)Children.Remove(projectHeader);projectHeader=header;if(header!=null)Children.Insert(Children.IndexOf(inputSurface),header);}
-        internal void MountWorkStatus(FrameworkElement surface){Children.Insert(Children.IndexOf(inputSurface),surface);}
         internal void FocusPendingApproval(){if(approvals!=null&&approvals.Presentation!=null)approvals.Presentation.Activate();}
         internal void MountQuestionSurface(AgentQuestionSurface surface)
         {
