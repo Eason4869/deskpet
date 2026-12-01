@@ -12,7 +12,11 @@ var
   UiPercentSign, InstallTarget, StageStatus: TLabel;
   ResetDirectory: TNewButton;
   RoleDots: array[0..4] of TNewButton;
-  RoleBitmaps: array[0..4] of TPngImage;
+  RoleBitmaps: array[0..4] of TBitmap;
+  HeroFadeFrom, HeroFadeFrame: TBitmap;
+  HeroFadeTimer, HeroFadeCallback, HeroLastFrameTick: LongWord;
+  HeroFadeElapsed: Cardinal;
+  HeroTargetRole: Integer;
   CurrentRole: Integer;
   ProgressSpinner: TBitmapImage;
   SpinnerFrames: array[0..11] of TPngImage;
@@ -30,6 +34,15 @@ function SetCarouselTimer(Window: HWND; Id: LongWord; Interval: Cardinal; Callba
   external 'SetTimer@user32.dll stdcall';
 function KillCarouselTimer(Window: HWND; Id: LongWord): Boolean;
   external 'KillTimer@user32.dll stdcall';
+function HeroTickCount: LongWord; external 'GetTickCount@kernel32.dll stdcall';
+function HeroAnimationsEnabled(Action, Param: Cardinal; var Enabled: LongWord; Flags: Cardinal): Boolean;
+  external 'SystemParametersInfoW@user32.dll stdcall';
+function BlendHero(Destination: LongWord; X, Y, Width, Height: Integer; Source: LongWord;
+  SourceX, SourceY, SourceWidth, SourceHeight: Integer; Blend: LongWord): Boolean;
+  external 'AlphaBlend@msimg32.dll stdcall';
+function CopyHero(Destination: LongWord; X, Y, Width, Height: Integer; Source: LongWord;
+  SourceX, SourceY: Integer; RasterOp: LongWord): Boolean;
+  external 'BitBlt@gdi32.dll stdcall';
 
 function UiLabel(Parent: TWinControl; Caption: String; X, Y, Width, Height, Size: Integer): TLabel;
 begin
@@ -42,11 +55,10 @@ begin
   Result.Font.Color := $00492D20;
 end;
 
-procedure SelectRole(Index: Integer);
+procedure UpdateRoleCaption(Index: Integer);
 var I, X, Width: Integer;
 begin
   CurrentRole := Index;
-  HeroImage.PngImage.Assign(RoleBitmaps[Index]);
   case Index of
     0: HeroName.Caption := 'E包';
     1: HeroName.Caption := '大肥鱼';
@@ -60,6 +72,73 @@ begin
     RoleDots[I].Left := ScaleX(X + (Width-26) div 2); X := X + Width + 10;
   end;
   RefreshStyledButtons;
+end;
+
+procedure StopHeroFade;
+begin
+  if HeroFadeTimer <> 0 then begin
+    KillCarouselTimer(0, HeroFadeTimer); HeroFadeTimer := 0;
+  end;
+end;
+
+procedure CopyHeroBitmap(Destination, Source: TBitmap);
+begin
+  CopyHero(Destination.Canvas.Handle, 0, 0, Source.Width, Source.Height,
+    Source.Canvas.Handle, 0, 0, $CC0020);
+end;
+
+procedure PublishHeroFrame(Frame: TBitmap);
+begin
+  HeroImage.Bitmap.Assign(Frame);
+end;
+
+procedure FinishHeroFade;
+begin
+  StopHeroFade;
+  PublishHeroFrame(RoleBitmaps[HeroTargetRole]);
+  if CurrentRole <> HeroTargetRole then UpdateRoleCaption(HeroTargetRole);
+end;
+
+procedure HeroFadeTick(Window: HWND; Msg: Cardinal; Id: LongWord; Time: Cardinal);
+var FrameInterval: Cardinal; Progress: Double; Opacity, Width, Height: Integer;
+begin
+  if UiClosing or (Id <> HeroFadeTimer) or not WizardForm.Enabled then Exit;
+  FrameInterval := 33;
+  if Time >= HeroLastFrameTick then FrameInterval := Time - HeroLastFrameTick;
+  HeroLastFrameTick := Time;
+  { A delayed message during extraction should not skip all blended frames. }
+  if FrameInterval > 66 then FrameInterval := 66;
+  HeroFadeElapsed := HeroFadeElapsed + FrameInterval;
+  if HeroFadeElapsed >= 240 then begin FinishHeroFade; Exit; end;
+  Progress := HeroFadeElapsed / 240.0;
+  Opacity := Round(255 * Progress * Progress * (3 - 2 * Progress));
+  Width := HeroFadeFrame.Width; Height := HeroFadeFrame.Height;
+  { Compose a complete opaque frame before publishing it to the preview. }
+  CopyHeroBitmap(HeroFadeFrame, HeroFadeFrom);
+  if not BlendHero(HeroFadeFrame.Canvas.Handle, 0, 0, Width, Height,
+    RoleBitmaps[HeroTargetRole].Canvas.Handle, 0, 0, Width, Height, LongWord(Opacity) shl 16) then begin
+    FinishHeroFade; Exit;
+  end;
+  PublishHeroFrame(HeroFadeFrame);
+  if (HeroFadeElapsed >= 120) and (CurrentRole <> HeroTargetRole) then UpdateRoleCaption(HeroTargetRole);
+end;
+
+procedure SelectRole(Index: Integer);
+var Enabled: LongWord;
+begin
+  if Index = HeroTargetRole then Exit;
+  HeroTargetRole := Index;
+  Enabled := 1;
+  if HeroAnimationsEnabled($1042, 0, Enabled, 0) and (Enabled = 0) then begin
+    FinishHeroFade; Exit;
+  end;
+  { An interrupted fade continues from the frame already on screen. }
+  CopyHeroBitmap(HeroFadeFrom, HeroImage.Bitmap);
+  HeroLastFrameTick := HeroTickCount;
+  HeroFadeElapsed := 0;
+  if HeroFadeTimer = 0 then
+    HeroFadeTimer := SetCarouselTimer(0, 0, 33, HeroFadeCallback);
+  if HeroFadeTimer = 0 then FinishHeroFade;
 end;
 
 procedure RoleClick(Sender: TObject);
@@ -87,11 +166,14 @@ procedure StopInstallerUi;
 var I: Integer;
 begin
   UiClosing := True;
+  StopHeroFade;
   if CarouselTimer <> 0 then begin
     KillCarouselTimer(0, CarouselTimer); CarouselTimer := 0;
   end;
   for I := 0 to 4 do
     if RoleBitmaps[I] <> nil then RoleBitmaps[I].Free;
+  if HeroFadeFrom <> nil then HeroFadeFrom.Free;
+  if HeroFadeFrame <> nil then HeroFadeFrame.Free;
   for I := 0 to 11 do
     if SpinnerFrames[I] <> nil then SpinnerFrames[I].Free;
   StopNativeStyle;
@@ -120,7 +202,7 @@ begin
 end;
 
 procedure InitializeInstallerUi;
-var I: Integer; Name: String; LabelControl: TLabel; PathBorder, InfoBox, StageIcon: TBitmapImage;
+var I: Integer; Name: String; LabelControl: TLabel; PathBorder, InfoBox, StageIcon: TBitmapImage; Portrait: TPngImage;
 begin
   if WizardSilent then Exit;
   LaunchOnFinish := True;
@@ -159,18 +241,32 @@ begin
   HeroPanel := TPanel.Create(WizardForm); HeroPanel.Parent := WizardForm;
   HeroPanel.SetBounds(0, ScaleY(54), ScaleX(360), WizardForm.ClientHeight - ScaleY(54));
   HeroPanel.Anchors := [akLeft, akTop, akBottom]; HeroPanel.BevelOuter := bvNone; HeroPanel.ParentBackground := False; HeroPanel.Color := $00FFF4ED;
+  { WS_EX_COMPOSITED buffers the preview and overlaid name/dots together. }
+  StyleSetLong(HeroPanel.Handle, -20, StyleGetLong(HeroPanel.Handle, -20) or $02000000);
   LabelControl := UiLabel(HeroPanel, '让陪伴，来到桌面', 24, 28, 312, 32, 16); LabelControl.Alignment := taCenter; LabelControl.Font.Style := [fsBold];
   LabelControl := UiLabel(HeroPanel, '五位伙伴，等你认识', 24, 66, 312, 24, 9); LabelControl.Alignment := taCenter; LabelControl.Font.Color := $00AB8876;
   HeroImage := TBitmapImage.Create(WizardForm); HeroImage.Parent := HeroPanel;
-  HeroImage.SetBounds(0, 0, ScaleX(360), ScaleY(582));
+  HeroImage.Align := alClient;
   HeroImage.Stretch := True; HeroImage.BackColor := HeroPanel.Color;
   HeroImage.SendToBack;
-  for I := 0 to 4 do begin
-    case I of 0: Name := 'e-bao'; 1: Name := 'dafeiyu'; 2: Name := 'marfu'; 3: Name := 'xiaobei'; 4: Name := 'gugugaga'; end;
-    ExtractTemporaryFile(Name + '-panel.png');
-    RoleBitmaps[I] := TPngImage.Create;
-    RoleBitmaps[I].LoadFromFile(ExpandConstant('{tmp}\') + Name + '-panel.png');
+  Portrait := TPngImage.Create;
+  try
+    for I := 0 to 4 do begin
+      case I of 0: Name := 'e-bao'; 1: Name := 'dafeiyu'; 2: Name := 'marfu'; 3: Name := 'xiaobei'; 4: Name := 'gugugaga'; end;
+      ExtractTemporaryFile(Name + '-panel.png');
+      Portrait.LoadFromFile(ExpandConstant('{tmp}\') + Name + '-panel.png');
+      RoleBitmaps[I] := TBitmap.Create;
+      RoleBitmaps[I].Width := Portrait.Width; RoleBitmaps[I].Height := Portrait.Height;
+      CopyHero(RoleBitmaps[I].Canvas.Handle, 0, 0, Portrait.Width, Portrait.Height,
+        Portrait.Canvas.Handle, 0, 0, $CC0020);
+    end;
+  finally
+    Portrait.Free;
   end;
+  HeroFadeFrom := TBitmap.Create;
+  HeroFadeFrame := TBitmap.Create;
+  HeroFadeFrame.Width := RoleBitmaps[0].Width; HeroFadeFrame.Height := RoleBitmaps[0].Height;
+  HeroFadeFrom.Width := HeroFadeFrame.Width; HeroFadeFrom.Height := HeroFadeFrame.Height;
   HeroName := UiLabel(HeroPanel, '', 24, 452, 312, 30, 14); HeroName.Alignment := taCenter; HeroName.Font.Style := [fsBold];
   for I := 0 to 4 do begin
     RoleDots[I] := TNewButton.Create(WizardForm); RoleDots[I].Parent := HeroPanel;
@@ -179,7 +275,8 @@ begin
     case I of 0: Name := 'E包'; 1: Name := '大肥鱼'; 2: Name := '马尔芙'; 3: Name := '小贝'; 4: Name := '咕嘎'; end;
     RoleDots[I].Caption := Name; RoleDots[I].Hint := '切换至' + Name; RoleDots[I].ShowHint := True; StyleButton(RoleDots[I], 2);
   end;
-  SelectRole(0);
+  PublishHeroFrame(RoleBitmaps[0]);
+  UpdateRoleCaption(0);
 
   StepLabels[0] := UiLabel(WizardForm, '选择位置', 400, 88, 70, 23, 9);
   LabelControl := UiLabel(WizardForm, '────', 459, 88, 35, 23, 9); LabelControl.Font.Color := $00EFE3DC;
@@ -268,6 +365,7 @@ begin
   WizardForm.NextButton.SetBounds(ScaleX(849), ScaleY(562), ScaleX(110), ScaleY(46)); StyleButton(WizardForm.NextButton, 1);
   WizardForm.CancelButton.SetBounds(ScaleX(849), ScaleY(562), ScaleX(110), ScaleY(46)); WizardForm.CancelButton.Caption := '取消安装'; StyleButton(WizardForm.CancelButton, 0);
   WizardForm.BackButton.Visible := False;
+  HeroFadeCallback := CreateCallback(@HeroFadeTick);
   CarouselTimer := SetCarouselTimer(0, 0, 100, CreateCallback(@CarouselTick));
   InitializeHeaderDrag(HeaderPanel, WizardForm);
   WizardForm.OnResize := @RoundInstallerWindow; RoundInstallerWindow(WizardForm);

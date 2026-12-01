@@ -64,7 +64,9 @@
 
 ## 构建、测试与操作目标应用（Windows 工作模式）
 
-支持工具调用的 API 模型可在工作会话中发现项目、执行 .NET／npm／PowerShell 构建和测试、初始化 Git、创建分支及提交指定文件。Codex 订阅模式在新工作会话注册同一组工具。关闭通用终端时仍可使用这些操作。批准卡显示命令、目录和运行方式。构建和测试沿用工作区沙箱设置，确需在当前账户下执行时，Agent 会提交具体命令供你确认。缺少工具时，可由 Agent 提议通过 WinGet 安装受支持的 .NET SDK、Git、PowerShell、Node.js 或 Inno Setup。
+支持工具调用的 API 模型可在工作会话中发现项目、执行 .NET／npm／PowerShell 构建和测试、初始化 Git、创建分支及提交指定文件。Codex 订阅模式使用同一组构建工具和 DeskPet 的工作区文件工具；升级后，旧 Codex 会话会在下一轮注册新工具，并带入近期对话。关闭通用终端时仍可使用这些操作。批准卡显示命令、目录和运行方式。构建和测试沿用工作区沙箱设置，确需在当前账户下执行时，Agent 会提交具体命令供你确认。缺少工具时，可由 Agent 提议通过 WinGet 安装受支持的 .NET SDK、Git、PowerShell、Node.js 或 Inno Setup。
+
+ChatGPT 订阅 OAuth 用于对话与工作推理。语音识别、声音与朗读、Live 实时语音和图片生成使用各自配置的服务。[OpenAI 订阅授权能力说明](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
 
 Windows 原生版支持在工作区内启动指定 EXE。Agent 可通过 Windows UI Automation 读取窗口标题、控件名称、类型和可执行的操作。启动时可一并授权本次任务截取该窗口，以及向窗口发送方向键、文本和坐标点击。坐标以窗口内容为准，系统鼠标保持原位。自绘游戏可用画面辅助验证。依赖全局输入、独占渲染或系统保护的窗口可能无法接收这些操作。计划模式只开放读取工具。
 

@@ -148,20 +148,23 @@ namespace Dafeiyu
                 RenderTransform = reveal, Effect = new System.Windows.Media.Effects.DropShadowEffect
                 { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 3, Opacity = .13 }
             };
-            popup = new Popup { Child = card, Placement = PlacementMode.Right, AllowsTransparency = true, StaysOpen = true, HorizontalOffset = -11 };
-            card.MouseEnter += delegate
-            {
-                leave.Stop();
-                if (dismiss.IsEnabled) { dismiss.Stop(); card.BeginAnimation(OpacityProperty, null); reveal.BeginAnimation(TranslateTransform.XProperty, null); }
-            };
-            card.MouseLeave += delegate { ScheduleClose(); };
+            // The shadow gutter belongs to the popup's native window as well. Keep that
+            // window outside the marker and its hover surface stationary while the card animates.
+            var previewSurface = new Border { Background = Brushes.Transparent, Child = card };
+            popup = new Popup { Child = previewSurface, Placement = PlacementMode.Right, AllowsTransparency = true, StaysOpen = true };
+            previewSurface.MouseEnter += delegate { KeepPreviewOpen(); };
+            previewSurface.MouseLeave += delegate { ScheduleClose(); };
             card.PreviewKeyDown += delegate(object sender, KeyEventArgs e)
             {
                 if (e.Key == Key.Escape) { RestoreMarkerFocus(); ClosePreview(); e.Handled = true; }
             };
             enter.Tick += delegate { enter.Stop(); ShowPreview(hovered); };
-            leave.Tick += delegate { leave.Stop(); if (!card.IsMouseOver && !IsMouseOver && !card.IsKeyboardFocusWithin) FadePreview(); };
-            dismiss.Tick += delegate { dismiss.Stop(); ClosePreview(); };
+            leave.Tick += delegate { leave.Stop(); if (!previewSurface.IsMouseOver && !IsMouseOver && !card.IsKeyboardFocusWithin) FadePreview(); };
+            dismiss.Tick += delegate
+            {
+                if (previewSurface.IsMouseOver || IsMouseOver || card.IsKeyboardFocusWithin) KeepPreviewOpen();
+                else ClosePreview();
+            };
             sound.Tick += delegate
             {
                 if (!CanAnimate()) { StopSound(); return; }
@@ -194,7 +197,9 @@ namespace Dafeiyu
 
         internal void Fit(double viewport)
         {
-            track.MaxHeight = Math.Max(20, Math.Min(312, viewport - 24));
+            double height = Math.Max(20, Math.Min(312, viewport - 24));
+            if (height == track.MaxHeight) return;
+            track.MaxHeight = height;
             ClosePreview();
         }
 
@@ -205,23 +210,27 @@ namespace Dafeiyu
             pendingId = currentId;
             pendingAction = currentAction;
             if (entries.Count == 0) return;
-            bool rebuild = !ticks.Children.Cast<FrameworkElement>().Select(element => element.Tag as string)
-                .SequenceEqual(entries.Select(entry => entry.Id));
-            if (rebuild)
+            var ids = new HashSet<string>(entries.Select(entry => entry.Id));
+            foreach (var removed in marks.Keys.Where(id => !ids.Contains(id)).ToArray())
             {
-                var retained = new Dictionary<string, Mark>(marks);
-                ticks.Children.Clear(); marks.Clear();
-                foreach (var entry in entries)
-                {
-                    Mark mark;
-                    if (!retained.TryGetValue(entry.Id, out mark)) mark = MakeMark(entry);
-                    ticks.Children.Add(mark.Button);
-                    marks.Add(entry.Id, mark);
-                }
+                ticks.Children.Remove(marks[removed].Button);
+                marks.Remove(removed);
             }
-            foreach (var entry in entries)
+            for (int index = 0; index < entries.Count; index++)
             {
-                var mark = marks[entry.Id];
+                var entry = entries[index];
+                Mark mark;
+                if (!marks.TryGetValue(entry.Id, out mark))
+                {
+                    mark = MakeMark(entry);
+                    marks.Add(entry.Id, mark);
+                    ticks.Children.Insert(index, mark.Button);
+                }
+                else if (ticks.Children[index] != mark.Button)
+                {
+                    ticks.Children.Remove(mark.Button);
+                    ticks.Children.Insert(index, mark.Button);
+                }
                 mark.Entry = entry;
                 string name = String.IsNullOrEmpty(entry.Title) ? entry.Status : entry.Title + " · " + entry.Status;
                 AutomationProperties.SetName(mark.Button, name);
@@ -247,7 +256,15 @@ namespace Dafeiyu
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
             button.Template = markerTemplate;
             mark.Button = button;
-            button.MouseEnter += delegate { hovered = mark.Entry.Id; leave.Stop(); enter.Stop(); enter.Start(); ClearSound(); Paint(mark, true); };
+            button.MouseEnter += delegate
+            {
+                hovered = mark.Entry.Id;
+                KeepPreviewOpen();
+                enter.Stop();
+                if (previewId != hovered) enter.Start();
+                ClearSound();
+                Paint(mark, true);
+            };
             button.MouseLeave += delegate { if (hovered == mark.Entry.Id) { hovered = null; enter.Stop(); } Paint(mark, true); ScheduleClose(); };
             button.GotKeyboardFocus += delegate
             {
@@ -314,10 +331,9 @@ namespace Dafeiyu
         {
             Mark mark;
             if (id == null || !IsVisible || !marks.TryGetValue(id, out mark)) return;
-            leave.Stop();
-            bool wasClosing = dismiss.IsEnabled;
-            dismiss.Stop();
+            KeepPreviewOpen();
             ClearSound();
+            bool opening = !popup.IsOpen;
             string previous = previewId;
             previewId = id;
             popup.PlacementTarget = mark.Button;
@@ -326,8 +342,7 @@ namespace Dafeiyu
             if (previous != null && previous != id && marks.TryGetValue(previous, out prior)) Paint(prior, true);
             Paint(mark, true);
             popup.IsOpen = true;
-            if (previous == id && !wasClosing) return;
-            if (CanAnimate())
+            if (opening && CanAnimate())
             {
                 card.BeginAnimation(OpacityProperty, new DoubleAnimation(.15, 1, TimeSpan.FromMilliseconds(155)) { FillBehavior = FillBehavior.Stop });
                 reveal.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-5, 0, TimeSpan.FromMilliseconds(175))
@@ -362,6 +377,15 @@ namespace Dafeiyu
         {
             leave.Stop();
             if (popup.IsOpen) leave.Start();
+        }
+
+        void KeepPreviewOpen()
+        {
+            leave.Stop();
+            if (!dismiss.IsEnabled) return;
+            dismiss.Stop();
+            card.BeginAnimation(OpacityProperty, null);
+            reveal.BeginAnimation(TranslateTransform.XProperty, null);
         }
 
         internal void ClosePreview()

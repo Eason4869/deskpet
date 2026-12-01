@@ -65,9 +65,49 @@ namespace Dafeiyu.Tests
                 badge.Refresh(live,false);Check(badge.Visibility==Visibility.Collapsed&&badge.Summary.FileCount==0&&!label.Inlines.Any(),"non-work contexts hide and clear the live badge without stale text");badge.Refresh(completed,true);Check(badge.Visibility==Visibility.Collapsed,"completed work never leaves a stale live badge");restored.Status="running";badge.Refresh(restored,true);Check(badge.Visibility==Visibility.Collapsed,"fully restored running work never shows a stale changed-file badge");
                 final.Refresh(live);Check(final.Visibility==Visibility.Collapsed,"reply card retains its default completion gate");final.Refresh(live,true);Check(final.Visibility==Visibility.Visible,"an explicitly opened live changes tab can display the current real file summary");
                 var editable=new AgentChangeSummaryCard(path=>{},change=>{});editable.Refresh(completed);body.Children.Add(editable);host.UpdateLayout();Check(All<Button>(editable).Count(b=>b.Name=="RestoreSummaryFile"&&b.IsEnabled)==1&&!All<Button>(final).Any(b=>b.Name=="RestoreSummaryFile"),"explicit restore callbacks enable only backed-up net edits while historical cards stay read-only");
+                TimelineHoverChecks(host);
                 host.Close();host=null;HostChecks();
             }
             finally{if(host!=null)host.Close();app.Shutdown();}
+        }
+        static void TimelineHoverChecks(Window host)
+        {
+            var rail=new WorkTaskStatus();
+            host.Content=rail;
+            var first=new WorkTaskMarker{Id="first",Title="First task",Detail="In progress"};
+            var next=new WorkTaskMarker{Id="next",Title="Next task"};
+            rail.Present(true,new[]{first},null,null);
+            rail.Fit(280);
+            host.UpdateLayout();
+            var mark=All<Button>(rail).Single(button=>Equals(button.Tag,first.Id));
+            rail.ShowPreview(first.Id);
+            Pump();
+            var popup=(System.Windows.Controls.Primitives.Popup)typeof(WorkTaskStatus)
+                .GetField("popup",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(rail);
+            var root=(UIElement)PresentationSource.FromVisual(rail.PreviewAction).RootVisual;
+            var left=root.PointToScreen(new Point()).X;
+            var right=root.PointToScreen(new Point(root.RenderSize.Width,0)).X;
+            Check(left>=mark.PointToScreen(new Point(mark.ActualWidth,0)).X-1 || right<=mark.PointToScreen(new Point()).X+1,
+                "the preview HWND including its shadow gutter stays outside the tick hit target");
+            var dismiss=(DispatcherTimer)typeof(WorkTaskStatus).GetField("dismiss",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(rail);
+            dismiss.Start();
+            mark.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount)
+                {RoutedEvent=UIElement.MouseEnterEvent});
+            Check(!dismiss.IsEnabled&&popup.IsOpen,"re-entering a marker cancels a pending dismissal immediately");
+            bool detached=false;
+            mark.IsVisibleChanged+=delegate{if(!mark.IsVisible)detached=true;};
+            first.Detail="Updated in place";
+            rail.Present(true,new[]{first,next},null,null);
+            rail.Fit(280);
+            host.UpdateLayout();Pump();
+            Check(!detached&&popup.IsOpen&&ReferenceEquals(popup.PlacementTarget,mark)&&rail.PreviewBody==first.Detail,
+                "adding a live task and repeating viewport layout preserve the preview and its anchor");
+            var card=LogicalTreeHelper.FindLogicalNode(popup.Child,"WorkTaskPreview") as Border;
+            card.BeginAnimation(UIElement.OpacityProperty,null);
+            rail.ShowPreview(next.Id);
+            Check(rail.PreviewTitle==next.Title&&!DependencyPropertyHelper.GetValueSource(card,UIElement.OpacityProperty).IsAnimated,
+                "moving between adjacent markers updates the open card without replaying its fade-in");
+            rail.ClosePreview();
         }
         static void Pump(){var frame=new DispatcherFrame();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);}
         static void Wait(Func<bool> predicate){var deadline=DateTime.UtcNow.AddSeconds(12);while(!predicate()&&DateTime.UtcNow<deadline)Pump();if(!predicate())throw new Exception("Full host change-summary fixture timed out");}

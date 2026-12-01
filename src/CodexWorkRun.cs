@@ -7,13 +7,18 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 
 namespace Dafeiyu
 {
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
+        internal const int ToolsetVersion = 2;
+        const string ProjectExecutionInstructions =
+            "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
+            "If the user asks for a runnable EXE, create the actual source and build entry in the workspace. Use deskpet_build_project, inspect its exit code and verify the produced EXE. " +
+            "An empty directory needs a project file or Build.ps1 before it can build. Resolve tool failures and retry when possible. " +
+            "If a user approval is needed, request it through the tool. Only report a runnable artifact when you have verified its real path. Do not substitute a pasted build script for the requested artifact.";
         readonly AgentWorkspace workspace;
         readonly AgentSessionModel session;
         readonly CodexAccessLease lease;
@@ -29,6 +34,7 @@ namespace Dafeiyu
         readonly StringBuilder answer = new StringBuilder();
         readonly HashSet<string> streamed = new HashSet<string>(StringComparer.Ordinal);
         string threadId, turnId, taskId;
+        volatile bool unresolvedBuildFailure;
 
         internal CodexWorkRun(AgentWorkspace workspace, AgentSessionModel session, CodexAccessLease lease,
             IAgentApprovalProvider approvals, IAgentQuestionProvider questions, PetSettings settings,
@@ -61,16 +67,17 @@ namespace Dafeiyu
             using (var peer = launched)
             using (var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
+                bool refreshToolset = settings.SaveChatHistory && !String.IsNullOrEmpty(binding.ThreadId) && binding.ToolsetVersion < ToolsetVersion;
                 using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     startup.CancelAfter(TimeSpan.FromSeconds(35));
                     await InitializeAsync(peer, startup.Token).ConfigureAwait(false);
-                    bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId);
+                    bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) || refreshToolset;
                     object arguments = firstTurn ? (object)new
                     {
                         model = binding.Model, cwd = workspace.Root,
-                        developerInstructions = messages.FirstOrDefault(message => message.Role == "system") != null ?
-                            messages.First(message => message.Role == "system").Content : null,
+                        developerInstructions = ProjectExecutionInstructions + "\n\n" +
+                            String.Join("\n\n", messages.Where(message => message.Role == "system").Select(message => message.Content)),
                         sandbox = settings.AgentPlanMode ? "read-only" : "workspace-write",
                         approvalPolicy,
                         dynamicTools = workspace.DevelopmentToolsForCodex(),
@@ -83,7 +90,7 @@ namespace Dafeiyu
                 }
 
                 string runId = "turn-" + Guid.NewGuid().ToString("N");
-                var data = BuildInput(input, messages);
+                var data = BuildInput(input, messages, refreshToolset);
                 peer.Notification = ReadNotification;
                 peer.ServerRequest = async (method, parameters, requestCancel) =>
                 {
@@ -153,7 +160,7 @@ namespace Dafeiyu
                 workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, true, outcome != "completed");
                 if (workspace.HasCodexPending(taskId)) throw new ApiException(TextResources.Get("workTaskStatus.reconciliation"));
                 if (outcome == "interrupted" || cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
-                if (outcome != "completed")
+                if (outcome != "completed" || unresolvedBuildFailure)
                 {
                     var error = CodexRpcPeer.Object(final, "error");
                     string kind = CodexRpcPeer.String(error, "codexErrorInfo");
@@ -175,11 +182,11 @@ namespace Dafeiyu
             peer.Notify("initialized");
         }
 
-        IList<object> BuildInput(string input, IList<ChatMessage> messages)
+        IList<object> BuildInput(string input, IList<ChatMessage> messages, bool transferContext = false)
         {
             var entries = new List<object>();
             var builder = new StringBuilder(input ?? "");
-            if (!settings.SaveChatHistory)
+            if (!settings.SaveChatHistory || transferContext)
             {
                 var earlier = messages.Where(item => item.Role == "user" || item.Role == "assistant").ToArray();
                 var context = earlier.Take(Math.Max(0, earlier.Length - 1)).Reverse().Take(12).Reverse()
@@ -348,7 +355,7 @@ namespace Dafeiyu
                 args==null||id.Length==0||id.Length>160)
                 return DevelopmentReply(TextResources.Get("workDevice.development.invalidArguments"),false,null);
             string name=toolName.Substring(prefix.Length),callId="codex-dev-"+id;
-            if(!AgentDevelopmentTools.Contains(name))
+            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name))
                 return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
             var item=new AgentToolEvent{Id=callId,Name=name,Summary=name,Status="running"};
             workspace.RecordTool(item);
@@ -356,13 +363,18 @@ namespace Dafeiyu
             string result;
             try
             {
-                result=await workspace.ExecuteAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel).ConfigureAwait(false);
+                result=await workspace.ExecuteCodexProjectToolAsync(name,new Dictionary<string,object>(args),callId,cancel).ConfigureAwait(false);
             }
             catch(ArgumentException)
             {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.invalidArguments"));}
             catch(InvalidOperationException)
             {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.unavailable"));}
+            catch(UnauthorizedAccessException)
+            {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.invalidTarget"));}
+            catch(IOException)
+            {result=TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workDevice.development.invalidTarget"));}
             bool success=!TextResources.IsToolError(result);
+            if(name=="build_project")unresolvedBuildFailure=!success;
             item.Status=success?"complete":"error";
             workspace.RecordTool(item,result);
             tool(item.Copy());

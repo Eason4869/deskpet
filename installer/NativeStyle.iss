@@ -32,11 +32,12 @@ begin
 end;
 
 procedure RefreshStyledButtons;
-var I, State: Integer; Image: TPngImage;
+var I, State, X, Y, Width, Height: Integer; Image: TPngImage;
 begin
   if WizardForm.CurPageID = wpInstalling then WizardForm.CancelButton.Caption := '取消安装';
   for I := 0 to GetArrayLength(StyledButtons)-1 do begin
-    StyledButtons[I].Surface.SetBounds(StyledButtons[I].Button.Left, StyledButtons[I].Button.Top, StyledButtons[I].Button.Width, StyledButtons[I].Button.Height);
+    X := StyledButtons[I].Button.Left; Y := StyledButtons[I].Button.Top;
+    Width := StyledButtons[I].Button.Width; Height := StyledButtons[I].Button.Height;
     StyledButtons[I].LabelControl.SetBounds(StyledButtons[I].Button.Left, StyledButtons[I].Button.Top + (StyledButtons[I].Button.Height - ScaleY(20)) div 2, StyledButtons[I].Button.Width, ScaleY(22));
     StyledButtons[I].Surface.Visible := StyledButtons[I].Button.Visible;
     StyledButtons[I].LabelControl.Visible := StyledButtons[I].Button.Visible and (StyledButtons[I].Kind <> 2);
@@ -49,10 +50,10 @@ begin
       if StyledButtons[I].Button.Tag = CurrentRole then Image := ActiveDotSurface;
       if State = 1 then Image := FocusDot;
       if State = 0 then begin
+        Y := Y + ScaleY(10); Height := ScaleY(7);
         if StyledButtons[I].Button.Tag = CurrentRole then
-          StyledButtons[I].Surface.SetBounds(StyledButtons[I].Button.Left + ScaleX(1), StyledButtons[I].Button.Top + ScaleY(10), ScaleX(23), ScaleY(7))
-        else
-          StyledButtons[I].Surface.SetBounds(StyledButtons[I].Button.Left + ScaleX(9), StyledButtons[I].Button.Top + ScaleY(10), ScaleX(7), ScaleY(7));
+          begin X := X + ScaleX(1); Width := ScaleX(23); end
+        else begin X := X + ScaleX(9); Width := ScaleX(7); end;
       end;
     end else if StyledButtons[I].Kind = 1 then begin
       Image := PrimarySurface; if State = 1 then Image := FocusPrimary;
@@ -61,11 +62,13 @@ begin
     end else begin
       Image := SecondarySurface; if State = 1 then Image := FocusSecondary;
     end;
-    if StyledButtons[I].Kind = 2 then State := State + (CurrentRole+1)*10;
+    StyledButtons[I].Surface.SetBounds(X, Y, Width, Height);
+    if StyledButtons[I].Kind = 2 then begin
+      if StyledButtons[I].Button.Tag = CurrentRole then State := State + 2;
+    end;
     if State <> StyledButtons[I].LastState then begin
       StyledButtons[I].Surface.PngImage.Assign(Image); StyledButtons[I].LastState := State;
     end;
-    StyledButtons[I].LabelControl.BringToFront;
     if (StyleGetLong(StyledButtons[I].Button.Handle, -20) and $80000) = 0 then begin
       StyleSetLong(StyledButtons[I].Button.Handle, -20, StyleGetLong(StyledButtons[I].Button.Handle, -20) or $80000);
       StyleAlpha(StyledButtons[I].Button.Handle, 0, 1, 2);

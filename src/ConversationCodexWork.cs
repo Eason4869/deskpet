@@ -73,7 +73,8 @@ namespace Dafeiyu
                 var binding = provider == null ? null : new CodexWorkBinding
                 {
                     ProviderId = provider.Id, RegistrationId = provider.Connection.OAuthRegistrationId, Model = model,
-                    ThreadId = previous == null ? null : previous.ThreadId, ProjectId = kernelSession.ProjectId
+                    ThreadId = previous == null ? null : previous.ThreadId, ProjectId = kernelSession.ProjectId,
+                    ToolsetVersion = previous == null ? 0 : previous.ToolsetVersion
                 };
                 PersistCodexBinding(binding);
                 codexIssue = "";
@@ -129,6 +130,7 @@ namespace Dafeiyu
                             throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
                         var updated = binding.Copy();
                         updated.ThreadId = threadId;
+                        updated.ToolsetVersion = CodexWorkRun.ToolsetVersion;
                         PersistCodexBinding(updated);
                     }
                 }, SetCodexIssue, cancel).ConfigureAwait(false);

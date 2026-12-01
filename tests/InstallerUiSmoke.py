@@ -27,7 +27,7 @@ parser.add_argument('--mutate-hidden-dir',action='store_true',help='Mutation che
 parser.add_argument('--mutate-no-previous-dir',action='store_true',help='Mutation check: stop reusing the previous directory in the owned copy only.')
 parser.add_argument('--mutate-unready-finish',action='store_true',help='Mutation check: remove only the unready Finish-entry guard in the owned copy.')
 parser.add_argument('--finish-regressions-only',action='store_true',help='Run the focused completion state/ownership regressions only.')
-parser.add_argument('--progress-animation-only',action='store_true',help='Check the active spinner moves while the pending ring stays still.')
+parser.add_argument('--progress-animation-only',action='store_true',help='Check the progress ring and portrait animation during native extraction.')
 parser.add_argument('--uninstall-ui-only',action='store_true',help='Check native uninstall progress, completion and optional data removal.')
 args=parser.parse_args()
 PROJECT=Path(__file__).resolve().parents[1]
@@ -393,6 +393,7 @@ def observe_finish_gate(w):
 def complete_install(w):
     click(find(w,'开始安装'))
     values=set();captured=False;animation_samples=[]
+    carousel_started=None;carousel_frames=[];next_carousel_sample=0.0
     next_animation_sample=0.0
     end=time.monotonic()+60
     while time.monotonic()<end and not finish_page(w):
@@ -401,11 +402,18 @@ def complete_install(w):
             value=text(c)
             if classname(c)=='TNewStaticText' and value.isdigit():
                 values.add(int(value))
-                if 0<int(value)<100 and not captured:snapshot(w,'progress');captured=True
+                if 0<int(value)<100 and not captured:
+                    snapshot(w,'progress');captured=True
+                    if args.progress_animation_only:
+                        click(find(w,'马尔芙'));carousel_started=time.monotonic()
+                if (carousel_started is not None and time.monotonic()-carousel_started<3.8 and
+                        time.monotonic()>=next_carousel_sample):
+                    name='carousel-frame-'+str(len(carousel_frames));snapshot(w,name,settle=0)
+                    carousel_frames.append(name);next_carousel_sample=time.monotonic()+.02
                 if (args.progress_animation_only and 0<int(value)<100 and len(animation_samples)<24
                         and time.monotonic()>=next_animation_sample):
                     from PIL import Image
-                    name='progress-frame-'+str(len(animation_samples));snapshot(w,name)
+                    name='progress-frame-'+str(len(animation_samples));snapshot(w,name,settle=0)
                     image=Image.open(ROOT/(name+'.png')).convert('RGB')
                     sx,sy=image.width/1000,image.height/636
                     def ring(y):return image.crop((round(400*sx),round(y*sy),round(419*sx),round((y+19)*sy))).tobytes()
@@ -418,7 +426,43 @@ def complete_install(w):
         check(len(animation_samples)>=3,'native progress remains visible for animation sampling')
         check(len({active for active,pending in animation_samples})>=3,'active installation ring rotates across captured native frames')
         check(len({pending for active,pending in animation_samples})==1,'pending verification ring remains static')
+        check_carousel_transition(carousel_frames)
     return values
+
+
+def check_carousel_transition(frames):
+    from PIL import Image, ImageChops, ImageStat
+
+    check(len(frames)>=3,'captured consecutive portrait frames during actual extraction')
+    def load(name):
+        with Image.open(ROOT/(name+'.png')) as image:
+            return image.convert('RGB')
+
+    before=load('progress');images=[load(name) for name in frames];after=images[-1]
+    sx,sy=before.width/1000,before.height/636
+    def region(image,box):
+        return image.crop(tuple(round(value*(sx if i%2==0 else sy)) for i,value in enumerate(box)))
+    def distance(left,right):
+        return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
+
+    portrait=(60,175,300,486)
+    start=region(before,portrait);end=region(after,portrait)
+    span=distance(start,end)
+    check(span>12,'the requested portrait settles on different character artwork')
+    distances=[(distance(region(frame,portrait),start),distance(region(frame,portrait),end)) for frame in images]
+    check(all(a+b<span*1.12 for a,b in distances),'no portrait frame flashes to a partial or cleared surface')
+    backdrop=(8,225,20,470)
+    steady=region(before,backdrop)
+    check(all(distance(steady,region(frame,backdrop))<2 for frame in images),'the backdrop stays painted throughout the portrait transition')
+    with Image.open(ROOT/'hero-before.bmp') as before_buffer, Image.open(ROOT/'hero-after.bmp') as after_buffer:
+        first,last=before_buffer.convert('RGB'),after_buffer.convert('RGB')
+    buffer_span=distance(first,last)
+    blended=[]
+    for path in ROOT.glob('hero-step-*.bmp'):
+        with Image.open(path) as frame:
+            frame=frame.convert('RGB');blended.append((distance(first,frame),distance(frame,last)))
+    check(any(a>buffer_span*.12 and b>buffer_span*.12 and a+b<buffer_span*1.08 for a,b in blended),
+          'the native installer publishes blended portrait frames during extraction')
 
 def compile_fixture():
     script=ROOT/'script';shutil.copytree(PROJECT/'installer',script)
@@ -433,6 +477,17 @@ def compile_fixture():
             # Slow only the owned fixture's copy loop so several real timer
             # frames can be observed, even on a fast filesystem.
             content=content.replace(needle,needle+'\n  if (CurProgress > 0) and (CurProgress < MaxProgress) then Sleep(20);')
+            # Exercise animation regardless of the host account's visual-effects preference.
+            needle='HeroAnimationsEnabled($1042, 0, Enabled, 0) and (Enabled = 0)'
+            assert content.count(needle)==1
+            content=content.replace(needle,'False')
+            evidence=str(ROOT.resolve()).replace("'","''")+'\\'
+            needle='  CopyHeroBitmap(HeroFadeFrom, HeroImage.Bitmap);'
+            assert content.count(needle)==1
+            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (Index = 2) then begin HeroFadeFrom.SaveToFile('{evidence}hero-before.bmp'); RoleBitmaps[Index].SaveToFile('{evidence}hero-after.bmp'); end;")
+            needle='  PublishHeroFrame(HeroFadeFrame);'
+            assert content.count(needle)==1
+            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (HeroTargetRole = 2) then HeroFadeFrame.SaveToFile('{evidence}hero-step-' + IntToStr(HeroFadeElapsed) + '.bmp');")
         content=content.replace(r'DefaultDirName={localappdata}\Programs\EbaoDeskPet','DefaultDirName='+str(DEFAULT_INSTALL))
         # Bound the native reset action too; no fixture control points at the
         # real user's default installation directory.

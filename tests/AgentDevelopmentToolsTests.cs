@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -103,14 +104,24 @@ namespace Dafeiyu.Tests
             string game=Directory.CreateDirectory(Path.Combine(root,"snake")).FullName;
             var project=serializer.Serialize(new {path="snake"});
             string source=Path.Combine(game,"Snake.cs");
+            string sourceText;
             using(var resource=typeof(AgentDevelopmentToolsTests).Assembly.GetManifestResourceStream("Dafeiyu.Tests.DevelopmentSnake"))
-            using(var file=File.Create(source))resource.CopyTo(file);
+            using(var reader=new StreamReader(resource))sourceText=reader.ReadToEnd();
 
             string compiler=Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(),"csc.exe").Replace("'","''");
-            File.WriteAllText(Path.Combine(game,"Build.ps1"),
-                "Set-Location -LiteralPath $PSScriptRoot\n& '"+compiler+"' /nologo /target:winexe /out:Snake.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll Snake.cs\nexit $LASTEXITCODE");
-            File.WriteAllText(Path.Combine(game,"Test.ps1"),
-                "$game = Start-Process -FilePath (Join-Path $PSScriptRoot 'Snake.exe') -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru\nexit $game.ExitCode");
+            string buildScript="Set-Location -LiteralPath $PSScriptRoot\n& '"+compiler+"' /nologo /target:winexe /out:Snake.exe /r:System.Drawing.dll /r:System.Windows.Forms.dll Snake.cs\nexit $LASTEXITCODE";
+            const string testScript="$game = Start-Process -FilePath (Join-Path $PSScriptRoot 'Snake.exe') -ArgumentList '--check' -WindowStyle Hidden -Wait -PassThru\nexit $game.ExitCode";
+            Check(serializer.Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_write_file"),"Codex registers the native workspace writer");
+            workspace.PlanMode=true;
+            var planned=await workspace.ExecuteCodexProjectToolAsync("write_file",new Dictionary<string,object>{{"path","snake/blocked.cs"},{"content",""}},"blocked-plan",CancellationToken.None);
+            Check(TextResources.IsToolError(planned)&&!File.Exists(Path.Combine(game,"blocked.cs")),"the Codex workspace bridge respects plan-only permissions");
+            workspace.PlanMode=false;
+            foreach(var file in new Dictionary<string,string>{{"Snake.cs",sourceText},{"Build.ps1",buildScript},{"Test.ps1",testScript}})
+            {
+                var args=new Dictionary<string,object>{{"path","snake/"+file.Key},{"content",file.Value}};
+                var written=await workspace.ExecuteCodexProjectToolAsync("write_file",args,"create-"+file.Key,CancellationToken.None);
+                Check(!TextResources.IsToolError(written)&&File.Exists(Path.Combine(game,file.Key)),"the Codex bridge writes "+file.Key+" in the empty project: "+written);
+            }
 
             var build=await workspace.ExecuteAsync("build_project",project,CancellationToken.None);
             Check(!TextResources.IsToolError(build)&&build.Contains("Snake.exe")&&File.Exists(Path.Combine(game,"Snake.exe")),

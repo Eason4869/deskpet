@@ -7,6 +7,7 @@ namespace Dafeiyu
     [DataContract] public sealed class CodexWorkBinding
     {
         [DataMember] public string ProviderId, RegistrationId, Model, ThreadId, ProjectId;
+        [DataMember(EmitDefaultValue=false)] public int ToolsetVersion;
         internal CodexWorkBinding Copy() { return (CodexWorkBinding)MemberwiseClone(); }
     }
     [DataContract] public sealed class AgentSessionInput

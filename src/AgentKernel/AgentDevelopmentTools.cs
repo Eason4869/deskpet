@@ -16,7 +16,9 @@ namespace Dafeiyu
         internal static readonly string[] GameKeys={"Up","Down","Left","Right","W","A","S","D","Space","Enter","Escape"};
         static readonly string[] Names = { "inspect_dev_tools", "build_project", "test_project", "git_initialize", "git_branch", "git_commit",
             "install_dev_tool", "launch_app", "inspect_app", "interact_app", "capture_app", "play_app_keys", "type_app_text", "click_app" };
+        static readonly string[] CodexWorkspaceNames = { "list_files", "find_files", "read_file", "create_directory", "write_file", "edit_file" };
         internal static bool Contains(string name) { return Array.IndexOf(Names,name)>=0; }
+        internal static bool IsCodexWorkspaceTool(string name) { return Array.IndexOf(CodexWorkspaceNames,name)>=0; }
         internal static bool Writes(string name) { return Contains(name)&&name!="inspect_dev_tools"&&name!="inspect_app"&&name!="capture_app"; }
         internal static bool HasWindowGrant(string name)
         {return name=="capture_app"||name=="play_app_keys"||name=="type_app_text"||name=="click_app";}
@@ -93,11 +95,22 @@ namespace Dafeiyu
 
         internal object[] DevelopmentToolsForCodex()
         {
-            return dynamicTools.Where(tool=>AgentDevelopmentTools.Contains(tool.Name)&&
+            if(!desktopSession||!WindowsCommandRunner.IsWindowsHost)return new object[0];
+            return AgentToolCatalog.Definitions.Where(tool=>AgentDevelopmentTools.IsCodexWorkspaceTool(tool.Name))
+                .Concat(dynamicTools.Where(tool=>AgentDevelopmentTools.Contains(tool.Name)&&
                 (!AgentDevelopmentTools.IsApp(tool.Name)||AgentApplicationTarget.Supported)&&
-                (!AgentDevelopmentTools.Writes(tool.Name)||developmentApproval!=null))
+                (!AgentDevelopmentTools.Writes(tool.Name)||developmentApproval!=null)))
                 .Select(tool=>(object)new {name=AgentDevelopmentTools.CodexPrefix+tool.Name,description=tool.Description,
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
+        }
+
+        internal Task<string> ExecuteCodexProjectToolAsync(string name,Dictionary<string,object> args,string callId,CancellationToken cancel)
+        {
+            if(AgentDevelopmentTools.IsCodexWorkspaceTool(name))
+                args["path"]=DevelopmentPath(GetString(args,"path","."));
+            else if(!AgentDevelopmentTools.Contains(name))
+                return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
+            return ExecuteAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel);
         }
 
         string DevelopmentPath(string requested)
