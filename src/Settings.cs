@@ -495,8 +495,9 @@ namespace Dafeiyu
                 configured=active.Connection;
             }
             // Reconcile persisted defaults that predate an edit to the provider catalog.
+            bool hasModel=Text.Model.Length>0||active.Models.Count>0;
             if(Text.Protocol=="codex-oauth"||reconcileCatalog&&(Text.BaseUrl.TrimEnd('/')!=configured.BaseUrl.TrimEnd('/')||
-                Text.EncryptedKey!=configured.EncryptedKey||Text.Protocol!=configured.Protocol||!active.Models.Contains(Text.Model)))
+                Text.Protocol!=configured.Protocol||hasModel&&(Text.EncryptedKey!=configured.EncryptedKey||!active.Models.Contains(Text.Model))))
                 Text=configured.Copy();
             else if(configured.Model==Text.Model&&configured.BaseUrl==Text.BaseUrl)
                 Text.ContextWindowTokens=active.ContextCapacity(Text.Model);
