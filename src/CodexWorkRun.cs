@@ -242,8 +242,9 @@ namespace Dafeiyu
             if (terminal && successful && kind == "fileChange")
                 foreach (var change in Values(item, "changes"))
                 {
-                    string path = SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"));
-                    if (path != null) workspace.RecordCodexChange(path, id);
+                    var file = change as IDictionary<string, object>;
+                    string path = SafePath(CodexRpcPeer.String(file, "path"));
+                    if (path != null) workspace.RecordCodexChange(path, id, Redact(CodexRpcPeer.String(file, "diff"), 8192));
                 }
         }
 
@@ -350,6 +351,8 @@ namespace Dafeiyu
                 "-c model_providers.openai_chatgpt_plan.requires_openai_auth=false " +
                 "-c model_providers.openai_chatgpt_plan.supports_websockets=false " +
                 "-c windows.sandbox=unelevated " +
+                "-c sandbox_workspace_write.exclude_tmpdir_env_var=true -c sandbox_workspace_write.exclude_slash_tmp=true " +
+                "-c sandbox_workspace_write.network_access=false " +
                 "-c shell_environment_policy.inherit=core " +
                 "-c shell_environment_policy.ignore_default_excludes=false " +
                 "-c shell_environment_policy.exclude=['DESKPET_CODEX_ACCESS_TOKEN','HTTP_PROXY','HTTPS_PROXY'] " +
@@ -409,7 +412,7 @@ namespace Dafeiyu
             PublishTask();
         }
 
-        internal void RecordCodexChange(string path, string eventId)
+        internal void RecordCodexChange(string path, string eventId, string diff)
         {
             lock (changes)
             {
@@ -417,9 +420,14 @@ namespace Dafeiyu
                 if (change == null)
                 {
                     if (changes.Count >= 256) return;
-                    changes.Add(new AgentChange { Path = path, Status = "modified", RecordedEventId = eventId });
+                    changes.Add(new AgentChange { Path = path, Status = "modified", RecordedEventId = eventId, RecordedDiff = diff });
                 }
-                else change.RecordedEventId = eventId;
+                else
+                {
+                    change.RecordedEventId = eventId;
+                    string combined = (change.RecordedDiff ?? "") + "\n" + diff;
+                    change.RecordedDiff = combined.Length > 8192 ? combined.Substring(0,8192) : combined;
+                }
             }
             PublishTask();
         }

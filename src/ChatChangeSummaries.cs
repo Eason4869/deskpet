@@ -113,7 +113,9 @@ namespace Dafeiyu
                 {
                     var details=new StackPanel{Margin=new Thickness(18)};
                     details.Children.Add(Ui.Text(selectedPath,12,Ui.Muted));
-                    details.Children.Add(LocalizedUi.Text(()=>TextResources.Get("delivery.missingBaseline"),13));
+                    if(!String.IsNullOrEmpty(record.RecordedDiff))
+                        details.Children.Add(new TextBox{Text=record.RecordedDiff,IsReadOnly=true,FontFamily=new System.Windows.Media.FontFamily("Consolas, Microsoft YaHei UI"),TextWrapping=TextWrapping.Wrap,MaxHeight=390,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+                    else details.Children.Add(LocalizedUi.Text(()=>TextResources.Get("delivery.missingBaseline"),13));
                     if(File.Exists(selectedPath))
                     {
                         var open=AgentUi.Nav(()=>TextResources.Get("fileCompatibility.preview"),"OpenRecordedCurrentFile");

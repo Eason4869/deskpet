@@ -80,7 +80,8 @@ namespace Dafeiyu
             try
             {
                 var credentials = await CodexOAuth.AcquireAsync(selected, binding.RegistrationId, cancel).ConfigureAwait(false);
-                var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, ApprovalProvider, QuestionProvider,
+                var approvals=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
+                var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, approvals, QuestionProvider,
                     op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item));
                 return await run.RunAsync(binding, input, messages, AttachmentDataRoot, threadId =>
                 {

@@ -200,16 +200,23 @@ def feature_resources(catalog, baseline):
         if set(provenance)!={'schemaVersion','protectedBaseCommit','resourceCommit','translationMethod','nativeHumanReview','technicalReview','resources','sourceExclusions'}:raise ValueError('unknown or missing provenance field')
         if provenance['translationMethod'] not in ('assistant-authored','mixed-assistant-and-google-translate') or provenance['nativeHumanReview']!='not_performed' or provenance['technicalReview']!='pending_parent_review':raise ValueError('unsupported review declaration; do not invent review approval')
         cache={}
+        checked_commits=set()
+        checked_origins=set()
+        json_cache={}
         def git(*args):
             return subprocess.check_output(['git',*args],cwd=ROOT,stderr=subprocess.PIPE)
         def commit(value):
             if not re.fullmatch('[a-f0-9]{40}',value):raise ValueError('invalid commit anchor')
+            if value in checked_commits:return
             git('cat-file','-e',value+'^{commit}')
             git('merge-base','--is-ancestor',value,'HEAD')
+            checked_commits.add(value)
         def at(sha,path):
             if (sha,path) not in cache:cache[sha,path]=git('show',sha+':'+path).decode('utf-8-sig')
             return cache[sha,path]
-        def json_at(sha,path):return json.loads(at(sha,path))
+        def json_at(sha,path):
+            if (sha,path) not in json_cache:json_cache[sha,path]=json.loads(at(sha,path))
+            return json_cache[sha,path]
         original=protected['baseCommit'];source_commit=provenance['resourceCommit']
         if original!=ORIGINAL_LOCALE_BASE:raise ValueError('protected original commit is fixed; evidence cannot redefine it')
         if provenance['protectedBaseCommit']!=original:raise ValueError('protected base anchor mismatch')
@@ -277,7 +284,10 @@ def feature_resources(catalog, baseline):
             expected=contracts[key]
             if set(expected)!={'key','expected','format','argument_count'} or type(expected['format']) is not bool or type(expected['argument_count']) is not int or expected['argument_count']<0:raise ValueError('invalid text/format contract: '+key)
             if catalog[key]!=expected['expected'] or digest(catalog[key])!=row['textSha256']:errors.append(prefix+'new text drift: '+key)
-            origin=row['originCommit'];commit(origin);git('merge-base','--is-ancestor',origin,source_commit)
+            origin=row['originCommit'];commit(origin)
+            if origin not in checked_origins:
+                git('merge-base','--is-ancestor',origin,source_commit)
+                checked_origins.add(origin)
             origin_key=row['originKey'];origin_catalog=json_at(origin,'assets/locales/zh_CN.json')
             if origin_key in base_keys or (origin_key!=key and renames.get(origin_key)!=key):raise ValueError('invalid new-key origin mapping: '+key)
             if origin_key not in origin_catalog or digest(origin_catalog[origin_key])!=row['originValueSha256']:raise ValueError('origin text/hash mismatch: '+key)

@@ -13,6 +13,7 @@ namespace Dafeiyu
     {
         [DataMember] public string Path,BeforeHash,AfterHash,BackupPath,Status;
         [DataMember(EmitDefaultValue=false)] public string RecordedEventId;
+        [DataMember(EmitDefaultValue=false)] public string RecordedDiff;
         [DataMember] public int? AddedLines,RemovedLines;
         public AgentChange Copy(){return (AgentChange)MemberwiseClone();}
     }
