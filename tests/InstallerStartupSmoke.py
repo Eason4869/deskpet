@@ -165,11 +165,26 @@ def main():
         if name == 'after':
             assert not set(buttons).intersection(('E包', '大肥鱼', '马尔芙', '小贝', '咕嘎')), 'portrait indicators must not be native buttons'
         images = []
-        first_seen = time.monotonic()
+        initial = snapshot(hwnd, args.output / f'{name}-role-0.png')
+        width, height = initial.size
+        hero = (0, int(height * .13), int(width * .36), int(height * .80))
+
+        def next_portrait(path, previous, expected=None):
+            deadline = time.monotonic() + 8
+            last = None
+            time.sleep(3.5)
+            while time.monotonic() < deadline:
+                frame = snapshot(hwnd, path)
+                portrait = frame.crop(hero).tobytes()
+                if portrait != previous and (portrait == expected if expected is not None else portrait == last):
+                    return frame
+                last = portrait
+                time.sleep(.18)
+            raise AssertionError('automatic carousel did not settle on the next portrait')
+
         for index in range(5):
-            if index:time.sleep(max(0,first_seen+4.8*index-time.monotonic()))
             path = args.output / f'{name}-role-{index}.png'
-            captured = snapshot(hwnd, path)
+            captured = initial if index == 0 else next_portrait(path,images[-1].crop(hero).tobytes())
             if name == 'after' and args.reference_images:
                 expected = Image.open(args.reference_images / f'before-role-{index}.png').convert('RGB')
                 header = round(expected.height * 54 / 636)
@@ -182,12 +197,8 @@ def main():
                     time.sleep(.1)
                     captured = snapshot(hwnd, path)
             images.append(captured)
-        width, height = images[0].size
-        hero = (0, int(height * .13), int(width * .36), int(height * .80))
         assert len({item.crop(hero).tobytes() for item in images})==5, 'automatic carousel did not show five distinct portraits'
-        time.sleep(max(0,first_seen+24-time.monotonic()))
-        wrapped = snapshot(hwnd,args.output / f'{name}-automatic-wrap.png')
-        assert ImageChops.difference(wrapped.crop(hero),images[0].crop(hero)).getbbox() is None, 'automatic carousel did not return to the first portrait'
+        next_portrait(args.output / f'{name}-automatic-wrap.png',images[-1].crop(hero).tobytes(),images[0].crop(hero).tobytes())
 
     results = []
     report = {'measurement': 'CreateProcess to visible responsive directory page',
