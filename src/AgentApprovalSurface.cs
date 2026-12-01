@@ -139,7 +139,15 @@ namespace Dafeiyu
             var expander=new Expander{Name="AgentApprovalDetails",Header=LocalizedUi.InlineText(()=>(TextResources.Get("agentApprovalSurface.card.inlineText")),11,Ui.Muted),Content=details,Foreground=Ui.Muted,FontSize=11,Margin=new Thickness(0,4,0,8)};ChatUi.ProcessExpander(expander);body.Children.Add(expander);
             var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
             var reject=LocalizedUi.Button(()=>(TextResources.Get("agentApprovalSurface.card.text.alternativeB")));reject.Name="RejectAgentOperation";reject.MinHeight=32;reject.IsDefault=true;reject.Click+=delegate{pending.Decide(false);Refresh();};buttons.Children.Add(reject);
-            var allow=LocalizedUi.Button(()=>(TextResources.Get("agentApprovalSurface.card.text.alternativeC")),true);allow.Name="AllowAgentOperation";allow.MinHeight=32;allow.Margin=new Thickness(0);allow.Click+=delegate{pending.Decide(true);Refresh();};buttons.Children.Add(allow);
+            var allow=LocalizedUi.Button(()=>(TextResources.Get("agentApprovalSurface.card.text.alternativeC")),true);allow.Name="AllowAgentOperation";allow.MinHeight=32;allow.Margin=pending.SessionScope==null?new Thickness(0):new Thickness(0,0,8,0);allow.Click+=delegate{pending.Decide(true);Refresh();};buttons.Children.Add(allow);
+            if(pending.SessionScope!=null)
+            {
+                var allowSession=LocalizedUi.Button(() => TextResources.Get("agentApprovalSurface.allowForSession"));
+                allowSession.Name="AllowAgentSession";allowSession.MinHeight=32;allowSession.Margin=new Thickness(0);
+                LocalizedUi.Tooltip(allowSession,() => TextResources.Get("agentApprovalSurface.sessionApprovalHelp"));
+                LocalizedUi.HelpText(allowSession,() => TextResources.Get("agentApprovalSurface.sessionApprovalHelp"));
+                allowSession.Click+=delegate{controller.AllowForSession(pending);};buttons.Children.Add(allowSession);
+            }
             var root=new DockPanel{Name="AgentApprovalCard",Tag=request.CallId,Margin=new Thickness(20)};DockPanel.SetDock(buttons,Dock.Bottom);root.Children.Add(buttons);var scroll=Ui.Scroll(body);scroll.MaxHeight=Math.Min(420,maxBodyHeight);root.Children.Add(scroll);return root;
         }
         static string Bounded(string value){return value.Length<=24000?value:TextResources.Format("agentApprovalSurface.bounded.template",value.Substring(0,24000));}

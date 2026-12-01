@@ -7,6 +7,7 @@
 - In Windows Work mode, an approved playtest attempts an initial target-window snapshot. The agent can take fresh snapshots and inspect the control tree without enabling pet screen observation. An entire-desktop snapshot is sent to the current model after one-time confirmation.
 - For tasks that need low-latency feedback, Work agents can create local automation for the current project, run it with approval, and report the observed result.
 - The mouse wheel scrolls the right-side Workspace panel from its title, content, and padding.
+- Work approvals can allow later requests in the current conversation and project until DeskPet exits. Entire-desktop snapshots retain individual approval.
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
 

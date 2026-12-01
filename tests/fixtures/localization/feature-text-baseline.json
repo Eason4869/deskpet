@@ -2,6 +2,18 @@
   "schemaVersion": 1,
   "resources": [
     {
+      "key": "agentApprovalSurface.allowForSession",
+      "expected": "本会话全部允许",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApprovalSurface.sessionApprovalHelp",
+      "expected": "自动批准当前会话和项目的后续工作操作，退出 DeskPet 后失效。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "chatAtmosphere.opacity",
       "expected": "立绘不透明度",
       "format": false,
