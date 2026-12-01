@@ -64,13 +64,29 @@ def button_feedback():
         ('chrome-focus', '#f6f8fc', '#788eba'),
         ('chrome-hover', '#edf1f7', '#edf1f7'),
         ('chrome-pressed', '#e1e9f4', '#e1e9f4'),
-        ('close-hover', '#D92536', '#D92536'),
-        ('close-pressed', '#B91E2D', '#B91E2D'),
     )
     for state, fill, outline in title_states:
         im = Image.new('RGBA', (38*S, 38*S), 'white')
         ImageDraw.Draw(im).rounded_rectangle((4*S, 4*S, 34*S-1, 34*S-1),
             radius=8*S, fill=fill, outline=outline, width=S)
+        im.save(ROOT / f'button-{state}.png')
+    close_states = (
+        ('close', 'white', 'white', '#51627a'),
+        ('close-focus', '#f6f8fc', '#788eba', '#51627a'),
+        ('close-hover', '#D92536', '#D92536', 'white'),
+        ('close-pressed', '#B91E2D', '#B91E2D', 'white'),
+        ('close-disabled', 'white', 'white', '#9aa1a8'),
+    )
+    size = 38*S
+    near = (size-1)//2-4*S
+    far = size-1-near
+    for state, fill, outline, ink in close_states:
+        im = Image.new('RGBA', (size, size), 'white')
+        draw = ImageDraw.Draw(im)
+        draw.rounded_rectangle((4*S, 4*S, 34*S-1, 34*S-1),
+            radius=8*S, fill=fill, outline=outline, width=S)
+        draw.line((near, near, far, far), fill=ink, width=round(1.2*S))
+        draw.line((near, far, far, near), fill=ink, width=round(1.2*S))
         im.save(ROOT / f'button-{state}.png')
 
 def badge():

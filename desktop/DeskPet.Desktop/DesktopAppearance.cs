@@ -12,7 +12,6 @@ namespace DeskPet.Desktop;
 
 internal static class DesktopAppearance
 {
-    internal const string CloseActionClass = "close-action";
     internal static readonly Color HoverColor = Color.Parse("#F0F1F3");
     internal static readonly IBrush Hover = DesktopTheme.Brush("#F0F1F3");
     private static readonly CornerRadius Radius = new(8);
@@ -59,10 +58,6 @@ internal static class DesktopAppearance
             // The send action keeps its established semantic blue in every interaction state.
             Add(styles, s => s.OfType<Button>().Name("PrimaryChatAction").Class(state).Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"), new Setter(ContentPresenter.BackgroundProperty, DesktopTheme.Brush("#357FF5")), new Setter(ContentPresenter.CornerRadiusProperty, new CornerRadius(16)));
         }
-        foreach (var (state, color) in new[] { (":pointerover", "#D92536"), (":pressed", "#B91E2D") })
-            Add(styles, s => s.Is<Button>().Class(CloseActionClass).Class(state).Not(button => button.Class(":disabled")).Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
-                new Setter(ContentPresenter.BackgroundProperty, new SolidColorBrush(Color.Parse(color))),
-                new Setter(ContentPresenter.ForegroundProperty, Brushes.White));
         Add(styles, s => s.Is<MenuItem>().Class(":selected").Template().OfType<Border>().Name("PART_LayoutRoot"), new Setter(Border.BackgroundProperty, Hover), new Setter(Border.BorderBrushProperty, Brushes.Transparent), new Setter(Border.CornerRadiusProperty, Radius));
         app.Styles.Add(styles);
     }

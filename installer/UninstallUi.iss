@@ -110,11 +110,12 @@ begin
 end;
 
 procedure PaintUninstallClose(Button: TBitmapButton; Background, Ink: TColor);
-var Size, Inset: Integer;
+var Size, Inset, Far: Integer;
 begin
   Button.BackColor := Background;
   Size := ScaleX(15);
   Inset := ScaleX(3);
+  Far := Size-1-Inset;
   Button.Bitmap.Width := Size;
   Button.Bitmap.Height := Size;
   Button.Bitmap.Canvas.Brush.Color := Background;
@@ -122,9 +123,13 @@ begin
   Button.Bitmap.Canvas.Rectangle(0, 0, Size, Size);
   Button.Bitmap.Canvas.Pen.Color := Ink;
   Button.Bitmap.Canvas.MoveTo(Inset, Inset);
-  Button.Bitmap.Canvas.LineTo(Size-Inset, Size-Inset);
-  Button.Bitmap.Canvas.MoveTo(Inset, Size-Inset);
-  Button.Bitmap.Canvas.LineTo(Size-Inset, Inset);
+  Button.Bitmap.Canvas.LineTo(Far, Far);
+  Button.Bitmap.Canvas.MoveTo(Far, Far);
+  Button.Bitmap.Canvas.LineTo(Inset, Inset);
+  Button.Bitmap.Canvas.MoveTo(Inset, Far);
+  Button.Bitmap.Canvas.LineTo(Far, Inset);
+  Button.Bitmap.Canvas.MoveTo(Far, Inset);
+  Button.Bitmap.Canvas.LineTo(Inset, Far);
 end;
 
 procedure UpdateUninstallClose;

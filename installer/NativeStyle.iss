@@ -18,7 +18,7 @@ var
   StyledButtons: array of TStyledButton;
   PrimarySurfaces, SecondarySurfaces, LinkSurfaces: array[0..3] of TPngImage;
   ChromeSurfaces: array[1..3] of TPngImage;
-  CloseSurfaces: array[0..1] of TPngImage;
+  CloseSurfaces: array[0..4] of TPngImage;
   StyledButtonCallback: LongWord;
   HeaderPreviousProc: LongWord;
   DragHeader, DragForm: HWND;
@@ -59,13 +59,13 @@ begin
   else if StyleGetFocus = Window then State := 1;
   if State = StyledButtons[Index].LastState then Exit;
   StyledButtons[Index].LastState := State;
-  if State = 4 then begin Image := SecondarySurfaces[0]; Ink := $00A8A19A; end
+  if Kind = 5 then Image := CloseSurfaces[State]
+  else if State = 4 then begin Image := SecondarySurfaces[0]; Ink := $00A8A19A; end
   else if Kind = 1 then begin Image := PrimarySurfaces[State]; Ink := clWhite; end
   else if Kind = 3 then begin Image := LinkSurfaces[State]; Ink := $00ED6845; end
   else if Kind >= 4 then begin
     Image := LinkSurfaces[0]; Ink := $007A6251;
     if State > 0 then Image := ChromeSurfaces[State];
-    if (Kind = 5) and (State >= 2) then begin Image := CloseSurfaces[State-2]; Ink := clWhite; end;
   end else Image := SecondarySurfaces[State];
   StyledButtons[Index].Button.Cursor := Pointer;
   StyledButtons[Index].Surface.Cursor := Pointer;
@@ -102,7 +102,7 @@ begin
     StyledButtons[I].Surface.SetBounds(StyledButtons[I].Button.Left, StyledButtons[I].Button.Top, StyledButtons[I].Button.Width, StyledButtons[I].Button.Height);
     StyledButtons[I].LabelControl.SetBounds(StyledButtons[I].Button.Left, StyledButtons[I].Button.Top + (StyledButtons[I].Button.Height - ScaleY(20)) div 2, StyledButtons[I].Button.Width, ScaleY(22));
     StyledButtons[I].Surface.Visible := StyledButtons[I].Button.Visible;
-    StyledButtons[I].LabelControl.Visible := StyledButtons[I].Button.Visible;
+    StyledButtons[I].LabelControl.Visible := StyledButtons[I].Button.Visible and (StyledButtons[I].Kind <> 5);
     StyledButtons[I].LabelControl.Caption := StyledButtons[I].Button.Caption;
     Window := StyledButtons[I].Button.Handle;
     if StyledButtons[I].Window <> Window then begin
@@ -137,8 +137,9 @@ begin
       SecondarySurfaces[State] := ReadSurface('button-secondary' + Suffix);
       LinkSurfaces[State] := ReadSurface('button-link' + Suffix);
       if State > 0 then ChromeSurfaces[State] := ReadSurface('button-chrome' + Suffix);
-      if State >= 2 then CloseSurfaces[State-2] := ReadSurface('button-close' + Suffix);
+      CloseSurfaces[State] := ReadSurface('button-close' + Suffix);
     end;
+    CloseSurfaces[4] := ReadSurface('button-close-disabled');
   end;
   Count := GetArrayLength(StyledButtons); SetArrayLength(StyledButtons, Count+1);
   StyledButtons[Count].Button := Button; StyledButtons[Count].Kind := Kind; StyledButtons[Count].LastState := -1;

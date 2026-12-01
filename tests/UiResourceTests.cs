@@ -25,7 +25,7 @@ namespace Dafeiyu.Tests
         { typeof(MessageUpdatePump).GetMethod("Receive", Hidden).Invoke(pump, new object[] { Snapshot(id, text) }); }
         static ChatMessage Snapshot(string id, string text) { var message = new ChatMessage("assistant", text); typeof(ChatMessage).GetProperty("Id").SetValue(message, id, null); return message; }
         static DispatcherTimer Clock(MessageUpdatePump pump) { return (DispatcherTimer)typeof(MessageUpdatePump).GetField("timer", Hidden).GetValue(pump); }
-        static void CheckCloseFeedback(Button button, string label)
+        static void CheckCloseFeedback(Button button, string label, bool destructive)
         {
             foreach (var state in new[] { new { Property = UIElement.IsMouseOverProperty, Color = "#FFD92536" },
                 new { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Color = "#FFB91E2D" } })
@@ -33,10 +33,12 @@ namespace Dafeiyu.Tests
                 var trigger = button.Template.Triggers.OfType<MultiTrigger>().FirstOrDefault(t =>
                     t.Conditions.Any(condition => condition.Property == state.Property && Equals(condition.Value, true)) &&
                     t.Conditions.Any(condition => condition.Property == UIElement.IsEnabledProperty && Equals(condition.Value, true)));
+                string background = destructive ? state.Color : state.Property == UIElement.IsMouseOverProperty ? "#10000000" : "#20000000";
                 Check(trigger != null && trigger.Setters.OfType<Setter>().Any(setter =>
-                    setter.Property == Border.BackgroundProperty && setter.Value.ToString() == state.Color), label + " uses the shared red accent when enabled");
+                    setter.Property == Border.BackgroundProperty && setter.Value.ToString() == background), label + " uses the requested close highlight");
                 Check(trigger.Setters.OfType<Setter>().Any(setter =>
-                    setter.Property == TextElement.ForegroundProperty && setter.Value.ToString() == "#FFFFFFFF"), label + " uses a white close glyph on red");
+                    setter.Property == TextElement.ForegroundProperty && setter.Value.ToString() == "#FFFFFFFF") == destructive,
+                    label + " uses white ink only for a red close surface");
             }
             button.Measure(new Size(56, 56));
             button.Arrange(new Rect(0, 0, 56, 56));
@@ -44,9 +46,17 @@ namespace Dafeiyu.Tests
             var glyph = (System.Windows.Shapes.Path)((Canvas)((Viewbox)button.Content).Child).Children[0];
             Check(ReferenceEquals(content.Content, button.Content) && VisualTreeHelper.GetParent(glyph) != null,
                 label + " still renders the original close icon");
-            content.SetValue(TextElement.ForegroundProperty, Brushes.White);
-            Pump(15);
-            Check(glyph.Stroke.ToString() == "#FFFFFFFF", label + " carries the presenter color to the rendered X");
+            var surface = (Border)button.Template.FindName("CloseSurface", button);
+            var inkBounds = glyph.TransformToVisual(surface).TransformBounds(glyph.RenderedGeometry.Bounds);
+            Check(Math.Abs(inkBounds.Left + inkBounds.Width / 2 - surface.ActualWidth / 2) < .6 &&
+                Math.Abs(inkBounds.Top + inkBounds.Height / 2 - surface.ActualHeight / 2) < .6,
+                label + " centers the X on the hover surface");
+            if (destructive)
+            {
+                content.SetValue(TextElement.ForegroundProperty, Brushes.White);
+                Pump(15);
+                Check(glyph.Stroke.ToString() == "#FFFFFFFF", label + " carries the presenter color to the rendered X");
+            }
         }
         [STAThread]
         public static int Main()
@@ -57,8 +67,20 @@ namespace Dafeiyu.Tests
                 var cfg = new PetSettings { AutoUpdate = false, GreetingEnabled = false, ReadReplies = false, ShowPredictedMessages = false };
                 foreach (var key in cfg.Hotkeys.Keys.ToArray()) cfg.Hotkeys[key] = "";
                 pet = new PetWindow(null, cfg, new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "resource-" + Guid.NewGuid().ToString("N"), "settings.json")), null);
-                CheckCloseFeedback(ShellIcons.Button("close", "Close window", null), "window close");
-                CheckCloseFeedback(UiIcons.Button("close", "Dismiss"), "dialog and quick chat close");
+                var caption = ShellIcons.Button("close", "Close window", null);
+                CloseButtonFeedback.Apply(caption, destructive: true, caption: true);
+                CheckCloseFeedback(caption, "window close", true);
+                var quick = UiIcons.Button("close", "Dismiss");
+                CloseButtonFeedback.Apply(quick, destructive: true);
+                CheckCloseFeedback(quick, "quick chat close", true);
+                var compact = UiIcons.Button("close", "Dismiss");
+                compact.Width = compact.Height = compact.MinHeight = 28;
+                compact.Padding = new Thickness(6);
+                CheckCloseFeedback(compact, "28-DIP dialog close", false);
+                var tabClose = UiIcons.Button("close", "Dismiss");
+                tabClose.Width = tabClose.Height = tabClose.MinHeight = 24;
+                tabClose.Padding = new Thickness(4);
+                CheckCloseFeedback(tabClose, "24-DIP file tab close", false);
                 Check(!ShellIcons.Button("minimize", "Minimize", null).Template.Triggers.OfType<MultiTrigger>().Any(),
                     "minimize retains its standard chrome feedback");
                 var received = new List<ChatMessage>(); var pump = new MessageUpdatePump(pet.Conversation, received.Add);

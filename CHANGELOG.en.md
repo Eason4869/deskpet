@@ -18,7 +18,7 @@
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
 - Installer window controls, setup actions, and completion buttons show a hand cursor and distinct hover and pressed states.
-- Custom close buttons in the app, installer, and uninstaller show a white X on red when hovered.
+- The main window, quick chat, installer, and uninstaller show a centered white X on red when hovered. Dialogs and sidebar tabs keep their usual highlight.
 - Installer completion options toggle when you click the checkbox itself. Settings artwork moves above the footer to keep Save, Restore, and Uninstall clear.
 - The uninstall wizard asks for confirmation before removing program files after it opens from the app.
 

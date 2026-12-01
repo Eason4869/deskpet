@@ -31,15 +31,31 @@ sealed class SnakeWindow : Form
     protected override void OnPaint(PaintEventArgs args)
     {
         base.OnPaint(args);
+        DrawBoard(args.Graphics);
+    }
+
+    void DrawBoard(Graphics graphics)
+    {
         for (int i = 0; i < BoardSize; i++)
             for (int j = 0; j < BoardSize; j++)
-                args.Graphics.DrawRectangle(Pens.LightGray, i * 80, j * 80, 79, 79);
-        foreach (var part in body) args.Graphics.FillRectangle(Brushes.MediumSeaGreen, part.X * 80 + 8, part.Y * 80 + 8, 64, 64);
-        if (eaten < Food.Length) args.Graphics.FillEllipse(Brushes.Crimson, Food[eaten].X * 80 + 24, Food[eaten].Y * 80 + 24, 32, 32);
+                graphics.DrawRectangle(Pens.LightGray, i * 80, j * 80, 79, 79);
+        foreach (var part in body) graphics.FillRectangle(Brushes.MediumSeaGreen, part.X * 80 + 8, part.Y * 80 + 8, 64, 64);
+        if (eaten < Food.Length) graphics.FillEllipse(Brushes.Crimson, Food[eaten].X * 80 + 24, Food[eaten].Y * 80 + 24, 32, 32);
     }
 
     protected override void WndProc(ref Message message)
     {
+        // PrintWindow can request the first frame before WinForms has painted
+        // its double buffer. Render the actual board directly for that request.
+        if ((message.Msg == 0x0317 || message.Msg == 0x0318) && message.WParam != IntPtr.Zero)
+        {
+            using (var graphics = Graphics.FromHdc(message.WParam))
+            {
+                graphics.Clear(BackColor);
+                DrawBoard(graphics);
+            }
+            return;
+        }
         if (message.Msg == 0x0202 && !playing && eaten == 0)
         {
             playing = true;

@@ -358,14 +358,17 @@ def button_difference(left,right):
     return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
 
 def check_red_close(image,expected,phase,scaling_tolerance=0):
-    pixels={color:count for count,color in image.getcolors(image.width*image.height)}
-    middle=image.crop((image.width//4,image.height//4,image.width*3//4,image.height*3//4))
-    # At 100% DPI ClearType can tint the thin white glyph without leaving pure-white pixels.
-    light_ink=sum(count for count,(r,g,b) in middle.getcolors(middle.width*middle.height)
-                  if r>=245 and g>=245 and b>=215)
-    red=sum(count for color,count in pixels.items()
-            if max(abs(channel-target) for channel,target in zip(color,expected))<=scaling_tolerance)
-    check(red*3>image.width*image.height and light_ink>=2,phase+' shows the specified red fill and a white close glyph')
+    red=[];light_ink=[]
+    for y in range(image.height):
+        for x in range(image.width):
+            r,g,b=image.getpixel((x,y))
+            if max(abs(channel-target) for channel,target in zip((r,g,b),expected))<=scaling_tolerance:
+                red.append((x,y))
+            if image.width//4<=x<image.width*3//4 and image.height//4<=y<image.height*3//4 and r>=245 and g>=245 and b>=215:
+                light_ink.append((x,y))
+    check(len(red)*3>image.width*image.height and len(light_ink)>=2,phase+' shows the specified red fill and a white close glyph')
+    for ink, surface in zip(zip(*light_ink),zip(*red)):
+        check(abs((min(ink)+max(ink))-(min(surface)+max(surface)))<=2,phase+' centers the close glyph on the red fill')
 
 def check_neutral_close(image,phase):
     pixels={color for _,color in image.getcolors(image.width*image.height)}
@@ -693,7 +696,7 @@ def compile_fixture():
     from PIL import Image
     for state,color in (('hover',(217,37,54,255)),('pressed',(185,30,45,255))):
         with Image.open(script/'assets'/f'button-close-{state}.png') as surface:
-            check(surface.getpixel((surface.width//2,surface.height//2))==color,'installer close '+state+' artwork uses the exact color')
+            check(surface.getpixel((surface.width//2,8*3))==color,'installer close '+state+' artwork uses the exact color')
     # This desktop does not receive physical input. Both the styled and native
     # handlers track the real cursor and immediately leave after a synthetic move.
     # Let the test drive enter and leave while retaining native focus and press handling.

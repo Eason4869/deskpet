@@ -137,6 +137,12 @@ namespace Dafeiyu.Tests
                 }
                 WithManagementDialog(page,host,"ManageGitHubApp","GitHubAppManagement",dialog=>
                 {
+                    var close=Control<Button>(dialog,"CloseDialog");
+                    var surface=(Border)close.Template.FindName("CloseHighlight",close);
+                    var icon=(Viewbox)close.Content;
+                    var center=icon.TranslatePoint(new Point(icon.ActualWidth/2,icon.ActualHeight/2),surface);
+                    Check(Math.Abs(center.X-surface.ActualWidth/2)<.6&&Math.Abs(center.Y-surface.ActualHeight/2)<.6,
+                        "GitHub dialog X is centered on its usual highlight");
                     var method=Control<ComboBox>(dialog,"GitHubConnectionMethod");
                     Check(method.Items.Count==3&&method.SelectedIndex==2&&Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible,
                         "GitHub management defaults to the credential method already connected");

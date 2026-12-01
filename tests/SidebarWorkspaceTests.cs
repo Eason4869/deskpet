@@ -158,7 +158,12 @@ namespace Dafeiyu.Tests
             DisableClipboardQueries(editor);
             chat.Session.AddLiveTurn(chat.Session.PersonaId,"Original side chat","Original reply");
             editor.Text="Unsent draft";
-            All<Button>(window).Single(button=>button.Name=="ClosePreviewTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var close=All<Button>(window).Single(button=>button.Name=="ClosePreviewTab");
+            var hover=close.Template.Triggers.OfType<MultiTrigger>().Single(trigger=>
+                trigger.Conditions.Any(condition=>condition.Property==UIElement.IsMouseOverProperty));
+            Check(hover.Setters.OfType<Setter>().Any(setter=>setter.Property==Border.BackgroundProperty&&
+                setter.Value.ToString()=="#10000000"),"preview sidebar tabs use a neutral close hover");
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(area.Pages<SideChatPane>().Length==0,"closing the tab removes the side chat from the preview area");
 
             var popup=await OpenSideChatSummary(window);
