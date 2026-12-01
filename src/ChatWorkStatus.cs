@@ -219,7 +219,7 @@ namespace Dafeiyu
 
         async void CheckReconciliationCount(ConversationSession source, AgentTaskState task)
         {
-            string stamp = task.Id + ":" + task.UpdatedUtc.Ticks;
+            string stamp = task.Id + ":" + task.UpdatedUtc.Ticks + ":" + source.ReconciliationRevision;
             if (reconciliationStamp == stamp) return;
             reconciliationStamp = stamp;
             reconciliationCount = null;

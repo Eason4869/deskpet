@@ -122,6 +122,8 @@ namespace Dafeiyu
     public sealed partial class ConversationSession
     {
         Task pendingReviewInspection=Task.FromResult(true);
+        long reconciliationRevision;
+        internal long ReconciliationRevision { get { return Interlocked.Read(ref reconciliationRevision); } }
 
         async Task ResumeAfterInspectionAsync(PetSettings settings,string name,string id,Task inspection)
         {
@@ -219,6 +221,7 @@ namespace Dafeiyu
                     }
                     await FlushHistoryAsync().ConfigureAwait(false);
                 }
+                Interlocked.Increment(ref reconciliationRevision);
                 var changed=AgentTaskChanged;if(changed!=null)changed();
                 return remaining;
             }

@@ -329,7 +329,9 @@ namespace Dafeiyu.Tests
                 var task=session.CurrentAgentTask;
                 Check(blocked&&task.Status=="needs_reconciliation","restarting an interrupted checkpoint detects unresolved effects before allowing a new turn");
                 var rows=await session.ReadAgentReconciliationAsync(settings,task);
-                Check(await session.SaveAgentJudgmentAsync(settings,task,rows[0],"occurred")==1,"the first saved judgment leaves the session blocked");
+                long revision=session.ReconciliationRevision;
+                Check(await session.SaveAgentJudgmentAsync(settings,task,rows[0],"occurred")==1&&session.ReconciliationRevision>revision,
+                    "the first judgment refreshes the pending count and keeps the session blocked");
                 Check(await session.SaveAgentJudgmentAsync(settings,task,rows[1],"unknown")==1&&!session.CanResumeAgentTask(session.CurrentAgentTask),"an unknown outcome cannot continue a conversation");
                 var moved=settings.Copy();moved.AgentWorkspace=root;
                 bool stale=false;
