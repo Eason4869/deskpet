@@ -13,6 +13,7 @@ namespace Dafeiyu
     public sealed class AgentRunRecord
     {
         public int Version=1;public string ExecutionId,SessionId,ProjectId,TaskId,CallId,ToolName,PayloadHash,State,Result;
+        public string Backend,TargetSummary,RemoteEvidence,Judgment,ObservedState;
         public Dictionary<string,string> BeforeHashes=new Dictionary<string,string>(),AfterHashes=new Dictionary<string,string>();
     }
     public sealed class AgentRunJournal
@@ -132,6 +133,9 @@ namespace Dafeiyu
                 if (record == null || record.Version != 1 || String.IsNullOrEmpty(record.ExecutionId) ||
                     record.TaskId == null || record.SessionId == null || record.ProjectId == null ||
                     String.IsNullOrWhiteSpace(record.CallId) || record.ToolName == null ||
+                    (record.Backend!=null && record.Backend!="codex") ||
+                    (record.Judgment!=null && !(record.Judgment=="unknown"&&IsPending(record)) &&
+                        !((record.Judgment=="occurred"||record.Judgment=="absent")&&record.State=="reconciled")) ||
                     !IsHash(record.PayloadHash) || (!IsPending(record) && !IsTerminal(record)) ||
                     (taskId != null && record.TaskId != taskId))
                     throw Unreadable();
@@ -274,15 +278,15 @@ namespace Dafeiyu
         }
 
         public async Task<string> ExecuteAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes = null)
+            Func<Dictionary<string,string>> hashes = null, string repository = null)
         {
-            try { return await ExecuteCoreAsync(invocation, execute, hashes).ConfigureAwait(false); }
+            try { return await ExecuteCoreAsync(invocation, execute, hashes, repository).ConfigureAwait(false); }
             catch (IOException) { ReconciliationRequired = true; throw; }
             catch (UnauthorizedAccessException) { ReconciliationRequired = true; throw; }
         }
 
         async Task<string> ExecuteCoreAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes)
+            Func<Dictionary<string,string>> hashes, string repository)
         {
             using (lease == null ? null : lease())
             using (HoldDirectory(directory, true))
@@ -322,7 +326,7 @@ namespace Dafeiyu
                         foreach (var entry in records)
                             File.Move(IoPath(entry.Key), IoPath(Path.Combine(archive, RecordName(entry.Key))));
 
-                        return await ExecuteNewAsync(invocation, execute, hashes, path, archived).ConfigureAwait(false);
+                        return await ExecuteNewAsync(invocation, execute, hashes, path, archived, repository).ConfigureAwait(false);
                     }
                 }
             }
@@ -354,7 +358,7 @@ namespace Dafeiyu
         }
 
         async Task<string> ExecuteNewAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes, string path, string archived)
+            Func<Dictionary<string,string>> hashes, string path, string archived, string repository)
         {
             var record = new AgentRunRecord
             {
@@ -362,6 +366,7 @@ namespace Dafeiyu
                 TaskId = invocation.TaskId, CallId = invocation.CallId, ToolName = invocation.ToolName,
                 PayloadHash = invocation.PayloadHash, State = "prepared"
             };
+            AgentReconciliationItem.CaptureTarget(record, invocation, repository);
             if (hashes != null) record.BeforeHashes = hashes();
             Save(path, record);
             string previousState = "prepared";
@@ -410,44 +415,142 @@ namespace Dafeiyu
             File.Move(IoPath(path), IoPath(archived));
         }
 
-        public void Acknowledge(string taskId)
+        // The server owns execution. These notifications record observations without invoking any tool.
+        internal void RecordExternalOperation(string sessionId,string projectId,string taskId,string executionId,
+            string toolName,string target,bool terminal,bool failed=false)
         {
-            taskId = taskId ?? "";
-            if (!Exists(directory, true)) { ReconciliationRequired = false; return; }
-            using (lease == null ? null : lease())
-            using (HoldDirectory(directory, false))
+            if(String.IsNullOrWhiteSpace(taskId)||String.IsNullOrWhiteSpace(executionId)||executionId.Length>256||
+                String.IsNullOrWhiteSpace(toolName)||toolName.Length>128)throw new ArgumentException("external_operation");
+            var invocation=new AgentToolInvocation(toolName,null,new AgentToolExecutionContext{
+                SessionId=sessionId,ProjectId=projectId,TaskId=taskId,AgentId="codex",CallId=executionId});
+            using(lease==null?null:lease())
+            using(HoldDirectory(directory,true))
             {
                 Migrate();
-                string task = TaskPath(taskId);
-                if (!Exists(task, true)) { ReconciliationRequired = false; return; }
-                using (HoldDirectory(task, false))
-                using (var taskLock = TryLock(task, "task.lock"))
+                string task=TaskPath(taskId),name=Hash(invocation.Key)+".run";
+                using(HoldDirectory(task,true))
+                using(var taskLock=TryLock(task,"task.lock"))
                 {
-                    if (taskLock == null) throw Unreadable();
-                    string pending = Path.Combine(task, "pending");
-                    if (!Exists(pending, true)) { ReconciliationRequired = false; return; }
-                    string archive = Path.Combine(task, "archive");
-                    using (HoldDirectory(pending, false))
-                    using (HoldDirectory(archive, true))
+                    if(taskLock==null)throw new IOException(TextResources.Get("reconciliation.locked"));
+                    string pending=Path.Combine(task,"pending"),archive=Path.Combine(task,"archive");
+                    using(HoldDirectory(pending,true))
+                    using(HoldDirectory(archive,true))
                     {
-                        foreach (var entry in ReadPending(pending, archive, taskId))
+                        string path=Path.Combine(pending,name),destination=Path.Combine(archive,name);
+                        bool archived=Exists(destination),started=Exists(path);
+                        if(archived&&started)throw Unreadable();
+                        var record=started||archived?Read(archived?destination:path,taskId):
+                            new AgentRunRecord{Backend="codex",ExecutionId=executionId,CallId=executionId,ToolName=toolName,
+                                SessionId=invocation.SessionId,ProjectId=invocation.ProjectId,TaskId=taskId,PayloadHash=invocation.PayloadHash,
+                                TargetSummary=AgentReconciliationItem.ExternalTarget(toolName,target),State="started"};
+                        if(record.Backend!="codex"||record.SessionId!=invocation.SessionId||record.ProjectId!=invocation.ProjectId||
+                            record.CallId!=executionId||record.ExecutionId!=executionId||record.ToolName!=toolName)throw Unreadable();
+                        if(IsTerminal(record))
                         {
-                            var record = entry.Value;
-                            string destination = Path.Combine(archive, RecordName(entry.Key));
-                            if (IsPending(record))
+                            if(started)File.Move(IoPath(path),IoPath(destination));
+                            return;
+                        }
+                        if(archived)throw Unreadable();
+                        if(terminal)
+                        {
+                            string previous=started?record.State:null;
+                            record.Judgment=null;
+                            record.State=failed?"failed":"completed";
+                            Archive(path,destination,record,previous);
+                        }
+                        else if(!started)Save(path,record);
+                    }
+                }
+            }
+        }
+
+        static FileStream LockReview(string task,bool saving)
+        {
+            var elapsed=Stopwatch.StartNew();
+            do
+            {
+                var acquired=TryLock(task,"task.lock");
+                if(acquired!=null)return acquired;
+                if(!saving)break;
+                Thread.Sleep(25);
+            }while(elapsed.ElapsedMilliseconds<1500);
+            throw new IOException(TextResources.Get("reconciliation.locked"));
+        }
+
+        internal List<AgentReconciliationItem> ReadItems(string taskId,string sessionId,string projectId,bool background=false)
+        {
+            return Review(taskId,sessionId,projectId,background,null,null);
+        }
+
+        internal void SaveJudgment(AgentReconciliationItem item,string decision)
+        {
+            if(item==null)throw new ArgumentNullException("item");
+            if(decision!="occurred"&&decision!="absent"&&decision!="unknown")throw new ArgumentOutOfRangeException("decision");
+            Review(item.TaskId,item.SessionId,item.ProjectId,item.Background,item,decision);
+        }
+
+        List<AgentReconciliationItem> Review(string taskId,string sessionId,string projectId,bool background,
+            AgentReconciliationItem selected,string decision)
+        {
+            var items=new List<AgentReconciliationItem>();
+            if(!Exists(directory,true)){if(selected!=null)throw Unreadable();return items;}
+            using(lease==null?null:lease())
+            using(HoldDirectory(directory,false))
+            {
+                Migrate();
+                string task=TaskPath(taskId);
+                if(!Exists(task,true)){if(selected!=null)throw Unreadable();return items;}
+                using(HoldDirectory(task,false))
+                using(var taskLock=LockReview(task,selected!=null))
+                {
+                    string pending=Path.Combine(task,"pending"),archive=Path.Combine(task,"archive");
+                    using(Exists(pending,true)?HoldDirectory(pending,false):null)
+                    {
+                        var records=ReadPending(pending,archive,taskId);
+                        foreach(var entry in records.Where(pair=>IsPending(pair.Value)))
+                        {
+                            var record=entry.Value;
+                            if(record.SessionId!=sessionId||record.ProjectId!=projectId)throw OwnershipError();
+                            items.Add(new AgentReconciliationItem(record,RecordName(entry.Key),background));
+                        }
+                        if(items.GroupBy(item=>new{item.Backend,item.ExecutionId}).Any(group=>group.Count()!=1))throw Unreadable();
+                        ReconciliationRequired=items.Count!=0;
+                        if(selected==null)return items;
+                        if(selected.RecordName!=RecordName(selected.RecordName))throw Unreadable();
+                        using(HoldDirectory(archive,true))
+                        {
+                            var entry=records.FirstOrDefault(pair=>RecordName(pair.Key)==selected.RecordName);
+                            string destination=Path.Combine(archive,selected.RecordName);
+                            var record=entry.Value??Read(destination,taskId);
+                            if(!selected.Matches(record))throw OwnershipError();
+                            if(record.Judgment==decision)
                             {
-                                string previousState = record.State;
-                                record.State = "reconciled";
-                                record.Result = TextResources.Get("agentRunJournal.acknowledge.recordResult");
-                                Archive(entry.Key, destination, record, previousState);
+                                if(entry.Value!=null && record.State=="reconciled")File.Move(IoPath(entry.Key),IoPath(destination));
+                                return items;
                             }
-                            else File.Move(IoPath(entry.Key), IoPath(destination));
+                            if(!IsPending(record))throw new InvalidOperationException(TextResources.Get("reconciliation.conflict"));
+                            string previousState=record.State;
+                            record.Judgment=decision;
+                            if(decision=="unknown")Save(entry.Key,record,previousState);
+                            else
+                            {
+                                record.ObservedState=previousState;
+                                record.State="reconciled";
+                                Archive(entry.Key,destination,record,previousState);
+                                ReconciliationRequired=items.Count>1;
+                            }
+                            return items;
                         }
                     }
                 }
             }
-            ReconciliationRequired = false;
         }
+
+        internal static InvalidOperationException OwnershipError()
+        {
+            return new InvalidOperationException(TextResources.Get("reconciliation.ownerChanged"));
+        }
+
     }
     public sealed partial class AgentWorkspace
     {
@@ -457,7 +560,7 @@ namespace Dafeiyu
         {
             bool effect=AgentToolCatalog.Definitions.Concat(dynamicTools).Any(t=>t.Name==invocation.ToolName&&!t.ReadOnly);
             if(runJournal==null||!effect)return ExecuteAuthorizedAsync(invocation,token,null);
-            return Task.Run(()=>runJournal.ExecuteAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before),()=>InvocationHashes(invocation)),token);
+            return Task.Run(()=>runJournal.ExecuteAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before),()=>InvocationHashes(invocation),github==null?null:github.Repository),token);
         }
         Dictionary<string,string> InvocationHashes(AgentToolInvocation invocation)
         {

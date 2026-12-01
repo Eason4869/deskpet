@@ -1,0 +1,404 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace Dafeiyu
+{
+    internal sealed class CodexWorkRun
+    {
+        const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
+        readonly AgentWorkspace workspace;
+        readonly AgentSessionModel session;
+        readonly CodexAccessLease lease;
+        readonly IAgentApprovalProvider approvals;
+        readonly IAgentQuestionProvider questions;
+        readonly PetSettings settings;
+        readonly Action<string> text;
+        readonly Action<AgentToolEvent> tool;
+        readonly HashSet<string> finished = new HashSet<string>(StringComparer.Ordinal);
+        readonly Dictionary<string, string> activeItems = new Dictionary<string, string>(StringComparer.Ordinal);
+        readonly TaskCompletionSource<IDictionary<string, object>> completion = new TaskCompletionSource<IDictionary<string, object>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly StringBuilder answer = new StringBuilder();
+        readonly HashSet<string> streamed = new HashSet<string>(StringComparer.Ordinal);
+        string threadId, turnId, taskId;
+
+        internal CodexWorkRun(AgentWorkspace workspace, AgentSessionModel session, CodexAccessLease lease,
+            IAgentApprovalProvider approvals, IAgentQuestionProvider questions, PetSettings settings,
+            Action<string> text, Action<AgentToolEvent> tool)
+        {
+            this.workspace = workspace;
+            this.session = session;
+            this.lease = lease;
+            this.approvals = approvals;
+            this.questions = questions;
+            this.settings = settings;
+            this.text = text;
+            this.tool = tool;
+        }
+
+        internal async Task<string> RunAsync(CodexWorkBinding binding, string input, IList<ChatMessage> messages,
+            string applicationData, Action<string> saveThread, Action<string> setIssue, CancellationToken cancel)
+        {
+            taskId = workspace.TaskState.Id;
+            string executable = FindRuntime();
+            bool allowShell = settings.AgentTerminalPolicy == AgentTerminalPolicy.Sandboxed;
+            var runtime = StartInfo(executable, workspace.Root, applicationData, binding.RegistrationId, lease, allowShell);
+            using (var peer = new CodexRpcPeer(runtime))
+            using (var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+                {
+                    startup.CancelAfter(TimeSpan.FromSeconds(35));
+                    await peer.CallAsync("initialize", new { clientInfo = new { name = "deskpet", title = "DeskPet", version = ReleaseInfo.DisplayVersion } }, startup.Token).ConfigureAwait(false);
+                    peer.Notify("initialized");
+                    var firstTurn = String.IsNullOrEmpty(binding.ThreadId);
+                    object arguments = firstTurn ? (object)new
+                    {
+                        model = binding.Model, cwd = workspace.Root,
+                        sandbox = settings.AgentPlanMode ? "read-only" : "workspace-write",
+                        approvalPolicy = settings.AgentPlanMode ? "never" : "on-request",
+                        ephemeral = !settings.SaveChatHistory
+                    } : new { threadId = binding.ThreadId, cwd = workspace.Root, model = binding.Model, excludeTurns = true };
+                    var loaded = await peer.CallAsync(firstTurn ? "thread/start" : "thread/resume", arguments, startup.Token).ConfigureAwait(false);
+                    threadId = CodexRpcPeer.String(CodexRpcPeer.Object(loaded, "thread"), "id");
+                    if (String.IsNullOrEmpty(threadId) || !firstTurn && threadId != binding.ThreadId) throw ProtocolError();
+                    if (firstTurn) saveThread(threadId);
+                }
+
+                string runId = "turn-" + Guid.NewGuid().ToString("N");
+                var data = BuildInput(input, messages);
+                peer.Notification = ReadNotification;
+                peer.ServerRequest = (method, parameters) => AnswerRequest(method, parameters, turnCancellation.Token);
+                workspace.RecordModelRequest();
+                workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, false);
+                var readAccess = new { type = "restricted", includePlatformDefaults = true, readableRoots = new[] { workspace.Root } };
+                object sandbox = settings.AgentPlanMode ? (object)new { type = "readOnly", access = readAccess } :
+                    new { type = "workspaceWrite", writableRoots = new[] { workspace.Root }, readOnlyAccess = readAccess, networkAccess = false, excludeTmpdirEnvVar = true, excludeSlashTmp = true };
+                using (var startTurn = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+                {
+                    startTurn.CancelAfter(TimeSpan.FromSeconds(35));
+                    var response = await peer.CallAsync("turn/start", new
+                    {
+                        threadId, input = data, cwd = workspace.Root, model = binding.Model,
+                        approvalPolicy = settings.AgentPlanMode ? "never" : "on-request", sandboxPolicy = sandbox
+                    }, startTurn.Token).ConfigureAwait(false);
+                    string confirmed = CodexRpcPeer.String(CodexRpcPeer.Object(response, "turn"), "id");
+                    if (String.IsNullOrEmpty(confirmed) || turnId != null && turnId != confirmed) throw ProtocolError();
+                    turnId = confirmed;
+                }
+
+                var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (cancel.Register(() => canceled.TrySetResult(true)))
+                {
+                    while (!completion.Task.IsCompleted)
+                    {
+                        var tick = Task.Delay(600);
+                        var next = await Task.WhenAny(completion.Task, peer.Closed, canceled.Task, tick).ConfigureAwait(false);
+                        if (next == completion.Task) break;
+                        if (next == peer.Closed) throw ProtocolError();
+                        if (next == canceled.Task)
+                        {
+                            using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+                            {
+                                await peer.CallAsync("turn/interrupt", new { threadId, turnId }, stop.Token).ConfigureAwait(false);
+                                await Task.WhenAny(completion.Task, peer.Closed, Task.Delay(TimeSpan.FromSeconds(8))).ConfigureAwait(false);
+                            }
+                            if (!completion.Task.IsCompleted) throw new OperationCanceledException(cancel);
+                            break;
+                        }
+                        var guidance = workspace.TakeGuidanceAsync == null ? null : await workspace.TakeGuidanceAsync(cancel).ConfigureAwait(false);
+                        if (guidance != null && guidance.Any(message => message.Role == "user" && message.Source == "guidance"))
+                        {
+                            var followUp = guidance.Last(message => message.Role == "user" && message.Source == "guidance");
+                            await peer.CallAsync("turn/steer", new { threadId, expectedTurnId = turnId, input = new[] { new { type = "text", text = followUp.Content } } }, cancel).ConfigureAwait(false);
+                        }
+                    }
+                }
+                turnCancellation.Cancel();
+                var final = await completion.Task.ConfigureAwait(false);
+                string outcome = CodexRpcPeer.String(final, "status");
+                workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, true, outcome != "completed");
+                if (workspace.HasCodexPending(taskId)) throw new ApiException(TextResources.Get("workTaskStatus.reconciliation"));
+                if (outcome == "interrupted" || cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+                if (outcome != "completed")
+                {
+                    var error = CodexRpcPeer.Object(final, "error");
+                    string kind = CodexRpcPeer.String(error, "codexErrorInfo");
+                    if (kind == "unauthorized") { setIssue("reauthorize"); throw new ApiException(TextResources.Get("codexWork.connect")); }
+                    if (kind == "usageLimitExceeded") { setIssue("limit"); throw new ApiException(TextResources.Get("codexWork.limit")); }
+                    throw new ApiException(TextResources.Get("codexWork.turnFailed"));
+                }
+                return answer.ToString();
+            }
+        }
+
+        IList<object> BuildInput(string input, IList<ChatMessage> messages)
+        {
+            var entries = new List<object>();
+            var builder = new StringBuilder(input ?? "");
+            var facts = new AgentTaskMemory(workspace.Root).ForPrompt();
+            if (facts.Length > 0) builder.Append("\n\n").Append(facts);
+            var user = messages.LastOrDefault(item => item.Role == "user");
+            if (user != null && user.Attachments != null)
+                foreach (var file in user.Attachments)
+                {
+                    if (file.IsImage && !String.IsNullOrEmpty(file.Data))
+                        entries.Add(new { type = "image", url = "data:" + file.MediaType + ";base64," + file.Data });
+                    else if (!String.IsNullOrEmpty(file.Text))
+                        builder.Append("\n\n").Append(file.Name).Append("\n").Append(file.Text);
+                    else throw new ApiException(TextResources.Get("codexWork.attachment"));
+                }
+            entries.Insert(0, new { type = "text", text = builder.ToString() });
+            return entries;
+        }
+
+        void ReadNotification(string method, IDictionary<string, object> data)
+        {
+            if (CodexRpcPeer.String(data, "threadId") != threadId || completion.Task.IsCompleted) return;
+            var turn = CodexRpcPeer.Object(data, "turn");
+            string turnKey = turn == null ? CodexRpcPeer.String(data, "turnId") : CodexRpcPeer.String(turn, "id");
+            if (String.IsNullOrEmpty(turnKey) || turnId != null && turnId != turnKey) return;
+            if (turnId == null) turnId = turnKey;
+            if (method == "turn/completed") { completion.TrySetResult(turn); return; }
+            if (method == "item/agentMessage/delta")
+            {
+                streamed.Add(CodexRpcPeer.String(data, "itemId"));
+                Append(CodexRpcPeer.String(data, "delta"));
+                return;
+            }
+            if (method == "turn/plan/updated")
+            {
+                var plan = Values(data, "plan").Select(value => value as IDictionary<string, object>)
+                    .Where(step => step != null).Take(20)
+                    .Select(step => new AgentPlanStep { Text = Redact(CodexRpcPeer.String(step, "step"), 250), Status = PlanStep(CodexRpcPeer.String(step, "status")) });
+                workspace.SetCodexPlan(plan);
+                return;
+            }
+            if (method != "item/started" && method != "item/completed") return;
+            var item = CodexRpcPeer.Object(data, "item");
+            string kind = CodexRpcPeer.String(item, "type"), id = CodexRpcPeer.String(item, "id");
+            if (id.Length == 0 || id.Length > 256) return;
+            bool terminal = method == "item/completed";
+            if (terminal && !finished.Add(id) || !terminal && finished.Contains(id)) return;
+            if (kind == "agentMessage" && terminal && !streamed.Contains(id)) Append(CodexRpcPeer.String(item, "text"));
+            if (kind != "commandExecution" && kind != "fileChange") return;
+            string label = kind == "commandExecution" ? Redact(CodexRpcPeer.String(item, "command"), 2000) : String.Join(", ", Values(item, "changes").Select(change => SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"))).Where(path => path != null).Take(4).Select(Path.GetFileName));
+            if (!terminal && activeItems.ContainsKey(id)) return;
+            if (terminal) activeItems.Remove(id);
+            else activeItems.Add(id, kind);
+            bool successful = CodexRpcPeer.String(item, "status") == "completed";
+            workspace.RecordCodexOperation(session, taskId, id, "codex." + kind, label, terminal, !successful);
+            var activity = new AgentToolEvent { Id = id, Name = "codex." + kind, Summary = label, Status = terminal ? successful ? "complete" : "error" : "running" };
+            workspace.RecordTool(activity, terminal ? Redact(CodexRpcPeer.String(item, "aggregatedOutput"), 24000) : null);
+            tool(activity);
+            if (terminal && kind == "commandExecution")
+            {
+                object reportedExit = CodexRpcPeer.Value(item, "exitCode");
+                workspace.RecordCodexCommand(new AgentDeliveryRecord
+                {
+                    Id = id, Label = label.Length > 0 ? label : "Codex", ExitCode = reportedExit is int ? (int?)reportedExit : null,
+                    FinishedUtc = DateTime.UtcNow, NotRun = CodexRpcPeer.String(item, "status") == "declined"
+                });
+            }
+            if (terminal && successful && kind == "fileChange")
+                foreach (var change in Values(item, "changes"))
+                {
+                    string path = SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"));
+                    if (path != null) workspace.RecordCodexChange(path, id);
+                }
+        }
+
+        void Append(string delta)
+        {
+            delta = Redact(delta, Math.Max(0, 50000 - answer.Length));
+            if (delta.Length == 0) return;
+            answer.Append(delta);
+            text(delta);
+        }
+
+        async Task<object> AnswerRequest(string method, IDictionary<string, object> data, CancellationToken cancel)
+        {
+            string requestThread = CodexRpcPeer.String(data, "threadId"), requestTurn = CodexRpcPeer.String(data, "turnId");
+            if (requestThread != threadId || requestTurn != turnId || completion.Task.IsCompleted) return new { decision = "cancel" };
+            if (method == "item/tool/requestUserInput" && questions != null)
+            {
+                var answers = new Dictionary<string, object>();
+                foreach (var raw in Values(data, "questions").Take(8))
+                {
+                    var question = raw as IDictionary<string, object>;
+                    string id = CodexRpcPeer.String(question, "id");
+                    if (String.IsNullOrEmpty(id) || answers.ContainsKey(id)) continue;
+                    var choices = Values(question, "options").Select(option => CodexRpcPeer.String(option as IDictionary<string, object>, "label")).Where(label => label.Length > 0).Take(16).ToArray();
+                    var answer = await questions.AskAsync(new AgentQuestionRequest
+                    {
+                        SessionId = session.SessionId, TaskId = taskId, CallId = CodexRpcPeer.String(data, "itemId") + "." + id,
+                        Question = Redact(CodexRpcPeer.String(question, "question"), 2048), Options = choices,
+                        AllowFreeInput = Equals(CodexRpcPeer.Value(question, "isOther"), true) || choices.Length == 0
+                    }, cancel).ConfigureAwait(false);
+                    string selected = answer.OptionIndex.HasValue ? choices[answer.OptionIndex.Value] : answer.Text;
+                    answers[id] = new { answers = new[] { selected } };
+                }
+                return new { answers };
+            }
+            if (method != "item/commandExecution/requestApproval" && method != "item/fileChange/requestApproval") throw ProtocolError();
+            string itemId = CodexRpcPeer.String(data, "itemId"), command = Redact(CodexRpcPeer.String(data, "command"), 2000);
+            string cwd = CodexRpcPeer.String(data, "cwd"), grant = CodexRpcPeer.String(data, "grantRoot");
+            if (settings.AgentPlanMode || approvals == null || String.IsNullOrEmpty(itemId) ||
+                CodexRpcPeer.Value(data, "networkApprovalContext") != null || CodexRpcPeer.Value(data, "additionalPermissions") != null ||
+                cwd.Length > 0 && SafePath(cwd) == null || grant.Length > 0 && SafePath(grant) == null ||
+                method == "item/commandExecution/requestApproval" && settings.AgentTerminalPolicy != AgentTerminalPolicy.Sandboxed)
+                return new { decision = "decline" };
+            var decisions = Values(data, "availableDecisions").ToArray();
+            if (decisions.Length > 0 && !decisions.Any(decision => Equals(decision, "accept"))) return new { decision = "decline" };
+            var request = new AgentApprovalRequest
+            {
+                Id = String.IsNullOrEmpty(itemId) ? Guid.NewGuid().ToString("N") : itemId, SessionId = session.SessionId,
+                ProjectId = session.ProjectId, TaskId = taskId, CallId = itemId, ToolName = "Codex",
+                Action = method == "item/commandExecution/requestApproval" ? "command" : "file.write",
+                Resource = cwd.Length == 0 ? workspace.Root : cwd, Arguments = command,
+                ReviewReason = Redact(CodexRpcPeer.String(data, "reason"), 2048),
+                IsolationDescription = TextResources.Get("codexWork.sandbox")
+            };
+            var cancellable = approvals as ICancellableAgentApprovalProvider;
+            bool accepted = cancellable == null ?
+                await AgentAuthorizationService.AwaitCancellation(approvals.ApproveAsync(request), cancel).ConfigureAwait(false) :
+                await cancellable.ApproveAsync(request, cancel).ConfigureAwait(false);
+            return new { decision = accepted ? "accept" : "decline" };
+        }
+
+        string SafePath(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return null;
+            try
+            {
+                string root = workspace.Root.TrimEnd('\\', '/');
+                string full = Path.GetFullPath(Path.Combine(root, value));
+                return String.Equals(root, full, StringComparison.OrdinalIgnoreCase) ||
+                    full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? full : null;
+            }
+            catch (Exception error)
+            {
+                if (error is ArgumentException || error is NotSupportedException || error is PathTooLongException) return null;
+                throw;
+            }
+        }
+
+        string Redact(string value, int max)
+        {
+            if (!String.IsNullOrEmpty(lease.AccessToken)) value = value.Replace(lease.AccessToken, "[redacted]");
+            return value.Length <= max ? value : value.Substring(0, max);
+        }
+
+        static string PlanStep(string status) { return status == "completed" ? "complete" : status == "inProgress" ? "in_progress" : "pending"; }
+        static object[] Values(IDictionary<string, object> data, string key) { return CodexRpcPeer.Value(data, key) as object[] ?? new object[0]; }
+        static ApiException ProtocolError() { return new ApiException(TextResources.Get("codexWork.protocolError")); }
+
+        static string FindRuntime()
+        {
+            string bundled = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "codex", "codex.exe");
+            if (File.Exists(bundled)) return bundled;
+            foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+            {
+                string directory = entry.Trim().Trim('"');
+                if (!Path.IsPathRooted(directory) || directory.Length < 3 || directory.Substring(1, 2) != ":\\") continue;
+                string binary = Path.Combine(directory, "codex.exe");
+                if (File.Exists(binary)) return binary;
+            }
+            throw new ApiException(TextResources.Get("codexWork.runtimeUnavailable"));
+        }
+
+        internal static ProcessStartInfo StartInfo(string executable, string project, string applicationData, string registration, CodexAccessLease lease, bool allowShell)
+        {
+            string key;
+            using (var sha = SHA256.Create()) key = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(registration))).Replace("-", "");
+            string home = Path.Combine(applicationData, "codex-work", key);
+            AgentInstructions.RejectLinks(home);
+            Directory.CreateDirectory(home);
+            var arguments = "app-server --listen stdio:// " +
+                "-c model_provider=\"openai_chatgpt_plan\" " +
+                "-c model_providers.openai_chatgpt_plan.name=\"DeskPet\" " +
+                "-c model_providers.openai_chatgpt_plan.base_url=\"https://api.openai.com/v1\" " +
+                "-c model_providers.openai_chatgpt_plan.env_key=\"" + TokenVariable + "\" " +
+                "-c model_providers.openai_chatgpt_plan.wire_api=\"responses\" " +
+                "-c model_providers.openai_chatgpt_plan.requires_openai_auth=false " +
+                "-c model_providers.openai_chatgpt_plan.supports_websockets=false " +
+                "-c shell_environment_policy.inherit=none " +
+                "-c allow_login_shell=false " +
+                "-c features.shell_tool=" + (allowShell ? "true" : "false") + " " +
+                "-c features.shell_snapshot=false -c features.apps=false -c features.hooks=false -c features.remote_plugin=false " +
+                "-c features.respect_system_proxy=" + (lease.ProxyMode == "system" ? "true" : "false") + " " +
+                "-c features.system_proxy_fallback=false";
+            var start = new ProcessStartInfo(executable, arguments) { WorkingDirectory = project, UseShellExecute = false };
+            foreach (string variable in new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY" })
+                start.EnvironmentVariables.Remove(variable);
+            start.EnvironmentVariables["CODEX_HOME"] = home;
+            start.EnvironmentVariables[TokenVariable] = lease.AccessToken;
+            if (lease.ProxyMode == "manual")
+            {
+                string proxy = ProxyConfiguration.Endpoint(lease.ProxyAddress).AbsoluteUri;
+                start.EnvironmentVariables["HTTP_PROXY"] = proxy;
+                start.EnvironmentVariables["HTTPS_PROXY"] = proxy;
+            }
+            return start;
+        }
+    }
+
+    public sealed partial class AgentWorkspace
+    {
+        bool codexOperations;
+        internal void RecordCodexOperation(AgentSessionModel session, string taskId, string eventId, string tool, string target, bool terminal, bool failed = false)
+        {
+            codexOperations = true;
+            if (runJournal == null) runJournal = OpenRunJournal(RunJournalPath(Root));
+            runJournal.RecordExternalOperation(session.SessionId, session.ProjectId, taskId, eventId, tool, target, terminal, failed);
+        }
+
+        internal bool HasCodexPending(string taskId) { return runJournal != null && runJournal.HasPending(taskId); }
+
+        internal bool CheckCodexRecovery()
+        {
+            if (!codexOperations) return false;
+            try { return HasCodexPending(TaskState.Id); }
+            catch (IOException) { return true; }
+            catch (UnauthorizedAccessException) { return true; }
+        }
+
+        internal void RecordCodexCommand(AgentDeliveryRecord evidence)
+        {
+            lock (taskGate)
+            {
+                if (task.DeliveryRecords.Count >= 64) task.DeliveryRecords.RemoveAt(0);
+                task.DeliveryRecords.Add(evidence);
+            }
+            PublishTask();
+        }
+
+        internal void SetCodexPlan(IEnumerable<AgentPlanStep> plan)
+        {
+            lock (taskGate) task.Plan = plan.ToList();
+            PublishTask();
+        }
+
+        internal void RecordCodexChange(string path, string eventId)
+        {
+            lock (changes)
+            {
+                var change = changes.FirstOrDefault(entry => String.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase));
+                if (change == null)
+                {
+                    if (changes.Count >= 256) return;
+                    changes.Add(new AgentChange { Path = path, Status = "modified", RecordedEventId = eventId });
+                }
+                else change.RecordedEventId = eventId;
+            }
+            PublishTask();
+        }
+    }
+}

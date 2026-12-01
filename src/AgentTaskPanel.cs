@@ -10,12 +10,13 @@ using System.Windows.Media;
 namespace Dafeiyu
 {
     // Additive task details: existing chat/composer layout and colours stay intact.
-    internal sealed class AgentTaskPanel : Expander,IDisposable
+    internal sealed partial class AgentTaskPanel : Expander,IDisposable
     {
         readonly PetWindow pet;readonly ConversationSession session;readonly ConversationQueue queue;readonly StackPanel body=new StackPanel();string taskWorkspace="";
         readonly ScrollViewer detailScroll;
         readonly TextBlock heading=LocalizedUi.Text(()=>(TextResources.Get("agentTaskPanel.heading.text")),12,Ui.Muted);readonly TextBlock notice=Ui.Text("",11,Ui.Muted);
         bool disposed,queued,workspaceDetails;string signature="";
+        internal Func<bool> ReconciliationOwnerCurrent {get;set;}
         Action<string> openFileRequested;Action<string,FrameworkElement> openDetailRequested;
         internal Action<string> OpenFileRequested{get{return openFileRequested;}set{if(ReferenceEquals(openFileRequested,value))return;openFileRequested=value;signature="";if(!disposed)Refresh();}}
         internal Action<string,FrameworkElement> OpenDetailRequested{get{return openDetailRequested;}set{if(ReferenceEquals(openDetailRequested,value))return;openDetailRequested=value;signature="";if(!disposed)Refresh();}}
@@ -84,9 +85,9 @@ namespace Dafeiyu
             }
             if(task.Status=="needs_reconciliation")
             {
-                var acknowledge=Small(()=>TextResources.Get("agentTaskPanel.refresh.small.alternativeD"),"AcknowledgeAgentExecutions");
+                var acknowledge=Small(()=>TextResources.Get("reconciliation.title"),"OpenAgentReconciliation");
                 acknowledge.IsEnabled=!busy;
-                acknowledge.Click+=async delegate{try{await session.AcknowledgeAgentExecutionsAsync(TaskSettings);await UpdateUiAsync(Refresh);}catch(Exception e){Error(e);}};
+                acknowledge.Click+=delegate{OpenReconciliation();};
                 executionActions.Children.Add(acknowledge);
             }
             var resume=Small(()=>TextResources.Get("agentTaskPanel.refresh.small.alternativeE"),"ContinueAgentTask");
@@ -94,7 +95,9 @@ namespace Dafeiyu
             if(!canContinue)
             {
                 ToolTipService.SetShowOnDisabled(resume,true);
-                LocalizedUi.Set(resume,"ToolTip",ConversationSession.GoalTaskUnavailableNotice);
+                if(task.Status=="needs_reconciliation"||task.Status=="checking_recovery"||task.Status=="review_ended")
+                    LocalizedUi.Set(resume,"ToolTip",()=>AgentTaskProgressText.Status(task));
+                else LocalizedUi.Set(resume,"ToolTip",ConversationSession.GoalTaskUnavailableNotice);
             }
             resume.Click+=async delegate{bool resumeQueue=!queue.IsPaused;queue.Hold();try{await session.ResumeAgentTaskAsync(TaskSettings,pet.Skin.Name);}catch(Exception e){Error(e);}finally{if(resumeQueue)queue.Resume();}};
             executionActions.Children.Add(resume);body.Children.Add(executionActions);

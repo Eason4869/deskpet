@@ -89,7 +89,7 @@ namespace Dafeiyu
             if(sectionScrolls[index]==null)sectionScrolls[index]=SettingsSurface.Scroll(sections[index]);
             if(!ReferenceEquals(page.Content,sectionScrolls[index]))page.Content=sectionScrolls[index];
         }
-        internal void DisposeImageGeneration(){if(images!=null)images.Dispose();}
+        internal void DisposeImageGeneration(){if(images!=null)images.Dispose();if(text!=null)text.DisposeCodexDrafts();}
         static ComboBox VoiceField(string value,string name)
         {return new ComboBox{Name=name,IsEditable=true,IsTextSearchEnabled=true,MinHeight=38,Padding=new Thickness(8),Text=value ?? ""};}
         void RefreshVoices(bool initial)
@@ -168,14 +168,16 @@ namespace Dafeiyu
                 var probe=nextLive.Copy();if(!String.IsNullOrWhiteSpace(probe.BaseUrl)){if(String.IsNullOrWhiteSpace(probe.Model))probe.Model="validation";if(String.IsNullOrEmpty(probe.ApiKey))probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}
                 int mask=(text!=null&&text.HasDraftChanges()?1:0)|(recognition!=null&&recognition.HasDraftChanges()?2:0)|(synthesis!=null?4:0)|(live!=null?8:0);
                 var draft=pet.Settings.Copy();PersonaProfiles.SaveVoices(draft);
-                if(text!=null){draft.TextProviders=nextProviders;draft.ActiveTextProviderId=text.SelectedProviderId;draft.Text=nextText;}
+                if(text!=null){draft.TextProviders=nextProviders;if(!CodexOAuth.IsCodex(nextText)){draft.ActiveTextProviderId=text.SelectedProviderId;draft.Text=nextText;}draft.EnsureTextProviders();}
                 if(recognition!=null)draft.ApplyProviders("asr",nextAsrProviders,recognition.SelectedProviderId,nextAsr);
                 if(synthesis!=null){draft.UseCloudVoice=cloud.IsChecked==true;draft.ApplyProviders("speech",nextSpeechProviders,synthesis.SelectedProviderId,nextSpeech);draft.VoiceName=nextVoice;}
                 if(live!=null){draft.ApplyProviders("live",nextLiveProviders,live.SelectedProviderId,nextLive);draft.LiveVoice=nextLiveVoice;}
                 SaveVoiceDrafts(draft);PersonaProfiles.SaveVoices(draft);
                 bool saved=await commit(target=>{if(imageChange!=null)imageChange(target);ApplyConnectionDraft(draft,target,mask);for(int index=0;index<4;index++)InvalidateGuideTest(target,index);});
                 if(!saved){notice.Text=pet.Notice;return false;}
-                if(imageAcknowledge!=null)imageAcknowledge();ClearVoiceDrafts();RefreshCreatedEditors();pet.RefreshChatAppearance();notice.Text=TextResources.Get("connectionSettingsPanel.save.noticeStringIsNullOrEmpty");return true;
+                if(imageAcknowledge!=null)imageAcknowledge();ClearVoiceDrafts();RefreshCreatedEditors();pet.RefreshChatAppearance();
+                bool revoked=text==null||await text.CompleteCodexRemovalsAsync(pet.Settings);
+                notice.Text=revoked?TextResources.Get("connectionSettingsPanel.save.noticeStringIsNullOrEmpty"):CodexOAuth.Text("localOnly");return true;
             }
             catch(Exception e){ShowError(e);return false;}
         }
@@ -185,7 +187,7 @@ namespace Dafeiyu
             try
             {
                 EnsureSection(index);var draft=pet.Settings.Copy();ConnectionSettings service;
-                if(index==0){var provider=text.ReadConnectionProvider();service=provider.Connection;ProxyConfiguration.Endpoint(ProxyConfiguration.Normalize(service.ProxyAddress));var probe=service.Copy();probe.Model="guide-validation";ApiClient.ValidateConnection(probe,ApiClient.ChatPath(probe));if(String.IsNullOrWhiteSpace(service.Model) || !provider.Models.Contains(service.Model))throw new InvalidOperationException(TextResources.Get("connectionSettingsPanel.validateGuideSection.text"));}
+                if(index==0){var provider=text.ReadConnectionProvider();service=provider.Connection;if(CodexOAuth.IsCodex(service))throw new InvalidOperationException(CodexOAuth.Text("workOnly"));ProxyConfiguration.Endpoint(ProxyConfiguration.Normalize(service.ProxyAddress));var probe=service.Copy();probe.Model="guide-validation";ApiClient.ValidateConnection(probe,ApiClient.ChatPath(probe));if(String.IsNullOrWhiteSpace(service.Model) || !provider.Models.Contains(service.Model))throw new InvalidOperationException(TextResources.Get("connectionSettingsPanel.validateGuideSection.text"));}
                 else if(index==1){draft.Transcription=recognition.Read();service=draft.TranscriptionConnection();ApiClient.ValidateConnection(service,ApiClient.AsrPath(service));}
                 else if(index==2 && cloud.IsChecked==true){draft.Speech=synthesis.Read();service=draft.SpeechConnection();ApiClient.ValidateConnection(service,ApiClient.SpeechPath(service));if(String.IsNullOrWhiteSpace(voice.Text) || voice.Text.Trim().Length>512)throw new InvalidOperationException(TextResources.Get("connectionSettingsPanel.validateGuideSection.text.alternativeA"));}
                 else if(index==3){GeminiLiveSocket.Endpoint(live.Read());if(String.IsNullOrWhiteSpace(liveVoice.Text) || liveVoice.Text.Trim().Length>512)throw new InvalidOperationException(TextResources.Get("connectionSettingsPanel.validateGuideSection.text.alternativeB"));}
@@ -241,7 +243,7 @@ namespace Dafeiyu
             if((mask&12)!=0){target.VoiceProfileVersion=source.VoiceProfileVersion;PersonaVoiceProfile profile;if(source.VoiceProfiles.TryGetValue(source.SkinId,out profile))target.VoiceProfiles[source.SkinId]=profile.Copy();}
         }
         static void ValidateAddress(ConnectionSettings settings,string path)
-        {if(String.IsNullOrWhiteSpace(settings.BaseUrl))return;var probe=settings.Copy();probe.Model="validation";ApiClient.Endpoint(probe,path);if(settings.ApiKey.IndexOfAny(new[]{'\r','\n'})>=0)throw new ApiException(TextResources.Get("connectionSettingsPanel.validateAddress.text"));}
+        {if(CodexOAuth.IsCodex(settings)){if(CodexOAuth.Mode(settings)=="manual")ProxyConfiguration.Endpoint(settings.ProxyAddress);return;}if(String.IsNullOrWhiteSpace(settings.BaseUrl))return;var probe=settings.Copy();probe.Model="validation";ApiClient.Endpoint(probe,path);if(settings.ApiKey.IndexOfAny(new[]{'\r','\n'})>=0)throw new ApiException(TextResources.Get("connectionSettingsPanel.validateAddress.text"));}
         void ShowError(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is OperationCanceledException?TextResources.Get("connectionSettingsPanel.showError.eIsCryptographicException"):e is ApiException || e is InvalidOperationException?e.Message:e is CryptographicException?TextResources.Get("connectionSettingsPanel.showError.eIsCryptographicException.alternativeA"):TextResources.Get("connectionSettingsPanel.showError.eIsCryptographicException.alternativeB")));}
         internal sealed class ConnectionEditor : StackPanel
         {

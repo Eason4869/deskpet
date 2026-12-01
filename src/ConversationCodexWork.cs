@@ -1,0 +1,104 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Generic;
+
+namespace Dafeiyu
+{
+    public sealed partial class ConversationSession
+    {
+        string codexIssue = "";
+        internal string CodexIssue { get { lock (gate) return codexIssue; } }
+        internal CodexWorkBinding CodexBinding
+        {
+            get { lock (gate) return kernelSession == null || kernelSession.Codex == null ? null : kernelSession.Codex.Copy(); }
+        }
+
+        internal void SetCodexBinding(TextProviderSettings provider, string model)
+        {
+            using (Maintenance.EnterActivity())
+            lock (gate)
+            {
+                if (active != null || disposed || kernelSession == null || kernelReadFailed)
+                    throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                var previous = kernelSession.Codex;
+                if (previous != null && !String.IsNullOrEmpty(previous.ThreadId) &&
+                    (provider == null || provider.Id != previous.ProviderId || provider.Connection.OAuthRegistrationId != previous.RegistrationId))
+                    throw new ApiException(TextResources.Get("codexWork.newConversation"));
+                if (provider != null && (provider.Connection.Protocol != "codex-oauth" ||
+                    String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) || !provider.Models.Contains(model)))
+                    throw new ApiException(TextResources.Get("codexWork.connect"));
+                var binding = provider == null ? null : new CodexWorkBinding
+                {
+                    ProviderId = provider.Id, RegistrationId = provider.Connection.OAuthRegistrationId, Model = model,
+                    ThreadId = previous == null ? null : previous.ThreadId, ProjectId = kernelSession.ProjectId
+                };
+                PersistCodexBinding(binding);
+                codexIssue = "";
+            }
+            var changed = StateChanged;
+            if (changed != null) changed();
+        }
+
+        void PersistCodexBinding(CodexWorkBinding updated)
+        {
+            var previous = kernelSession.Codex;
+            kernelSession.Codex = updated;
+            try { if (kernelStore != null && saveEnabled()) kernelStore.Save(kernelSession); }
+            catch { kernelSession.Codex = previous; throw; }
+        }
+
+        void SetCodexIssue(string issue)
+        {
+            lock (gate)
+            {
+                if (codexIssue == issue) return;
+                codexIssue = issue;
+            }
+            var changed = StateChanged;
+            if (changed != null) changed();
+        }
+
+        async Task<string> RunCodexWorkAsync(Operation op, CodexWorkBinding binding, string input,
+            IList<ChatMessage> messages, CancellationToken cancel)
+        {
+            SetCodexIssue("");
+            var selected = op.Snapshot.TextProviders.FirstOrDefault(provider => provider.Id == binding.ProviderId &&
+                provider.Connection != null && provider.Connection.Protocol == "codex-oauth" &&
+                provider.Connection.OAuthRegistrationId == binding.RegistrationId && provider.Models.Contains(binding.Model));
+            if (selected == null)
+            {
+                SetCodexIssue("reauthorize");
+                throw new ApiException(TextResources.Get("codexWork.connect"));
+            }
+            if (op.Workspace == null || kernelSession == null || binding.ProjectId != kernelSession.ProjectId)
+                throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+            try
+            {
+                var credentials = await CodexOAuth.AcquireAsync(selected, binding.RegistrationId, cancel).ConfigureAwait(false);
+                var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, ApprovalProvider, QuestionProvider,
+                    op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item));
+                return await run.RunAsync(binding, input, messages, AttachmentDataRoot, threadId =>
+                {
+                    lock (gate)
+                    {
+                        if (active != op || kernelSession.Codex == null ||
+                            kernelSession.Codex.RegistrationId != binding.RegistrationId || kernelSession.ProjectId != binding.ProjectId)
+                            throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                        var updated = binding.Copy();
+                        updated.ThreadId = threadId;
+                        PersistCodexBinding(updated);
+                    }
+                }, SetCodexIssue, cancel).ConfigureAwait(false);
+            }
+            catch (CodexOAuthException error)
+            {
+                if (error.Kind == CodexOAuthError.Reauthorize || error.Kind == CodexOAuthError.PlanPermission)
+                    SetCodexIssue("reauthorize");
+                else if (error.Kind == CodexOAuthError.UsageLimit) SetCodexIssue("limit");
+                throw new ApiException(error.Message);
+            }
+        }
+    }
+}

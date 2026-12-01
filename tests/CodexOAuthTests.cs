@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace Dafeiyu.Tests
+{
+    public static class CodexOAuthTests
+    {
+        static void Check(bool value, string description)
+        {
+            if (!value) throw new Exception(description);
+            Console.WriteLine("PASS " + description);
+        }
+
+        static async Task Reject(Func<Task> run,CodexOAuthError kind)
+        {
+            try { await run(); } catch(CodexOAuthException e) { Check(e.Kind==kind,"reject "+kind); return; }
+            throw new Exception("Expected failure "+kind);
+        }
+        sealed class IssuerFixture : HttpMessageHandler
+        {
+            internal readonly RSACryptoServiceProvider Key=new RSACryptoServiceProvider(2048,new CspParameters(24){Flags=CspProviderFlags.CreateEphemeralKey});
+            internal readonly JavaScriptSerializer Json=new JavaScriptSerializer();
+            internal Dictionary<string,string> Query;
+            internal string NonceOverride,Scope=CodexOAuth.PlanScope,Subject="fixture-sub",StateOverride,Event="response.completed";
+            internal int Exchanges,Refreshes,Requests;
+            internal long Lifetime=3600;
+            internal int IdLifetime=90;
+            internal string Audience="oaiapp_fixture";
+            internal bool BadSignature;
+            internal Task Browser;
+            internal string FirstHost;
+            internal static Dictionary<string,string> Fields(string query)
+            {
+                return query.TrimStart('?').Split('&').Select(s=>s.Split(new[]{'='},2)).ToDictionary(p=>WebUtility.UrlDecode(p[0]),p=>WebUtility.UrlDecode(p[1]));
+            }
+            internal void Open(Uri uri)
+            {
+                Query=Fields(uri.Query);Check(uri.GetLeftPart(UriPartial.Path)==CodexOAuth.Issuer+"/api/accounts/authorize","pinned authorization endpoint");
+                if(FirstHost==null)FirstHost=Query["ext_agent_host_id"];
+                Check(FirstHost==Query["ext_agent_host_id"],"stable host ID");
+                var callback=new Uri(Query["redirect_uri"]); Check(callback.Host=="127.0.0.1"&&callback.AbsolutePath=="/auth/callback","loopback callback bound before browser");
+                Browser=Task.Run(async ()=>{
+                    using(var client=new HttpClient(new HttpClientHandler{UseProxy=false})){
+                        try {using(await client.GetAsync(callback+"?code=fake&client_id=oaiapp_fixture&state="+(StateOverride??Query["state"]))){}}
+                        catch(HttpRequestException) { }
+                    }
+                });
+            }
+            internal string Jwt()
+            {
+                string header=CodexOAuth.Base64Url(Encoding.UTF8.GetBytes(Json.Serialize(new{kid="test",alg="RS256"})));
+                string claims=CodexOAuth.Base64Url(Encoding.UTF8.GetBytes(Json.Serialize(new {iss=CodexOAuth.Issuer,aud=Audience,sub=Subject,exp=CodexOAuth.Now+IdLifetime,iat=CodexOAuth.Now,nonce=NonceOverride??Query["nonce"],email="fixture@example.invalid"})));
+                string part=header+"."+claims;
+                var signature=Key.SignData(Encoding.ASCII.GetBytes(part),"SHA256");if(BadSignature)signature[0]^=1;
+                return part+"."+CodexOAuth.Base64Url(signature);
+            }
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken token)
+            {
+                Interlocked.Increment(ref Requests);
+                string route=req.RequestUri.AbsolutePath;object result;
+                if(route=="/api/accounts/oauth/token") {
+                    var fields=Fields(await req.Content.ReadAsStringAsync());
+                    Check(fields["client_id"]=="oaiapp_fixture"&&fields["resource"]==CodexOAuth.Resource,"issued client and resource for exchange");
+                    if(fields["grant_type"]=="refresh_token") {
+                        Check(fields["refresh_token"]=="fake-renew-1"&&!fields.ContainsKey("scope"),"rotating grant used once");
+                        Interlocked.Increment(ref Refreshes); await Task.Delay(40,token);
+                    } else {
+                        Interlocked.Increment(ref Exchanges);
+                        Check(fields["redirect_uri"]==Query["redirect_uri"],"callback URI matches exchange");
+                        using(var hash=SHA256.Create())Check(CodexOAuth.Base64Url(hash.ComputeHash(Encoding.ASCII.GetBytes(fields["code_verifier"])))==Query["code_challenge"],"PKCE S256 matches verifier");
+                    }
+                    result=new {access_token="fake-access",refresh_token=Refreshes==0?"fake-renew-1":"fake-renew-2",token_type="Bearer",expires_in=Refreshes==0?Lifetime:3600,scope=Scope,id_token=Jwt()};
+                } else if(route=="/.well-known/jwks.json") {
+                    var key=Key.ExportParameters(false);
+                    result=new { keys=new[]{new { kid="test", kty="RSA", n=CodexOAuth.Base64Url(key.Modulus), e=CodexOAuth.Base64Url(key.Exponent) }}};
+                } else if(route=="/v1/models"){
+                    Check(req.Headers.Authorization.Parameter=="fake-access","catalog uses scoped lease");
+                    result=new { models=new[]{new {slug="second",display_name="Second",visibility="list"},new {slug="hidden",display_name="Hidden",visibility="hide"},new {slug="first",display_name="First",visibility="list"}}};
+                } else if(route=="/v1/responses"){
+                    var body=CodexOAuth.Parse(await req.Content.ReadAsStringAsync());
+                    Check((bool)body["stream"]&&!(bool)body["store"]&&body["input"] is object[],"subscription streaming request shape");
+                    string content="data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n";
+                    if(Event!=null)content+="data: "+Json.Serialize(new {type=Event,response=new{error=new{code="subscription_sharing_usage_limit_exceeded"}}})+"\n\n";
+                    return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(content,Encoding.UTF8,"text/event-stream")};
+                } else if(route=="/.well-known/openid-configuration")result=new{issuer=CodexOAuth.Issuer,revocation_endpoint=CodexOAuth.Issuer+"/revoke"};
+                else if(route=="/revoke"){Check(Fields(await req.Content.ReadAsStringAsync())["token_type_hint"]=="refresh_token","revokes refresh token");result=new{};}
+                else throw new Exception("Unrecognized fixture request route");
+                return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(Json.Serialize(result),Encoding.UTF8,"application/json")};
+            }
+        }
+        static async Task ExerciseAsync()
+        {
+            var folder=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"deskpet-codex-"+Guid.NewGuid().ToString("N")));
+            var store=new CodexOAuthStore(folder.FullName);var server=new IssuerFixture();
+            var provider=new TextProviderSettings {BrandId="codex",Connection=new ConnectionSettings{Protocol=CodexOAuth.Protocol}};
+            var auth=new CodexOAuth(store,c=>new HttpClient(server,false));
+            var token=CancellationToken.None;
+            try {
+                await ProxyAsync(store);
+                var shortLogin=new CodexOAuth(store,c=>new HttpClient(server,false),TimeSpan.FromMilliseconds(100));
+                await Reject(()=>shortLogin.LoginAsync(provider,true,uri=>{},token),CodexOAuthError.Timeout);
+                Check(server.Exchanges==0,"missing callback never exchanges a code");
+                server.StateOverride="wrong";
+                await Reject(()=>auth.LoginAsync(provider,true,server.Open,token),CodexOAuthError.Callback);
+                Check(server.Exchanges==0,"state failure precedes token exchange");
+                server.StateOverride=null;server.NonceOverride="wrong";
+                await Reject(()=>auth.LoginAsync(provider,true,server.Open,token),CodexOAuthError.InvalidResponse);
+                server.NonceOverride=null; server.Lifetime=10;
+                server.IdLifetime=-5;
+                await Reject(()=>auth.LoginAsync(provider,true,server.Open,token),CodexOAuthError.InvalidResponse);
+                server.IdLifetime=90;server.Audience="other-client";
+                await Reject(()=>auth.LoginAsync(provider,true,server.Open,token),CodexOAuthError.InvalidResponse);
+                server.Audience="oaiapp_fixture";server.BadSignature=true;
+                await Reject(()=>auth.LoginAsync(provider,true,server.Open,token),CodexOAuthError.InvalidResponse);
+                server.BadSignature=false;
+                var authorized=await auth.LoginAsync(provider,true,server.Open,token);provider.Connection.OAuthRegistrationId=authorized.RegistrationId;
+                Check(server.Query["client_id"]=="dynamic_agent_client","new registration uses dynamic client");
+                Check(!Encoding.UTF8.GetString(File.ReadAllBytes(folder.GetFiles("*.bin").Single().FullName)).Contains("fake-renew"),"credentials are protected at rest");
+                var leases=await Task.WhenAll(Enumerable.Range(0,5).Select(n=>auth.LeaseAsync(provider,authorized.RegistrationId,token)));
+                Check(server.Refreshes==1&&leases.All(l=>l.AccessToken=="fake-access"),"concurrent refresh rotates only once");
+                var models=await auth.ModelsAsync(provider,token);Check(models.Select(m=>m.Key).SequenceEqual(new[]{"second","first"}),"model catalog preserves visible server ordering");
+                await auth.TestInferenceAsync(provider,"second",token);
+                server.Event=null;await Reject(()=>auth.TestInferenceAsync(provider,"second",token),CodexOAuthError.InvalidResponse);
+                server.Event="response.failed";await Reject(()=>auth.TestInferenceAsync(provider,"second",token),CodexOAuthError.UsageLimit);
+                var wrongProvider=provider.Copy();wrongProvider.Id="different";
+                await Reject(()=>auth.LeaseAsync(wrongProvider,authorized.RegistrationId,token),CodexOAuthError.Reauthorize);
+                await Reject(()=>auth.LeaseAsync(provider,"different",token),CodexOAuthError.Reauthorize);
+                server.Subject="other";
+                await Reject(()=>auth.LoginAsync(provider,false,server.Open,token),CodexOAuthError.InvalidResponse);
+                Check(server.Query["client_id"]=="oaiapp_fixture"&&!server.Query.ContainsKey("agent_name_hint"),"reauthorization uses exact saved client");
+                server.Subject="fixture-sub";server.Scope="openid";
+                await Reject(()=>auth.LoginAsync(provider,false,server.Open,token),CodexOAuthError.PlanPermission);
+                Check((await auth.LeaseAsync(provider,authorized.RegistrationId,token)).AccessToken=="fake-access","rejected reauthorization preserves previous grant");
+                var other=provider.Copy();other.Id="another-provider";other.Connection.OAuthRegistrationId=null;
+                var limited=await auth.LoginAsync(other,true,server.Open,token);other.Connection.OAuthRegistrationId=limited.RegistrationId;
+                await Reject(()=>auth.LeaseAsync(other,limited.RegistrationId,token),CodexOAuthError.PlanPermission);
+                using(var cancel=new CancellationTokenSource()) {
+                    Uri callback=null;int previous=server.Exchanges;
+                    try { await auth.LoginAsync(provider,true,uri=>{callback=new Uri(IssuerFixture.Fields(uri.Query)["redirect_uri"]);cancel.Cancel();},cancel.Token);throw new Exception("Missing cancellation"); }
+                    catch(OperationCanceledException){}
+                    using(var http=new HttpClient(new HttpClientHandler{UseProxy=false})) {
+                        try {using(await http.GetAsync(callback)){}throw new Exception("Canceled listener remained reachable");}
+                        catch(HttpRequestException){}
+                    }
+                    Check(server.Exchanges==previous,"late callback cannot exchange canceled code");
+                }
+                Check(await auth.DisconnectAsync(provider,token),"revocation confirmed");
+                await Reject(()=>auth.LeaseAsync(provider,authorized.RegistrationId,token),CodexOAuthError.Reauthorize);
+            } finally {server.Key.Dispose();folder.Delete(true);}
+        }
+        static async Task ProxyAsync(CodexOAuthStore store)
+        {
+            var proxy=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);proxy.Start();
+            try {
+                string address="127.0.0.1:"+((IPEndPoint)proxy.LocalEndpoint).Port;
+                var manual=new ConnectionSettings {OAuthProxyMode="manual",ProxyAddress=address};
+                var route=new CodexOAuth(store,CodexOAuth.CreateClient);
+                using(var stop=new CancellationTokenSource(TimeSpan.FromSeconds(8))) {
+                    var reply=Task.Run(async ()=>{
+                        using(var client=await proxy.AcceptTcpClientAsync())
+                        using(var stream=client.GetStream()) {
+                            var buffer=new byte[8192];int length=await stream.ReadAsync(buffer,0,buffer.Length,stop.Token);
+                            Check(Encoding.ASCII.GetString(buffer,0,length).StartsWith("CONNECT auth.openai.com:443 "),"manual probe uses configured HTTP proxy");
+                            byte[] refusal=Encoding.ASCII.GetBytes("HTTP/1.1 407 Proxy Authentication Required\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                            await stream.WriteAsync(refusal,0,refusal.Length,stop.Token);
+                        }
+                    });
+                    await Reject(()=>route.ProbeAsync(manual,stop.Token),CodexOAuthError.Proxy);
+                    await reply;
+                }
+                proxy.Stop();
+                await Reject(()=>route.ProbeAsync(manual,CancellationToken.None),CodexOAuthError.Proxy);
+            } finally {proxy.Stop();}
+        }
+        [STAThread] public static int Main()
+        {
+            try
+            {
+                var native = new TextProviderSettings { Name="OpenAI", Connection=new ConnectionSettings { BaseUrl="https://api.openai.com/v1", Model="native" } };
+                var subscription = new TextProviderSettings { BrandId="codex", Name="Codex", Connection=new ConnectionSettings { Protocol="codex-oauth", Model="subscription" } };
+                var settings = new PetSettings { Text=native.Connection.Copy(), ActiveTextProviderId=native.Id };
+                settings.TextProviders.Add(native);
+                settings.TextProviders.Add(subscription);
+                settings.EnsureTextProviders();
+                Check(subscription.BrandId=="codex","Codex brand survives normalization");
+                Check(!settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==native.Id,"subscription cannot replace ordinary chat model");
+                ExerciseAsync().GetAwaiter().GetResult();
+                return 0;
+            }
+            catch(Exception error) { Console.Error.WriteLine(error.GetType().Name+" "+error.Message+" "+error.StackTrace); return 1; }
+        }
+    }
+}

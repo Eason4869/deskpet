@@ -14,8 +14,8 @@ namespace Dafeiyu
         readonly StackPanel facts=new StackPanel();readonly TextBox input=Ui.Field("",true);
         readonly TextBlock notice=Ui.Text("",11,Ui.Muted),counter=Ui.Text("0 / 2000",11,Ui.Muted),editorTitle=LocalizedUi.Text(()=>(TextResources.Get("agentFactsPane.notice.text")),13);
         readonly Button save=LocalizedUi.Button(()=>(TextResources.Get("agentFactsPane.save.text")),true),remove=LocalizedUi.Button(()=>(TextResources.Get("agentFactsPane.save.text.alternativeA")));
-        readonly Border empty;AgentProjectFact selected;bool readable;
-        internal AgentFactsPane(AgentTaskState task)
+        readonly Border empty;AgentProjectFact selected,draft;bool readable;
+        internal AgentFactsPane(AgentTaskState task,AgentDeliveryRecord evidence=null)
         {
             if(task==null)throw new ArgumentNullException("task");store=new AgentTaskMemory(task.Workspace);taskId=task.Id;Name="AgentFactsPane";
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto;HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;Background=ThemeManager.Surface;
@@ -30,13 +30,24 @@ namespace Dafeiyu
             input.Name="AgentProjectFactText";input.MaxLength=2000;input.MinHeight=112;input.MaxHeight=190;input.VerticalContentAlignment=VerticalAlignment.Top;input.ContextMenu=ChatUi.EditorMenu(input,false);input.TextChanged+=delegate{RefreshActions();};body.Children.Add(input);
             var actions=new WrapPanel{Margin=new Thickness(0,12,0,8)};var add=LocalizedUi.Button(()=>(TextResources.Get("agentFactsPane.agentFactsPane.text.alternativeD")));add.Name="AddAgentProjectFact";add.Click+=delegate{Select(null);};
             save.Name="SaveAgentProjectFact";save.Click+=delegate{Save();};actions.Children.Add(save);actions.Children.Add(add);
-            remove.Name="DeleteAgentProjectFact";remove.Click+=delegate{Delete();};actions.Children.Add(remove);body.Children.Add(actions);notice.Name="AgentFactsNotice";body.Children.Add(notice);Reload();
+            remove.Name="DeleteAgentProjectFact";remove.Click+=delegate{Delete();};actions.Children.Add(remove);body.Children.Add(actions);notice.Name="AgentFactsNotice";body.Children.Add(notice);
+            draft=AgentProjectFact.FromDelivery(task.Id,evidence);
+            Reload();
+            if(draft!=null&&readable)
+            {
+                input.Text=draft.Text;ShowSource(draft);
+            }
         }
         void Reload()
         {
             try
             {
                 var items=store.List();readable=true;facts.Children.Clear();empty.Visibility=items.Count==0?Visibility.Visible:Visibility.Collapsed;
+                if(draft!=null)
+                {
+                    selected=items.FirstOrDefault(f=>f.Id==draft.Id);
+                    if(selected!=null){draft=null;input.Text=selected.Text;ShowSource(selected);}
+                }
                 foreach(var fact in items)
                 {
                     var row=Ui.Button("");row.Name="AgentProjectFactRow";row.Tag=fact.Id;row.HorizontalContentAlignment=HorizontalAlignment.Stretch;row.Padding=new Thickness(12,9,12,9);row.Margin=new Thickness(0,0,0,7);
@@ -47,13 +58,18 @@ namespace Dafeiyu
             catch(Exception error){if(!StorageError(error))throw;readable=false;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("agentFactsPane.reload.notice")));}
             RefreshActions();
         }
-        void Select(AgentProjectFact fact){selected=fact==null?null:fact.Copy();input.Text=selected==null?"":selected.Text;notice.Text=selected==null?"": TextResources.Format("agentFactsPane.select.selectedUpdatedUtcToLocalTime",selected.UpdatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));Reload();input.Focus();}
+        void ShowSource(AgentProjectFact fact)
+        {
+            if(fact!=null&&fact.VerifiedUtc.HasValue)
+                LocalizedUi.Set(notice,"Text",()=>TextResources.Format("delivery.source",fact.TaskId,fact.ExecutionId,fact.VerifiedUtc.Value.ToLocalTime().ToString("g")));
+        }
+        void Select(AgentProjectFact fact){draft=null;selected=fact==null?null:fact.Copy();input.Text=selected==null?"":selected.Text;notice.Text=selected==null?"": TextResources.Format("agentFactsPane.select.selectedUpdatedUtcToLocalTime",selected.UpdatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));ShowSource(selected);Reload();input.Focus();}
         void RefreshActions(){counter.Text=input.Text.Length+" / 2000";LocalizedUi.Set(editorTitle,"Text",()=>(selected==null?TextResources.Get("agentFactsPane.refreshActions.editorTitleSelectedNull"):TextResources.Get("agentFactsPane.refreshActions.editorTitleSelectedNull.alternativeA")));save.IsEnabled=readable&&!String.IsNullOrWhiteSpace(input.Text);remove.IsEnabled=readable&&selected!=null;}
         void Save()
         {
             try
             {
-                var fact=new AgentProjectFact{Id=selected==null?Guid.NewGuid().ToString("N"):selected.Id,Text=input.Text.Trim(),TaskId=selected==null?taskId:selected.TaskId,SourceFile=selected==null?"":selected.SourceFile};store.Save(fact);selected=fact.Copy();input.Text=fact.Text;Reload();LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("agentFactsPane.save.notice")));
+                var fact=(selected??draft??new AgentProjectFact{TaskId=taskId}).Copy();fact.Text=input.Text.Trim();store.Save(fact);draft=null;selected=fact.Copy();input.Text=fact.Text;Reload();LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("agentFactsPane.save.notice")));
             }
             catch(Exception error){if(!StorageError(error))throw;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("agentFactsPane.save.notice.alternativeA")));}
         }

@@ -36,6 +36,8 @@ namespace Dafeiyu
         FrameworkElement projectHeader;
         AgentQuestionSurface questionSurface;
         internal void SetProjectHeader(FrameworkElement header){if(projectHeader!=null)Children.Remove(projectHeader);projectHeader=header;if(header!=null)Children.Insert(Children.IndexOf(inputSurface),header);}
+        internal void MountWorkStatus(FrameworkElement surface){Children.Insert(Children.IndexOf(inputSurface),surface);}
+        internal void FocusPendingApproval(){if(approvals!=null&&approvals.Presentation!=null)approvals.Presentation.Activate();}
         internal void MountQuestionSurface(AgentQuestionSurface surface)
         {
             questionSurface=surface;
@@ -60,7 +62,7 @@ namespace Dafeiyu
         {
             this.pet=pet;this.host=host;this.input=input;this.status=status;queue=queueOverride??pet.InputQueue;session=sessionOverride??pet.Conversation;dictation=pet.Dictation;this.record=record;this.conversationOnly=conversationOnly;
             predictionSuggestions=new PredictionSuggestions(pet,sessionOverride,queueOverride,input,host){
-                AdditionalBlocker=()=>HasEdit||ComposerWorkMode.Length>0,DefaultPlaceholder=ComposerPlaceholderText};Children.Add(predictionSuggestions);
+                AdditionalBlocker=()=>HasEdit||ComposerWorkMode.Length>0||session.CodexBinding!=null,DefaultPlaceholder=ComposerPlaceholderText};Children.Add(predictionSuggestions);
             // The running task's real change count sits directly above the queue
             // rows and the input box, and collapses outside a running task.
             if(!(host is ChatWindow)){changeStatus=new AgentChangeStatus(pet,host,sessionOverride);Children.Add(changeStatus);}
@@ -199,9 +201,11 @@ namespace Dafeiyu
             LocalizedUi.Set(aiNotice,"Text",()=>(TextResources.Format("conversationComposer.refreshModels.petSkinName",pet.Skin.DisplayName)));
             if(predictionSuggestions!=null)predictionSuggestions.RefreshState();
             input.PlainTextMode=pet.Settings.PlainTextEditor;input.ToolTip=TextResources.Format("conversationComposer.refreshModels.toolTipChatUiSendHint",ChatUi.SendHint(pet.Settings));if(status.Text.StartsWith(TextResources.Get("conversationComposer.refreshModels.statusStartsWith")) || status.Text.StartsWith(TextResources.Get("conversationComposer.refreshModels.statusStartsWith.alternativeA")))status.Text=ChatUi.SendHint(pet.Settings);RefreshAction();
-            RefreshContextUsage();pet.Settings.EnsureTextProviders();var provider=pet.Settings.TextProviders.FirstOrDefault(p=>p.Id==pet.Settings.ActiveTextProviderId);
-            string model=pet.Settings.Text==null?"":pet.Settings.Text.Model;
+            RefreshContextUsage();pet.Settings.EnsureTextProviders();var binding=CodexSelection();
+            var provider=pet.Settings.TextProviders.FirstOrDefault(p=>p.Id==(binding==null?pet.Settings.ActiveTextProviderId:binding.ProviderId));
+            string model=binding!=null?binding.Model:pet.Settings.Text==null?"":pet.Settings.Text.Model;
             modelLabel.Text=String.IsNullOrWhiteSpace(model)?TextResources.Get("conversationComposer.refreshModels.modelLabelStringIsNullOrWhiteSpace"):provider==null?model:provider.DisplayName(model);
+            if(binding!=null)modelLabel.Text=TextResources.Format("codexWork.modelUsingPlan",modelLabel.Text);
             string description=provider==null?modelLabel.Text:provider.Name+" · "+modelLabel.Text;
             modelPicker.ToolTip=TextResources.Format("conversationComposer.refreshModels.modelPickerToolTipDescription",description,(String.IsNullOrWhiteSpace(model) || modelLabel.Text==model?"":"\n"+model));LocalizedUi.Automation(modelPicker,()=>(TextResources.Format("conversation.modelPicker.accessibleName",description)));
         }
@@ -217,8 +221,13 @@ namespace Dafeiyu
         void OpenModels()
         {
             RefreshModels();modelMenu.Items.Clear();
+            var binding=CodexSelection();
+            var selectionSession=session;
+            bool chooseCodex=CanSelectCodex();
             foreach(var provider in pet.Settings.TextProviders)
             {
+                bool subscription=provider.Connection.Protocol=="codex-oauth";
+                if(subscription&&(!chooseCodex||String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId)))continue;
                 if(provider.Models.Count==0)continue;
                 if(modelMenu.Items.Count>0)modelMenu.Items.Add(new Separator());
                 modelMenu.Items.Add(new MenuItem{Header=provider.Name,IsEnabled=false,FontWeight=FontWeights.SemiBold});
@@ -227,9 +236,25 @@ namespace Dafeiyu
                     string providerId=provider.Id,selectedModel=model;
                     string displayName=provider.DisplayName(model);
                     var label=Ui.Text(displayName,12);label.MaxWidth=360;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
-                    var item=new MenuItem{Name="SelectTextModel",Header=label,ToolTip=provider.Name+" · "+displayName+(displayName==model?"":"\n"+model),IsCheckable=true,IsChecked=provider.Id==pet.Settings.ActiveTextProviderId && model==pet.Settings.Text.Model,Tag=provider.Id+"/"+model};
+                    bool selected=binding!=null?binding.ProviderId==provider.Id&&binding.Model==model:provider.Id==pet.Settings.ActiveTextProviderId&&model==pet.Settings.Text.Model;
+                    var item=new MenuItem{Name="SelectTextModel",Header=label,ToolTip=provider.Name+" · "+displayName+(displayName==model?"":"\n"+model),IsCheckable=true,IsChecked=selected,Tag=provider.Id+"/"+model};
                     System.Windows.Automation.AutomationProperties.SetName(item,provider.Name+" · "+displayName+"，"+model);
-                    item.Click+=async delegate{bool saved=await pet.RunSettingsEditAsync(modelPicker,()=>pet.PersistSettingsAsync(target=>{target.SelectTextModel(providerId,selectedModel);}),"select-model");if(saved){pet.RefreshChatAppearance();RefreshModels();}else status.Text=pet.Notice;};modelMenu.Items.Add(item);
+                    item.Click+=async delegate
+                    {
+                        if(!ReferenceEquals(selectionSession,session))return;
+                        try
+                        {
+                            if(subscription||binding!=null)
+                            {
+                                if(queue.IsRunning||session.IsBusy)throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                                session.SetCodexBinding(subscription?provider:null,selectedModel);
+                                if(subscription){RefreshModels();return;}
+                            }
+                            bool saved=await pet.RunSettingsEditAsync(modelPicker,()=>pet.PersistSettingsAsync(target=>{target.SelectTextModel(providerId,selectedModel);}),"select-model");
+                            if(saved){pet.RefreshChatAppearance();RefreshModels();}else status.Text=pet.Notice;
+                        }
+                        catch(Exception error){Error(error);}
+                    };modelMenu.Items.Add(item);
                 }
             }
             if(modelMenu.Items.Count>0)modelMenu.Items.Add(new Separator());
@@ -240,10 +265,18 @@ namespace Dafeiyu
             var candidates=ImageModelResolver.Candidates(cfg);foreach(var candidate in candidates){var provider=cfg.TextProviders.Find(p=>p.Id==candidate.ProviderId);if(provider==null)continue;var captured=candidate.Copy();string label=provider.Name+" · "+provider.DisplayName(candidate.ModelId);var item=new MenuItem{Header=new TextBlock{Text=label,MaxWidth=320,TextTrimming=TextTrimming.CharacterEllipsis},ToolTip=label+"\n"+candidate.ModelId,IsCheckable=true,IsChecked=mode=="selected"&&current.Model!=null&&current.Model.ProviderId==candidate.ProviderId&&current.Model.ModelId==candidate.ModelId};item.Click+=delegate{Try(delegate{pet.SetConversationImageDescription(menuSession,menuWorkspace,menuPersona,new ImageDescriptionOverride{Mode="selected",Model=captured});});};imageMenu.Items.Add(item);}
             if(mode=="selected"&&(current.Model==null||!candidates.Any(c=>c.ProviderId==current.Model.ProviderId&&c.ModelId==current.Model.ModelId)))imageMenu.Items.Add(LocalizedUi.With(new MenuItem{IsEnabled=false,IsCheckable=true,IsChecked=true,ToolTip=current.Model==null?null:current.Model.ProviderId+" / "+current.Model.ModelId},"Header",()=>TextResources.Get("imageDescription.invalid")));
             modelMenu.Items.Add(imageMenu);
+            if(binding!=null)
+            {
+                var usage=LocalizedUi.With(new MenuItem{Name="CodexManageUsage"},"Header",()=>TextResources.Get("codexWork.usage"));
+                usage.Click+=delegate{CodexWorkUsage.Open();};modelMenu.Items.Add(usage);
+            }
             if(modelMenu.Items.Count>0)modelMenu.Items.Add(new Separator());
             var configure=LocalizedUi.With(new MenuItem{Name="ConfigureTextModels",Header=TextResources.Get("conversationComposer.openModels.header")},"Header",()=>(TextResources.Get("conversationComposer.openModels.header")));configure.Click+=delegate{pet.ShowSettings(true);};modelMenu.Items.Add(configure);
             modelMenu.PlacementTarget=modelPicker;modelMenu.IsOpen=true;
         }
+
+        bool CanSelectCodex(){return !conversationOnly&&host is ChatWindow&&WorkSettings.AgentEnabled&&session.KernelSession!=null;}
+        CodexWorkBinding CodexSelection(){return CanSelectCodex()?session.CodexBinding:null;}
         async void Submit(bool opposite=false)
         {
             if((String.IsNullOrWhiteSpace(input.Text) && Attachments.Count==0) || loadingAttachments || pet.LiveActive || pet.IsUpdating)return;

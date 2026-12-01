@@ -4,6 +4,11 @@ using System.Linq;
 using System.Runtime.Serialization;
 namespace Dafeiyu
 {
+    [DataContract] public sealed class CodexWorkBinding
+    {
+        [DataMember] public string ProviderId, RegistrationId, Model, ThreadId, ProjectId;
+        internal CodexWorkBinding Copy() { return (CodexWorkBinding)MemberwiseClone(); }
+    }
     [DataContract] public sealed class AgentSessionInput
     {
         [DataMember] public string IdempotencyId="",Kind="prompt",Text="";
@@ -22,6 +27,7 @@ namespace Dafeiyu
     }
     [DataContract] public sealed class AgentSessionModel
     {
+        [DataMember(EmitDefaultValue=false)] public CodexWorkBinding Codex;
         [DataMember] public string SessionId="",ProjectId="",ConversationId="";
         [DataMember] public List<AgentSessionInput> Pending=new List<AgentSessionInput>(),Delivered=new List<AgentSessionInput>();
         [DataMember] public List<AgentSessionEvent> Events=new List<AgentSessionEvent>();

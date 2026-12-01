@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.9-dev.1 · Development preview
+
+- Windows work conversations show task status and the next action above the composer, including approval, questions, recovery, and delivery.
+- Review unresolved operations individually and resume the original task. Delivery cards contain changes, validation, pending work, and output files. Verified checks can become project facts.
+- The Windows text provider picker includes Codex with a ChatGPT subscription. Authorize in the system browser and use system, manual HTTP, or direct network settings for app requests.
+
 ## [1.0.8](https://github.com/Eason4869/deskpet/releases/tag/v1.0.8) · Production release
 
 ### Transitions and windows

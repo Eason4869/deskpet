@@ -43,6 +43,7 @@ namespace Dafeiyu
             LocalizedUi.Set(identity,"Text",()=>(pet.Skin.DisplayName));if(!ReferenceEquals(avatarSkin,pet.Skin)){avatarSkin=pet.Skin;avatar.Source=SkinCatalog.GetAvatar(avatarSkin);}if(projectNav!=null){projectNav.BackgroundJobsRequested=project=>pet.ShowAgentJobs(project.Id);projectNav.SetPersona(pet.Skin.Id);projectNav.SetActiveConversation(conversationId);projectNav.RefreshIfNeeded();projectNav.SetCurrentTaskShortcut(taskButton,workEntry&&current!=null);}
         }
         public void Dispose(){if(disposed)return;disposed=true;if(projectNav!=null)projectNav.Dispose();session.AgentTaskChanged-=Refresh;session.StateChanged-=Refresh;session.HistoryChanged-=Refresh;pet.ProjectsChanged-=Refresh;}
+        internal void AnimateActiveConversation(){if(!disposed&&projectNav!=null)projectNav.AnimateActiveConversation();}
         static Button Row(string icon,System.Func<string> text,string name){var label=Label();LocalizedUi.Set(label,"Text",text);return Row(icon,label,name);}
 }
 }

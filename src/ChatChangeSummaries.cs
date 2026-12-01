@@ -9,11 +9,72 @@ namespace Dafeiyu
 {
     public sealed partial class ChatWindow
     {
-        LiveChangeSummary liveChanges;
+        internal bool ShowTaskDelivery(string taskId)
+        {
+            if(closed||String.IsNullOrEmpty(taskId))return false;
+            var history=session.History.Messages;
+            var replies=history.Where(m=>m.Role=="assistant"&&m.AgentTaskId==taskId&&m.Status!="pending").ToList();
+            var reply=replies.LastOrDefault(m=>
+                (m.ChangeSummary!=null&&m.ChangeSummary.TaskId==taskId&&m.ChangeSummary.HasDelivery)||
+                (m.Attachments!=null&&m.Attachments.Count>0)||
+                ReplyFileReference.Parse(m.Content,m.ChangeSummary==null?null:m.ChangeSummary.Workspace).Count>0)??replies.LastOrDefault();
+            if(reply==null)return false;
+            if(filePreview!=null&&filePreview.HasConversation)filePreview.SelectConversation();
+            ChatMessageView view;
+            if(!rendered.TryGetValue(reply.Id,out view))
+            {
+                visibleTurns=Math.Max(visibleTurns,history.SkipWhile(m=>m.TurnId!=reply.TurnId).Select(m=>m.TurnId).Distinct().Count());
+                ReloadHistory(false);
+                if(!rendered.TryGetValue(reply.Id,out view))return false;
+            }
+            UpdateLayout();return view.RevealDelivery(scroll.ViewportHeight);
+        }
+        internal async void OpenDeliveryEvidence(ConversationSession owner,AgentTaskState snapshot,AgentDeliveryRecord record,bool saveFact)
+        {
+            if(closed||!ReferenceEquals(owner,session)||snapshot==null||record==null)return;
+            try
+            {
+                if(String.IsNullOrWhiteSpace(snapshot.Workspace)||String.IsNullOrWhiteSpace(TaskSettings().AgentWorkspace)||
+                    !String.Equals(Path.GetFullPath(TaskSettings().AgentWorkspace).TrimEnd('\\','/'),Path.GetFullPath(snapshot.Workspace).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))
+                {owner.ReportNotice(TextResources.Message("chatChangeSummaries.showRecordedChangeAsync.text"));return;}
+            }
+            catch(Exception e)
+            {
+                if(!(e is ArgumentException||e is IOException||e is NotSupportedException))throw;
+                owner.ReportNotice(TextResources.Message("chatChangeSummaries.showRecordedChangeAsync.text"));return;
+            }
+            if(saveFact)
+            {
+                if(AgentProjectFact.FromDelivery(snapshot.Id,record)!=null)
+                    OpenDetailTab(()=>TextResources.Get("chatFilePreview.openProjectFacts.openDetailTab"),new AgentFactsPane(snapshot,record));
+                return;
+            }
+            var live=session.CurrentAgentTask;
+            var command=live==null||live.Id!=snapshot.Id||live.Commands==null?null:live.Commands.LastOrDefault(c=>c!=null&&(String.IsNullOrEmpty(c.ExecutionId)?c.CommandId:c.ExecutionId)==record.Id);
+            var detail=(record.Label??record.Id)+"\n"+record.Result()+"\n"+record.Id;
+            if(record.FinishedUtc.HasValue)detail+="\n"+record.FinishedUtc.Value.ToLocalTime().ToString("g");
+            string log=command==null?null:command.Output;
+            if(log==null&&live!=null&&live.Id==snapshot.Id&&live.Outputs!=null)live.Outputs.TryGetValue(record.Id,out log);
+            if(log==null&&!String.IsNullOrEmpty(record.JournalKey))
+            {
+                try
+                {
+                    log=await Task.Run(()=>new AgentTerminalJournal(Path.Combine(snapshot.Workspace,".deskpet-agent-kernel","executions")).ArchivedOutput(snapshot.Id,record));
+                }
+                catch(Exception e)
+                {
+                    if(!(e is IOException||e is UnauthorizedAccessException||e is ArgumentException||e is InvalidOperationException||e is System.Security.Cryptography.CryptographicException))throw;
+                    log=TextResources.Get("agentTerminalJournal.read.text");
+                }
+                if(closed||!ReferenceEquals(owner,session))return;
+            }
+            if(!String.IsNullOrEmpty(log))detail+="\n\n"+log;
+            var output=new TextBox{Text=detail,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(12)};
+            output.ContextMenu=ChatUi.EditorMenu(output,true);
+            OpenDetailTab(()=>TextResources.Format("agentTaskPanel.refresh.navigate.alternativeA",record.Id),output);
+        }
         void RefreshChangeSummaries(AgentTaskState currentTask)
         {
-            if(liveChanges!=null)liveChanges.Refresh(currentTask,WorkEntry&&session.IsBusy);
-            jumpToLatest.Margin=new Thickness(0,0,0,liveChanges!=null&&liveChanges.Visibility==Visibility.Visible?8:0);
             var sourceSession=session;
             foreach(var message in session.History.Messages.Where(m=>m.Role=="assistant"))
             {
@@ -46,6 +107,22 @@ namespace Dafeiyu
                 if(!String.Equals(Path.GetFullPath(settings.AgentWorkspace).TrimEnd('\\','/'),Path.GetFullPath(snapshot.Workspace).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(TextResources.Get("chatChangeSummaries.showRecordedChangeAsync.text"));
                 // Historical summaries retain their own baseline; never substitute the newest task.
                 var task=AgentChangeSummaryData.CopyTask(snapshot);string selectedPath=Path.GetFullPath(path);var record=task.Changes.LastOrDefault(c=>String.Equals(Path.GetFullPath(c.Path),selectedPath,StringComparison.OrdinalIgnoreCase));if(record==null)throw new InvalidOperationException(TextResources.Get("chatChangeSummaries.showRecordedChangeAsync.text.alternativeA"));
+                if((!String.IsNullOrEmpty(record.RecordedEventId)&&String.IsNullOrEmpty(record.BackupPath))||
+                    (!String.IsNullOrEmpty(record.BeforeHash)&&String.IsNullOrEmpty(record.BackupPath))||
+                    (!String.IsNullOrEmpty(record.BackupPath)&&!File.Exists(record.BackupPath)))
+                {
+                    var details=new StackPanel{Margin=new Thickness(18)};
+                    details.Children.Add(Ui.Text(selectedPath,12,Ui.Muted));
+                    details.Children.Add(LocalizedUi.Text(()=>TextResources.Get("delivery.missingBaseline"),13));
+                    if(File.Exists(selectedPath))
+                    {
+                        var open=AgentUi.Nav(()=>TextResources.Get("fileCompatibility.preview"),"OpenRecordedCurrentFile");
+                        open.Click+=delegate{if(!closed&&ReferenceEquals(source,session))OpenFilePreview(selectedPath);};
+                        details.Children.Add(open);
+                    }
+                    else details.Children.Add(LocalizedUi.Text(()=>TextResources.Get("delivery.unavailable"),12,Ui.Muted));
+                    OpenDetailTab(()=>TextResources.Format("chatChangeSummaries.showRecordedChangeAsync.openDetailTab",Path.GetFileName(path)),details);return;
+                }
                 task.Changes=new System.Collections.Generic.List<AgentChange>{record};
                 string root=Path.GetFullPath(task.Workspace).TrimEnd('\\','/');bool inside=selectedPath.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
                 bool restricted=inside&&(String.IsNullOrEmpty(record.BackupPath)||String.Equals(Path.GetDirectoryName(Path.GetFullPath(record.BackupPath)),Path.Combine(root,".deskpet-agent-backups"),StringComparison.OrdinalIgnoreCase));

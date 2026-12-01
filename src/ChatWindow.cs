@@ -123,13 +123,14 @@ namespace Dafeiyu
         public void SwitchWorkspace(ConversationWorkspace replacement)
         {
             if(closed)return;if(ReferenceEquals(workspace,replacement)){if(filePreview!=null&&filePreview.HasConversation)filePreview.SelectConversation();return;}CloseTransientSummary();RememberEntry();SuspendConversationPreview();UnmountWorkspace(false);
-            workspace=replacement;session=replacement==null?pet.Conversation:replacement.Session;queue=replacement==null?pet.InputQueue:replacement.Queue;RestoreConversationPreview();MountWorkspace();pet.ObserveNotificationSession(session);if(shellReady){ShowHomePage(false);RecordPage("home");}
+            workspace=replacement;session=replacement==null?pet.Conversation:replacement.Session;queue=replacement==null?pet.InputQueue:replacement.Queue;RestoreConversationPreview();MountWorkspace();navigation.AnimateActiveConversation();pet.ObserveNotificationSession(session);if(shellReady){ShowHomePage(false);RecordPage("home");}
         }
         void MountWorkspace()
         {
             RememberEntry();
             taskPanel=new AgentTaskPanel(pet,session,queue);WireSummaryNavigation(taskPanel);taskPanel.SetTaskWorkspace(workspace==null?null:workspace.ProjectWorkspace);if(inspectorLayout){MountInspectorSummary();taskPanel.SetWorkspaceLayout(true);taskPanel.IsExpanded=true;}else{compactTaskHost.Content=taskPanel;}
-            if(composer==null){composer=new ConversationComposer(pet,this,input,record,status,false,false,session,queue);composer.Margin=new Thickness(0,12,0,0);Grid.SetRow(composer,2);conversationSurface.Children.Add(composer);}else composer.Rebind(session,queue);
+            if(composer==null){composer=new ConversationComposer(pet,this,input,record,status,false,false,session,queue);composer.MountWorkStatus(workTaskStatus);composer.Margin=new Thickness(0,12,0,0);Grid.SetRow(composer,2);conversationSurface.Children.Add(composer);}else composer.Rebind(session,queue);
+            BindWorkStatus();
             composer.PrepareSubmission=delegate{return pet.PrepareConversationSubmission(workspace);};composer.Submitted=delegate{pet.FinishConversationSubmission(workspace);RefreshProjectPicker();};RefreshProjectPicker();
             navigation=new AgentWorkspaceNavigation(pet,delegate{if(!inspectorLayout&&(transientSummary==null||!transientSummary.IsOpen))ToggleSummary();taskPanel.IsExpanded=true;if(inspectorLayout)taskPanel.Focus();else if(transientSummaryView!=null)transientSummaryView.Focus();},session,workspace==null?null:workspace.Id,SwitchEntry);navigation.Visibility=workspaceLayout?Visibility.Visible:Visibility.Collapsed;Grid.SetColumn(navigation,0);workspaceShell.Children.Add(navigation);
             messagePump=new MessageUpdatePump(session,UpdateMessage);session.AgentTaskChanged+=RefreshSummary;session.MessageAdded+=AddMessage;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;
@@ -144,6 +145,7 @@ namespace Dafeiyu
         }
         void UnmountWorkspace(bool disposeComposer)
         {
+            UnbindWorkStatus();
             if(welcomeSuggestions!=null){welcomeSuggestions.Dispose();welcomeSuggestions=null;}
             if(messagePump!=null){messagePump.Dispose();messagePump=null;}if(session!=null){session.AgentTaskChanged-=RefreshSummary;session.MessageAdded-=AddMessage;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;}pet.Live.StateChanged-=RefreshState;
             if(disposeComposer && composer!=null){conversationSurface.Children.Remove(composer);composer.Detach();composer=null;}
@@ -203,7 +205,7 @@ namespace Dafeiyu
         }
         void RefreshSummary()
         {
-            if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshSummary));return;}RefreshWorkSummaryOverviews();
+            if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshSummary));return;}RefreshWorkSummaryOverviews();RefreshWorkStatus();
             messages.Children.Remove(contextNotice);var task=session.CurrentAgentTask;var reply=task==null?null:session.History.Messages.LastOrDefault(m=>m.Role=="assistant" && m.AgentTaskId==task.Id);
             RefreshChangeSummaries(task);ChatMessageView view;if(reply!=null && rendered.TryGetValue(reply.Id,out view))view.RefreshOutputFiles();
             if(reply!=null && (task.ContextCompactions>0 || task.ContextStatus=="compacting" || task.ContextStatus=="limited" || task.ContextStatus=="cancelled") && rendered.TryGetValue(reply.Id,out view)){int index=messages.Children.IndexOf(view);if(index>=0){LocalizedUi.Set(contextLabel,"Text",()=>(task.ContextStatus=="compacting"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus"):task.ContextStatus=="limited"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeA"):task.ContextStatus=="cancelled"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeB"):TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeC")));LocalizedUi.Set(contextNotice,"ToolTip",()=>(TextResources.Format("chatWindow.refreshSummary.toolTipTaskContextCompactions",task.ContextCompactions)));messages.Children.Insert(index,contextNotice);}}
@@ -211,7 +213,7 @@ namespace Dafeiyu
         private void RefreshState()
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshState));return;}
-            RefreshAppearance();if(pet.DictationActive)return;
+            RefreshAppearance();RefreshWorkStatus();if(pet.DictationActive)return;
             if(pet.LiveActive){ShowStatus(()=>pet.Live.Status);return;}
             ShowStatus(()=>(session.Stage==ConversationStage.Recognizing?TextResources.Get("chatWindow.refreshState.showStatus"):session.Stage==ConversationStage.Thinking?TextResources.Get("chatWindow.refreshState.showStatus.alternativeA"):session.Stage==ConversationStage.Speaking?TextResources.Get("chatWindow.refreshState.showStatus.alternativeB"):String.IsNullOrEmpty(session.AgentTaskWarning)?String.IsNullOrEmpty(session.HistoryWarning)?(String.IsNullOrEmpty(session.LastNotice)?ChatUi.SendHint(pet.Settings):session.LastNotice):session.HistoryWarning:session.AgentTaskWarning));
         }

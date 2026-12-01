@@ -41,6 +41,8 @@ namespace Dafeiyu
         [DataMember] public CapabilitySupport MetadataImageSupport {get;set;}
         [DataMember] public string EncryptedKey { get; set; }
         [DataMember] public string Protocol { get; set; }
+        [DataMember(EmitDefaultValue=false)] public string OAuthRegistrationId { get; set; }
+        [DataMember(EmitDefaultValue=false)] public string OAuthProxyMode { get; set; }
         [DataMember] public bool StreamReplies { get; set; }
         [OnDeserializing] private void BeforeDeserialize(StreamingContext context) { StreamReplies=true; }
         [DataMember] public bool UseProxy { get; set; }
@@ -63,7 +65,7 @@ namespace Dafeiyu
         }
         public ConnectionSettings Copy()
         {
-            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
+            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, OAuthRegistrationId=OAuthRegistrationId, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
         }
         public void Normalize() { BaseUrl = (BaseUrl ?? "").Trim(); Model = (Model ?? "").Trim(); EncryptedKey = EncryptedKey ?? ""; Protocol = String.IsNullOrWhiteSpace(Protocol) ? "auto" : Protocol; ProxyAddress=ProxyConfiguration.Normalize(ProxyAddress); }
     }
@@ -86,6 +88,7 @@ namespace Dafeiyu
         {
             switch(brand)
             {
+                case "codex":return "Codex";
                 case "openai":return "OpenAI";case "anthropic":return "Anthropic";case "gemini":return "Gemini";case "deepseek":return "DeepSeek";case "xiaomimimo":return "MiMo";case "doubao":return "火山方舟";case "moonshot":return "Kimi";case "minimax":return "MiniMax";case "zhipu":return "智谱";case "qwen":return "千问";case "ollama":return "Ollama";
             }
             return "";
@@ -459,6 +462,19 @@ namespace Dafeiyu
             }
             if(clean.Count==0) {var initial=new TextProviderSettings{Name=ProviderIdentity.Name(Text),Connection=Text.Copy()};initial.Normalize();clean.Add(initial);}
             TextProviders=clean;
+            if (clean.Exists(p=>p.Id==ActiveTextProviderId && p.Connection.Protocol=="codex-oauth") || Text.Protocol=="codex-oauth" ||
+                (!clean.Exists(p=>p.Id==ActiveTextProviderId) && clean[0].Connection.Protocol=="codex-oauth"))
+            {
+                var ordinary=clean.Find(p=>p.Connection.Protocol!="codex-oauth");
+                if(ordinary==null)
+                {
+                    ordinary=new TextProviderSettings { Connection=Text.Protocol=="codex-oauth"?new ConnectionSettings():Text.Copy() };
+                    ordinary.Normalize();
+                    clean.Add(ordinary);
+                }
+                ActiveTextProviderId=ordinary.Id;
+                Text=ordinary.Connection.Copy();
+            }
             if(!clean.Exists(p=>p.Id==ActiveTextProviderId))ActiveTextProviderId=clean[0].Id;
             var active=clean.Find(p=>p.Id==ActiveTextProviderId);if(String.IsNullOrWhiteSpace(active.Connection.BaseUrl)&&active.Models.Count==0&&!String.IsNullOrWhiteSpace(Text.BaseUrl)){active.Connection=Text.Copy();active.Normalize();}if(active.Connection.Model==Text.Model && active.Connection.BaseUrl==Text.BaseUrl)Text.ContextWindowTokens=active.ContextCapacity(Text.Model);
         }
@@ -466,7 +482,7 @@ namespace Dafeiyu
         {
             EnsureTextProviders();
             var provider=TextProviders.Find(p=>p.Id==providerId);
-            if(provider==null || !provider.Models.Contains(model ?? ""))return false;
+            if(provider==null || provider.Connection.Protocol=="codex-oauth" || !provider.Models.Contains(model ?? ""))return false;
             provider.Connection.Model=model;provider.Connection.ContextWindowTokens=provider.ContextCapacity(model);provider.ApplyModelCapabilities(provider.Connection);Text=provider.Connection.Copy();ActiveTextProviderId=provider.Id;return true;
         }
         public PetSettings ProviderView(string kind)

@@ -9,6 +9,16 @@ namespace Dafeiyu
     public sealed class AgentProjectFact
     {
         public string Id=Guid.NewGuid().ToString("N"),Text,TaskId,SourceFile;public DateTime UpdatedUtc=DateTime.UtcNow;
+        public string ExecutionId;public DateTime? VerifiedUtc;
+        public static AgentProjectFact FromDelivery(string taskId,AgentDeliveryRecord record)
+        {
+            if(String.IsNullOrWhiteSpace(taskId)||record==null||!record.Passed||!record.FinishedUtc.HasValue||
+                String.IsNullOrWhiteSpace(record.Id)||String.IsNullOrWhiteSpace(record.Label))return null;
+            byte[] source=Encoding.UTF8.GetBytes(taskId.Length+"_"+taskId+record.Id);
+            string key;using(var hash=System.Security.Cryptography.SHA256.Create())key=BitConverter.ToString(hash.ComputeHash(source)).Replace("-","");
+            return new AgentProjectFact{Id="delivery-"+key,Text=record.Label.Length<=2000?record.Label:record.Label.Substring(0,2000),
+                TaskId=taskId,ExecutionId=record.Id,VerifiedUtc=record.FinishedUtc};
+        }
         public override string ToString(){return Text;}
         public AgentProjectFact Copy(){return (AgentProjectFact)MemberwiseClone();}
     }

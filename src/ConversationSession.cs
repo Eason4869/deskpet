@@ -376,10 +376,18 @@ namespace Dafeiyu
                     lock(gate){if(!disposed&&active==op)BeginAgentTurnSegment(op,state.Id);}
                     await ConfigureJobToolsAsync(op,token).ConfigureAwait(false);ConfigureInteractiveTools(op);if(op.AgentStarted!=null)op.AgentStarted();op.Workspace.TakeGuidanceAsync=ct=>ApplyGuidance(op,ct);
                 }
+#if !PORTABLE
+                var codex = op.Snapshot.AgentEnabled ? CodexBinding : null;
+                if (codex != null)
+                    answer = await RunCodexWorkAsync(op, codex, text, request, token).ConfigureAwait(false);
+                else
+#endif
+                {
                 var searchable=api as IWebSearchConversationApi;var search=op.Snapshot.WebSearch;
                 if(search!=null&&search.Enabled&&searchable!=null){search.Validate(op.Snapshot.Text);if(!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools)throw new ApiException(TextResources.Get("webSearch.toolsUnsupported"));if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);}
                 if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
                 answer=op.Workspace!=null?await AgentTaskRunner.RunConversationAsync(agent,new AgentRunRequest{Model=op.Snapshot.Text,Messages=request,Workspace=op.Workspace,Text=delta=>AppendDelta(op,delta),Reasoning=delta=>AppendReasoning(op,delta),Tool=item=>AppendToolEvent(op,item),Stream=op.Snapshot.Text.StreamReplies},token).ConfigureAwait(false):searchable!=null&&search!=null&&search.Enabled?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                }
                 bool firstRelationshipSuccess=!op.RelationshipSucceeded;
                 token.ThrowIfCancellationRequested();
                 // Agent callbacks contain public narration from every round. Keep it
@@ -516,13 +524,21 @@ namespace Dafeiyu
             var workspace=op.Workspace;
             if(workspace==null || op.AgentTaskFinished || workspace.TaskState==null)return;
             op.AgentTaskFinished=true;
-            workspace.FinishTask(workspace.NeedsReconciliation?"needs_reconciliation":status,notice);
+            bool needsReview = workspace.NeedsReconciliation;
+#if !PORTABLE
+            if (!needsReview && op.Snapshot.AgentEnabled && status != "complete") needsReview = workspace.CheckCodexRecovery();
+#endif
+            workspace.FinishTask(needsReview?"needs_reconciliation":status,notice);
         }
         public void LoadAgentTask(PetSettings settings)
         {using(Maintenance.EnterActivity()){
             if(taskStore==null || IsBusy)return;string id=PersonaId;string path;
             try{path=System.IO.Path.GetFullPath(settings.AgentWorkspace??"");}catch(ArgumentException){return;}
-            var loaded=taskStore.Load(id,path);lock(gate){if(active!=null || personaId!=id)return;if(loaded!=null)agentTasks[id]=loaded;else agentTasks.Remove(id);}
+            var loaded=taskStore.Load(id,path);
+            bool check=loaded!=null&&loaded.Status=="interrupted";
+            if(check)loaded.Status="checking_recovery";
+            lock(gate){if(active!=null || personaId!=id)return;if(loaded!=null)agentTasks[id]=loaded;else agentTasks.Remove(id);
+                if(check)pendingReviewInspection=InspectLoadedReviewAsync(id,loaded,settings.Copy());}
             var changed=AgentTaskChanged;if(changed!=null)changed();
         }}
         public async Task<string> RestoreAgentFileAsync(string path,PetSettings settings)
@@ -566,12 +582,16 @@ namespace Dafeiyu
             if(!settings.AgentEnabled)throw new InvalidOperationException(TextResources.Get("conversationSession.resumeAgentTaskAsync.text"));
             var state=CurrentAgentTask;if(state==null)throw new InvalidOperationException(TextResources.Get("conversationSession.resumeAgentTaskAsync.text.alternativeA"));
             if(!String.Equals(System.IO.Path.GetFullPath(settings.AgentWorkspace).TrimEnd('\\','/'),System.IO.Path.GetFullPath(state.Workspace).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(TextResources.Get("conversationSession.resumeAgentTaskAsync.text.alternativeB"));
+            if(state.Status=="checking_recovery")return ResumeAfterInspectionAsync(settings,name,state.Id,pendingReviewInspection);
+            if(state.Status=="needs_reconciliation"||state.Status=="review_ended")
+                throw new InvalidOperationException(TextResources.Get("agentTaskState.beginTask.taskNotice"));
             string text=TextResources.Format("conversationSession.resumeAgentTaskAsync.textStateGoal",state.Goal);if(text.Length>8000)text=text.Substring(0,8000);
             return SendTextAsync(text,settings,name,resumeTask:state);
         }
         internal Func<ConversationWorkOptions> GoalOptions {get;set;}
         internal bool CanResumeAgentTask(AgentTaskState task)
         {
+            if(task!=null&&(task.Status=="needs_reconciliation"||task.Status=="checking_recovery"||task.Status=="review_ended"))return false;
             if(task==null||String.IsNullOrEmpty(task.ConversationGoal))return true;
             var current=GoalOptions==null?null:GoalOptions();
             return current!=null&&current.Mode=="goal"&&!current.GoalPaused&&

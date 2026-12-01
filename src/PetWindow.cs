@@ -344,7 +344,7 @@ namespace Dafeiyu
             // normal popup capture still dismisses the menu on an outside click.
             menu.StaysOpen=false;menu.Opened+=delegate {Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate {if(menu.IsOpen && !GuideActive && !DesktopInterop.ForegroundBelongsToPet())DesktopInterop.ForegroundMenu(menu);}));};
             AddMenu(menu,()=>TextResources.Get("petWindow.createMenu.addMenu"),ShowQuickChat);AddMenu(menu,()=>TextResources.Get("petWindow.createMenu.addMenu.alternativeA"),ShowChat); var appearance=LocalizedUi.With(new MenuItem{Header=TextResources.Get("petWindow.createMenu.header"),Name="QuickAppearanceMenu"},"Header",()=>(TextResources.Get("petWindow.createMenu.header")));menu.Items.Add(appearance);
-            menu.Opened+=delegate{RefreshAppearanceMenu(appearance);};RefreshAppearanceMenu(appearance);
+            menu.Opened+=delegate{RefreshAppearanceMenu(appearance);};RefreshAppearanceMenu(appearance);AddPendingWorkMenu(menu);
             AddMenu(menu,()=>TextResources.Get("petWindow.createMenu.addMenu.alternativeB"),ShowSettings);
             var replyLast=LocalizedUi.With(new MenuItem{Name="ReplyLastGreeting",Header=TextResources.Get("desktopObservation.replyLast")},"Header",()=>TextResources.Get("desktopObservation.replyLast"));replyLast.Click+=delegate{OpenProactiveReply(LastProactiveEvent());};menu.Opened+=delegate{replyLast.IsEnabled=HasLastProactiveEvent();};menu.Items.Add(replyLast);menu.Items.Add(new Separator());
             var actions=LocalizedUi.With(new MenuItem { Header=TextResources.Get("petWindow.createMenu.header.alternativeA") },"Header",()=>(TextResources.Get("petWindow.createMenu.header.alternativeA")));

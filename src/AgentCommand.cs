@@ -18,6 +18,7 @@ namespace Dafeiyu
         [DataMember]public string[] Arguments;
         [DataMember]public int ExitCode;
         [DataMember]public string ExecutionId,CommandText,IsolationDescription;
+        [DataMember(EmitDefaultValue=false)]public string JournalKey;
         [DataMember]public bool Truncated,TimedOut,Cancelled;
         [DataMember]public long ElapsedMilliseconds;
         public CommandResult Copy(){var c=(CommandResult)MemberwiseClone();c.Arguments=Arguments==null?null:(string[])Arguments.Clone();return c;}

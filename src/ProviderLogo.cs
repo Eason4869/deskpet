@@ -22,7 +22,7 @@ namespace Dafeiyu
                 if(!images.TryGetValue(brand,out source))
                 {
                     if(artwork==null)using(var reader=new StreamReader(typeof(ProviderLogo).Assembly.GetManifestResourceStream("Dafeiyu.ProviderLogos")))artwork=(Dictionary<string,object>)((Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(reader.ReadToEnd()))["icons"];
-                    var group=new DrawingGroup();var icon=(Dictionary<string,object>)artwork[brand];
+                    var group=new DrawingGroup();var icon=(Dictionary<string,object>)artwork[brand=="codex"?"openai":brand];
                     group.Children.Add(new GeometryDrawing(Brushes.Transparent,null,new RectangleGeometry(new Rect(0,0,24,24))));
                     foreach(var raw in (object[])icon["paths"])
                     {
