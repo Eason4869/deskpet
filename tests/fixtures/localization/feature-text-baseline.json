@@ -5946,6 +5946,318 @@
       "expected": "上下文窗口（服务端用量）\n",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.actionUnavailable",
+      "expected": "目标控件不支持请求的操作。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.captureUnavailable",
+      "expected": "Windows 无法截取目标应用窗口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.clickUnavailable",
+      "expected": "Windows 无法点击目标应用窗口中的指定位置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.controlUnavailable",
+      "expected": "该控件已不可用，请重新检查目标窗口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.invalidKeys",
+      "expected": "请提供 1 到 12 个按键，仅支持方向键、W、A、S、D、Enter、空格和 Esc。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.invalidLaunch",
+      "expected": "请提供 Windows 可执行文件的绝对路径和工作目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.invalidPoint",
+      "expected": "请提供 0 到 1,000 之间的 x 和 y 坐标。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.invalidText",
+      "expected": "请提供 1 到 2,000 个字符的纯文本。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.invalidValue",
+      "expected": "请输入不超过 2,000 个字符的文本。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.keysUnavailable",
+      "expected": "Windows 无法将所请求的按键发送到目标应用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.launchFailed",
+      "expected": "Windows 无法启动已获批准的应用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.protectedWindow",
+      "expected": "目标窗口包含受保护的控件或其他应用的嵌入窗口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.textUnavailable",
+      "expected": "Windows 无法在目标应用窗口中输入文字。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.unsupported",
+      "expected": "此平台不支持操作目标应用的控件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.windowPending",
+      "expected": "应用窗口尚未就绪。请在窗口打开后重新检查。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentApplicationTarget.windowUnavailable",
+      "expected": "目标应用窗口已不可用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.ambiguousBuild",
+      "expected": "找到了多个构建入口。请选择只包含一个解决方案或项目的目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.ambiguousTest",
+      "expected": "找到多个测试入口。请选择只有一个解决方案或项目的目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.applicationLimit",
+      "expected": "当前任务已打开四个目标应用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.build",
+      "expected": "构建当前项目并报告实际的退出代码和输出。仅在已配置的沙盒无法访问所需依赖项时使用 run_on_host。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.captureApp",
+      "expected": "仅截取已获准的目标窗口，供视觉验证。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.changed",
+      "expected": "已获批准的可执行文件或命令发生了变化，请重新请求批准。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.clickApp",
+      "expected": "在已获准的目标窗口内点击，不移动系统光标。坐标范围为 0 到 1000。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.configurationUnsupported",
+      "expected": "此构建入口不接受构建配置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.declined",
+      "expected": "请求的开发操作已被拒绝。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.dotnetUnavailable",
+      "expected": "未找到按标准方式安装的 .NET SDK。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.gitBranch",
+      "expected": "在选定的仓库中创建并切换到新分支。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.gitCommit",
+      "expected": "仅提交 Git 仓库中明确选定的文件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.gitInitialize",
+      "expected": "在选定的项目目录中初始化 Git 仓库。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.inspect",
+      "expected": "查看项目的构建入口和可用的开发工具。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.inspectApp",
+      "expected": "读取当前任务打开的应用中的控件。操作控件前请先调用此工具。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.install",
+      "expected": "经用户确认后，使用 WinGet 安装受支持的开发软件包。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.interact",
+      "expected": "经用户确认后，操作选定目标应用中的控件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.invalidArguments",
+      "expected": "开发工具的参数无效。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.invalidConfiguration",
+      "expected": "构建配置必须为 Debug 或 Release。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.invalidPackage",
+      "expected": "请选择一个受支持的 WinGet 软件包标识符。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.invalidTarget",
+      "expected": "请选择当前项目内的有效文件或目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.launch",
+      "expected": "经用户确认后，打开现有的项目可执行文件，并返回供当前任务使用的应用句柄。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.noBuild",
+      "expected": "此目录中没有找到受支持的构建入口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.noTest",
+      "expected": "此目录中没有受支持的测试入口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.npmUnavailable",
+      "expected": "未找到按标准方式安装的 Node.js 和 npm。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.outputUnsupported",
+      "expected": "此构建入口自行决定输出目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.playKeys",
+      "expected": "向已获准的目标窗口发送一组允许的游戏按键。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.playtestNotApproved",
+      "expected": "此窗口未获准进行视觉试玩。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.playtestPermission",
+      "expected": "允许在本次任务中截取此目标窗口，并在窗口内键入和点击。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.test",
+      "expected": "运行受支持的项目测试入口，返回真实退出码和日志。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.testConfigurationUnsupported",
+      "expected": "此测试入口不接受构建配置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.typeApp",
+      "expected": "向已获准的目标应用键入文字。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.unavailable",
+      "expected": "当前工作模式不支持此开发工具。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.unknownApp",
+      "expected": "此目标应用句柄不属于当前任务。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.unsafePath",
+      "expected": "构建路径必须位于当前项目内，并且只能使用普通文件和目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDevice.development.wingetUnavailable",
+      "expected": "未找到 WinGet。请安装或启用 Microsoft 应用安装程序。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
