@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace Dafeiyu
 {
@@ -15,6 +16,9 @@ namespace Dafeiyu
         readonly string sender;
         readonly Func<MailSendMessage, CancellationToken, Task> send;
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        readonly TaskCompletionSource<bool> workReview;
+        readonly CancellationToken workCancellation;
+        readonly Func<bool> workOwnerCurrent;
         readonly List<string> attachmentPaths = new List<string>();
         readonly StackPanel draft = new StackPanel(), review = new StackPanel(), attachments = new StackPanel();
         readonly TextBox to = Ui.Field(), cc = Ui.Field(), bcc = Ui.Field(), subject = Ui.Field(), body = Ui.Field("", true);
@@ -29,13 +33,54 @@ namespace Dafeiyu
             window.ShowDialog();
         }
 
+        internal static Task<bool> ReviewDraftAsync(Window owner, MailSendMessage message,
+            Func<MailSendMessage, CancellationToken, Task> send, CancellationToken cancel, Func<bool> ownerCurrent = null)
+        {
+            if (owner == null || owner.Dispatcher.HasShutdownStarted)
+                throw new MailSendException(TextResources.Get("mailCompose.agentReviewUnavailable"));
+            return owner.Dispatcher.InvokeAsync(() => ShowWorkReview(owner, message, send, cancel, ownerCurrent),
+                DispatcherPriority.Normal, cancel).Task.Unwrap();
+        }
+
+        static Task<bool> ShowWorkReview(Window owner, MailSendMessage message,
+            Func<MailSendMessage, CancellationToken, Task> send, CancellationToken cancel, Func<bool> ownerCurrent)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (!owner.IsVisible || (ownerCurrent != null && !ownerCurrent()))
+                throw new MailSendException(TextResources.Get("mailCompose.agentReviewUnavailable"));
+            var window = new MailComposeWindow(owner, message.Sender, send, message, cancel, ownerCurrent);
+            try
+            {
+                using (cancel.Register(() => owner.Dispatcher.BeginInvoke(new Action(window.CancelWorkReview))))
+                {
+                    if (cancel.IsCancellationRequested) window.CancelWorkReview();
+                    else ((Window)window).ShowDialog();
+                }
+            }
+            catch
+            {
+                if (!window.closed) window.Close();
+                throw;
+            }
+            return window.workReview.Task;
+        }
+
         internal MailComposeWindow(Window owner, string sender, Func<MailSendMessage, CancellationToken, Task> send)
+            : this(owner, sender, send, null, CancellationToken.None, null)
+        {
+        }
+
+        MailComposeWindow(Window owner, string sender, Func<MailSendMessage, CancellationToken, Task> send,
+            MailSendMessage workMessage, CancellationToken workCancellation, Func<bool> workOwnerCurrent)
         {
             this.sender = sender;
             this.send = send;
-            Name = "MailComposeWindow";
+            this.workCancellation = workCancellation;
+            this.workOwnerCurrent = workOwnerCurrent;
+            if (workMessage != null) workReview = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Name = workReview == null ? "MailComposeWindow" : "WorkMailReviewWindow";
             if (owner != null && owner.IsVisible) Owner = owner;
-            LocalizedUi.Window(this, () => TextResources.Get("mailCompose.title"), 660, 680);
+            LocalizedUi.Window(this, () => TextResources.Get("mailCompose.title"), 660, workReview == null ? 680 : 570);
             MinWidth = 350;
             MinHeight = 390;
 
@@ -56,17 +101,23 @@ namespace Dafeiyu
             preview = ActionButton(() => TextResources.Get("mailCompose.preview"), "ReviewMailDraft", async () => await PrepareAsync(), true);
             confirm = ActionButton(() => TextResources.Get("mailCompose.confirm"), "ConfirmMailSend", async () => await SendAsync(), true);
             actions.Children.Add(cancel);
-            actions.Children.Add(edit);
-            actions.Children.Add(preview);
+            if (workReview == null)
+            {
+                actions.Children.Add(edit);
+                actions.Children.Add(preview);
+            }
             actions.Children.Add(confirm);
             footer.Children.Add(actions);
             DockPanel.SetDock(footer, Dock.Bottom);
             layout.Children.Add(footer);
 
-            BuildDraft();
             review.Name = "MailComposeReview";
             var content = new Grid();
-            content.Children.Add(draft);
+            if (workReview == null)
+            {
+                BuildDraft();
+                content.Children.Add(draft);
+            }
             content.Children.Add(review);
             layout.Children.Add(Ui.Scroll(content));
             DialogUi.Apply(this, layout, true);
@@ -75,12 +126,31 @@ namespace Dafeiyu
             Closed += delegate
             {
                 closed = true;
-                lifetime.Cancel();
-                lifetime.Dispose();
+                if (!sending)
+                {
+                    EndLifetime();
+                    if (workReview != null)
+                    {
+                        if (workCancellation.IsCancellationRequested) workReview.TrySetCanceled();
+                        else workReview.TrySetResult(false);
+                    }
+                }
                 ClearDraft();
             };
-            Loaded += delegate { to.Focus(); };
-            ShowDraft("");
+            Loaded += delegate { if (workReview == null) to.Focus(); else cancel.Focus(); };
+            if (workReview == null) ShowDraft("");
+            else ShowReview(workMessage);
+        }
+
+        void CancelWorkReview()
+        {
+            if (!closed && !sending) Close();
+        }
+
+        void EndLifetime()
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
         }
 
         void BuildDraft()
@@ -105,7 +175,6 @@ namespace Dafeiyu
             AddField(draft, () => TextResources.Get("mailCompose.subject"), "MailDraftSubject", subject, MailSendMessage.MaximumSubject);
             AddField(draft, () => TextResources.Get("mailCompose.body"), "MailDraftBody", body, MailSendMessage.MaximumBody);
             body.Height = 150;
-            body.ContextMenu = ChatUi.EditorMenu(body, false);
             draft.Children.Add(Heading(() => TextResources.Get("mailCompose.attachments")));
             var add = ActionButton(() => TextResources.Get("mailCompose.addAttachments"), "AddMailAttachments", PickAttachments);
             add.HorizontalAlignment = HorizontalAlignment.Left;
@@ -209,7 +278,8 @@ namespace Dafeiyu
             SetHeading(() => TextResources.Get("mailCompose.reviewTitle"));
             SetStatus("");
             review.Children.Clear();
-            var hint = LocalizedUi.Text(() => TextResources.Get("mailCompose.reviewHint"), 12, Ui.Muted);
+            var hint = LocalizedUi.Text(() => workReview == null ? TextResources.Get("mailCompose.reviewHint")
+                : TextResources.Get("mailCompose.agentReviewHint"), 12, Ui.Muted);
             hint.Margin = new Thickness(0, 0, 0, 10);
             review.Children.Add(hint);
 
@@ -234,7 +304,8 @@ namespace Dafeiyu
             LocalizedUi.Automation(copy, () => TextResources.Get("mailCompose.body"));
             review.Children.Add(copy);
             ShowStage();
-            edit.Focus();
+            if (workReview == null) edit.Focus();
+            else cancel.Focus();
         }
 
         static void AddReviewField(StackPanel summary, Func<string> caption, string value)
@@ -252,22 +323,44 @@ namespace Dafeiyu
         async Task SendAsync()
         {
             if (reviewed == null || preparing || sending || sent || closed) return;
+            if (workReview != null && workCancellation.IsCancellationRequested)
+            {
+                CancelWorkReview();
+                return;
+            }
+            if (workReview != null && (Owner == null || !Owner.IsVisible || (workOwnerCurrent != null && !workOwnerCurrent())))
+            {
+                workReview.TrySetException(new MailSendException(TextResources.Get("mailCompose.agentReviewUnavailable")));
+                Close();
+                return;
+            }
             var approved = reviewed;
             sending = true;
             UpdateActions();
             SetStatus(TextResources.Get("mailCompose.sending"));
-            string failure = null;
+            Exception failure = null;
             try
             {
                 await send(approved, lifetime.Token);
                 sent = true;
             }
-            catch (MailSendException error) { failure = error.Message; }
-            catch (GmailAppException error) { failure = error.Message; }
-            catch (PersonalMailException error) { failure = error.Message; }
-            catch (Exception) { failure = TextResources.Get("mailSend.error.unknown"); }
-            finally { sending = false; }
+            catch (MailSendException error) { failure = error; }
+            catch (GmailAppException error) { failure = error; }
+            catch (PersonalMailException error) { failure = error; }
+            catch (Exception) { failure = new MailSendException(TextResources.Get("mailSend.error.unknown")); }
+            finally
+            {
+                sending = false;
+                if (closed) lifetime.Dispose();
+            }
 
+            if (workReview != null)
+            {
+                if (failure == null) workReview.TrySetResult(true);
+                else workReview.TrySetException(failure);
+                if (!closed) Close();
+                return;
+            }
             if (closed) return;
             if (sent)
             {
@@ -276,7 +369,7 @@ namespace Dafeiyu
                 ShowStage();
                 cancel.Focus();
             }
-            else ShowDraft(failure);
+            else ShowDraft(failure.Message);
         }
 
         void ShowDraft(string feedback)
@@ -291,11 +384,13 @@ namespace Dafeiyu
 
         void ShowStage()
         {
-            draft.Visibility = reviewed == null && !sent ? Visibility.Visible : Visibility.Collapsed;
+            draft.Visibility = workReview == null && reviewed == null && !sent ? Visibility.Visible : Visibility.Collapsed;
             review.Visibility = reviewed != null && !sent ? Visibility.Visible : Visibility.Collapsed;
-            edit.Visibility = confirm.Visibility = review.Visibility;
+            edit.Visibility = workReview == null ? review.Visibility : Visibility.Collapsed;
+            confirm.Visibility = review.Visibility;
             preview.Visibility = draft.Visibility;
-            LocalizedUi.Set(cancel, "Content", () => sent ? TextResources.Get("common.close") : TextResources.Get("common.cancel"));
+            LocalizedUi.Set(cancel, "Content", () => workReview != null ? TextResources.Get("agent.work.deny")
+                : sent ? TextResources.Get("common.close") : TextResources.Get("common.cancel"));
             UpdateActions();
         }
 

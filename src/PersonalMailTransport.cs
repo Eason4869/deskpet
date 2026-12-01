@@ -149,7 +149,7 @@ namespace Dafeiyu
                     catch (Exception error)
                     {
                         if (!(error is OperationCanceledException) && !IsTransportError(error)) throw;
-                        throw new PersonalMailException(TextResources.Get("mailSend.error.unknown"));
+                        throw new PersonalMailException(TextResources.Get("mailSend.error.unknown"), true);
                     }
                 }
             }

@@ -130,7 +130,7 @@ namespace Dafeiyu
                             throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
                         var updated = binding.Copy();
                         updated.ThreadId = threadId;
-                        updated.ToolsetVersion = CodexWorkRun.ToolsetVersion;
+                        updated.ToolsetVersion = CodexWorkRun.ToolsetVersionFor(op.Workspace);
                         PersistCodexBinding(updated);
                     }
                 }, SetCodexIssue, cancel).ConfigureAwait(false);

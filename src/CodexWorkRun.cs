@@ -13,7 +13,8 @@ namespace Dafeiyu
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
-        internal const int ToolsetVersion = 4;
+        internal const int ToolsetVersion = 5;
+        internal static int ToolsetVersionFor(AgentWorkspace workspace) { return workspace.HasWorkMailTools ? ToolsetVersion : 4; }
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
             "If the user asks for a runnable EXE, create the actual source and build entry in the workspace. Use deskpet_build_project, inspect its exit code and verify the produced EXE. " +
@@ -71,7 +72,7 @@ namespace Dafeiyu
             using (var peer = launched)
             using (var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
-                bool refreshToolset = settings.SaveChatHistory && !String.IsNullOrEmpty(binding.ThreadId) && binding.ToolsetVersion < ToolsetVersion;
+                bool refreshToolset = settings.SaveChatHistory && !String.IsNullOrEmpty(binding.ThreadId) && binding.ToolsetVersion != ToolsetVersionFor(workspace);
                 using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     startup.CancelAfter(TimeSpan.FromSeconds(35));
@@ -366,7 +367,7 @@ namespace Dafeiyu
                 args==null||id.Length==0||id.Length>160)
                 return DevelopmentReply(TextResources.Get("workDevice.development.invalidArguments"),false,null);
             string name=toolName.Substring(prefix.Length),callId="codex-dev-"+id;
-            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name))
+            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name)&&!AgentMailTools.Contains(name))
                 return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
             var item=new AgentToolEvent{Id=callId,Name=name,Summary=name,Status="running"};
             workspace.RecordTool(item);

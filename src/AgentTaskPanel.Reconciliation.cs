@@ -50,6 +50,8 @@ namespace Dafeiyu
         async Task<FrameworkElement> ReconciliationEvidence(AgentTaskState task,AgentReconciliationItem item,PetSettings settings)
         {
             var content=new StackPanel();
+            if(item.Tool=="send_mail")
+                content.Children.Add(LocalizedUi.Text(()=>TextResources.Get("mailSend.error.unknown"),12,Ui.Muted));
             var activity=task.Tools.FirstOrDefault(tool=>tool.Id==item.CallId&&tool.Name==item.Tool);
             if(activity!=null)
                 content.Children.Add(Ui.Text(TextResources.Format("reconciliation.checkpoint",activity.Name,activity.Status,activity.ElapsedMilliseconds),12,Ui.Muted));

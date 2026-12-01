@@ -11,6 +11,7 @@
 - The Windows GitHub integration offers Git Credential Manager, GitHub CLI, and personal access tokens, with installation options for missing tools.
 - Gmail supports browser authorization and importing a Google desktop app OAuth configuration. New QQ Mail and NetEase personal mail apps connect with client authorization codes.
 - Sending can be enabled independently for each mailbox. Each email requires a review of its recipients, message, and attachments before submission. Connections and sending preferences persist locally.
+- Windows Work conversations can search connected mailboxes, read plain-text messages, and request user review before sending. This works with API models and Codex subscriptions.
 - Discover Skills uses a repository dropdown, refreshes the selected repository, and previews the selected skill alongside the list.
 - Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
 - Installer companions rotate automatically with a crossfade, and the indicator dots show progress.

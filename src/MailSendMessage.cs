@@ -57,8 +57,20 @@ namespace Dafeiyu
         internal string Body { get; private set; }
         internal IList<string> AttachmentNames { get; private set; }
 
-        internal static async Task<MailSendMessage> CreateAsync(string sender, string to, string cc, string bcc,
+        internal static Task<MailSendMessage> CreateAsync(string sender, string to, string cc, string bcc,
             string subject, string body, IList<string> attachmentPaths, CancellationToken cancel)
+        {
+            return CreateAsync(sender, to, cc, bcc, subject, body, token => LoadFilesAsync(attachmentPaths, token), cancel);
+        }
+
+        internal static Task<MailSendMessage> CreateFromWorkspaceFilesAsync(string sender, string to, string cc, string bcc,
+            string subject, string body, AgentMailAttachment[] files, CancellationToken cancel)
+        {
+            return CreateAsync(sender, to, cc, bcc, subject, body, token => Task.FromResult(CopyWorkspaceFiles(files, token)), cancel);
+        }
+
+        static async Task<MailSendMessage> CreateAsync(string sender, string to, string cc, string bcc,
+            string subject, string body, Func<CancellationToken, Task<Attachment[]>> loadAttachments, CancellationToken cancel)
         {
             var senderList = Parse(sender);
             var recipients = Parse(to);
@@ -72,6 +84,13 @@ namespace Dafeiyu
                 body.IndexOf('\0') >= 0 || (subject.Length == 0 && String.IsNullOrWhiteSpace(body)))
                 throw new MailSendException(TextResources.Get("mailSend.error.content"));
 
+            var attachments = await loadAttachments(cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            return new MailSendMessage(senderList[0], recipients, copies, blindCopies, subject, body, attachments);
+        }
+
+        static async Task<Attachment[]> LoadFilesAsync(IList<string> attachmentPaths, CancellationToken cancel)
+        {
             var paths = attachmentPaths == null ? new string[0] : attachmentPaths.ToArray();
             if (paths.Length > MaximumAttachments) throw AttachmentTooLarge();
             var attachments = new List<Attachment>(paths.Length);
@@ -104,8 +123,27 @@ namespace Dafeiyu
                 catch (NotSupportedException) { throw InvalidAttachment(); }
             }
 
-            cancel.ThrowIfCancellationRequested();
-            return new MailSendMessage(senderList[0], recipients, copies, blindCopies, subject, body, attachments.ToArray());
+            return attachments.ToArray();
+        }
+
+        static Attachment[] CopyWorkspaceFiles(AgentMailAttachment[] files, CancellationToken cancel)
+        {
+            if (files == null) return new Attachment[0];
+            if (files.Length > MaximumAttachments) throw AttachmentTooLarge();
+            var result = new Attachment[files.Length];
+            int remainingBytes = MaximumAttachmentBytes;
+            for (int i = 0; i < files.Length; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var file = files[i];
+                if (file == null || file.Content == null || String.IsNullOrWhiteSpace(file.Name) || file.Name.Length > 255 ||
+                    file.Name.Any(Char.IsControl) || file.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || file.Name == "." || file.Name == "..")
+                    throw InvalidAttachment();
+                if (file.Content.Length > remainingBytes) throw AttachmentTooLarge();
+                remainingBytes -= file.Content.Length;
+                result[i] = new Attachment(file.Name, (byte[])file.Content.Clone());
+            }
+            return result;
         }
 
         internal MimeMessage CreateMime()

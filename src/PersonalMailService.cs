@@ -14,7 +14,8 @@ namespace Dafeiyu
 
     internal sealed class PersonalMailException : Exception
     {
-        internal PersonalMailException(string message) : base(message) { }
+        internal PersonalMailException(string message, bool deliveryUnknown = false) : base(message) { DeliveryUnknown = deliveryUnknown; }
+        internal bool DeliveryUnknown { get; private set; }
     }
 
     internal sealed class PersonalMailMessage

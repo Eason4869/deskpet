@@ -34,7 +34,8 @@ namespace Dafeiyu
 
     public sealed class GmailAppException : Exception
     {
-        internal GmailAppException(string message) : base(message) { }
+        internal GmailAppException(string message, bool deliveryUnknown = false) : base(message) { DeliveryUnknown = deliveryUnknown; }
+        internal bool DeliveryUnknown { get; private set; }
     }
 
     public sealed class GmailAppService : IDisposable
@@ -239,7 +240,7 @@ namespace Dafeiyu
                     catch (GmailAppException) { }
                     catch (OperationCanceledException) { }
                 }
-                throw new GmailAppException(TextResources.Get("mailSend.error.unknown"));
+                throw new GmailAppException(TextResources.Get("mailSend.error.unknown"), true);
             });
         }
 

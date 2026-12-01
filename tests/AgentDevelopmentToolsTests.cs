@@ -52,6 +52,7 @@ namespace Dafeiyu.Tests
             string output=Path.Combine(root,"built.txt");
             File.WriteAllText(Path.Combine(root,"Build.ps1"),"Set-Content -LiteralPath (Join-Path $PSScriptRoot 'built.txt') -Value 'compiled'; exit 0");
             var approval=new Approval();
+            await TestWorkMail(root);
             using(var workspace=new AgentWorkspace(root))
             {
                 workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,approval,null,"development-fixture");
@@ -80,14 +81,84 @@ namespace Dafeiyu.Tests
                 var unknown=await workspace.ExecuteAsync("install_dev_tool","{\"package\":\"https://example.invalid/setup.exe\"}",CancellationToken.None);
                 Check(TextResources.IsToolError(unrelated)&&TextResources.IsToolError(unknown)&&approval.Calls==before,
                     "arbitrary process IDs and arbitrary installer URLs never reach approval or execution");
-                await TestGit(approval);
+                await TestGit(approval,root);
                 await TestSnake(workspace,approval,root);
             }
         }
 
-        static async Task TestGit(Approval approval)
+        static async Task TestWorkMail(string root)
         {
-            string repo=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"deskpet-devtools-git-"+Guid.NewGuid().ToString("N"))).FullName;
+            string project=Directory.CreateDirectory(Path.Combine(root,"mail-project")).FullName;
+            File.WriteAllText(Path.Combine(project,"report.txt"),"the approved snapshot");
+            File.WriteAllText(Path.Combine(root,"outside-mail-project.txt"),"outside the active project");
+            using(var workspace=new AgentWorkspace(project,false))
+            {
+                var serializer=new JavaScriptSerializer();
+                var cancel=CancellationToken.None;
+                workspace.ConfigureDesktopSession();
+                Check(!workspace.AvailableToolNames.Contains("list_mail")&&
+                    CodexWorkRun.ToolsetVersionFor(workspace)<CodexWorkRun.ToolsetVersion&&
+                    TextResources.IsToolError(await workspace.ExecuteAsync("list_mailboxes","{}",cancel)),
+                    "an ordinary or background workspace has no mailbox route even when it can run desktop tools");
+
+                int dispatches=0,sendStarts=0;
+                bool uncertain=false;
+                workspace.ConfigureWorkMail((tool,args,beforeEffect,token)=>
+                {
+                    dispatches++;
+                    if(tool=="send_mail")
+                    {
+                        var files=(AgentMailAttachment[])args["attachments"];
+                        Check(files.Length==1&&files[0].Name=="report.txt"&&
+                            System.Text.Encoding.UTF8.GetString(files[0].Content)=="the approved snapshot",
+                            "send reviews bytes from a checked project file with only its filename");
+                        Check(beforeEffect!=null,"send receives a durable callback before external delivery");
+                        beforeEffect();sendStarts++;
+                        if(uncertain)throw new ApiException(TextResources.Get("mailSend.error.unknown"));
+                    }
+                    return Task.FromResult("{\"ok\":true}");
+                });
+                workspace.BeginTask(new AgentTaskState{Workspace=project});
+                Check(serializer.Serialize(workspace.OpenAITools).Contains("send_mail")&&
+                    serializer.Serialize(workspace.AnthropicTools).Contains("read_mail")&&
+                    CodexWorkRun.ToolsetVersionFor(workspace)==CodexWorkRun.ToolsetVersion&&
+                    serializer.Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_send_mail"),
+                    "API and Codex expose the same interactive mailbox tools");
+                var response=await workspace.ExecuteCodexProjectToolAsync("list_mailboxes",new Dictionary<string,object>(),"codex-mailboxes",cancel);
+                Check(response=="{\"ok\":true}"&&dispatches==1,"Codex dispatches mailbox reads through the scoped host");
+                workspace.RecordTool(new AgentToolEvent{Id="private-mail",Name="read_mail"},"private mailbox content");
+                Check(!workspace.TaskState.Outputs.ContainsKey("private-mail"),"mail contents are not kept in saved tool output");
+
+                var bad=await workspace.ExecuteAsync("list_mail","{\"provider\":\"qq\",\"max_results\":26}",cancel);
+                var unexpected=await workspace.ExecuteAsync("list_mailboxes","{\"authorization_code\":\"fixture\"}",cancel);
+                Check(TextResources.IsToolError(bad)&&TextResources.IsToolError(unexpected)&&dispatches==1,
+                    "unknown fields and out-of-range mailbox requests stay outside the host");
+                var send="{\"provider\":\"qq\",\"to\":[\"example@example.test\"],\"subject\":\"Report\",\"body\":\"See attachment.\",\"attachments\":[\"report.txt\"]}";
+                var escaped=await workspace.ExecuteAsync("send_mail",send.Replace("report.txt","../outside-mail-project.txt"),cancel);
+                Check(TextResources.IsToolError(escaped)&&dispatches==1&&!workspace.NeedsReconciliation,
+                    "even full workspace access does not let a mail attachment cross the active project boundary");
+
+                workspace.ReadOnly=true;
+                Check(!workspace.AvailableToolNames.Contains("send_mail")&&
+                    TextResources.IsToolError(await workspace.ExecuteAsync("send_mail",send,cancel))&&
+                    TextResources.IsToolError(await workspace.ExecuteCodexProjectToolAsync("send_mail",serializer.Deserialize<Dictionary<string,object>>(send),"codex-plan-sending",cancel))&&dispatches==1,
+                    "plan mode rejects sends in either backend without changing a Codex thread's registered tools");
+                workspace.ReadOnly=false;
+                var sent=await workspace.ExecuteAsync("send_mail",send,"send-once",cancel);
+                var duplicate=await workspace.ExecuteAsync("send_mail",send,"send-once",cancel);
+                Check(sent==duplicate&&sendStarts==1,"repeated tool call IDs do not send the same message again");
+
+                uncertain=true;
+                try { await workspace.ExecuteAsync("send_mail",send,"send-unknown",cancel); }
+                catch(ApiException) { }
+                Check(sendStarts==2&&workspace.NeedsReconciliation,
+                    "uncertain delivery after the approval boundary remains pending for reconciliation");
+            }
+        }
+
+        static async Task TestGit(Approval approval,string root)
+        {
+            string repo=Directory.CreateDirectory(Path.Combine(root,"git-fixture")).FullName;
             try
             {
                 using(var workspace=new AgentWorkspace(repo,false))

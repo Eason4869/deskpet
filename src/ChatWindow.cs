@@ -16,6 +16,8 @@ namespace Dafeiyu
     {
         private readonly PetWindow pet;
         private ConversationSession session;private ConversationQueue queue;private ConversationWorkspace workspace;
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConversationSession,WorkMailHost> workMailHosts =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<ConversationSession,WorkMailHost>();
         private readonly StackPanel messages;
         private readonly ScrollViewer scroll;
         private readonly ChatAtmosphere atmosphere;
@@ -129,6 +131,7 @@ namespace Dafeiyu
         void MountWorkspace()
         {
             RememberEntry();
+            AttachWorkMail();
             taskPanel=new AgentTaskPanel(pet,session,queue);WireSummaryNavigation(taskPanel);taskPanel.SetTaskWorkspace(workspace==null?null:workspace.ProjectWorkspace);if(inspectorLayout){MountInspectorSummary();taskPanel.SetWorkspaceLayout(true);taskPanel.IsExpanded=true;}else{compactTaskHost.Content=taskPanel;}
             if(composer==null){composer=new ConversationComposer(pet,this,input,record,status,false,false,session,queue);composer.Margin=new Thickness(0,12,0,0);Grid.SetRow(composer,2);conversationSurface.Children.Add(composer);}else composer.Rebind(session,queue);
             BindWorkStatus();
@@ -136,6 +139,22 @@ namespace Dafeiyu
             navigation=new AgentWorkspaceNavigation(pet,delegate{if(!inspectorLayout&&(transientSummary==null||!transientSummary.IsOpen))ToggleSummary();taskPanel.IsExpanded=true;if(inspectorLayout)taskPanel.Focus();else if(transientSummaryView!=null)transientSummaryView.Focus();},session,workspace==null?null:workspace.Id,SwitchEntry);navigation.Visibility=workspaceLayout?Visibility.Visible:Visibility.Collapsed;Grid.SetColumn(navigation,0);workspaceShell.Children.Add(navigation);
             messagePump=new MessageUpdatePump(session,UpdateMessage);session.AgentTaskChanged+=RefreshSummary;session.MessageAdded+=AddMessage;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;
             ReloadHistory();RefreshAppearance();RefreshState();RefreshEntryControls();
+        }
+        void AttachWorkMail()
+        {
+            if(workspace==null||workspace.Definition.Mode!="work"||pet.IsProactiveWorkspace(workspace))return;
+            var owner=session;
+            var host=workMailHosts.GetValue(owner,source=>new WorkMailHost(pet,this,()=>WorkMailOwnerCurrent(source)));
+            owner.InteractiveWorkMail=async (name,args,beforeEffect,cancel)=>
+            {
+                if(!await Dispatcher.InvokeAsync(()=>WorkMailOwnerCurrent(owner),DispatcherPriority.Normal,cancel).Task.ConfigureAwait(false))
+                    return TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workMail.tool.unavailable"));
+                return await host.ExecuteAsync(name,args,beforeEffect,cancel).ConfigureAwait(false);
+            };
+        }
+        bool WorkMailOwnerCurrent(ConversationSession owner)
+        {
+            return !closed&&IsVisible&&ReferenceEquals(session,owner)&&workspace!=null&&workspace.Definition.Mode=="work";
         }
         // Task records live under the project workspace, not the global setting.
         PetSettings TaskSettings()
@@ -147,6 +166,7 @@ namespace Dafeiyu
         void UnmountWorkspace(bool disposeComposer)
         {
             UnbindWorkStatus();
+            if(session!=null)session.InteractiveWorkMail=null;
             if(welcomeSuggestions!=null){welcomeSuggestions.Dispose();welcomeSuggestions=null;}
             if(messagePump!=null){messagePump.Dispose();messagePump=null;}if(session!=null){session.AgentTaskChanged-=RefreshSummary;session.MessageAdded-=AddMessage;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;}pet.Live.StateChanged-=RefreshState;
             if(disposeComposer && composer!=null){conversationSurface.Children.Remove(composer);composer.Detach();composer=null;}

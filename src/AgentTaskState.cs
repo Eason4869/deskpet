@@ -103,6 +103,7 @@ namespace Dafeiyu
         }
         internal void RecordTool(AgentToolEvent item,string output=null)
         {
+            if(AgentMailTools.Contains(item.Name))output=null;
             EnsureTask();lock(taskGate){int index=task.Tools.FindIndex(t=>t.Id==item.Id);if(index>=0)task.Tools[index]=item.Copy();else{task.Tools.Add(item.Copy());if(task.Tools.Count>100)task.Tools.RemoveAt(0);}
                 if(output!=null){if(task.Outputs.Count>=32 && !task.Outputs.ContainsKey(item.Id))task.Outputs.Remove(task.Outputs.Keys.First());task.Outputs[item.Id]=output.Length>24000?output.Substring(0,24000):output;}}
             PublishTask();

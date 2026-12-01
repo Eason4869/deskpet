@@ -67,6 +67,10 @@ namespace Dafeiyu
                     if(args.TryGetValue("id",out value)&&value is string&&Regex.IsMatch((string)value,@"\A[0-9a-f]{32}\z"))
                         record.TargetSummary=(string)value;
                     break;
+                case "send_mail":
+                    if(args.TryGetValue("provider",out value)&&AgentMailTools.IsProvider(value as string))
+                        record.TargetSummary=(string)value;
+                    break;
                 case "github_bind":
                     repository=args.TryGetValue("repository",out value)?value as string:null;
                     goto case "github_create_issue";

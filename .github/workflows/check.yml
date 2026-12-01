@@ -73,6 +73,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Gmail integration failed' }
           .\Build.ps1 -Target PersonalMailServiceTests
           if ($LASTEXITCODE) { throw 'Personal mailbox integration failed' }
+          .\Build.ps1 -Target WorkMailHostTests
+          if ($LASTEXITCODE) { throw 'Work mailbox integration failed' }
       - name: Build and run tests
         shell: powershell
         run: |

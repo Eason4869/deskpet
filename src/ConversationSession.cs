@@ -38,6 +38,7 @@ namespace Dafeiyu
         internal Func<string,string,IList<AgentGuidance>> GuidanceReader;
         internal Action<string,IList<AgentGuidance>> GuidanceApplied;
         internal string ActiveAgentWorkspace{get{lock(gate)return active!=null && active.Snapshot.AgentEnabled?active.Snapshot.AgentWorkspace:null;}}
+        internal AgentMailToolHandler InteractiveWorkMail {get;set;}
         public event Action AgentTaskChanged;
         public IAgentApprovalProvider ApprovalProvider {get;set;}
         internal AgentPermissionSelection PermissionOverride;
@@ -389,6 +390,8 @@ namespace Dafeiyu
                 if(op.Snapshot.AgentEnabled && Environment.OSVersion.Platform==PlatformID.Win32NT && agent!=null){
                     var approval=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
                     op.Workspace=OpenAgentWorkspace(op.Snapshot,approval,McpConnections,text);
+                    var mail=InteractiveWorkMail;
+                    if(mail!=null)op.Workspace.ConfigureWorkMail(mail);
                     op.Workspace.SetAttachmentScope(AttachmentDataRoot,request);
                     if(kernelSession==null&&(QuestionProvider!=null||ImageClient!=null))kernelSession=new AgentSessionModel(Guid.NewGuid().ToString("N"),"","local-"+Guid.NewGuid().ToString("N"));
                     op.Workspace.AttachKernelSession(kernelSession);
