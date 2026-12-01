@@ -30,7 +30,7 @@ namespace Dafeiyu
             this.provider=provider; this.changed=changed;this.rememberNew=rememberNew;
             Margin=new Thickness(10,4,12,12);
             var heading=LocalizedUi.Text(()=> "Codex · "+T("subscription"),17); heading.FontWeight=FontWeights.SemiBold;Children.Add(heading);
-            Children.Add(LocalizedUi.Text(()=>T("workOnly"),11,Ui.Muted));
+            Children.Add(LocalizedUi.Text(()=>T("modes"),11,Ui.Muted));
             var name=Ui.Field(provider.Name);name.Name="CodexProviderName"; name.MaxLength=80;
             LocalizedUi.Label(this,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeE"),name);
             name.TextChanged+=delegate{provider.Name=name.Text.Trim();changed();};

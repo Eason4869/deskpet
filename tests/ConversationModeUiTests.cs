@@ -74,6 +74,46 @@ namespace Dafeiyu.Tests
             Run("chat section plus creates a draft in that section",delegate(PetWindow pet){var chat=Open(pet);var sidebar=All<ProjectSidebar>(chat).Single();var section=sidebar.CreateSection("生活");All<Button>(sidebar).Single(b=>b.Name=="NewChatInSection_"+section.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var draft=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);Check(draft.IsDraft&&draft.Definition.Mode=="chat"&&draft.Definition.SectionId==section.Id&&draft.ProjectId==ProjectCatalogStore.UnassignedProjectId,"chat plus did not create a draft under its section");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.ProjectStore.Load().UnassignedConversations.Single(c=>c.Id==draft.Id).SectionId==section.Id,"submitted chat lost the chosen section");},false);
             Run("first full-window open in work mode exposes project selection",delegate(PetWindow pet){var chat=Open(pet);Check(Picker(chat),"initial work window has no enabled project picker");Check(chat.CanChooseProject,"initial work window cannot choose project");Check(!String.IsNullOrEmpty(chat.ConversationId),"initial open did not create a draft workspace");Check(!ProjectCatalogStore.AllConversations(pet.Projects).Any(),"opening an empty window saved a conversation");},true);
             Run("first full-window open in chat mode hides project selection",delegate(PetWindow pet){var chat=Open(pet);Check(!All<Button>(chat).Any(b=>b.Name=="ConversationProjectPicker"),"chat mode exposes project selection");Check(!chat.CanChooseProject,"chat mode allows programmatic project selection");},false);
+            Run("chat model picker offers the saved ChatGPT subscription", delegate(PetWindow pet)
+            {
+                var provider=new TextProviderSettings { Name="Codex", BrandId="codex",
+                    Connection=new ConnectionSettings { Protocol="codex-oauth", OAuthRegistrationId=new string('a',64), Model="subscription" } };
+                provider.Models.Add("subscription");
+                pet.Settings.TextProviders.Add(provider);
+                var chat=Open(pet);
+                var workspace=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+                var composer=(ConversationComposer)typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);
+                typeof(ConversationComposer).GetMethod("OpenModels",hidden).Invoke(composer,null);
+                var menu=(ContextMenu)typeof(ConversationComposer).GetField("modelMenu",hidden).GetValue(composer);
+                var item=menu.Items.OfType<MenuItem>().Single(model=>Equals(model.Tag,provider.Id+"/subscription"));
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.IsOpen=false;
+                Check(workspace.Session.SubscriptionBinding(false).ProviderId==provider.Id&&workspace.Session.SubscriptionBinding(true)==null,
+                    "Chat selects the subscription without binding an Agent runtime");
+            }, false);
+            Run("unassigned work creates durable date-named folders and keeps the no-project caption", delegate(PetWindow pet)
+            {
+                string root=Directory.CreateDirectory(Path.Combine(pet.Store.DirectoryPath,"default-work")).FullName;
+                pet.Settings.AgentWorkspace=root;
+                var chat=Open(pet);
+                var first=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+                Check(!Directory.EnumerateFileSystemEntries(root).Any(),"the draft does not create a folder before submission");
+                pet.PrepareConversationSubmission(first);pet.FinishConversationSubmission(first);
+                var next=pet.CreateDraftConversation(null,true);
+                pet.PrepareConversationSubmission(next);pet.FinishConversationSubmission(next);
+                string date=DateTime.Today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+                string firstPath=Path.Combine(root,date);
+                Check(first.EffectiveSettings().AgentWorkspace==firstPath&&Directory.Exists(firstPath)&&
+                    next.EffectiveSettings().AgentWorkspace==Path.Combine(root,date+"-2"),"each new conversation owns an independent date-based directory");
+                var saved=pet.ProjectStore.Load().UnassignedConversations.Single(item=>item.Id==first.Id);
+                Check(saved.UnassignedWorkspace==firstPath&&first.ProjectId==ProjectCatalogStore.UnassignedProjectId&&pet.Projects.Projects.Count==0,
+                    "the project catalog persists the workspace and keeps both conversations unassigned");
+                chat.RefreshAppearance();Pump();
+                var picker=All<Button>(chat).Single(item=>item.Name=="ConversationProjectPicker");
+                Check(Equals(picker.ToolTip,firstPath)&&All<TextBlock>(picker).Any(item=>item.Text==
+                    TextResources.Get("conversationProjectPicker.refreshProjectPicker.inlineText.alternativeA")),
+                    "the visible caption stays No project and the folder is accessible from that control");
+            }, true);
             Run("Gmail search stays local outside Work mode", delegate(PetWindow pet)
             {
                 var chat = Open(pet);

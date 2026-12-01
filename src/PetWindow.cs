@@ -1069,6 +1069,7 @@ namespace Dafeiyu
             var owner=ProjectCatalogStore.FindProject(Projects,workspace.ProjectId,Settings);if(owner==null || owner.Archived)throw new InvalidOperationException(TextResources.Get("petWindow.prepareConversationSubmission.text"));
             var definition=workspace.Definition;string previousActive=Projects.ActiveProjectId;
             if(owner.Conversations.Any(c=>c.Id==definition.Id))return null;
+            workspace.PrepareUnassignedWorkspace(Settings);
             owner.Conversations.Add(definition);Projects.ActiveProjectId=owner.Id==ProjectCatalogStore.UnassignedProjectId||owner.Id==ProjectCatalogStore.QuickProjectId?"":owner.Id;
             try{ProjectStore.Save(Projects);}catch{owner.Conversations.Remove(definition);Projects.ActiveProjectId=previousActive;throw;}
             return delegate{owner.Conversations.Remove(definition);Projects.ActiveProjectId=previousActive;ProjectStore.Save(Projects);};

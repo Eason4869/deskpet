@@ -28,6 +28,7 @@ namespace Dafeiyu
     [DataContract] public sealed class AgentSessionModel
     {
         [DataMember(EmitDefaultValue=false)] public CodexWorkBinding Codex;
+        [DataMember(EmitDefaultValue=false)] public CodexWorkBinding CodexChat;
         [DataMember] public string SessionId="",ProjectId="",ConversationId="";
         [DataMember] public List<AgentSessionInput> Pending=new List<AgentSessionInput>(),Delivered=new List<AgentSessionInput>();
         [DataMember] public List<AgentSessionEvent> Events=new List<AgentSessionEvent>();

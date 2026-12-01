@@ -62,8 +62,7 @@ namespace Dafeiyu
                 using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     startup.CancelAfter(TimeSpan.FromSeconds(35));
-                    await peer.CallAsync("initialize", new { clientInfo = new { name = "deskpet", title = "DeskPet", version = ReleaseInfo.DisplayVersion } }, startup.Token).ConfigureAwait(false);
-                    peer.Notify("initialized");
+                    await InitializeAsync(peer, startup.Token).ConfigureAwait(false);
                     bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId);
                     object arguments = firstTurn ? (object)new
                     {
@@ -161,6 +160,16 @@ namespace Dafeiyu
                 }
                 return answer.ToString();
             }
+        }
+
+        internal static async Task InitializeAsync(CodexRpcPeer peer, CancellationToken cancel)
+        {
+            // The server gates granular approvals on this per-connection capability.
+            await peer.CallAsync("initialize", new {
+                clientInfo = new { name = "deskpet", title = "DeskPet", version = ReleaseInfo.DisplayVersion },
+                capabilities = new { experimentalApi = true }
+            }, cancel).ConfigureAwait(false);
+            peer.Notify("initialized");
         }
 
         IList<object> BuildInput(string input, IList<ChatMessage> messages)

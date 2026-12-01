@@ -182,7 +182,7 @@ namespace Dafeiyu
                 if(disposed) throw new ObjectDisposedException("ConversationSession");
                 if(active!=null) throw new InvalidOperationException(TextResources.Get("conversationSession.begin.text"));
                 if(checkAdmission!=null)checkAdmission();
-                var admission=EnterRequestActivity();try{op=new Operation { Language=LanguageRequestScope.Capture(),Maintenance=admission,Snapshot=settings.Copy(),Live=settings,History=History,PersonaId=personaId,Codex=kernelSession==null||kernelSession.Codex==null?null:kernelSession.Codex.Copy() }; op.Snapshot.Text.RequestContextCapacity=ModelContextCapacity.Budget(op.Snapshot.Text,op.Snapshot.AgentContextTokenLimit);op.RelationshipCompanionId=CaptureRelationshipCompanion();op.RelationshipEventId="turn-"+Guid.NewGuid().ToString("N");op.RelationshipWork=settings.AgentEnabled;active=op; LastNotice="";CancelPredictions();}catch{admission.Dispose();throw;}
+                var admission=EnterRequestActivity();try{op=new Operation { Language=LanguageRequestScope.Capture(),Maintenance=admission,Snapshot=settings.Copy(),Live=settings,History=History,PersonaId=personaId,Codex=SubscriptionBinding(settings.AgentEnabled) }; op.Snapshot.Text.RequestContextCapacity=ModelContextCapacity.Budget(op.Snapshot.Text,op.Snapshot.AgentContextTokenLimit);op.RelationshipCompanionId=CaptureRelationshipCompanion();op.RelationshipEventId="turn-"+Guid.NewGuid().ToString("N");op.RelationshipWork=settings.AgentEnabled;active=op; LastNotice="";CancelPredictions();}catch{admission.Dispose();throw;}
                 var goal=GoalOptions==null?null:GoalOptions();
                 if(goal!=null&&!String.IsNullOrEmpty(goal.Goal)&&goal.Goal==op.Snapshot.AgentGoal)
                 {
@@ -272,21 +272,25 @@ namespace Dafeiyu
         }
         private void ValidateVoice(PetSettings settings)
         { ValidateTextRoute(settings); var connection=settings.TranscriptionConnection(); ApiClient.ValidateConnection(connection,ApiClient.AsrPath(connection)); }
-        internal void ValidateTextRoute(PetSettings settings)
+        internal CodexWorkBinding SubscriptionBinding(bool work)
         {
             lock(gate)
             {
-                if(kernelSession!=null && kernelSession.Codex!=null)
-                {
-#if PORTABLE
-                    throw new ApiException(TextResources.Get("codexWork.unsupportedHost"));
-#else
-                    if(!settings.AgentEnabled)throw new ApiException(TextResources.Get("codexWork.unsupportedHost"));
-                    return;
-#endif
-                }
-                ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text));
+                var binding=kernelSession==null?null:work?kernelSession.Codex:kernelSession.CodexChat;
+                return binding==null?null:binding.Copy();
             }
+        }
+        internal void ValidateTextRoute(PetSettings settings)
+        {
+            if(SubscriptionBinding(settings.AgentEnabled)!=null)
+            {
+#if PORTABLE
+                throw new ApiException(TextResources.Get("codexWork.unsupportedHost"));
+#else
+                return;
+#endif
+            }
+            ApiClient.ValidateConnection(settings.Text,ApiClient.ChatPath(settings.Text));
         }
         public async Task FinishRecordingAsync(string petName)
         {
@@ -330,7 +334,7 @@ namespace Dafeiyu
             CancellationToken token=op.Cancel.Token; token.ThrowIfCancellationRequested();
             string persona=PersonaProfiles.LocalizeDefaultPrompt(op.Snapshot.AgentEnabled?op.Snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt:op.Snapshot.SystemPrompt??"",op.Language).Replace("{pet_name}",op.Snapshot.AgentEnabled?TextResources.Get("conversationSession.requestReply.text",op.Language):petName??TextResources.Get("app.displayName",op.Language));
             if(op.Snapshot.AgentEnabled)persona+="\n若最终交付本地文件，请在最终回复使用 [文件名](<文件完整绝对路径>) 链接，路径尽量使用正斜杠，便于用户打开交付卡片。只列明确交付的文件，不把所有改动或读取的文件当作附件，不虚构文件。";
-            if(!op.Snapshot.AgentEnabled && op.Snapshot.WebSearch!=null && op.Snapshot.WebSearch.Enabled)
+            if(!op.Snapshot.AgentEnabled && op.Codex==null && op.Snapshot.WebSearch!=null && op.Snapshot.WebSearch.Enabled)
                 persona+="\n"+TextResources.Get("webSearch.conversationPrompt");
             else
             {
@@ -397,7 +401,9 @@ namespace Dafeiyu
                 }
 #if !PORTABLE
                 if (op.Codex != null)
-                    answer = await RunCodexWorkAsync(op, op.Codex, text, request, token).ConfigureAwait(false);
+                    answer = op.Snapshot.AgentEnabled
+                        ? await RunCodexWorkAsync(op, op.Codex, text, request, token).ConfigureAwait(false)
+                        : await RunCodexChatAsync(op, request, token).ConfigureAwait(false);
                 else
 #endif
                 {
@@ -519,9 +525,9 @@ namespace Dafeiyu
                 UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);
             }
         }
-        public static AgentWorkspace OpenAgentWorkspace(PetSettings settings,IAgentApprovalProvider approval=null,McpConnectionManager mcp=null,string approvalIntent=null)
+        internal static string EnsureDefaultWorkDirectory(string configured)
         {
-            string path=System.IO.Path.GetFullPath(settings.AgentWorkspace??"");
+            string path=System.IO.Path.GetFullPath(configured??"");
             string defaultPath=System.IO.Path.GetFullPath(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"data","agent-workspace"));
             if(!System.IO.Directory.Exists(path))
             {
@@ -530,6 +536,11 @@ namespace Dafeiyu
                     if(directory.Exists && (directory.Attributes&System.IO.FileAttributes.ReparsePoint)!=0)throw new InvalidOperationException(TextResources.Get("conversationSession.openAgentWorkspace.text.alternativeA"));
                 System.IO.Directory.CreateDirectory(path);
             }
+            return path;
+        }
+        public static AgentWorkspace OpenAgentWorkspace(PetSettings settings,IAgentApprovalProvider approval=null,McpConnectionManager mcp=null,string approvalIntent=null)
+        {
+            string path=EnsureDefaultWorkDirectory(settings.AgentWorkspace);
             try{var workspace=new AgentWorkspace(path,settings.AgentApprovalMode==AgentApprovalMode.Legacy&&!settings.AgentFullAccess){ReadOnly=settings.AgentPlanMode,BackupEnabled=settings.AgentBackupFiles,ContextTokenLimit=ModelContextCapacity.Budget(settings.Text,settings.AgentContextTokenLimit),CommandTimeoutSeconds=settings.AgentCommandTimeoutSeconds};workspace.ConfigureGitHubAutomation(settings);string kernelRoot=System.IO.Path.Combine(path,".deskpet-agent-kernel");workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),new AgentAuditLog(kernelRoot),approval,new ExecutionClaimStore(kernelRoot),null);workspace.ConfigureAgentProfile(new AgentProfileRegistry().Get(settings.AgentPlanMode?"plan":"build"));workspace.ConfigureCapabilities(AgentCapabilityResolver.Resolve(settings,null));workspace.ConfigureInstructions(settings.AgentTrustProjectInstructions,settings.AgentGlobalInstructions,settings.AgentSkillsDirectory);workspace.ConfigureAccessPolicy(settings,approvalIntent);workspace.ConfigureWorkers(()=>new ApiClient(),settings.Text);workspace.ConfigureTerminal(settings.AgentTerminalPolicy);if(mcp!=null)foreach(var transport in mcp.ConnectedTransports())workspace.ConfigureMcp(transport);workspace.ConfigureDesktopSession();return workspace;}
             catch(Exception e){if(!(e is ArgumentException || e is UnauthorizedAccessException || e is System.IO.IOException || e is PlatformNotSupportedException))throw;throw new InvalidOperationException(TextResources.Get("conversationSession.openAgentWorkspace.text.alternativeB"));}
         }

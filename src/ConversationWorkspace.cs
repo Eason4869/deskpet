@@ -146,6 +146,8 @@ namespace Dafeiyu
                 cfg.AgentTrustProjectInstructions=project.TrustProjectInstructions;cfg.AgentGlobalInstructions=project.GlobalInstructions;cfg.AgentSkillsDirectory=project.SkillsDirectory;cfg.AgentContextTokenLimit=project.ContextTokenLimit;
             }
             if(!String.IsNullOrEmpty(Definition.Mode))cfg.AgentEnabled=Definition.Mode=="work";
+            if(cfg.AgentEnabled&&ProjectId==ProjectCatalogStore.UnassignedProjectId&&!String.IsNullOrEmpty(Definition.UnassignedWorkspace))
+                cfg.AgentWorkspace=Definition.UnassignedWorkspace;
             if(Definition.HasPermissionOverride){cfg.AgentApprovalMode=Definition.ApprovalMode;cfg.AgentSandboxEnabled=Definition.SandboxEnabled;}
             if(!localAgentSupported)cfg.AgentEnabled=false;
             bool allowWork=cfg.AgentEnabled&&ProjectId!=ProjectCatalogStore.QuickProjectId;
@@ -156,6 +158,22 @@ namespace Dafeiyu
             workMode=(Definition.WorkOptions??InheritedWorkOptions).Apply(cfg,allowWork);
 #endif
             ProjectWorkspace=cfg.AgentWorkspace;return cfg;
+        }
+
+        internal void PrepareUnassignedWorkspace(PetSettings settings)
+        {
+            if(ProjectId!=ProjectCatalogStore.UnassignedProjectId||Definition.Mode!="work"||
+                !String.IsNullOrEmpty(Definition.UnassignedWorkspace))return;
+            string root=ConversationSession.EnsureDefaultWorkDirectory(settings.AgentWorkspace);
+            for(var directory=new DirectoryInfo(root);directory!=null;directory=directory.Parent)
+                if((directory.Attributes&FileAttributes.ReparsePoint)!=0)
+                    throw new IOException(TextResources.Get("conversationSession.openAgentWorkspace.text.alternativeA"));
+            string date=DateTime.Today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+            string path=Path.Combine(root,date);
+            for(int next=2;Directory.Exists(path)||File.Exists(path);next++)
+                path=Path.Combine(root,date+"-"+next.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            Directory.CreateDirectory(path);
+            Definition.UnassignedWorkspace=path;
         }
         static string TransientDataDirectory(string dataRoot,string conversationId)
         {

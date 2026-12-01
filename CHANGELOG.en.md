@@ -6,7 +6,8 @@
 
 - Windows work conversations show task status and the next action above the composer, including approval, questions, recovery, and delivery.
 - Review unresolved operations individually and resume the original task. Delivery cards contain changes, validation, pending work, and output files. Verified checks can become project facts.
-- The Windows text provider picker includes Codex with a ChatGPT subscription. Authorize in the system browser and use system, manual HTTP, or direct network settings for app requests.
+- The Windows text provider picker includes Codex with a ChatGPT subscription for Chat and Work. Authorize in the system browser and use system, manual HTTP, or direct network settings for app requests.
+- New unassigned work conversations create a date-named folder on first submission. Click No project to open the conversation's folder.
 
 ## [1.0.8](https://github.com/Eason4869/deskpet/releases/tag/v1.0.8) · Production release
 

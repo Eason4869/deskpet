@@ -1,8 +1,10 @@
-# Windows 工作会话使用 ChatGPT 订阅
+# Windows 聊天和工作会话使用 ChatGPT 订阅
 
 在「模型配置 → 文字模型 → 添加服务商」选择 **Codex**。设置网络方式后点击「使用 ChatGPT 登录」，在系统浏览器选择账号和工作区并授权订阅使用。回到 DeskPet，刷新模型列表并运行连接测试。订阅资格和用量以 ChatGPT 账号及工作区策略为准。 [订阅授权与用量](https://developers.openai.com/siwc/token-sharing-open-source)
 
-工作执行需要本机的 Codex App Server。可安装官方 Windows Codex 应用，或安装带有 OpenAI 有效签名的官方 Codex CLI 并将 `codex.exe` 放在 PATH。预览要求 0.171.0 或更新系列的运行时，实测版本为 0.171.0-alpha.13.2。DeskPet 管理授权，CLI 提供运行时。工作会话的模型选择器按连接列出模型，选中后显示「使用 ChatGPT 订阅」。已有 Codex 工作线程继续使用原账号和项目，切换账号或执行端可新建工作会话。 [Codex CLI](https://learn.chatgpt.com/docs/cli) · [App Server](https://learn.chatgpt.com/docs/app-server)
+聊天和工作会话的模型选择器都会列出已授权的 Codex 模型，选中后显示「使用 ChatGPT 订阅」。聊天直接发送流式模型请求，可携带聊天上下文和已添加的附件。
+
+工作执行需要本机的 Codex App Server。可安装官方 Windows Codex 应用，或安装带有 OpenAI 有效签名的官方 Codex CLI 并将 `codex.exe` 放在 PATH。预览要求 0.171.0 或更新系列的运行时，实测版本为 0.171.0-alpha.13.2。DeskPet 管理授权，CLI 提供运行时。已有 Codex 工作线程继续使用原账号和项目，切换账号或执行端可新建工作会话。 [Codex CLI](https://learn.chatgpt.com/docs/cli) · [App Server](https://learn.chatgpt.com/docs/app-server)
 
 ## 代理
 
@@ -17,3 +19,5 @@
 ## 任务和权限
 
 任务状态条显示当前动作。审批、核对与交付都从这里进入。文件或命令结果未确定时逐项查看记录并保存判断，再按「继续任务」。历史回复保留交付信息。Codex 的 Windows 沙箱按当前账户权限读取文件，工作文件的写入限定在当前项目。首次选择 Codex 模型会显示这项权限。需要运行命令时，在工作权限中选择沙箱终端模式。计划模式使用只读沙箱。
+
+创建无项目工作会话时，首次提交会在默认工作区分配一个日期文件夹。同日有多个会话时会加序号。会话仍归在「无项目」，点击该标签可打开分配的文件夹。

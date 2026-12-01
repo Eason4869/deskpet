@@ -8,11 +8,48 @@ namespace Dafeiyu
 {
     public sealed partial class ConversationSession
     {
+        internal CodexOAuth SubscriptionService = CodexOAuth.Default;
         string codexIssue = "";
         internal string CodexIssue { get { lock (gate) return codexIssue; } }
-        internal CodexWorkBinding CodexBinding
+        internal void SetCodexChatBinding(TextProviderSettings provider, string model)
         {
-            get { lock (gate) return kernelSession == null || kernelSession.Codex == null ? null : kernelSession.Codex.Copy(); }
+            using (Maintenance.EnterActivity())
+            lock (gate)
+            {
+                if (active != null || disposed || kernelSession == null || kernelReadFailed)
+                    throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                if (provider != null && (!CodexOAuth.IsCodex(provider.Connection) ||
+                    String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) || !provider.Models.Contains(model)))
+                    throw new ApiException(TextResources.Get("codexWork.connect"));
+                var previous = kernelSession.CodexChat;
+                kernelSession.CodexChat = provider == null ? null : new CodexWorkBinding
+                {
+                    ProviderId = provider.Id, RegistrationId = provider.Connection.OAuthRegistrationId, Model = model
+                };
+                try { if (kernelStore != null && saveEnabled()) kernelStore.Save(kernelSession); }
+                catch { kernelSession.CodexChat = previous; throw; }
+            }
+            var changed = StateChanged;
+            if (changed != null) changed();
+        }
+
+        TextProviderSettings SelectedSubscription(PetSettings settings, CodexWorkBinding binding)
+        {
+            return settings.TextProviders.FirstOrDefault(provider => provider.Id == binding.ProviderId &&
+                CodexOAuth.IsCodex(provider.Connection) && provider.Connection.OAuthRegistrationId == binding.RegistrationId &&
+                provider.Models.Contains(binding.Model));
+        }
+
+        async Task<string> RunCodexChatAsync(Operation op, IList<ChatMessage> messages, CancellationToken cancel)
+        {
+            var provider = SelectedSubscription(op.Snapshot, op.Codex);
+            if (provider == null) throw new ApiException(TextResources.Get("codexWork.connect"));
+            try
+            {
+                return await SubscriptionService.ChatAsync(provider, op.Codex.Model, messages,
+                    delta => AppendDelta(op, delta), cancel).ConfigureAwait(false);
+            }
+            catch (CodexOAuthException error) { throw new ApiException(error.Message); }
         }
 
         internal void SetCodexBinding(TextProviderSettings provider, string model)
@@ -67,9 +104,7 @@ namespace Dafeiyu
             IList<ChatMessage> messages, CancellationToken cancel)
         {
             SetCodexIssue("");
-            var selected = op.Snapshot.TextProviders.FirstOrDefault(provider => provider.Id == binding.ProviderId &&
-                provider.Connection != null && provider.Connection.Protocol == "codex-oauth" &&
-                provider.Connection.OAuthRegistrationId == binding.RegistrationId && provider.Models.Contains(binding.Model));
+            var selected = SelectedSubscription(op.Snapshot, binding);
             if (selected == null)
             {
                 SetCodexIssue("reauthorize");

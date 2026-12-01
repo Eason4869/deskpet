@@ -62,7 +62,7 @@ namespace Dafeiyu
         {
             this.pet=pet;this.host=host;this.input=input;this.status=status;queue=queueOverride??pet.InputQueue;session=sessionOverride??pet.Conversation;dictation=pet.Dictation;this.record=record;this.conversationOnly=conversationOnly;
             predictionSuggestions=new PredictionSuggestions(pet,sessionOverride,queueOverride,input,host){
-                AdditionalBlocker=()=>HasEdit||ComposerWorkMode.Length>0||session.CodexBinding!=null,DefaultPlaceholder=ComposerPlaceholderText};Children.Add(predictionSuggestions);
+                AdditionalBlocker=()=>HasEdit||ComposerWorkMode.Length>0||CodexSelection()!=null,DefaultPlaceholder=ComposerPlaceholderText};Children.Add(predictionSuggestions);
             // The running task's real change count sits directly above the queue
             // rows and the input box, and collapses outside a running task.
             if(!(host is ChatWindow)){changeStatus=new AgentChangeStatus(pet,host,sessionOverride);Children.Add(changeStatus);}
@@ -224,6 +224,7 @@ namespace Dafeiyu
             var binding=CodexSelection();
             var selectionSession=session;
             bool chooseCodex=CanSelectCodex();
+            bool work=WorkSettings.AgentEnabled&&!conversationOnly;
             foreach(var provider in pet.Settings.TextProviders)
             {
                 bool subscription=provider.Connection.Protocol=="codex-oauth";
@@ -247,9 +248,10 @@ namespace Dafeiyu
                             if(subscription||binding!=null)
                             {
                                 if(queue.IsRunning||session.IsBusy)throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
-                                if(subscription&&binding==null&&!PermissionChangeDialog.Confirm(host,
+                                if(work&&subscription&&binding==null&&!PermissionChangeDialog.Confirm(host,
                                     TextResources.Get("codexWork.enableTitle"),TextResources.Get("codexWork.enableScope")))return;
-                                session.SetCodexBinding(subscription?provider:null,selectedModel);
+                                if(work)session.SetCodexBinding(subscription?provider:null,selectedModel);
+                                else session.SetCodexChatBinding(subscription?provider:null,selectedModel);
                                 if(subscription){RefreshModels();return;}
                             }
                             bool saved=await pet.RunSettingsEditAsync(modelPicker,()=>pet.PersistSettingsAsync(target=>{target.SelectTextModel(providerId,selectedModel);}),"select-model");
@@ -277,8 +279,8 @@ namespace Dafeiyu
             modelMenu.PlacementTarget=modelPicker;modelMenu.IsOpen=true;
         }
 
-        bool CanSelectCodex(){return !conversationOnly&&host is ChatWindow&&WorkSettings.AgentEnabled&&session.KernelSession!=null;}
-        CodexWorkBinding CodexSelection(){return CanSelectCodex()?session.CodexBinding:null;}
+        bool CanSelectCodex(){return host is ChatWindow&&session.KernelSession!=null;}
+        CodexWorkBinding CodexSelection(){return CanSelectCodex()?session.SubscriptionBinding(WorkSettings.AgentEnabled&&!conversationOnly):null;}
         async void Submit(bool opposite=false)
         {
             if((String.IsNullOrWhiteSpace(input.Text) && Attachments.Count==0) || loadingAttachments || pet.LiveActive || pet.IsUpdating)return;

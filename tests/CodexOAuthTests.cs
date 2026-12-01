@@ -38,6 +38,7 @@ namespace Dafeiyu.Tests
             internal bool BadSignature;
             internal Task Browser;
             internal string FirstHost;
+            internal Dictionary<string,object> LastResponseRequest;
             internal static Dictionary<string,string> Fields(string query)
             {
                 return query.TrimStart('?').Split('&').Select(s=>s.Split(new[]{'='},2)).ToDictionary(p=>WebUtility.UrlDecode(p[0]),p=>WebUtility.UrlDecode(p[1]));
@@ -87,6 +88,7 @@ namespace Dafeiyu.Tests
                     result=new { models=new[]{new {slug="second",display_name="Second",visibility="list"},new {slug="hidden",display_name="Hidden",visibility="hide"},new {slug="first",display_name="First",visibility="list"}}};
                 } else if(route=="/v1/responses"){
                     var body=CodexOAuth.Parse(await req.Content.ReadAsStringAsync());
+                    LastResponseRequest=body;
                     Check((bool)body["stream"]&&!(bool)body["store"]&&body["input"] is object[],"subscription streaming request shape");
                     string content="data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n\n";
                     if(Event!=null)content+="data: "+Json.Serialize(new {type=Event,response=new{error=new{code="subscription_sharing_usage_limit_exceeded"}}})+"\n\n";
@@ -129,6 +131,7 @@ namespace Dafeiyu.Tests
                 Check(server.Refreshes==1&&leases.All(l=>l.AccessToken=="fake-access"),"concurrent refresh rotates only once");
                 var models=await auth.ModelsAsync(provider,token);Check(models.Select(m=>m.Key).SequenceEqual(new[]{"second","first"}),"model catalog preserves visible server ordering");
                 await auth.TestInferenceAsync(provider,"second",token);
+                await ChatSessionAsync(auth,server,provider);
                 server.Event=null;await Reject(()=>auth.TestInferenceAsync(provider,"second",token),CodexOAuthError.InvalidResponse);
                 server.Event="response.failed";await Reject(()=>auth.TestInferenceAsync(provider,"second",token),CodexOAuthError.UsageLimit);
                 var wrongProvider=provider.Copy();wrongProvider.Id="different";
@@ -156,6 +159,47 @@ namespace Dafeiyu.Tests
                 Check(await auth.DisconnectAsync(provider,token),"revocation confirmed");
                 await Reject(()=>auth.LeaseAsync(provider,authorized.RegistrationId,token),CodexOAuthError.Reauthorize);
             } finally {server.Key.Dispose();folder.Delete(true);}
+        }
+
+        sealed class NoNativeChat : IConversationApi,IReplySpeech
+        {
+            public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken token){throw new Exception("Unexpected API-key chat request");}
+            public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] wav,CancellationToken token){throw new Exception("Unexpected transcription");}
+            public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string content,CancellationToken token){throw new Exception("Unexpected speech synthesis");}
+            public Task SpeakAsync(string reply,PetSettings settings,CancellationToken token){throw new Exception("Unexpected speech playback");}
+            public void SetVolume(int volume){}
+            public void Stop(){}
+            public void Dispose(){}
+        }
+
+        static async Task ChatSessionAsync(CodexOAuth auth,IssuerFixture server,TextProviderSettings provider)
+        {
+            provider.Models.Add("second");
+            var settings=new PetSettings { AgentEnabled=false,ReadReplies=false,SystemPrompt="Fixture companion" };
+            settings.TextProviders.Add(provider);
+            var offline=new NoNativeChat();
+            using(var session=new ConversationSession(offline,offline,()=>null,null))
+            {
+                session.SubscriptionService=auth;
+                var kernel=new AgentSessionModel("chat","unassigned","chat");
+                session.ConfigureKernelSession(kernel,null);
+                session.History.Commit("Earlier question","Earlier reply");
+                session.SetCodexChatBinding(provider,"second");
+                await session.SendTextAsync("继续聊天",settings,"Fixture",attachments:new[]{ChatAttachment.FromText("notes.txt","fixture notes")});
+                var reply=session.History.Messages.Last();
+                var body=server.LastResponseRequest;
+                var inputs=((object[])body["input"]).Cast<Dictionary<string,object>>().ToList();
+                var parts=((object[])inputs.Last()["content"]).Cast<Dictionary<string,object>>().ToList();
+                Check(reply.Status=="complete"&&reply.Content=="OK"&&!reply.WorkMode&&session.CurrentAgentTask==null,
+                    "subscription reaches chat through the normal session without an API key or a work runtime");
+                Check((string)body["model"]=="second"&&((string)body["instructions"]).Contains("Fixture companion")&&
+                    inputs.Any(item=>(string)item["role"]=="assistant"&&Equals(item["content"],"Earlier reply"))&&
+                    parts.Any(part=>((string)part["text"]).Contains("fixture notes"))&&!body.ContainsKey("tools"),
+                    "subscription chat sends the selected model, role history, attachments and companion instructions");
+                Check(kernel.Codex==null,"chat selection leaves the work binding untouched");
+                session.SetCodexChatBinding(null,null);
+                Check(session.SubscriptionBinding(false)==null,"ordinary providers can be selected again in an existing chat");
+            }
         }
         static async Task ProxyAsync(CodexOAuthStore store)
         {
@@ -192,7 +236,7 @@ namespace Dafeiyu.Tests
                 settings.TextProviders.Add(subscription);
                 settings.EnsureTextProviders();
                 Check(subscription.BrandId=="codex","Codex brand survives normalization");
-                Check(!settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==native.Id,"subscription cannot replace ordinary chat model");
+                Check(!settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==native.Id,"subscription selection keeps the global API-key default independent");
                 ExerciseAsync().GetAwaiter().GetResult();
                 return 0;
             }

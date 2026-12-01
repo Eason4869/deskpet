@@ -28,7 +28,7 @@ namespace Dafeiyu
             switch(key) {
                 case "picker": return TextResources.Get("codexOAuth.picker");
                 case "subscription": return TextResources.Get("codexOAuth.subscription");
-                case "workOnly": return TextResources.Get("codexOAuth.workOnly");
+                case "modes": return TextResources.Get("codexOAuth.modes");
                 case "proxyLabel": return TextResources.Get("codexOAuth.proxyLabel");
                 case "system": return TextResources.Get("codexOAuth.system");
                 case "manual": return TextResources.Get("codexOAuth.manual");
@@ -239,7 +239,32 @@ namespace Dafeiyu
                 }
             }
         }
-        internal async Task TestInferenceAsync(TextProviderSettings provider,string model,CancellationToken token)
+        internal Task TestInferenceAsync(TextProviderSettings provider,string model,CancellationToken token)
+        {
+            return ChatAsync(provider,model,new[]{new ChatMessage("user","Reply OK.")},null,token);
+        }
+
+        static object ResponseInput(ChatMessage message)
+        {
+            if(message.Role!="user"||message.Attachments==null||message.Attachments.Count==0)
+                return new { role=message.Role, content=message.Content };
+            var parts=new List<object>();
+            if(!String.IsNullOrWhiteSpace(message.Content))
+                parts.Add(new { type="input_text", text=message.Content });
+            foreach(var attachment in ChatAttachment.Snapshot(message.Attachments))
+            {
+                if(attachment.MediaType=="text/plain")
+                    parts.Add(new { type="input_text", text="["+attachment.Name+"]\n"+attachment.Text });
+                else if(attachment.IsImage)
+                    parts.Add(new { type="input_image", image_url="data:"+attachment.MediaType+";base64,"+attachment.Data, detail="auto" });
+                else
+                    parts.Add(new { type="input_file", filename=attachment.Name, file_data="data:"+attachment.MediaType+";base64,"+attachment.Data });
+            }
+            return new { role=message.Role, content=parts };
+        }
+
+        internal async Task<string> ChatAsync(TextProviderSettings provider,string model,IList<ChatMessage> messages,
+            Action<string> onDelta,CancellationToken token)
         {
             if(String.IsNullOrWhiteSpace(model))throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"models");
             var config=provider.Connection;
@@ -249,12 +274,16 @@ namespace Dafeiyu
             using(var req=new HttpRequestMessage(HttpMethod.Post,Resource+"/responses")) {
                 deadline.CancelAfter(TimeSpan.FromSeconds(90));
                 req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",lease.AccessToken);
-                var data=new { model=model, input=new[]{new { role="user",content="Reply OK." }},store=false,stream=true };
-                req.Content=new StringContent(new JavaScriptSerializer().Serialize(data),Encoding.UTF8,"application/json");
+                var input=messages.Where(message=>message.Role=="user"||message.Role=="assistant").Select(ResponseInput).ToArray();
+                string instructions=String.Join("\n\n",messages.Where(message=>message.Role=="system").Select(message=>message.Content));
+                var data=new { model=model, instructions, input, store=false, stream=true };
+                req.Content=new StringContent(new JavaScriptSerializer { MaxJsonLength=32*1024*1024 }.Serialize(data),Encoding.UTF8,"application/json");
+                try
+                {
                 using(var res=await SendAsync(client,req,config,"inference",deadline.Token,true).ConfigureAwait(false))
                 using(var registration=deadline.Token.Register(res.Dispose))
                 using(var reader=new StreamReader(await res.Content.ReadAsStreamAsync().ConfigureAwait(false))) {
-                    string line; var dataLines=new StringBuilder();
+                    string line; var dataLines=new StringBuilder(); var answer=new StringBuilder();
                     while((line=await reader.ReadLineAsync().ConfigureAwait(false))!=null) {
                         deadline.Token.ThrowIfCancellationRequested();
                         if(line.StartsWith("data:",StringComparison.Ordinal)) {
@@ -263,7 +292,18 @@ namespace Dafeiyu
                         } else if(line.Length==0 && dataLines.Length!=0) {
                             var evt=Parse(dataLines.ToString()); dataLines.Clear();
                             string type=Str(evt,"type");
-                            if(type=="response.completed")return;
+                            if(type=="response.output_text.delta"||type=="response.refusal.delta")
+                            {
+                                string delta=Str(evt,"delta");
+                                if(delta.Length+answer.Length>2*1024*1024)break;
+                                answer.Append(delta);
+                                if(delta.Length>0&&onDelta!=null)onDelta(delta);
+                            }
+                            if(type=="response.completed")
+                            {
+                                if(answer.Length==0)break;
+                                return answer.ToString();
+                            }
                             if(type=="response.failed"||type=="response.incomplete"||type=="error") {
                                 var response=Field(evt,"response") as Dictionary<string,object>;
                                 string code=Str(Field(response??evt,"error") as Dictionary<string,object>,"code");
@@ -272,6 +312,15 @@ namespace Dafeiyu
                         }
                     }
                     throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"inference");
+                }
+                }
+                catch(Exception error)
+                {
+                    if(!deadline.IsCancellationRequested ||
+                        !(error is IOException || error is ObjectDisposedException || error is OperationCanceledException ||
+                          error is CodexOAuthException))throw;
+                    token.ThrowIfCancellationRequested();
+                    throw new CodexOAuthException(CodexOAuthError.Timeout,"inference");
                 }
             }
         }

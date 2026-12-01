@@ -46,7 +46,7 @@ namespace Dafeiyu.Tests
                 bool refused = false;
                 try { existing.SetCodexBinding(provider, "fixture-model"); }
                 catch (ApiException) { refused = true; }
-                if (!refused || existing.CodexBinding != null) throw new Exception("An existing native conversation must not be rebound to Codex.");
+                if (!refused || existing.SubscriptionBinding(true) != null) throw new Exception("An existing native conversation must not be rebound to Codex.");
             }
             using (var subscribed = new ConversationSession(new ApiClient(), new Silent(), () => null))
             {
@@ -76,6 +76,7 @@ namespace Dafeiyu.Tests
                     catch (OperationCanceledException) { cleared.TrySetResult(true); }
                     return new { decision = "cancel" };
                 };
+                await CodexWorkRun.InitializeAsync(peer, timeout.Token);
                 var result = await peer.CallAsync("turn/start", new { threadId = "th-a", prompt = "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a" }, timeout.Token);
                 if (CodexRpcPeer.String(result, "accepted") != "yes") throw new Exception("Reply must match the outgoing request id.");
                 using (timeout.Token.Register(() => { known.TrySetCanceled(); cleared.TrySetCanceled(); }))
@@ -89,6 +90,14 @@ namespace Dafeiyu.Tests
             Console.InputEncoding = new System.Text.UTF8Encoding(false, true);
             Console.OutputEncoding = new System.Text.UTF8Encoding(false, true);
             var codec = new JavaScriptSerializer();
+            var init = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            var startup = CodexRpcPeer.Object(init, "params");
+            if (CodexRpcPeer.String(init, "method") != "initialize" ||
+                !Equals(CodexRpcPeer.Value(CodexRpcPeer.Object(startup, "capabilities"), "experimentalApi"), true))
+                return 5;
+            Console.WriteLine(codec.Serialize(new { id = init["id"], result = new { } }));
+            var ready = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
+            if (CodexRpcPeer.String(ready, "method") != "initialized") return 6;
             var request = (Dictionary<string, object>)codec.DeserializeObject(Console.ReadLine());
             var parameters = (Dictionary<string, object>)request["params"];
             if (!Equals(parameters["prompt"], "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a")) return 4;
