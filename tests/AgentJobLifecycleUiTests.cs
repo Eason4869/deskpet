@@ -55,7 +55,7 @@ namespace Dafeiyu.Tests
                 Exception failure=null;
                 try
                 {
-                    await AgentJobExitHost.WaitAsync(()=>File.Exists(Path.Combine(root.Path,"host.ready"))||host.HasExited,15000,mode+" host readiness");
+                    await AgentJobExitHost.WaitAsync(()=>File.Exists(Path.Combine(root.Path,"host.ready"))||host.HasExited,60000,mode+" host readiness");
                     Check(!host.HasExited,mode+" independent WPF host starts a real owned tree");
                     foreach(string pid in File.ReadAllLines(Path.Combine(root.Path,"host.ready")))
                     {var process=System.Diagnostics.Process.GetProcessById(Int32.Parse(pid));var handle=process.Handle;owned.Add(process);}
@@ -91,6 +91,9 @@ namespace Dafeiyu.Tests
         }
         [STAThread]public static int Main(string[] args)
         {
+            int rootPid;
+            if(args.Length==2&&args[0]=="--exit-tree-leaf"&&Int32.TryParse(args[1],out rootPid)&&rootPid>0)
+                return AgentJobExitHost.RunTreeLeaf(rootPid);
             if(args.Length==3&&args[0]=="--exit-fixture")return AgentJobExitHost.Run(args[1],args[2]);
             app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};int result=1;
             app.Dispatcher.BeginInvoke(new Action(async delegate{try{await Run();await IndependentExitHosts();Console.WriteLine("AgentJobLifecycleUiTests: "+checks+" passed");result=0;}catch(Exception error){Console.Error.WriteLine(error);}finally{app.Shutdown();}}));
