@@ -448,8 +448,8 @@
     {
       "key": "desktopObservation.consentBody",
       "expected": "以下服务将接收来自活动窗口的内容，可能包含敏感信息；请排除不希望分享的应用。\n{0}",
-      "format": true,
-      "argument_count": 1
+      "format": false,
+      "argument_count": 0
     },
     {
       "key": "desktopObservation.consentCancel",
@@ -466,8 +466,8 @@
     {
       "key": "desktopObservation.countdown",
       "expected": "请在 {0} 秒内切换到目标窗口。",
-      "format": true,
-      "argument_count": 1
+      "format": false,
+      "argument_count": 0
     },
     {
       "key": "desktopObservation.details",
@@ -1786,14 +1786,14 @@
     {
       "key": "relationship.home.achievement",
       "expected": "{0} · {1}",
-      "format": true,
-      "argument_count": 2
+      "format": false,
+      "argument_count": 0
     },
     {
       "key": "relationship.home.acquaintanceDays",
       "expected": "相识天数：{0}",
-      "format": true,
-      "argument_count": 1
+      "format": false,
+      "argument_count": 0
     },
     {
       "key": "relationship.home.acquaintanceDaysLabel",
@@ -1804,8 +1804,8 @@
     {
       "key": "relationship.home.activeDays",
       "expected": "实际相伴活跃天数：{0}",
-      "format": true,
-      "argument_count": 1
+      "format": false,
+      "argument_count": 0
     },
     {
       "key": "relationship.home.activeDaysLabel",
@@ -2056,8 +2056,8 @@
     {
       "key": "relationship.home.today",
       "expected": "今日获得：{0} / 20",
-      "format": true,
-      "argument_count": 1
+      "format": false,
+      "argument_count": 0
     },
     {
       "key": "relationship.home.todayLabel",
@@ -5188,6 +5188,750 @@
     {
       "key": "gitHubApp.management.pushProxyAddress",
       "expected": "HTTP 代理地址",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.account",
+      "expected": "ChatGPT 账号和工作区",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.authorizing",
+      "expected": "等待浏览器授权…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.browserComplete",
+      "expected": "已收到授权回调。请返回 DeskPet 查看验证结果。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.callback",
+      "expected": "本地回调",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.cancel",
+      "expected": "取消",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.cancelled",
+      "expected": "已取消。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.credentials",
+      "expected": "本地凭据",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.direct",
+      "expected": "直连",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.disconnect",
+      "expected": "断开订阅连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.disconnectButton",
+      "expected": "断开连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.disconnectConfirm",
+      "expected": "结束所选注册的订阅授权并清除其本地令牌？历史会话仍可查看。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorBrowser",
+      "expected": "无法打开授权浏览器",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorCallback",
+      "expected": "授权回调无效，请重新登录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorInvalidResponse",
+      "expected": "服务响应未通过验证",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorNetwork",
+      "expected": "网络连接失败，请稍后重试",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorPlanPermission",
+      "expected": "需要授权 ChatGPT 订阅，或所选账号、工作区政策不允许此操作",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorProxy",
+      "expected": "代理连接失败，请检查代理设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorReauthorize",
+      "expected": "请重新登录 ChatGPT",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorStorage",
+      "expected": "无法读取或保存受保护的凭据",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorTimeout",
+      "expected": "请求超时，请重试",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.errorUsageLimit",
+      "expected": "已达到订阅用量限制，请查看用量",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.exchange",
+      "expected": "交换令牌",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.identity",
+      "expected": "验证身份",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.inference",
+      "expected": "流式推理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.loadModels",
+      "expected": "获取模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.loading",
+      "expected": "正在读取模型目录…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.localOnly",
+      "expected": "本地凭据已清除。远端撤销未确认，可在 ChatGPT 设置中断开连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.login",
+      "expected": "使用 ChatGPT 登录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.manual",
+      "expected": "手动 HTTP 代理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.manualHelp",
+      "expected": "授权浏览器使用自己的代理设置。请在浏览器中选择相同代理，必要时重新打开本次授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.models",
+      "expected": "工作模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.modelsOK",
+      "expected": "已读取模型目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.picker",
+      "expected": "选择服务商后，按提示连接并添加模型。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.probe",
+      "expected": "网络测试",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.probeButton",
+      "expected": "测试代理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.probeOK",
+      "expected": "授权服务网络可达。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.probing",
+      "expected": "正在检查网络…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.proxyLabel",
+      "expected": "应用请求代理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.refresh",
+      "expected": "刷新令牌",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.remove",
+      "expected": "移除 Codex 服务商",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.removeConfirm",
+      "expected": "保存后将断开此服务商的订阅并清除本机保存的令牌。已有会话仍可查看。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.reopen",
+      "expected": "重新打开浏览器",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.response",
+      "expected": "读取响应",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.scope",
+      "expected": "订阅权限",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.settings",
+      "expected": "代理设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.signedOut",
+      "expected": "已断开",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.subscription",
+      "expected": "ChatGPT 订阅",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.switch",
+      "expected": "添加其他账号或工作区",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.system",
+      "expected": "跟随系统",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.systemHelp",
+      "expected": "授权将打开系统浏览器，并使用浏览器自身的代理设置。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.test",
+      "expected": "测试订阅连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.testOK",
+      "expected": "连接可用，订阅请求已完成。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.testing",
+      "expected": "正在测试真实订阅请求…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.usage",
+      "expected": "查看用量",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.workOnly",
+      "expected": "订阅模型仅供工作会话使用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexOAuth.workspace",
+      "expected": "注册",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.attachment",
+      "expected": "此附件无法作为 Codex 输入发送。请先选择可读取的文字内容或图片。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.connect",
+      "expected": "请在模型配置中连接原 ChatGPT 账号并确认订阅授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.connectAction",
+      "expected": "重新登录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.enableScope",
+      "expected": "Codex 使用 Windows 沙箱。它可按此 Windows 账户的权限读取文件，工作文件的写入限定在当前项目。你可以在用量设置管理订阅使用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.enableTitle",
+      "expected": "允许 Codex 在工作会话中运行",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.limit",
+      "expected": "已达到 ChatGPT 订阅用量限制。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.modelUsingPlan",
+      "expected": "{0} · 使用 ChatGPT 订阅",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "codexWork.newConversation",
+      "expected": "此会话已绑定 Codex 账号。请新建工作会话以切换执行方式或账号。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.protocolError",
+      "expected": "Codex 工作进程连接中断或返回了不支持的响应。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.retryAsNewTurn",
+      "expected": "请在此 Codex 会话中发送一条新消息来继续。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.runtimeUnavailable",
+      "expected": "找不到 Codex 运行时。请安装官方 Codex CLI 并确保 codex.exe 位于 PATH。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.sandbox",
+      "expected": "Codex 项目沙箱",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.sessionUnavailable",
+      "expected": "当前工作会话暂时无法切换 Codex。请检查项目和正在执行的任务。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.turnFailed",
+      "expected": "Codex 未完成此轮任务。请查看任务详情。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.unsupportedHost",
+      "expected": "此 Codex 会话需要在 Windows 版工作模式中使用。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "codexWork.usage",
+      "expected": "查看用量",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.failed",
+      "expected": "失败",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.missingBaseline",
+      "expected": "未记录可用的原始版本，无法显示历史差异。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.noValidation",
+      "expected": "无验证记录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.notRun",
+      "expected": "未运行",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.passed",
+      "expected": "通过",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.pending",
+      "expected": "待处理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.saveFact",
+      "expected": "保存为项目事实",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.source",
+      "expected": "来源任务 {0} · 执行 {1} · {2}",
+      "format": true,
+      "argument_count": 3
+    },
+    {
+      "key": "delivery.title",
+      "expected": "交付结果",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.unavailable",
+      "expected": "文件当前不可用",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.unknown",
+      "expected": "结果未记录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.validation",
+      "expected": "验证",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "delivery.validationArgument",
+      "expected": "如果此命令专门用于验证，请设为 true。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.absent",
+      "expected": "未发生",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.back",
+      "expected": "返回此核对项",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.beforeHash",
+      "expected": "操作前 · {0} · {1}",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "reconciliation.checking",
+      "expected": "正在检查执行记录…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.checkpoint",
+      "expected": "任务日志 · {0} · {1} · {2} 毫秒",
+      "format": true,
+      "argument_count": 3
+    },
+    {
+      "key": "reconciliation.conflict",
+      "expected": "另一处已为此操作保存不同判断。请重新读取当前记录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.currentHash",
+      "expected": "当前文件 · SHA-256 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "reconciliation.end",
+      "expected": "结束本次任务并保留记录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.ended",
+      "expected": "任务已结束，执行记录已保留。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.evidence",
+      "expected": "查看证据",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.execution",
+      "expected": "执行标识 · {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "reconciliation.fileMissing",
+      "expected": "记录中的文件当前不存在。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.journalOnly",
+      "expected": "此操作目前仅有执行记录可供核对。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.locked",
+      "expected": "执行记录正在使用中。请在执行端或其他核对完成后重试。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.occurred",
+      "expected": "已发生",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.ownerChanged",
+      "expected": "任务、项目或会话已变化。请打开当前任务核对记录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.prepared",
+      "expected": "执行端已记录操作意图，尚无开始或完成回执。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.progress",
+      "expected": "已核对 {0} / {1} 项操作",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "reconciliation.ready",
+      "expected": "所有操作均已核对，可以继续任务。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.remote",
+      "expected": "打开记录中的 GitHub 目标",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.retry",
+      "expected": "重新读取执行记录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.save",
+      "expected": "保存判断",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.started",
+      "expected": "执行端已记录开始执行，最终结果尚未确定。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.title",
+      "expected": "开始核对",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.unknown",
+      "expected": "仍无法确认",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.unknownSaved",
+      "expected": "判断已保存，此操作仍需核对。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "reconciliation.unresolved",
+      "expected": "这条执行记录需要手动核对。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.answer",
+      "expected": "回答问题",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.delivery",
+      "expected": "查看交付",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.details",
+      "expected": "查看任务",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.openApproval",
+      "expected": "查看审批",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.pendingDesktop",
+      "expected": "待确认的任务",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.progress",
+      "expected": "{0} · {1}/{2} 步",
+      "format": true,
+      "argument_count": 3
+    },
+    {
+      "key": "workTaskStatus.reconcile",
+      "expected": "开始核对",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.reconciliation",
+      "expected": "待核对执行结果",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.reconciliationCount",
+      "expected": "待核对 {0} 项操作",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workTaskStatus.resume",
+      "expected": "继续任务",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.waitingAnswer",
+      "expected": "等待回答",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workTaskStatus.waitingApproval",
+      "expected": "等待审批",
       "format": false,
       "argument_count": 0
     }

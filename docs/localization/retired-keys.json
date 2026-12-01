@@ -137,5 +137,8 @@
   "onboarding.compact.work.goal": "The compact guide uses the context settings lesson after removal of the global goal editor.",
   "onboarding.compact.work.goal.title": "The compact guide no longer has a global goal settings lesson.",
   "workSettingsPanel.workSettingsPanel.addGroup.alternativeD": "The Windows Work settings task group was removed when the goal moved into the conversation composer.",
-  "workSettingsPanel.workSettingsPanel.settingRow.alternativeAA": "The Windows Work settings form no longer edits a global or project goal."
+  "workSettingsPanel.workSettingsPanel.settingRow.alternativeAA": "The Windows Work settings form no longer edits a global or project goal.",
+  "providerPickerWindow.providerPickerWindow.text.alternativeA": "Replaced by the shared provider connection instructions for API-key and ChatGPT OAuth choices.",
+  "agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.text": "The per-operation review service has its own scoped error message. Keep the earlier translation for the historical text contract.",
+  "agentRunJournal.acknowledge.recordResult": "Operation review now preserves an explicit judgment. Keep the earlier translation for the historical text contract."
 }
