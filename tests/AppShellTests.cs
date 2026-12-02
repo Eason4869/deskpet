@@ -263,6 +263,10 @@ namespace Dafeiyu.Tests
             var tile=Button(chat,"PlanningTaskTemplate");
             Check(originalTaskCount>0&&tile.IsVisible&&taskList.SelectedItem==null,
                 "the scheduling route defaults to the templates even when saved tasks exist");
+            var templates=All<System.Windows.Controls.Primitives.UniformGrid>(chat).Single(grid=>grid.Name=="ScheduledTaskTemplates");
+            Check(templates.Children.Count==6&&templates.Children.OfType<Button>().All(template=>
+                All<Image>(template).Any(icon=>icon.IsVisible&&icon.ActualWidth>0&&icon.Source is BitmapSource&&
+                    ((BitmapSource)icon.Source).PixelWidth==160)), "all six scheduled task templates display their embedded icons");
             Click(tile);chat.UpdateLayout();
             var draftBack=Button(chat,"BackToScheduledTaskTemplates");
             var scheduleDraft=All<TextBox>(chat).Single(box=>box.Name=="ScheduledTaskDraftInput");

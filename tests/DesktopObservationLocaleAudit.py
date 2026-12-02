@@ -1,4 +1,4 @@
-import json, re, subprocess
+import hashlib, json, re, subprocess
 from pathlib import Path
 
 base = '9ead5a5396cfb7a856a4e07d279ea267f1cf7cad'
@@ -55,12 +55,19 @@ formatted |= {renamed_keys[key] for key in formatted if key in renamed_keys}
 sentinels = re.compile(r'PLACE(?:HOLDER|WAY)ZERO|PLATZHALTERZERO|प्लेसहोल्डरशून्य|プレースホルダーゼロ', re.I)
 protected = json.loads(Path('tests/fixtures/localization/protected-originals.json').read_text(encoding='utf-8'))
 corrections = {(row['locale'], row['key']): row['expected'] for row in protected.get('historicalCorrections', [])}
+# The cache summary changed after the observation snapshot. Its translations
+# are pinned and independently audited by the complete locale check.
+feature_provenance = json.loads(Path('docs/localization/feature-resource-provenance.json').read_bytes())
+cache_summary_hashes = next(row['translations'] for row in feature_provenance['resources'] if row['key'] == 'cache.result')
 keys = None
 for path in Path('assets/locales').glob('*.json'):
     old = json.loads(subprocess.check_output(['git', '-c', 'safe.directory=' + Path.cwd().as_posix(), 'show', base + ':' + path.as_posix()], encoding='utf-8'))
     current = json.loads(path.read_bytes())
     added = {k: v for k, v in current.items() if k.startswith('desktopObservation.')}
     for key, value in old.items():
+        if key == 'cache.result':
+            assert hashlib.sha256(current[key].encode('utf-8')).hexdigest() == cache_summary_hashes[path.stem], (path, key)
+            continue
         assert current.get(key) == corrections.get((path.stem, key), value), (path, key)
     assert len(added) == 76 + sum(key.startswith('desktopObservation.') for key in renamed_keys.values()), path
     # Other features may add resources; the complete localization audit owns their contracts.
