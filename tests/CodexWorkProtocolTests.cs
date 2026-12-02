@@ -67,14 +67,30 @@ namespace Dafeiyu.Tests
                 var messages = existing.History.ForRequest("system instructions", followUp);
                 using (var workspace = new AgentWorkspace(scratch))
                 {
+                    var settings = new PetSettings { SaveChatHistory = true };
                     var run = new CodexWorkRun(workspace, existingModel, credentials, null, null,
-                        new PetSettings { SaveChatHistory = true }, null, null, null);
+                        settings, null, null, null);
                     var serializer = new JavaScriptSerializer();
+                    for (int i = 0; i < 8; i++)
+                    {
+                        var pastUser = new ChatMessage("user", "begin-" + i + " " + new string('x', 1350) + " end-" + i);
+                        if (i == 0) pastUser.SetAttachments(new[] { ChatAttachment.FromText("decision.txt", "approved scope") });
+                        messages.Insert(messages.Count - 1, pastUser);
+                        messages.Insert(messages.Count - 1, new ChatMessage("assistant", "reply-" + i));
+                    }
+                    messages[messages.Count - 1].SetAttachments(new[] { ChatAttachment.FromText("current.txt", "current attachment") });
                     string firstInput = serializer.Serialize(run.BuildInput(followUp, messages, includePriorMessages: true));
                     string resumedInput = serializer.Serialize(run.BuildInput(followUp, messages));
                     if (!firstInput.Contains("user: a previously sent native request") || !firstInput.Contains("assistant: the native reply") ||
+                        !firstInput.Contains(new string('x', 1350)) || !firstInput.Contains("decision.txt") || !firstInput.Contains("approved scope") ||
                         !firstInput.Contains(followUp) || resumedInput.Contains("Prior messages") || !resumedInput.Contains(followUp))
-                        throw new Exception("A new Codex thread must receive recent native history, while a resumed thread gets only the new request.");
+                        throw new Exception("A new Codex thread must receive the entire fitting history, while a resumed thread gets only the new request.");
+
+                    string compacted = serializer.Serialize(run.BuildInput(followUp, messages, includePriorMessages: true, modelCapacity: 1024));
+                    if (compacted.Contains(new string('x', 1350)) || !compacted.Contains("begin-0") || !compacted.Contains("end-0") ||
+                        !compacted.Contains("begin-7") || !compacted.Contains("end-7") || !compacted.Contains(followUp) ||
+                        !compacted.Contains("current attachment") || compacted.Length >= 3000)
+                        throw new Exception("An oversized transfer must compact old and new history within the budget without clipping the follow-up.");
                 }
 
                 existing.SetCodexBinding(null, null);

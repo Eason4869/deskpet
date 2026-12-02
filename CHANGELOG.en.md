@@ -4,6 +4,8 @@
 
 ## 1.0.10-dev.2 · Development preview
 
+- Fixed switching an existing Windows Work conversation to an authorized Codex subscription model. The model picker keeps the conversation and its local history. You can switch back before the first Codex request. An established Codex thread stays bound to its original account and project.
+- A new Codex thread carries over completed exchanges, historical text attachments, and the names of older images and other files. When the target model has limited space, DeskPet shortens the history locally, keeping the beginning and end of messages where possible and prioritizing the current request and its attachments. Resuming an existing Codex thread continues without replaying its history.
 - Codex sign-in now uses .NET default proxy selection in system mode, removing a redundant system-proxy lookup while preserving manual proxy, direct connections, and request limits.
 - Added a thin rounded outline to the installation and uninstallation wizards to distinguish them from light backgrounds.
 - Windows Agent foreground commands and background jobs use RemoteSigned to retain execution checks for unsigned PowerShell scripts marked as downloaded from the Internet, without changing system execution policy.

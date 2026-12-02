@@ -11,6 +11,7 @@ namespace Dafeiyu
 {
     internal sealed class CodexRpcPeer : IDisposable
     {
+        internal const int MaximumJsonLength = 8 * 1024 * 1024;
         readonly WindowsCommandRunner.StdioProcess process;
         readonly TextWriter input;
         readonly object gate = new object();
@@ -35,7 +36,7 @@ namespace Dafeiyu
             var read = Task.Run(() => ReadAsync());
         }
 
-        static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }; }
+        static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = MaximumJsonLength }; }
         static ApiException Error() { return new ApiException(TextResources.Get("codexWork.protocolError")); }
 
         internal async Task<IDictionary<string, object>> CallAsync(string method, object parameters, CancellationToken cancel)

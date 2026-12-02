@@ -119,7 +119,7 @@ namespace Dafeiyu
                 var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, approvals, QuestionProvider,
                     op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item),
                     (tokens, capacity) => PublishReportedContext(op, tokens, capacity));
-                return await run.RunAsync(binding, input, messages, AttachmentDataRoot, threadId =>
+                return await run.RunAsync(binding, input, messages, selected.ContextCapacity(binding.Model), AttachmentDataRoot, threadId =>
                 {
                     lock (gate)
                     {
