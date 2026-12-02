@@ -41,6 +41,8 @@ DESKTOP=ROOT/'desktop';DESKTOP.mkdir()
 FINISH_READY=ROOT/'finish-options-ready'
 FINISH_ENTERED=ROOT/'finish-unready-entry'
 FINISH_GATE_TEXT='Owned finish readiness gate'
+PROGRESS_FEEDBACK_ARMED=ROOT/'progress-feedback-armed'
+PROGRESS_GATE_TEXT='Owned progress feedback gate'
 finish_gate_observed=False
 SHORTCUT=DESKTOP/'桌面伙伴.lnk'
 INSTALL=ROOT/'中文 install'
@@ -684,8 +686,26 @@ def observe_finish_gate(w):
     completion_state(w,'finish-ready')
 
 def complete_install(w,verify_progress_feedback=False):
+    if verify_progress_feedback:PROGRESS_FEEDBACK_ARMED.write_text('armed')
     click(find(w,'开始安装'))
     values=set();captured=False;animation_samples=[]
+    if verify_progress_feedback:
+        # Hold native extraction at an actual intermediate progress callback.
+        # Otherwise a fast runner can replace Cancel with Finish between captures.
+        def progress_gate():
+            return next((d for d in windows() if classname(d)=='#32770' and
+                         any(PROGRESS_GATE_TEXT in text(c) for c in controls(d))),None)
+        gate=wait(progress_gate,'intermediate installation feedback gate')
+        user.EnableWindow.argtypes=[W.HWND,W.BOOL];user.EnableWindow(w,True)
+        try:
+            snapshot(w,'progress');captured=True
+            check_button_feedback(w,'progress',['取消安装'])
+            check(not finish_page(w) and bool(find(w,'取消安装')),
+                  'progress feedback is verified before the completion page replaces Cancel')
+            values.update(int(text(c)) for c in controls(w)
+                          if classname(c)=='TNewStaticText' and text(c).isdigit())
+        finally:
+            user.PostMessageW(gate,0x10,0,0)
     carousel_started=None;carousel_frames=[];next_carousel_sample=0.0
     next_animation_sample=0.0
     end=time.monotonic()+60
@@ -699,8 +719,6 @@ def complete_install(w,verify_progress_feedback=False):
                 values.add(int(value))
                 if 0<int(value)<100 and not captured:
                     snapshot(w,'progress');captured=True
-                    if verify_progress_feedback:
-                        check_button_feedback(w,'progress',['取消安装'])
                 if (carousel_started is not None and time.monotonic()-carousel_started<3.8 and
                         time.monotonic()>=next_carousel_sample):
                     name='carousel-frame-'+str(len(carousel_frames));snapshot(w,name,settle=0)
@@ -782,6 +800,13 @@ def compile_fixture():
     for name in ('pet.ico','deskpet-logo.png'):shutil.copy2(PROJECT/'assets'/name,ROOT/'assets'/name)
     for file in script.glob('*.iss'):
         content=file.read_text(encoding='utf-8-sig')
+        if file.name=='InstallerUi.iss':
+            # Fixture-only modal dispatch keeps the native controls responsive
+            # while extraction waits for the test to finish all four captures.
+            needle='  UiPercent.Left := ScaleX(538) - UiPercent.Width;'
+            assert content.count(needle)==1
+            armed=str(PROGRESS_FEEDBACK_ARMED).replace("'","''")
+            content=content.replace(needle,needle+f"\n  if (Round((CurProgress * 100.0) / MaxProgress) > 0) and (Round((CurProgress * 100.0) / MaxProgress) < 100) and FileExists('{armed}') then begin DeleteFile('{armed}'); MsgBox('{PROGRESS_GATE_TEXT}', mbInformation, MB_OK); end;")
         if args.progress_animation_only and file.name=='InstallerUi.iss':
             needle='procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);\nbegin'
             assert content.count(needle)==1
