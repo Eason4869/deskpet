@@ -28,7 +28,7 @@ namespace Dafeiyu
         public static PluginAction Resolve(PluginActionRequest request,string conversation,string workspace,out InstalledPlugin plugin)
         {
             if(request==null||request.ConversationId!=conversation||!String.Equals(request.Workspace,Path.GetFullPath(workspace),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Plugin request belongs to another conversation or project.");
-            plugin=new PluginLibrary(request.LibraryRoot).List().FirstOrDefault(p=>p.Id==request.PluginId);
+            plugin=new PluginLibrary(request.LibraryRoot).Find(request.PluginId);
             if(plugin==null||!plugin.Enabled||plugin.Error!=null||plugin.Generation!=request.Generation||plugin.Version!=request.Version)throw new InvalidOperationException("Plugin request expired. Preview the action again.");
             var action=(plugin.Manifest.DeskPet.actions??new PluginAction[0]).FirstOrDefault(a=>a.id==request.ActionId);
             if(action==null)throw new InvalidOperationException("Plugin action is unavailable.");return action;

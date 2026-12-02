@@ -58,6 +58,13 @@ namespace Dafeiyu
             return result;
         }
         public IList<InstalledPlugin> List(){lock(Gate)return Read().Plugins.Select(Info).OrderBy(p=>p.Name,StringComparer.Ordinal).ThenBy(p=>p.Id,StringComparer.Ordinal).ToArray();}
+        internal InstalledPlugin Find(string id)
+        {
+            lock(Gate){
+                var entry=Read().Plugins.FirstOrDefault(item=>item.Id==id);
+                return entry==null?null:Info(entry);
+            }
+        }
         public InstalledPlugin Install(PluginPreview preview){return Commit(preview,false,"local");}
         public InstalledPlugin Install(PluginPreview preview,string origin){return Commit(preview,false,origin);}
         public void RegisterBundled(PluginPreview preview){Commit(preview,true,"bundled");}

@@ -651,13 +651,38 @@ namespace Dafeiyu
         private void RegisterMcpTools(){if(kernelTools==null)return;dynamicTools.RemoveAll(d=>d.Name.StartsWith("mcp_",StringComparison.Ordinal));foreach(var transport in mcpTransports){try{foreach(var definition in new McpToolAdapter(transport).Register(kernelTools)){bool exists=false;foreach(var current in dynamicTools)if(current.Name==definition.Name){exists=true;break;}if(!exists)dynamicTools.Add(definition);var state=transport as IMcpConnectionState;if(state!=null)mcpAvailability[definition.Name]=state;}}catch(Exception e){throw new ApiException(TextResources.Format("agentWorkspace.registerMcpTools.template",e.Message));}}}
         private void BuildSchemas()
         {
-            object[] a,b;AgentToolCatalog.Schemas(readOnly,providerCapabilities,dynamicTools,out a,out b,RuntimeToolAvailable);OpenAITools=a;AnthropicTools=b;
+            var pluginTools=ResolvePluginTools();
+            object[] a,b;
+            AgentToolCatalog.Schemas(readOnly,providerCapabilities,dynamicTools,out a,out b,
+                name=>(pluginTools==null||pluginTools.Contains(name))&&RuntimeToolAvailable(name));
+            OpenAITools=a;AnthropicTools=b;
         }
         PluginActionRequest pluginRequest;
         public void ConfigurePlugin(PluginActionRequest request){pluginRequest=request;BuildSchemas();}
-        bool PluginAllows(string name){if(pluginRequest==null)return true;InstalledPlugin installed;var action=PluginActionRuntime.Resolve(pluginRequest,pluginRequest.ConversationId,Root,out installed);return (action.tools??new string[0]).Contains(name);}
-        bool RuntimeToolAvailable(string name){if(!PluginAllows(name))return false;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
-        public string AvailableToolNames {get{return String.Join(", ",AgentToolCatalog.Definitions.Cast<AgentToolDefinition>().Concat(dynamicTools).Where(d=>d.Name!="complete_subagent"&&(!readOnly||d.ReadOnly)&&(providerCapabilities==null||providerCapabilities.CanUseTool(d.Name))&&RuntimeToolAvailable(d.Name)).Select(d=>d.Name));}}
+        string[] ResolvePluginTools()
+        {
+            if(pluginRequest==null)return null;
+            InstalledPlugin installed;
+            var action=PluginActionRuntime.Resolve(pluginRequest,pluginRequest.ConversationId,Root,out installed);
+            return action.tools??new string[0];
+        }
+        bool PluginAllows(string name)
+        {
+            var tools=ResolvePluginTools();
+            return tools==null||tools.Contains(name);
+        }
+        bool RuntimeToolAvailable(string name){if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
+        public string AvailableToolNames
+        {
+            get{
+                var pluginTools=ResolvePluginTools();
+                return String.Join(", ",AgentToolCatalog.Definitions.Cast<AgentToolDefinition>().Concat(dynamicTools)
+                    .Where(d=>d.Name!="complete_subagent"&&(!readOnly||d.ReadOnly)&&
+                        (providerCapabilities==null||providerCapabilities.CanUseTool(d.Name))&&
+                        (pluginTools==null||pluginTools.Contains(d.Name))&&RuntimeToolAvailable(d.Name))
+                    .Select(d=>d.Name));
+            }
+        }
         internal int ContextSchemaOverheadTokens;
     }
 }
