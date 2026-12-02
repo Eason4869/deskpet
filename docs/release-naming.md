@@ -57,6 +57,19 @@ Windows EXE 的 AssemblyVersion/FileVersion 保持数字四段（例如 `0.9.5.0
 正式发布先核对双语 README／CHANGELOG 和用户教程，再通过 PR 合入 main；完整验证通过后在精确合并提交打不可变 tag，构建、校验并上传全部附件，最后公开 Release 并设置 stable latest。0.11.1 的历史 dev.N 标签保留，后续开发预览使用更高语义版本，不覆盖既有标签或附件。
 
 
+
+## Windows 发布者签名
+
+发行方持有受信任的代码签名证书时，可以从已经核准的源码标签在签名机上构建最终副本：
+
+```powershell
+./BuildSignedWindowsRelease.ps1 -OutputDirectory work/signed-release -SignToolPath 'C:\path\to\signtool.exe' -SigningCertificateThumbprint '<certificate thumbprint>'
+```
+
+证书需要位于签名机的当前用户「个人」证书存储，并可使用私钥。脚本先对主程序和更新助手签名并核验，再生成便携版 ZIP 和独立程序。Inno Setup 使用同一发布者签署安装器及卸载器。最终安装器验证通过后才写入其 SHA-256，摘要对应签名后的字节。工作目录应为空，方便辨别本次生成的产物。
+
+这条路径生成待审核的文件。本机签名证书和私钥留在签名机。现有 GitHub Actions 构建与本地未签名测试保持原流程。安全软件的启发式告警应按被拦截文件的哈希向厂商复核，签名只能建立可验证的发布者身份。
+
 ## 0.11.1：独立素材版本
 
 官方目录 JSON 使用发行版本号，角色 ZIP 使用逐角色素材版本（`DeskPet-Companion-<id>-<pack_version>.zip`）。`pack_version`、`min_app_version` 与应用发行号分别记录在 `assets/official/companion-versions.json`；仅应用升级不改变素材版本或 ZIP 字节。最低应用版本按完整安装与动作能力保守设置，不自动降到早期 v2 格式版本。
