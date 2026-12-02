@@ -2,6 +2,17 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [1.0.10](https://github.com/Eason4869/deskpet/releases/tag/v1.0.10) · Production release
+
+- **Cloud settings sync.** Open General → Data management → Cloud sync to connect Nextcloud, Nutstore, generic WebDAV, AWS S3, or Cloudflare R2. Endpoints that pass the conditional-write test can sync appearance, companion settings, and model choices manually or automatically in both directions. Resolve conflicting settings individually. Chat history, files, credentials, and device permissions stay on each device.
+- **Windows plugins.** Install a plugin from a folder, ZIP, or AI draft in Extensions → Plugins, or ask the Work agent to prepare a draft in a conversation. Preview it and confirm installation. Plugins can provide composer decorations, slash commands, delivery card actions, and settings. Plugin dialog actions and the sample companion's placement have been adjusted.
+- **Windows working folders.** A project can have multiple folders and a primary folder. Edit folders from the project menu or picker, and use the conversation's Working folder action to change only that conversation. Fixed default folder creation for Work conversations without a project and recovery of older folders after the installation directory is renamed.
+- **Codex subscription.** Switch an existing Windows Work conversation to an authorized model while keeping its local history. A new thread carries completed exchanges forward, and an existing thread resumes directly. Sign-in can use .NET's default system proxy.
+- **Interface and maintenance.** Fixed Quick Chat expansion after a restart and a flash before expansion. Restored all six scheduled-task template icons and constrained gallery prompt previews. Cache cleanup can reclaim rebuildable skill indexes, leftover voice files, and retired built-in assets.
+- **Windows setup and builds.** Added a thin outline to the installer and uninstaller. The release pipeline supports Authenticode signing. Work agent PowerShell commands and background tasks retain execution checks for unsigned scripts downloaded from the internet.
+
+Apple Silicon and Intel macOS preview packages accompany this release.
+
 ## 1.0.10-dev.3 · Development preview
 
 - Added settings sync under General → Data management with WebDAV and S3-compatible connection tests, automatic sync, and conflict resolution. Credentials, chat history, and work permissions stay on each device.
@@ -28,7 +39,7 @@
 - Plugins can add slash commands, delivery card actions, and settings. Confirm an action to run its preset with the native Work agent and the declared read-only tools.
 - Fixed a flash of the full conversation window before the Quick Chat expansion animation.
 
-## [1.0.9](https://github.com/Eason4869/deskpet/releases/tag/v1.0.9) · Production release
+## [1.0.9](https://github.com/Eason4869/deskpet/tree/v1.0.9) · Stable tag
 
 Includes the changes from 1.0.9-dev.1 through dev.3. The new Work mode and subscription features below primarily target Windows; macOS continues with Apple Silicon and Intel preview packages.
 
