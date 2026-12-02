@@ -11,12 +11,13 @@ namespace Dafeiyu
 {
     public sealed partial class AgentWorkspace
     {
-        bool githubAutomation, githubLoginStarted, githubHumanApproval;
+        bool githubAutomation, githubLoginStarted, githubHumanApproval, githubUsesCredentialManager;
         string githubPushProxy;
 
         internal void ConfigureGitHubAutomation(PetSettings settings)
         {
             githubAutomation = WindowsCommandRunner.IsWindowsHost;
+            githubUsesCredentialManager=GitHubClient.UsesCredentialManager(settings);
             githubPushProxy = GitHubClient.ConfiguredProxyAddress(settings.GitHub);
             ConfigureGitHub(GitHubClient.ForConnection(settings.GitHubRepository, settings));
         }
@@ -136,6 +137,8 @@ namespace Dafeiyu
                         if (GitHubPushResource(snapshot) != authorizedResource)
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
                         var authentication = await github.GetPushAuthenticationAsync(token).ConfigureAwait(false);
+                        if(githubUsesCredentialManager&&authentication==null)
+                            return GitHubToolError(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
                         new GitHubAppGit(authentication: authentication, proxyAddress: githubPushProxy).Push(snapshot, token, beforeEffect);
                         return json.Serialize(new { repository = snapshot.Repository, branch = snapshot.Branch, commit = snapshot.Revision });
                     default:
@@ -169,6 +172,7 @@ namespace Dafeiyu
                 catch (ApiException) { }
             }
 
+            if(githubUsesCredentialManager)return GitHubToolError(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
             var cli = GitHubCliTransport.Find();
             if (cli == null) return GitHubToolError(TextResources.Get("gitHubApp.cliUnavailable"));
             string account;

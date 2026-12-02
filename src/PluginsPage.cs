@@ -28,6 +28,7 @@ namespace Dafeiyu
         readonly ScrollViewer skillScroll,appsScroll;
         GmailConnectionRow gmailApp;
         GitHubAppPanel gitHubApp;
+        PersonalMailConnectionRow qqMailApp,netEaseMailApp;
         readonly TextBlock footer=Ui.Text("",11,Ui.Muted);
         static readonly ControlTemplate pillTemplate=(ControlTemplate)ThemeManager.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Border x:Name='pill' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='18'><ContentPresenter Margin='{TemplateBinding Padding}' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='pill' Property='Opacity' Value='.75'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
         IList<ManagedSkillInfo> installed=new ManagedSkillInfo[0];
@@ -92,9 +93,15 @@ namespace Dafeiyu
                 list.Children.Add(gitHubApp);
                 gmailApp=new GmailConnectionRow(pet);
                 list.Children.Add(gmailApp);
+                qqMailApp=new PersonalMailConnectionRow(PersonalMailProvider.QQ,pet.QQMail);
+                list.Children.Add(qqMailApp);
+                netEaseMailApp=new PersonalMailConnectionRow(PersonalMailProvider.NetEase,pet.NetEaseMail);
+                list.Children.Add(netEaseMailApp);
             }
             gitHubApp.Refresh();
             gmailApp.Refresh();
+            qqMailApp.Refresh();
+            netEaseMailApp.Refresh();
             appsScroll.Visibility=Visibility.Visible;
             StyleTabs();
             LocalizedUi.Set(footer,"Text",()=>TextResources.Get("apps.footer"));
@@ -143,6 +150,6 @@ namespace Dafeiyu
         void McpEditorVisibilityChanged(){if(onMcp)add.Visibility=mcp.EditorVisible?Visibility.Collapsed:Visibility.Visible;}
         void McpSaved(){McpCount();}
         void McpChanged(){if(disposed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(McpChanged));return;}McpCount();}
-        public void Dispose(){if(disposed)return;disposed=true;library.Changed-=LibraryChanged;pet.McpConnections.Changed-=McpChanged;mcp.Saved-=McpSaved;mcp.EditorVisibilityChanged-=McpEditorVisibilityChanged;skillOverlay.Closed-=CloseSkillOverlay;skillOverlay.Close();if(folderImport!=null){folderImport.Finished-=LocalImportFinished;folderImport.Dispose();}discovery.Dispose();mcp.Dispose();if(gmailApp!=null)gmailApp.Dispose();if(gitHubApp!=null)gitHubApp.Dispose();}
+        public void Dispose(){if(disposed)return;disposed=true;library.Changed-=LibraryChanged;pet.McpConnections.Changed-=McpChanged;mcp.Saved-=McpSaved;mcp.EditorVisibilityChanged-=McpEditorVisibilityChanged;skillOverlay.Closed-=CloseSkillOverlay;skillOverlay.Close();if(folderImport!=null){folderImport.Finished-=LocalImportFinished;folderImport.Dispose();}discovery.Dispose();mcp.Dispose();if(gmailApp!=null)gmailApp.Dispose();if(gitHubApp!=null)gitHubApp.Dispose();if(qqMailApp!=null)qqMailApp.Dispose();if(netEaseMailApp!=null)netEaseMailApp.Dispose();}
 static Button ActionButton(System.Func<string> title,string name,Action action){return LocalizedUi.With(ActionButton(title(),name,action),"Content",title);}    }
 }

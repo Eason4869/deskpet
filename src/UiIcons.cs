@@ -79,6 +79,7 @@ namespace Dafeiyu
             var button=Ui.Button(label,primary);button.Content=Image(icon,primary?Brushes.White:Ui.Ink);button.ToolTip=null;
             button.Width=36;button.Height=36;button.MinHeight=36;button.Padding=new Thickness(8);button.Margin=new Thickness(0,0,6,0);
             if(!primary){button.Background=Brushes.Transparent;button.BorderBrush=Brushes.Transparent;}
+            if(icon=="close")CloseButtonFeedback.Apply(button);
             System.Windows.Automation.AutomationProperties.SetName(button,label);return button;
         }
         public static CheckBox Speech(PetWindow pet)

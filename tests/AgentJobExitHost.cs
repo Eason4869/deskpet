@@ -66,6 +66,18 @@ namespace Dafeiyu.Tests
             if(typeof(PetWindow).GetField("officialDownloads",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(pet)!=null)
                 throw new Exception("Synthetic exit fixture initiated unrelated official companion work");
         }
+        internal static int RunTreeLeaf(int rootPid)
+        {
+            // The operating system sets the leaf's working directory to the test
+            // project. Publish readiness only after the descendant is running.
+            string ready=Path.Combine(Environment.CurrentDirectory,"owned.pids");
+            using(var self=Process.GetCurrentProcess())
+                File.WriteAllLines(ready+".tmp",new[]{rootPid.ToString(),self.Id.ToString()});
+            File.Move(ready+".tmp",ready);
+            Thread.Sleep(TimeSpan.FromMinutes(2));
+            return 0;
+        }
+
         static async Task RunAsync(string mode,string root)
         {
             var pet=CreateFixturePet(root);pet.Show();pet.SetPaused(true);
@@ -80,10 +92,11 @@ namespace Dafeiyu.Tests
             typeof(PetWindow).GetField("AgentJobExitNotice",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,(Action<string>)(message=>File.WriteAllText(Path.Combine(root,"exit.held"),message)));
             if(!await services.InitializeAsync())throw new Exception("Host lease initialization failed");
             string pids=Path.Combine(root,"owned.pids");
-            string pendingPids=pids+".tmp";
-            string command="$ErrorActionPreference='Stop'; $child=Start-Process -FilePath "+Quote(AgentCommandExecutor.PowerShellPath())+" -ArgumentList '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru; "+
-                "[IO.File]::WriteAllText("+Quote(pendingPids)+",([string]$PID+[Environment]::NewLine+[string]$child.Id)); "+
-                "[IO.File]::Move("+Quote(pendingPids)+","+Quote(pids)+"); Start-Sleep -Seconds 120";
+            string executable=Assembly.GetExecutingAssembly().Location;
+            string command="$ErrorActionPreference='Stop'; "+
+                "$start=[Diagnostics.ProcessStartInfo]::new("+Quote(executable)+",('--exit-tree-leaf '+$PID)); "+
+                "$start.UseShellExecute=$false; $start.CreateNoWindow=$true; $start.WorkingDirectory="+Quote(root)+"; "+
+                "$child=[Diagnostics.Process]::Start($start); $child.WaitForExit(); exit $child.ExitCode";
             var spec=new AgentJobSpec(command,"Independent job exit fixture",root,1800);
             var owner=new AgentJobOwner("host-project","host-conversation","primary");
             var invocation=new AgentToolInvocation("start_job",new Dictionary<string,object>{{"command",spec.Command},{"title",spec.Title},{"working_directory",spec.WorkingDirectory},{"timeout_seconds",spec.TimeoutSeconds}},new AgentToolExecutionContext{ProjectId=owner.ProjectId,AgentId="primary",TaskId="host-task",CallId="host-start"});
@@ -92,9 +105,9 @@ namespace Dafeiyu.Tests
             Exception readinessFailure=null;
             try
             {
-                // The parent still bounds the whole host startup. Give the
-                // nested PowerShell process time within that same startup budget.
-                await WaitAsync(()=>File.Exists(pids)||!services.Manager.HasActiveJobs,10000,"Native host tree readiness");
+                // Startup includes cold-loading the native job shell and leaf. Exit
+                // latency is measured separately, after the parent owns both handles.
+                await WaitAsync(()=>File.Exists(pids)||!services.Manager.HasActiveJobs,45000,"Native host tree readiness");
                 if(!File.Exists(pids)||File.ReadAllLines(pids).Length!=2)throw new IOException("The native job did not publish both process IDs.");
             }
             catch(Exception error){readinessFailure=error;}

@@ -64,6 +64,9 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Current, Target: TReleaseParts; Path, Installed, Expected: String; I: Integer;
 begin
   Result := ''; Path := ExpandConstant('{app}\桌面伙伴.exe');
+  if CheckForMutexes('{#DeskPetAppMutex}') then begin
+    Result := '桌面伙伴已重新运行，安装尚未开始。请退出桌面伙伴后重试。'; Exit;
+  end;
   Expected := ExpandConstant('{param:EXPECTEDBUILD|}');
   if Expected <> '' then begin
 #ifdef InformationalVersion

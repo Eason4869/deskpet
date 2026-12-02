@@ -69,12 +69,40 @@ namespace Dafeiyu
     // Discovery data is separate from the managed runtime library. Opening it never makes a request.
     public sealed class SkillRepositoryCatalog
     {
-        public sealed class State {public int Version {get;set;} public List<SkillRepositorySource> Sources {get;set;}}
+        public sealed class ProxySettings
+        {
+            public bool UseProxy {get;set;}
+            public string Address {get;set;}
+        }
+        public sealed class State {public int Version {get;set;} public List<SkillRepositorySource> Sources {get;set;} public ProxySettings Proxy {get;set;}}
         readonly object gate=new object();
         public string DirectoryPath {get;private set;}
         public SkillRepositoryCatalog(string directory){DirectoryPath=System.IO.Path.GetFullPath(directory);AgentInstructions.RejectLinks(DirectoryPath);}
         string ConfigPath {get{return System.IO.Path.Combine(DirectoryPath,"sources.json");}}
         public IList<SkillRepositorySource> Sources {get{lock(gate)return Read().Sources;}}
+        internal ProxySettings Proxy
+        {
+            get
+            {
+                lock(gate)
+                {
+                    var saved=Read().Proxy;
+                    return new ProxySettings{UseProxy=saved!=null&&saved.UseProxy,Address=ProxyConfiguration.Normalize(saved==null?null:saved.Address)};
+                }
+            }
+        }
+        internal void SetProxy(bool enabled,string address)
+        {
+            address=ProxyConfiguration.Normalize(address);
+            ProxyConfiguration.Endpoint(address);
+            lock(gate)
+            {
+                var state=Read();
+                if(state.Proxy!=null&&state.Proxy.UseProxy==enabled&&state.Proxy.Address==address)return;
+                state.Proxy=new ProxySettings{UseProxy=enabled,Address=address};
+                SkillStorage.WriteJson(ConfigPath,state,65536);
+            }
+        }
         State Read()
         {
             if(!File.Exists(ConfigPath))return new State{Version=1,Sources=new List<SkillRepositorySource>()};

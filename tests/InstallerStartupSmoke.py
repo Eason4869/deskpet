@@ -162,20 +162,34 @@ def main():
                 buttons[string(control)] = control
             return True
         user.EnumChildWindows(hwnd, collect, 0)
+        if name == 'after':
+            assert not set(buttons).intersection(('E包', '大肥鱼', '马尔芙', '小贝', '咕嘎')), 'portrait indicators must not be native buttons'
         images = []
-        for index, caption in enumerate(('E包', '大肥鱼', '马尔芙', '小贝', '咕嘎')):
-            assert caption in buttons, 'missing carousel control: ' + caption
-            user.PostMessageW(buttons[caption], 0x201, 1, 5 | (5 << 16))
-            user.PostMessageW(buttons[caption], 0x202, 0, 5 | (5 << 16))
-            time.sleep(.25)
+        initial = snapshot(hwnd, args.output / f'{name}-role-0.png')
+        width, height = initial.size
+        hero = (0, int(height * .13), int(width * .36), int(height * .80))
+
+        def next_portrait(path, previous, expected=None):
+            deadline = time.monotonic() + 8
+            last = None
+            time.sleep(3.5)
+            while time.monotonic() < deadline:
+                frame = snapshot(hwnd, path)
+                portrait = frame.crop(hero).tobytes()
+                if portrait != previous and (portrait == expected if expected is not None else portrait == last):
+                    return frame
+                last = portrait
+                time.sleep(.18)
+            raise AssertionError('automatic carousel did not settle on the next portrait')
+
+        for index in range(5):
             path = args.output / f'{name}-role-{index}.png'
-            captured = snapshot(hwnd, path)
+            captured = initial if index == 0 else next_portrait(path,images[-1].crop(hero).tobytes())
             if name == 'after' and args.reference_images:
                 expected = Image.open(args.reference_images / f'before-role-{index}.png').convert('RGB')
                 header = round(expected.height * 54 / 636)
                 region = (0, header, expected.width, expected.height)
-                # A layered native button can be caught between paint messages.
-                # Keep raw retries and require a settled matching capture.
+                # Keep a settled capture after the automatic fade.
                 for attempt in range(10):
                     if ImageChops.difference(comparison_image(expected).crop(region), comparison_image(captured).crop(region)).getbbox() is None:
                         break
@@ -183,16 +197,8 @@ def main():
                     time.sleep(.1)
                     captured = snapshot(hwnd, path)
             images.append(captured)
-        width, height = images[0].size
-        # Exclude navigation-dot focus rings when comparing automatic/manual states.
-        hero = (0, int(height * .13), int(width * .36), int(height * .80))
-        # Leave the last role selected, then verify an entire automatic cycle.
-        for index in range(5):
-            time.sleep(4.8)
-            automatic = snapshot(hwnd, args.output / f'{name}-automatic-{index}.png')
-            assert ImageChops.difference(automatic.crop(hero), images[index].crop(hero)).getbbox() is None, f'automatic carousel role {index} did not match manual selection'
-        assert all(ImageChops.difference(images[0].crop(hero), item.crop(hero)).getbbox()
-                   for item in images[1:]), 'carousel roles did not change'
+        assert len({item.crop(hero).tobytes() for item in images})==5, 'automatic carousel did not show five distinct portraits'
+        next_portrait(args.output / f'{name}-automatic-wrap.png',images[-1].crop(hero).tobytes(),images[0].crop(hero).tobytes())
 
     results = []
     report = {'measurement': 'CreateProcess to visible responsive directory page',
@@ -300,7 +306,7 @@ def main():
                 if index == 0:
                     region = (0, 0, width, header_height)
                     assert ImageChops.difference(before.crop(region), after.crop(region)).getbbox() is None, 'title bar changed'
-            report['carousel'] = 'five page bodies and settled title bar match; manual selection and full automatic cycle passed'
+            report['carousel'] = 'five page bodies and settled title bar match; full automatic cycle passed'
         assert report['startup_budget_met'], 'startup exceeded ready-time budget'
         report['passed'] = True
     except BaseException as error:

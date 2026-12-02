@@ -32,6 +32,11 @@ internal static class TrayNotificationUiChecks
             var screen=card.Screens.ScreenFromWindow(host)??card.Screens.Primary!;var work=screen.WorkingArea;double scale=screen.Scaling;
             Check(card.Position.X>=work.X&&card.Position.Y>=work.Y&&card.Position.X+card.Bounds.Width*scale<=work.Right+1&&card.Position.Y+card.Bounds.Height*scale<=work.Bottom+1&&work.Right-card.Position.X-card.Bounds.Width*scale<40&&work.Bottom-card.Position.Y-card.Bounds.Height*scale<40,"native tray reminder sits inside selected monitor bottom-right work area");
             Check(card.GetLogicalDescendants().OfType<Button>().Count(b=>b.Name=="OpenTrayNotification")==1&&Named<Button>(card,"CloseDialog")!=null,"native tray reminder offers one action and shared close control");
+            var close=Named<Button>(card,"CloseDialog");
+            var glyph=(Avalonia.Controls.Shapes.Path)close.Content!;
+            var inkCenter=glyph.TranslatePoint(glyph.RenderedGeometry!.Bounds.Center,close)!.Value;
+            Check(Math.Abs(inkCenter.X-close.Bounds.Width/2)<.6&&Math.Abs(inkCenter.Y-close.Bounds.Height/2)<.6,
+                "native popup close glyph is centered on its button");
             string initial=Named<TextBlock>(card,"TrayNotificationTitle").Text!;TextResources.ApplyLanguage(TextResources.PrepareLanguage(TextResources.CurrentLanguage=="en_US"?"zh_CN":"en_US"));Pump();Check(Named<TextBlock>(card,"TrayNotificationTitle").Text==TextResources.Get("common.close")&&Named<TextBlock>(card,"TrayNotificationTitle").Text!=initial,"native tray reminder text refreshes with live language changes");
             foreach(string theme in new[]{"light","dark"}){DesktopTheme.Apply(theme);Pump();AvaloniaHeadlessPlatform.ForceRenderTimerTick();using var image=card.CaptureRenderedFrame();image!.Save(Path.Combine(directory,"tray-notification-"+theme+".png"),new PngBitmapEncoderOptions());}
             Check(((ISolidColorBrush)frame.Background!).Color!=Color.Parse("#FAFAFB"),"native tray reminder surface follows dark theme live");DesktopTheme.Apply("light");

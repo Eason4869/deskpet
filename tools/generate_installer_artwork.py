@@ -48,6 +48,47 @@ def surface(name,w,h,fill,outline):
                 fill='#4568ed' if name=='dot-active' else '#c4d1e9')
         im.save(ROOT/(name+('-focus' if focus else '')+'.png'))
 
+def button_feedback():
+    styles = (
+        ('primary', 150, 46, ('#365be2', '#365be2'), ('#2b4dc7', '#2b4dc7')),
+        ('secondary', 130, 45, ('#edf3ff', '#a7baf4'), ('#e0e9fe', '#809af3')),
+        ('link', 110, 30, ('#eef3fc', '#eef3fc'), ('#e0e8f9', '#e0e8f9')),
+    )
+    for kind, width, height, hover, pressed in styles:
+        for state, (fill, outline) in zip(('hover', 'pressed'), (hover, pressed)):
+            im = Image.new('RGBA', (width*S, height*S), 'white')
+            ImageDraw.Draw(im).rounded_rectangle((S, S, width*S-S, height*S-S),
+                radius=8*S, fill=fill, outline=outline, width=S)
+            im.save(ROOT / f'button-{kind}-{state}.png')
+    title_states = (
+        ('chrome-focus', '#f6f8fc', '#788eba'),
+        ('chrome-hover', '#edf1f7', '#edf1f7'),
+        ('chrome-pressed', '#e1e9f4', '#e1e9f4'),
+    )
+    for state, fill, outline in title_states:
+        im = Image.new('RGBA', (38*S, 38*S), 'white')
+        ImageDraw.Draw(im).rounded_rectangle((4*S, 4*S, 34*S-1, 34*S-1),
+            radius=8*S, fill=fill, outline=outline, width=S)
+        im.save(ROOT / f'button-{state}.png')
+    close_states = (
+        ('close', 'white', 'white', '#51627a'),
+        ('close-focus', '#f6f8fc', '#788eba', '#51627a'),
+        ('close-hover', '#D92536', '#D92536', 'white'),
+        ('close-pressed', '#B91E2D', '#B91E2D', 'white'),
+        ('close-disabled', 'white', 'white', '#9aa1a8'),
+    )
+    size = 38*S
+    near = (size-1)//2-4*S
+    far = size-1-near
+    for state, fill, outline, ink in close_states:
+        im = Image.new('RGBA', (size, size), 'white')
+        draw = ImageDraw.Draw(im)
+        draw.rounded_rectangle((4*S, 4*S, 34*S-1, 34*S-1),
+            radius=8*S, fill=fill, outline=outline, width=S)
+        draw.line((near, near, far, far), fill=ink, width=round(1.2*S))
+        draw.line((near, far, far, near), fill=ink, width=round(1.2*S))
+        im.save(ROOT / f'button-{state}.png')
+
 def badge():
     im=Image.new('RGBA',(64*S,64*S));d=ImageDraw.Draw(im)
     d.ellipse((2*S,6*S,56*S,60*S),fill='#F0F5FF')
@@ -75,6 +116,7 @@ def spinner():
 
 if __name__=='__main__':
     spinner()
+    button_feedback()
     for role in ('e-bao','dafeiyu','marfu','xiaobei','gugugaga'):panel(role)
     for row in [('button-primary',150,46,'#4568ed','#4568ed'),('button-secondary',130,45,'white','#ccd7eb'),
         ('button-link',110,30,'white','white'),('dot',26,26,'#edf4ff','#edf4ff'),('dot-active',26,26,'#edf4ff','#edf4ff')]:surface(*row)

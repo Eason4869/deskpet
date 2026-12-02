@@ -27,8 +27,9 @@ parser.add_argument('--mutate-hidden-dir',action='store_true',help='Mutation che
 parser.add_argument('--mutate-no-previous-dir',action='store_true',help='Mutation check: stop reusing the previous directory in the owned copy only.')
 parser.add_argument('--mutate-unready-finish',action='store_true',help='Mutation check: remove only the unready Finish-entry guard in the owned copy.')
 parser.add_argument('--finish-regressions-only',action='store_true',help='Run the focused completion state/ownership regressions only.')
-parser.add_argument('--progress-animation-only',action='store_true',help='Check the active spinner moves while the pending ring stays still.')
+parser.add_argument('--progress-animation-only',action='store_true',help='Check the progress ring and portrait animation during native extraction.')
 parser.add_argument('--uninstall-ui-only',action='store_true',help='Check native uninstall progress, completion and optional data removal.')
+parser.add_argument('--running-app-only',action='store_true',help='Check the installer prompt for an existing running DeskPet instance.')
 args=parser.parse_args()
 PROJECT=Path(__file__).resolve().parents[1]
 ROOT=PROJECT/'work'/('installer-ui-'+uuid.uuid4().hex)
@@ -40,6 +41,8 @@ DESKTOP=ROOT/'desktop';DESKTOP.mkdir()
 FINISH_READY=ROOT/'finish-options-ready'
 FINISH_ENTERED=ROOT/'finish-unready-entry'
 FINISH_GATE_TEXT='Owned finish readiness gate'
+PROGRESS_FEEDBACK_ARMED=ROOT/'progress-feedback-armed'
+PROGRESS_GATE_TEXT='Owned progress feedback gate'
 finish_gate_observed=False
 SHORTCUT=DESKTOP/'桌面伙伴.lnk'
 INSTALL=ROOT/'中文 install'
@@ -63,6 +66,8 @@ user.SendMessageW.restype=W.LPARAM
 user.PostMessageW.argtypes=[W.HWND,W.UINT,W.WPARAM,W.LPARAM]
 user.GetWindowTextW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
 user.GetClassNameW.argtypes=[W.HWND,W.LPWSTR,ctypes.c_int]
+user.GetWindowThreadProcessId.argtypes=[W.HWND,ctypes.POINTER(W.DWORD)]
+user.GetWindowThreadProcessId.restype=W.DWORD
 user.IsWindowVisible.argtypes=[W.HWND]
 user.IsWindowEnabled.argtypes=[W.HWND]
 user.GetDlgCtrlID.argtypes=[W.HWND]
@@ -80,11 +85,56 @@ class StartupInfo(ctypes.Structure):
 class ProcessInfo(ctypes.Structure):
     _fields_=[('process',W.HANDLE),('thread',W.HANDLE),('pid',W.DWORD),('tid',W.DWORD)]
 
+class JobBasicLimits(ctypes.Structure):
+    _fields_=[('process_time',ctypes.c_longlong),('job_time',ctypes.c_longlong),
+        ('flags',W.DWORD),('minimum_working_set',ctypes.c_size_t),('maximum_working_set',ctypes.c_size_t),
+        ('active_process_limit',W.DWORD),('affinity',ctypes.c_size_t),('priority',W.DWORD),('scheduling',W.DWORD)]
+
+class JobLimits(ctypes.Structure):
+    _fields_=[('basic',JobBasicLimits),('io_counters',ctypes.c_ulonglong*6),
+        ('process_memory',ctypes.c_size_t),('job_memory',ctypes.c_size_t),
+        ('peak_process_memory',ctypes.c_size_t),('peak_job_memory',ctypes.c_size_t)]
+
+class JobAccounting(ctypes.Structure):
+    _fields_=[('times',ctypes.c_longlong*4),('page_faults',W.DWORD),('total_processes',W.DWORD),
+        ('active_processes',W.DWORD),('terminated_processes',W.DWORD)]
+
 kernel.CreateProcessW.argtypes=[W.LPCWSTR,W.LPWSTR,ctypes.c_void_p,ctypes.c_void_p,W.BOOL,W.DWORD,ctypes.c_void_p,W.LPCWSTR,ctypes.POINTER(StartupInfo),ctypes.POINTER(ProcessInfo)]
 kernel.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD]
+kernel.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD]
+kernel.OpenProcess.restype=W.HANDLE
 kernel.GetExitCodeProcess.argtypes=[W.HANDLE,ctypes.POINTER(W.DWORD)]
 kernel.TerminateProcess.argtypes=[W.HANDLE,W.UINT]
 kernel.CloseHandle.argtypes=[W.HANDLE]
+kernel.CreateJobObjectW.argtypes=[ctypes.c_void_p,W.LPCWSTR]
+kernel.CreateJobObjectW.restype=W.HANDLE
+kernel.SetInformationJobObject.argtypes=[W.HANDLE,ctypes.c_int,ctypes.c_void_p,W.DWORD]
+kernel.QueryInformationJobObject.argtypes=[W.HANDLE,ctypes.c_int,ctypes.c_void_p,W.DWORD,ctypes.c_void_p]
+kernel.AssignProcessToJobObject.argtypes=[W.HANDLE,W.HANDLE]
+kernel.ResumeThread.argtypes=[W.HANDLE]
+kernel.ResumeThread.restype=W.DWORD
+
+class FixtureJob:
+    def __init__(self):
+        self.handle=kernel.CreateJobObjectW(None,None)
+        if not self.handle:raise ctypes.WinError(ctypes.get_last_error())
+        limits=JobLimits()
+        limits.basic.flags=0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(self.handle,9,ctypes.byref(limits),ctypes.sizeof(limits)):
+            error=ctypes.WinError(ctypes.get_last_error())
+            self.close()
+            raise error
+
+    def close(self):
+        if self.handle:
+            kernel.CloseHandle(self.handle)
+            self.handle=None
+
+    def is_idle(self):
+        accounting=JobAccounting()
+        if not kernel.QueryInformationJobObject(self.handle,1,ctypes.byref(accounting),ctypes.sizeof(accounting),None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return accounting.active_processes==0
 
 class NativeProcess:
     def __init__(self,info):self.info=info;self.pid=info.pid
@@ -94,7 +144,6 @@ class NativeProcess:
     def wait(self,timeout=30):
         if kernel.WaitForSingleObject(self.info.process,int(timeout*1000))!=0:raise TimeoutError('native installer timeout')
         return self.poll()
-    def kill(self):kernel.TerminateProcess(self.info.process,1)
 
 def check(condition,label):
     global passed
@@ -138,6 +187,13 @@ def find(hwnd,caption):
 
 def click(hwnd):
     assert hwnd,'missing native button'
+    if classname(hwnd)=='TNewCheckBox':
+        user.GetClientRect.argtypes=[W.HWND,ctypes.POINTER(W.RECT)]
+        rect=W.RECT();assert user.GetClientRect(hwnd,ctypes.byref(rect))
+        at=5|((rect.bottom//2)<<16)
+        user.SendMessageW(hwnd,0x201,1,at)
+        user.SendMessageW(hwnd,0x202,0,at)
+        return
     user.PostMessageW(hwnd,0x201,1,5|(5<<16))
     user.PostMessageW(hwnd,0x202,0,5|(5<<16))
 
@@ -146,7 +202,6 @@ def set_text(hwnd,value):
     user.SendMessageW(hwnd,0xC,0,ctypes.cast(buffer,ctypes.c_void_p).value)
 
 def keyboard_space(hwnd):
-    user.GetWindowThreadProcessId.argtypes=[W.HWND,ctypes.POINTER(W.DWORD)]
     user.AttachThreadInput.argtypes=[W.DWORD,W.DWORD,W.BOOL]
     user.SetFocus.argtypes=[W.HWND];user.SetFocus.restype=W.HWND
     owner=user.GetWindowThreadProcessId(hwnd,None);caller=kernel.GetCurrentThreadId()
@@ -156,6 +211,43 @@ def keyboard_space(hwnd):
         user.PostMessageW(hwnd,0x100,0x20,0);user.PostMessageW(hwnd,0x101,0x20,0)
         time.sleep(.15)
     finally:user.AttachThreadInput(caller,owner,False)
+
+def check_finish_checkbox_hit_targets(w):
+    user.GetWindowLongW.argtypes=[W.HWND,ctypes.c_int];user.GetWindowLongW.restype=ctypes.c_long
+    user.GetClientRect.argtypes=[W.HWND,ctypes.POINTER(W.RECT)]
+    for caption in ('创建桌面快捷方式','开机时启动桌面伙伴'):
+        box=find(w,caption)
+        assert box and classname(box)=='TNewCheckBox' and user.IsWindowEnabled(box),caption
+        check((user.GetWindowLongW(box,-16)&0x10000)!=0,caption+' retains a keyboard tab stop and native caption')
+        rect=W.RECT();assert user.GetClientRect(box,ctypes.byref(rect))
+        middle=rect.bottom//2
+
+        def checked():return user.SendMessageW(box,0xF0,0,0)  # BM_GETCHECK
+
+        def mouse(left,right):
+            user.SendMessageW(box,0x201,1,left[0]|(left[1]<<16))
+            user.SendMessageW(box,0x202,0,right[0]|(right[1]<<16))
+
+        initial=checked()
+        for edge in ((middle*3,middle),(rect.right-6,middle),(5,1)):
+            mouse(edge,edge)
+            check(checked()==initial,caption+' ignores clicks outside the square at '+str(edge))
+        mouse((5,middle),(middle*3,middle))
+        check(checked()==initial,caption+' ignores a press dragged from the square onto its caption')
+        mouse((5,middle),(5,middle))
+        check(checked()==1-initial,caption+' still toggles on the visible square')
+        keyboard_space(box)
+        check(checked()==initial,caption+' still toggles with Space and restores its initial setting')
+    snapshot(w,'finish-checkbox-hit-targets')
+
+def focused_control(w):
+    class GuiThreadInfo(ctypes.Structure):
+        _fields_=[('size',W.DWORD),('flags',W.DWORD),('active',W.HWND),('focus',W.HWND),
+          ('capture',W.HWND),('menu_owner',W.HWND),('move_size',W.HWND),('caret',W.HWND),('caret_bounds',W.RECT)]
+    user.GetGUIThreadInfo.argtypes=[W.DWORD,ctypes.POINTER(GuiThreadInfo)]
+    info=GuiThreadInfo();info.size=ctypes.sizeof(info)
+    assert user.GetGUIThreadInfo(user.GetWindowThreadProcessId(w,None),ctypes.byref(info)),ctypes.WinError(ctypes.get_last_error())
+    return info.focus
 
 def start(command,*,allow_reuse_previous=False,guard_probe=False):
     executable=Path(command[0]).resolve()
@@ -174,8 +266,21 @@ def start(command,*,allow_reuse_previous=False,guard_probe=False):
             assert len(targets)==1 and Path(targets[0]).resolve().is_relative_to(ROOT.resolve()),'every ordinary installer launch requires one explicit owned /DIR'
     si=StartupInfo();si.cb=ctypes.sizeof(si);si.desktop=desktop_name
     info=ProcessInfo();line=ctypes.create_unicode_buffer(subprocess.list2cmdline(list(map(str,command))))
-    assert kernel.CreateProcessW(None,line,None,None,False,0,None,str(ROOT),ctypes.byref(si),ctypes.byref(info)),ctypes.WinError(ctypes.get_last_error())
-    kernel.CloseHandle(info.thread);p=NativeProcess(info)
+    # Inno extracts and launches the UI from a temporary executable. Attach its
+    # launcher before it can create children, including workers that outlive it.
+    if not kernel.CreateProcessW(None,line,None,None,False,4,None,str(ROOT),ctypes.byref(si),ctypes.byref(info)):
+        raise ctypes.WinError(ctypes.get_last_error())  # CREATE_SUSPENDED
+    try:
+        if not kernel.AssignProcessToJobObject(fixture_job.handle,info.process) or kernel.ResumeThread(info.thread)==0xffffffff:
+            raise ctypes.WinError(ctypes.get_last_error())
+    except Exception:
+        kernel.TerminateProcess(info.process,1)
+        kernel.WaitForSingleObject(info.process,5000)
+        kernel.CloseHandle(info.process)
+        raise
+    finally:
+        kernel.CloseHandle(info.thread)
+    p=NativeProcess(info)
     processes.append(p);return p
 
 def setup(*flags,allow_reuse_previous=False):
@@ -198,6 +303,91 @@ def path_page():
         if w:snapshot(w,'failed-page');print('CONTROLS',[(classname(c),text(c)) for c in controls(w)],flush=True)
         raise
     return w
+
+def check_fixture_process_cleanup():
+    global fixture_job
+    launcher=setup()
+    wizard_window=path_page()
+    worker_id=W.DWORD()
+    user.GetWindowThreadProcessId(wizard_window,ctypes.byref(worker_id))
+    check(worker_id.value not in (0,launcher.pid),'native wizard is an Inno launcher child')
+    worker=kernel.OpenProcess(0x00100000,False,worker_id.value)  # SYNCHRONIZE
+    if not worker:raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fixture_job.close()
+        check(kernel.WaitForSingleObject(worker,10000)==0,'closing the fixture job ends the extracted wizard')
+        launcher.wait(timeout=10)
+        check(not INSTALL.exists(),'interrupted fixture leaves the installation path untouched')
+    finally:
+        kernel.CloseHandle(worker)
+    fixture_job=FixtureJob()
+
+def check_running_app_startup():
+    executable=INSTALL/'桌面伙伴.exe'
+    marker=INSTALL/'graceful-exit.txt'
+    check(setup('/VERYSILENT','/SUPPRESSMSGBOXES').wait(timeout=90)==0,'startup fixture establishes the exact registered installation')
+    original=executable.read_bytes()
+
+    def startup_prompt(caption):
+        def locate():
+            return next((button for window in windows() if user.IsWindowVisible(window)
+                         for button in [find(window,caption)] if button),None)
+        return wait(locate,'setup startup button '+caption)
+
+    def hold(path):
+        app=start([path,'--hold-for-upgrade'])
+        window=wait(lambda:next((w for w in windows() if user.IsWindowVisible(w) and text(w)=='DeskPet upgrade fixture'),None),
+                    'running fixture with the installed app mutex')
+        return app,window
+
+    app,_=hold(executable)
+    silent=setup('/VERYSILENT','/SUPPRESSMSGBOXES')
+    check(silent.wait()!=0 and app.poll() is None and not marker.exists(),
+          'an unattended attempt leaves the running installation intact')
+
+    pending=setup()
+    startup_prompt('退出并继续')
+    click(startup_prompt('取消'))
+    check(pending.wait()!=0 and app.poll() is None and not marker.exists() and executable.read_bytes()==original,
+          'cancel leaves the running registered instance and installed file intact')
+
+    pending=setup()
+    confirm=startup_prompt('退出并继续')
+    user.GetAncestor.argtypes=[W.HWND,W.UINT]
+    user.GetAncestor.restype=W.HWND
+    prompt=user.GetAncestor(confirm,2)  # GA_ROOT
+    snapshot(prompt,'running-deskpet-confirm')
+    check(app.poll() is None and not marker.exists(),'the new prompt appears before any graceful close request')
+    click(confirm)
+    w=path_page()
+    check(app.wait()==0 and marker.read_text(encoding='utf-8')=='saved' and executable.read_bytes()==original,
+          'confirmation saves and closes the registered app before proceeding to the wizard')
+    click(find(w,'×'))
+    dialog=wait(lambda:next((window for window in windows() if classname(window)=='#32770' and user.IsWindowVisible(window)),None),
+                'cancel setup after closing the fixture')
+    yes=wait(lambda:next((button for button in controls(dialog) if user.GetDlgCtrlID(button)==6),None),
+             'native cancellation confirmation button')
+    click(yes)
+    check(pending.wait()!=0,'canceling the wizard after confirmation does not overwrite existing files')
+    check(executable.read_bytes()==original,'the installed app remains available after setup cancellation')
+
+    foreign=ROOT/'unregistered';foreign.mkdir()
+    other=foreign/executable.name;shutil.copy2(executable,other)
+    app,window=hold(other)
+    pending=setup()
+    click(startup_prompt('退出并继续'))
+    click(startup_prompt('关闭安装程序'))
+    check(pending.wait()!=0 and app.poll() is None and not (foreign/marker.name).exists(),
+          'a matching window title and mutex outside the registered path cannot be closed')
+    user.PostMessageW(window,0x10,0,0)
+    check(app.wait()==0,'the fixture closes its own unrelated process')
+    uninstaller=registered_uninstaller()
+    check(start([uninstaller,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']).wait(timeout=90)==0,
+          'startup fixture removes only its registered installation')
+    wait(lambda:not executable.exists(),'startup fixture program removal')
+    marker.unlink()
+    wait(lambda:not uninstaller.exists(),'startup fixture uninstaller removal')
+    if INSTALL.is_dir():INSTALL.rmdir()
 
 def path_edit(w):
     return next(c for c in controls(w) if classname(c)=='TNewPathEdit')
@@ -223,6 +413,56 @@ def snapshot(w,name,settle=.2):
     gdi.SelectObject(mem,old)
     gdi.DeleteObject.argtypes=[ctypes.c_void_p];gdi.DeleteDC.argtypes=[ctypes.c_void_p];user.ReleaseDC.argtypes=[W.HWND,ctypes.c_void_p]
     gdi.DeleteObject(bmp);gdi.DeleteDC(mem);user.ReleaseDC(w,dc)
+
+def button_snapshot(w,hwnd,name):
+    from PIL import Image
+    snapshot(w,name,settle=0)
+    window,button=W.RECT(),W.RECT()
+    user.GetWindowRect(w,ctypes.byref(window))
+    user.GetWindowRect(hwnd,ctypes.byref(button))
+    with Image.open(ROOT/(name+'.png')) as image:
+        return image.crop((button.left-window.left,button.top-window.top,button.right-window.left,button.bottom-window.top))
+
+def button_difference(left,right):
+    from PIL import ImageChops, ImageStat
+    return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
+
+def check_red_close(image,expected,phase,scaling_tolerance=0):
+    red=[];light_ink=[]
+    for y in range(image.height):
+        for x in range(image.width):
+            r,g,b=image.getpixel((x,y))
+            if max(abs(channel-target) for channel,target in zip((r,g,b),expected))<=scaling_tolerance:
+                red.append((x,y))
+            if image.width//4<=x<image.width*3//4 and image.height//4<=y<image.height*3//4 and r>=245 and g>=245 and b>=215:
+                light_ink.append((x,y))
+    check(len(red)*3>image.width*image.height and len(light_ink)>=2,phase+' shows the specified red fill and a white close glyph')
+    for ink, surface in zip(zip(*light_ink),zip(*red)):
+        check(abs((min(ink)+max(ink))-(min(surface)+max(surface)))<=2,phase+' centers the close glyph on the red fill')
+
+def check_neutral_close(image,phase):
+    pixels={color for _,color in image.getcolors(image.width*image.height)}
+    check((217,37,54) not in pixels and (185,30,45) not in pixels,phase+' keeps a neutral close button')
+
+def check_button_feedback(w,phase,captions):
+    for index,caption in enumerate(captions):
+        button=find(w,caption)
+        assert button and user.IsWindowEnabled(button),caption
+        name=f'{phase}-button-{index}'
+        idle=button_snapshot(w,button,name+'-idle')
+        if caption=='×': check_neutral_close(idle,phase+' idle')
+        user.SendMessageW(button,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
+        hovered=button_snapshot(w,button,name+'-hover')
+        check(button_difference(idle,hovered)>3,caption+' highlights on hover')
+        # Inno's scaled PNG readback can round by two channel values, while the source swatch is checked exactly.
+        if caption=='×': check_red_close(hovered,(217,37,54),phase+' hover',scaling_tolerance=2)
+        user.SendMessageW(button,0xF3,1,0)  # BM_SETSTATE
+        pressed=button_snapshot(w,button,name+'-pressed')
+        check(button_difference(hovered,pressed)>3,caption+' shows a distinct pressed surface')
+        if caption=='×': check_red_close(pressed,(185,30,45),phase+' press',scaling_tolerance=2)
+        user.SendMessageW(button,0xF3,0,0)
+        user.SendMessageW(button,0x2A3,0,0)  # WM_MOUSELEAVE
+        check(button_difference(idle,button_snapshot(w,button,name+'-leave'))<1,caption+' restores its idle or focus surface on leave')
 
 def run_value():
     try:
@@ -252,10 +492,22 @@ def uninstall_ui():
         close=find(w,'关闭')
         check(user.GetWindowLongW(w,-16)&0x00C00000==0 and close and bool(user.IsWindowEnabled(close))==can_close,
               'uninstall uses one branded title bar with the correct close state')
+        return close
+
+    def check_close_feedback(w,phase):
+        close=find(w,'关闭')
+        check_neutral_close(button_snapshot(w,close,phase+'-close-idle'),phase+' idle')
+        user.SendMessageW(close,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
+        check_red_close(button_snapshot(w,close,phase+'-close-hover'),(217,37,54),phase+' hover')
+        user.SendMessageW(close,0x201,1,12|(12<<16))  # WM_LBUTTONDOWN
+        check_red_close(button_snapshot(w,close,phase+'-close-pressed'),(185,30,45),phase+' press')
+        user.SendMessageW(close,0x1F,0,0)  # WM_CANCELMODE releases without clicking
+        user.SendMessageW(close,0x2A3,0,0)  # WM_MOUSELEAVE
+        check_neutral_close(button_snapshot(w,close,phase+'-close-leave'),phase+' leave')
 
     def install():
         p=setup('/VERYSILENT','/SUPPRESSMSGBOXES')
-        check(p.wait(timeout=40)==0,'owned test install succeeds')
+        check(p.wait(timeout=90)==0,'owned test install succeeds')
         history.parent.mkdir(parents=True,exist_ok=True)
         settings.write_bytes(b'{"owned":true}')
         history.write_bytes(b'owned chat history')
@@ -265,6 +517,19 @@ def uninstall_ui():
         return next((w for w in windows()
                      if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · 卸载完成'
                      and find(w,'完成')), None)
+
+    def confirmation():
+        return next((w for w in windows()
+                     if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · 确认卸载'
+                     and find(w,'取消') and find(w,'确认卸载')), None)
+
+    def show_confirmation():
+        w=wait(confirmation,'branded pre-removal uninstall confirmation')
+        check((INSTALL/'桌面伙伴.exe').is_file() and settings.is_file() and history.is_file(),
+              'native confirmation precedes program and data removal')
+        check(focused_control(w)==find(w,'取消'),'native uninstall confirmation focuses Cancel')
+        check_chrome(w,True)
+        return w
 
     def show_completion():
         w=wait(completion,'native uninstall completion')
@@ -277,7 +542,35 @@ def uninstall_ui():
         return w,option
 
     executable=install()
-    p=start([executable,'/SILENT','/NORESTART','/DESKPETUNINSTALLUI','/LOG='+str(ROOT/'uninstall-ui-keep.log')])
+    flags=[executable,'/SILENT','/NORESTART','/DESKPETUNINSTALLUI']
+    program=INSTALL/'桌面伙伴.exe'
+    shortcut_bytes=b'owned custom shortcut fixture'
+    program_hash=hashlib.sha256(program.read_bytes()).digest()
+    startup_value=f'"{program}" --startup'
+    SHORTCUT.write_bytes(shortcut_bytes)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER,RUN_KEY) as key:
+        winreg.SetValueEx(key,'DafeiyuDeskPet',0,winreg.REG_SZ,startup_value)
+    for action in ('Cancel','Close','Escape'):
+        p=start(flags)
+        w=show_confirmation()
+        if action=='Cancel':
+            snapshot(w,'uninstall-confirm')
+            check_close_feedback(w,'uninstall-confirm')
+            click(find(w,'取消'))
+        elif action=='Close':click(find(w,'关闭'))
+        else:user.PostMessageW(w,0x100,0x1B,0)  # WM_KEYDOWN / Escape
+        p.wait()
+        check(not confirmation() and not completion() and executable.is_file() and registered_uninstaller()==executable and
+              hashlib.sha256(program.read_bytes()).digest()==program_hash and SHORTCUT.read_bytes()==shortcut_bytes and
+              tuple(DESKTOP.iterdir())==(SHORTCUT,) and run_value()==startup_value and
+              settings.read_bytes()==b'{"owned":true}' and history.read_bytes()==b'owned chat history',
+              action+' at confirmation preserves files, registry registration and startup setting')
+    SHORTCUT.unlink()
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,RUN_KEY,0,winreg.KEY_SET_VALUE) as key:
+        winreg.DeleteValue(key,'DafeiyuDeskPet')
+
+    p=start([*flags,'/LOG='+str(ROOT/'uninstall-ui-keep.log')])
+    click(find(show_confirmation(),'确认卸载'))
     def active_progress():
         for w in windows():
             if user.IsWindowVisible(w) and text(w)=='桌面伙伴 · 正在卸载':
@@ -285,10 +578,13 @@ def uninstall_ui():
                     return w
         return None
     progress=wait(active_progress,'native uninstall reports intermediate progress')
-    check_chrome(progress,False)
+    disabled_close=check_chrome(progress,False)
+    user.SendMessageW(disabled_close,0x200,0,12|(12<<16))  # WM_MOUSEMOVE
+    check_neutral_close(button_snapshot(progress,disabled_close,'uninstall-progress-close-disabled'),'uninstall progress')
     snapshot(progress,'uninstall-progress',settle=0)
     w,_=show_completion()
     snapshot(w,'uninstall-complete')
+    check_close_feedback(w,'uninstall-completion')
     click(find(w,'完成'))
     wait(lambda:not user.IsWindow(w),'close completion after keeping data')
     check(p.wait()==0 and settings.read_bytes()==b'{"owned":true}' and history.read_bytes()==b'owned chat history',
@@ -305,12 +601,10 @@ def uninstall_ui():
           'Windows silent uninstall keeps its unattended command')
     shell_flags=command.split('"',2)[2].split()
     p=start([executable,*shell_flags,'/NORESTART','/LOG='+str(ROOT/'uninstall-ui-delete.log')])
-    confirm=wait(lambda:next((w for w in windows() if classname(w)=='#32770' and user.IsWindowVisible(w)),None),
-                 'Windows Settings uninstall confirmation')
-    user.GetDlgItem.argtypes=[W.HWND,ctypes.c_int];user.GetDlgItem.restype=W.HWND
-    check((INSTALL/'桌面伙伴.exe').exists() and settings.is_file(),
-          'Windows Settings confirmation precedes program and data removal')
-    click(user.GetDlgItem(confirm,6))  # IDYES
+    confirm=show_confirmation()
+    check(not any(classname(window)=='#32770' and user.IsWindowVisible(window) for window in windows()),
+          'Windows Settings displays one branded confirmation')
+    click(find(confirm,'确认卸载'))
     w,option=show_completion()
     click(option)
     wait(lambda:user.SendMessageW(option,0xF0,0,0)==1,'data removal checkbox is selected')
@@ -335,6 +629,7 @@ def uninstall_ui():
 
     executable=install()
     p=start([executable,'/SILENT','/NORESTART','/DESKPETUNINSTALLUI'])
+    click(find(show_confirmation(),'确认卸载'))
     w,option=show_completion()
     click(option)
     wait(lambda:user.SendMessageW(option,0xF0,0,0)==1,'selection before closing')
@@ -347,8 +642,8 @@ def uninstall_ui():
     p=start([executable,*quiet_flags,'/NORESTART'])
     check(p.wait()==0,'registered quiet uninstall returns without waiting for the wizard')
     wait(lambda:not executable.exists(),'quiet removal self-terminates')
-    check(not completion() and settings.is_file() and history.is_file(),
-          'registered quiet uninstall preserves data without a completion page')
+    check(not confirmation() and not completion() and settings.is_file() and history.is_file(),
+          'registered quiet uninstall preserves data without confirmation or completion pages')
 
     executable=install()
     p=start([executable,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DESKPETUNINSTALLUI'])
@@ -390,22 +685,48 @@ def observe_finish_gate(w):
     wait(lambda:FINISH_READY.exists() and finish_page(w),'initialized completion choices and actions are published together')
     completion_state(w,'finish-ready')
 
-def complete_install(w):
+def complete_install(w,verify_progress_feedback=False):
+    if verify_progress_feedback:PROGRESS_FEEDBACK_ARMED.write_text('armed')
     click(find(w,'开始安装'))
     values=set();captured=False;animation_samples=[]
+    if verify_progress_feedback:
+        # Hold native extraction at an actual intermediate progress callback.
+        # Otherwise a fast runner can replace Cancel with Finish between captures.
+        def progress_gate():
+            return next((d for d in windows() if classname(d)=='#32770' and
+                         any(PROGRESS_GATE_TEXT in text(c) for c in controls(d))),None)
+        gate=wait(progress_gate,'intermediate installation feedback gate')
+        user.EnableWindow.argtypes=[W.HWND,W.BOOL];user.EnableWindow(w,True)
+        try:
+            snapshot(w,'progress');captured=True
+            check_button_feedback(w,'progress',['取消安装'])
+            check(not finish_page(w) and bool(find(w,'取消安装')),
+                  'progress feedback is verified before the completion page replaces Cancel')
+            values.update(int(text(c)) for c in controls(w)
+                          if classname(c)=='TNewStaticText' and text(c).isdigit())
+        finally:
+            user.PostMessageW(gate,0x10,0,0)
+    carousel_started=None;carousel_frames=[];next_carousel_sample=0.0
     next_animation_sample=0.0
     end=time.monotonic()+60
     while time.monotonic()<end and not finish_page(w):
         if not args.progress_animation_only:observe_finish_gate(w)
+        if args.progress_animation_only and carousel_started is None and (ROOT/'hero-before.bmp').is_file():
+            carousel_started=time.monotonic()
         for c in controls(w):
             value=text(c)
             if classname(c)=='TNewStaticText' and value.isdigit():
                 values.add(int(value))
-                if 0<int(value)<100 and not captured:snapshot(w,'progress');captured=True
+                if 0<int(value)<100 and not captured:
+                    snapshot(w,'progress');captured=True
+                if (carousel_started is not None and time.monotonic()-carousel_started<3.8 and
+                        time.monotonic()>=next_carousel_sample):
+                    name='carousel-frame-'+str(len(carousel_frames));snapshot(w,name,settle=0)
+                    carousel_frames.append(name);next_carousel_sample=time.monotonic()+.02
                 if (args.progress_animation_only and 0<int(value)<100 and len(animation_samples)<24
                         and time.monotonic()>=next_animation_sample):
                     from PIL import Image
-                    name='progress-frame-'+str(len(animation_samples));snapshot(w,name)
+                    name='progress-frame-'+str(len(animation_samples));snapshot(w,name,settle=0)
                     image=Image.open(ROOT/(name+'.png')).convert('RGB')
                     sx,sy=image.width/1000,image.height/636
                     def ring(y):return image.crop((round(400*sx),round(y*sy),round(419*sx),round((y+19)*sy))).tobytes()
@@ -418,21 +739,94 @@ def complete_install(w):
         check(len(animation_samples)>=3,'native progress remains visible for animation sampling')
         check(len({active for active,pending in animation_samples})>=3,'active installation ring rotates across captured native frames')
         check(len({pending for active,pending in animation_samples})==1,'pending verification ring remains static')
+        check_carousel_transition(carousel_frames)
     return values
+
+
+def check_carousel_transition(frames):
+    from PIL import Image, ImageChops, ImageStat
+
+    check(len(frames)>=3,'captured consecutive portrait frames during actual extraction')
+    def load(name):
+        with Image.open(ROOT/(name+'.png')) as image:
+            return image.convert('RGB')
+
+    before=load('progress');images=[load(name) for name in frames];after=images[-1]
+    sx,sy=before.width/1000,before.height/636
+    def region(image,box):
+        return image.crop(tuple(round(value*(sx if i%2==0 else sy)) for i,value in enumerate(box)))
+    def distance(left,right):
+        return sum(ImageStat.Stat(ImageChops.difference(left,right)).mean)
+
+    portrait=(60,175,300,486)
+    start=region(before,portrait);end=region(after,portrait)
+    span=distance(start,end)
+    check(span>12,'the requested portrait settles on different character artwork')
+    distances=[(distance(region(frame,portrait),start),distance(region(frame,portrait),end)) for frame in images]
+    check(all(a+b<span*1.12 for a,b in distances),'no portrait frame flashes to a partial or cleared surface')
+    backdrop=(8,225,20,470)
+    steady=region(before,backdrop)
+    check(all(distance(steady,region(frame,backdrop))<2 for frame in images),'the backdrop stays painted throughout the portrait transition')
+    with Image.open(ROOT/'hero-before.bmp') as before_buffer, Image.open(ROOT/'hero-after.bmp') as after_buffer:
+        first,last=before_buffer.convert('RGB'),after_buffer.convert('RGB')
+    buffer_span=distance(first,last)
+    blended=[]
+    for path in ROOT.glob('hero-step-*.bmp'):
+        with Image.open(path) as frame:
+            frame=frame.convert('RGB');blended.append((distance(first,frame),distance(frame,last)))
+    check(any(a>buffer_span*.12 and b>buffer_span*.12 and a+b<buffer_span*1.08 for a,b in blended),
+          'the native installer publishes blended portrait frames during extraction')
 
 def compile_fixture():
     script=ROOT/'script';shutil.copytree(PROJECT/'installer',script)
+    from PIL import Image
+    for state,color in (('hover',(217,37,54,255)),('pressed',(185,30,45,255))):
+        with Image.open(script/'assets'/f'button-close-{state}.png') as surface:
+            check(surface.getpixel((surface.width//2,8*3))==color,'installer close '+state+' artwork uses the exact color')
+    # This desktop does not receive physical input. Both the styled and native
+    # handlers track the real cursor and immediately leave after a synthetic move.
+    # Let the test drive enter and leave while retaining native focus and press handling.
+    native_dispatch='  Result := StyleDefaultSubclass(Window, Msg, WParam, LParam);'
+    for filename in ('NativeStyle.iss','UninstallUi.iss'):
+        style=script/filename
+        style_source=style.read_text(encoding='utf-8-sig')
+        assert style_source.count('StyleTrackMouse(Tracking);')==1,'unexpected native button mouse tracking hook'
+        assert style_source.count(native_dispatch)==1,'unexpected native button message dispatch'
+        style_source=style_source.replace('StyleTrackMouse(Tracking);','{ The isolated fixture sends WM_MOUSELEAVE explicitly. }')
+        style_source=style_source.replace(native_dispatch,'  if Msg = $200 then Result := 0 else '+native_dispatch.strip())
+        style.write_text(style_source,encoding='utf-8-sig')
     shutil.copytree(PROJECT/'assets',ROOT/'assets',ignore=shutil.ignore_patterns('*'))
     # Only the two tracked assets referenced outside the installer folder.
     for name in ('pet.ico','deskpet-logo.png'):shutil.copy2(PROJECT/'assets'/name,ROOT/'assets'/name)
     for file in script.glob('*.iss'):
         content=file.read_text(encoding='utf-8-sig')
+        if file.name=='InstallerUi.iss':
+            # Fixture-only modal dispatch keeps the native controls responsive
+            # while extraction waits for the test to finish all four captures.
+            needle='  UiPercent.Left := ScaleX(538) - UiPercent.Width;'
+            assert content.count(needle)==1
+            armed=str(PROGRESS_FEEDBACK_ARMED).replace("'","''")
+            content=content.replace(needle,needle+f"\n  if (Round((CurProgress * 100.0) / MaxProgress) > 0) and (Round((CurProgress * 100.0) / MaxProgress) < 100) and FileExists('{armed}') then begin DeleteFile('{armed}'); MsgBox('{PROGRESS_GATE_TEXT}', mbInformation, MB_OK); end;")
         if args.progress_animation_only and file.name=='InstallerUi.iss':
             needle='procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);\nbegin'
             assert content.count(needle)==1
             # Slow only the owned fixture's copy loop so several real timer
             # frames can be observed, even on a fast filesystem.
             content=content.replace(needle,needle+'\n  if (CurProgress > 0) and (CurProgress < MaxProgress) then Sleep(20);')
+            needle='  if CurPageID = wpInstalling then WizardForm.CancelButton.Left := ScaleX(849)'
+            assert content.count(needle)==1
+            content=content.replace(needle,'  if CurPageID = wpInstalling then CarouselElapsed := 0;\n'+needle)
+            # Exercise animation regardless of the host account's visual-effects preference.
+            needle='HeroAnimationsEnabled($1042, 0, Enabled, 0) and (Enabled = 0)'
+            assert content.count(needle)==1
+            content=content.replace(needle,'False')
+            evidence=str(ROOT.resolve()).replace("'","''")+'\\'
+            needle='  CopyHeroBitmap(HeroFadeFrom, HeroImage.Bitmap);'
+            assert content.count(needle)==1
+            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (Index = 1) then begin HeroFadeFrom.SaveToFile('{evidence}hero-before.bmp'); RoleBitmaps[Index].SaveToFile('{evidence}hero-after.bmp'); end;")
+            needle='  PublishHeroFrame(HeroFadeFrame);'
+            assert content.count(needle)==1
+            content=content.replace(needle,needle+f"\n  if (WizardForm.CurPageID = wpInstalling) and (HeroTargetRole = 1) then HeroFadeFrame.SaveToFile('{evidence}hero-step-' + IntToStr(HeroFadeElapsed) + '.bmp');")
         content=content.replace(r'DefaultDirName={localappdata}\Programs\EbaoDeskPet','DefaultDirName='+str(DEFAULT_INSTALL))
         # Bound the native reset action too; no fixture control points at the
         # real user's default installation directory.
@@ -477,13 +871,44 @@ def compile_fixture():
         release=(PROJECT/'src/ReleaseInfo.cs').read_text(encoding='utf-8-sig')
         version=re.search(r'DisplayVersion="([^"]+)"',release)[1]
         assembly=re.search(r'AssemblyVersion="([^"]+)"',release)[1]
-    source.write_text(f'[assembly:System.Reflection.AssemblyVersion("{assembly}")][assembly:System.Reflection.AssemblyInformationalVersion("{version}")]'+'class Fixture {static void Main(){System.IO.File.AppendAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory,"launch.txt"),"launch\\n");}}',encoding='utf-8')
+    source.write_text(f'[assembly:System.Reflection.AssemblyVersion("{assembly}")][assembly:System.Reflection.AssemblyInformationalVersion("{version}")]'+r'''
+class Fixture {
+    sealed class RunningWindow : System.Windows.Forms.Form {
+        protected override void WndProc(ref System.Windows.Forms.Message message) {
+            if(message.Msg==0xD && message.LParam!=System.IntPtr.Zero && message.WParam.ToInt32()>0) {
+                const string title="DeskPet upgrade fixture";
+                int count=System.Math.Min(title.Length,message.WParam.ToInt32()-1);
+                var caption=(title.Substring(0,count)+"\0").ToCharArray();
+                System.Runtime.InteropServices.Marshal.Copy(caption,0,message.LParam,caption.Length);
+                message.Result=new System.IntPtr(count);
+                return;
+            }
+            base.WndProc(ref message);
+        }
+    }
+    [System.STAThread]
+    static void Main(string[] args) {
+        string root=System.AppDomain.CurrentDomain.BaseDirectory;
+        if(args.Length==1 && args[0]=="--hold-for-upgrade") {
+            using(var mutex=new System.Threading.Mutex(false,@"Local\DeskPet.InstallerUi.{{IDENTITY}}"))
+            using(var window=new RunningWindow {ShowInTaskbar=false}) {
+                window.FormClosing+=delegate {System.IO.File.WriteAllText(System.IO.Path.Combine(root,"graceful-exit.txt"),"saved");};
+                System.Windows.Forms.Application.Run(window);
+            }
+            return;
+        }
+        System.IO.File.AppendAllText(System.IO.Path.Combine(root,"launch.txt"),"launch\n");
+    }
+}
+'''.replace('{{IDENTITY}}',IDENTITY),encoding='utf-8-sig')
     payload=ROOT/'runtime';payload.mkdir()
     csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-    subprocess.run([str(csc),'/nologo','/target:winexe','/out:'+str(payload/'桌面伙伴.exe'),str(source)],check=True,capture_output=True)
+    subprocess.run([str(csc),'/nologo','/target:winexe','/r:System.Windows.Forms.dll','/out:'+str(payload/'桌面伙伴.exe'),str(source)],check=True,capture_output=True)
     (payload/'payload.bin').write_bytes(os.urandom(24*1024*1024))
     if args.uninstall_ui_only:
-        for index in range(1600):
+        # Actual uninstall log entries keep the native progress bar active long
+        # enough to sample an intermediate value on fast Windows CI runners.
+        for index in range(8000):
             (payload/f'progress-{index:04d}.bin').write_bytes(b'owned uninstall progress fixture')
     include=ROOT/'runtime.iss'
     include.write_text('Source: "'+str(payload/'*')+'"; DestDir: "{app}"; Flags: ignoreversion\n',encoding='utf-8-sig')
@@ -534,8 +959,12 @@ def finish_regressions():
     check(p.wait(timeout=60)==0 and SHORTCUT.exists(),'legacy fixture selects and creates desktopicon')
     preserve_shortcut_evidence()
     p=setup(allow_reuse_previous=True);w=path_page();complete_install(w)
-    check(user.SendMessageW(find(w,'创建桌面快捷方式'),0xF0,0,0)==1,'inherited desktop option starts checked')
-    click(find(w,'创建桌面快捷方式'));click(find(w,'完成，稍后启动'))
+    inherited_box=find(w,'创建桌面快捷方式')
+    check(user.SendMessageW(inherited_box,0xF0,0,0)==1,'inherited desktop option starts checked')
+    check_finish_checkbox_hit_targets(w)
+    click(inherited_box)
+    check(user.SendMessageW(inherited_box,0xF0,0,0)==0,'clicking the inherited checkbox square opts out before Finish')
+    click(find(w,'完成，稍后启动'))
     check(p.wait(timeout=20)==0 and not SHORTCUT.exists(),'interactive Finish opts out of inherited desktop link')
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER,APP_KEY) as key:selected=winreg.QueryValueEx(key,'Inno Setup: Selected Tasks')[0]
     check('desktopicon' in selected,'actual historical Inno desktop task remains inherited')
@@ -598,6 +1027,7 @@ def finish_regressions():
     for condition,label in results:check(condition,label)
     (ROOT/'finish-regressions.json').write_text(json.dumps({'passed':len(results),'results':results},ensure_ascii=False,indent=2),encoding='utf-8')
 
+fixture_job=FixtureJob()
 try:
     compile_fixture()
     if args.uninstall_ui_only:
@@ -606,11 +1036,20 @@ try:
         print('Uninstall UI smoke: '+str(passed)+' passed; evidence '+str(ROOT),flush=True)
         raise SystemExit(0)
     if args.progress_animation_only:
-        p=setup();w=path_page();complete_install(w)
+        p=setup();w=path_page()
+        roles={'E包','大肥鱼','马尔芙','小贝','咕嘎'}
+        check(not any(classname(c)=='TNewButton' and text(c) in roles for c in controls(w)),
+              'portrait indicators are visual only and have no native focusable buttons')
+        complete_install(w)
         click(find(w,'完成，稍后启动'));check(p.wait(timeout=20)==0,'animation fixture finishes normally')
         (ROOT/'animation-result.json').write_text(json.dumps({'passed':passed,'root':str(ROOT)},indent=2),encoding='utf-8')
         print('Installer animation evidence: '+str(ROOT),flush=True)
         raise SystemExit(0)
+    check_running_app_startup()
+    if args.running_app_only:
+        print('Installer running app smoke: '+str(passed)+' passed; evidence '+str(ROOT),flush=True)
+        raise SystemExit(0)
+    check_fixture_process_cleanup()
     finish_regressions()
     if args.finish_regressions_only:raise SystemExit(0)
     p=start([ROOT/'installer.exe','/SP-','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR='+str(GUARD_PROBE),'/LOG='+str(ROOT/'target-guard.log')],guard_probe=True)
@@ -623,6 +1062,7 @@ try:
     check(text(path_edit(w))==str(DEFAULT_INSTALL),'native focused button supports Space and bounded fixture reset-to-default')
     set_text(path_edit(w),str(INSTALL))
     check(not SHORTCUT.exists() and run_value() is None,'path selection has no completion side effects')
+    check_button_feedback(w,'path',['−','×','恢复默认','浏览文件夹…','开始安装'])
     click(find(w,'×'))
     dialog=wait(lambda:next((d for d in windows() if classname(d)=='#32770'),None),'cancel confirmation')
     yes=wait(lambda:next((c for c in controls(dialog) if user.GetDlgCtrlID(c)==6),None),'native cancellation confirmation button')
@@ -631,7 +1071,9 @@ try:
     p=setup('/DIR='+str(ROOT/'initial'));w=path_page()
     edit=path_edit(w);value=ctypes.create_unicode_buffer(str(INSTALL));user.SendMessageW(edit,0xC,0,ctypes.cast(value,ctypes.c_void_p).value)
     check(text(edit)==str(INSTALL),'native directory input is editable: '+repr(text(edit)))
-    values=complete_install(w);snapshot(w,'complete')
+    values=complete_install(w,verify_progress_feedback=True);snapshot(w,'complete')
+    check(focused_control(w)==find(w,'完成并启动'),'completion focuses the main action instead of a title-bar control')
+    check_button_feedback(w,'finish',['完成并启动','完成，稍后启动'])
     check(not SHORTCUT.exists() and run_value() is None,'completion choices remain unapplied before Finish')
     shortcut_box=find(w,'创建桌面快捷方式');startup_box=find(w,'开机时启动桌面伙伴')
     check(user.SendMessageW(shortcut_box,0xF0,0,0)==1 and user.SendMessageW(startup_box,0xF0,0,0)==0,'new install defaults to shortcut on and startup off')
@@ -698,14 +1140,17 @@ except Exception as failure:
     print('Failed fixture evidence: '+str(ROOT),flush=True)
     raise
 finally:
-    for p in processes:
-        if p.poll() is None:p.kill();p.wait()
-    try:uninstaller=registered_uninstaller()
-    except FileNotFoundError:uninstaller=None
-    if uninstaller is not None and uninstaller.exists():
-        p=start([uninstaller,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']);p.wait(timeout=30)
-    for key in (RUN_KEY,):
-        try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,key)
+    fixture_job.close()
+    try:
+        try:uninstaller=registered_uninstaller()
+        except FileNotFoundError:uninstaller=None
+        if uninstaller is not None and uninstaller.exists():
+            fixture_job=FixtureJob()
+            p=start([uninstaller,'/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']);p.wait(timeout=30)
+            wait(fixture_job.is_idle,'owned cleanup process tree exits')
+    finally:
+        fixture_job.close()
+        try:winreg.DeleteKey(winreg.HKEY_CURRENT_USER,RUN_KEY)
         except FileNotFoundError:pass
-    user.CloseDesktop.argtypes=[ctypes.c_void_p];user.CloseDesktop(desktop)
-    for p in processes:kernel.CloseHandle(p.info.process)
+        user.CloseDesktop.argtypes=[ctypes.c_void_p];user.CloseDesktop(desktop)
+        for p in processes:kernel.CloseHandle(p.info.process)

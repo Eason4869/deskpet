@@ -2,6 +2,52 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [1.0.9](https://github.com/Eason4869/deskpet/releases/tag/v1.0.9) · Production release
+
+Includes the changes from 1.0.9-dev.1 through dev.3. The new Work mode and subscription features below primarily target Windows; macOS continues with Apple Silicon and Intel preview packages.
+
+- **ChatGPT subscription models:** Add Codex in model settings, authorize in the browser, and configure a proxy. Chat, Quick Chat, and Work can select authorized models. Removing a provider or model selects a remaining configuration or asks you to choose a model. Voice and image generation remain separately configured.
+- **Work tasks and delivery:** Compact task markers provide context navigation, hover previews, and subtle motion driven by system playback. Review interrupted operations individually and inspect file changes, validation, and pending work in delivery cards. Context usage prefers service-reported data, and tasks without a project receive their own workspace directory.
+- **Local development and app interaction:** Within approved permissions, agents can write project files, build apps, run commands and Git operations, and inspect target-app snapshots and control trees. Agents can create local automation for low-latency tasks without enabling pet screen observation. Conversation approvals apply only to the current conversation and project; entire-desktop snapshots and each sent email still require individual approval.
+- **GitHub and mailboxes:** Connect GitHub through Credential Manager, CLI, or an access token. Gmail supports browser OAuth, while QQ Mail and NetEase personal mail use client authorization codes. Work conversations can search and read all three mailbox types, and send after enabling sending and reviewing each email.
+- **Discover Skills:** Choose Composio, Baoyu Skills, myclaude, Anthropic, or a custom repository, with search, previews, independent refresh, and an optional HTTP proxy. GitHub archive loading, gateway fallbacks, and moved repository handling are improved.
+- **Windows and installation:** Hover previews use fine borders and light shadows. Task preview flicker and Workspace wheel scrolling are fixed. The installer cycles companions automatically, adds button feedback, offers to close the running app during upgrades, and confirms before uninstalling. Close highlights, icon alignment, completion checkbox hit areas, and settings artwork placement are corrected.
+
+## 1.0.9-dev.3 · Development preview
+
+- In Windows Work mode, an approved playtest attempts an initial target-window snapshot. The agent can take fresh snapshots and inspect the control tree without enabling pet screen observation. An entire-desktop snapshot is sent to the current model after one-time confirmation.
+- For tasks that need low-latency feedback, Work agents can create local automation for the current project, run it with approval, and report the observed result.
+- The mouse wheel scrolls the right-side Workspace panel from its title, content, and padding.
+- Work approvals can allow later requests in the current conversation and project until DeskPet exits. Entire-desktop snapshots and sent emails still require individual approval.
+- The Windows GitHub integration offers Git Credential Manager, GitHub CLI, and personal access tokens, with installation options for missing tools.
+- Gmail supports browser authorization and importing a Google desktop app OAuth configuration. New QQ Mail and NetEase personal mail apps connect with client authorization codes.
+- Sending can be enabled independently for each mailbox. Each email requires a review of its recipients, message, and attachments before submission. Connections and sending preferences persist locally.
+- Windows Work conversations can search connected mailboxes, read plain-text messages, and request user review before sending. This works with API models and Codex subscriptions.
+- Work tool calls on GPT‑6.2 Sol and Astra use Responses with the official OpenAI API. Gmail authorization errors identify whether token exchange or account profile lookup failed.
+- Discover Skills offers Composio, baoyu-skills, myclaude, and Anthropic presets alongside custom repositories. Refresh, search, and preview each repository individually. Large catalogs use a commit archive, Raw gateway failures fall back to official GitHub downloads, and renamed repositories can follow GitHub's redirects.
+- Discover Skills has an independent HTTP proxy setting. It defaults to off, starts with `http://127.0.0.1:7890`, and remembers the configured address.
+- Fixed Codex subscription snapshot routing and a journal check that incorrectly prevented writing project files during an active turn.
+- Installer companions rotate automatically with a crossfade, and the indicator dots show progress.
+- Installer window controls, setup actions, and completion buttons show a hand cursor and distinct hover and pressed states.
+- The main window, quick chat, installer, and uninstaller show a centered white X on red when hovered. Dialogs and sidebar tabs keep their usual highlight.
+- Installer completion options toggle when you click the checkbox itself. Settings artwork moves above the footer to keep Save, Restore, and Uninstall clear.
+- The uninstall wizard asks for confirmation before removing program files after it opens from the app.
+- When DeskPet is running, Setup can ask it to close normally and then continue after confirmation.
+- The model picker falls back to an available configuration or asks you to choose after a removal. Quick chat supports ChatGPT subscription models.
+
+## 1.0.9-dev.2 · Development preview
+
+- On Windows, Work conversations show compact markers for tasks with available context at the left edge of the transcript. Click a marker to jump to the original request or hover to preview the result and available action.
+- Idle markers pulse out of phase in response to system playback. Reduced motion uses static markers and immediate navigation.
+- The composer shows context usage for the selected model and uses API or Codex usage when reported. Windows hover hints and previews have fine outlines and soft shadows.
+
+## 1.0.9-dev.1 · Development preview
+
+- Windows work conversations show task status and the next action above the composer, including approval, questions, recovery, and delivery.
+- Review unresolved operations individually and resume the original task. Delivery cards contain changes, validation, pending work, and output files. Verified checks can become project facts.
+- The Windows text provider picker includes Codex with a ChatGPT subscription for Chat and Work. Authorize in the system browser and use system, manual HTTP, or direct network settings for app requests.
+- New unassigned work conversations create a date-named folder on first submission. Click No project to open the conversation's folder.
+
 ## [1.0.8](https://github.com/Eason4869/deskpet/releases/tag/v1.0.8) · Production release
 
 ### Transitions and windows

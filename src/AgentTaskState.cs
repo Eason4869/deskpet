@@ -37,10 +37,11 @@ namespace Dafeiyu
         [DataMember]public List<AgentPlanStep> Plan=new List<AgentPlanStep>();
         [DataMember]public List<AgentChange> Changes=new List<AgentChange>();
         [DataMember]public List<CommandResult> Commands=new List<CommandResult>();
+        [DataMember(EmitDefaultValue=false)]public List<AgentDeliveryRecord> DeliveryRecords=new List<AgentDeliveryRecord>();
         [DataMember]public List<AgentToolEvent> Tools=new List<AgentToolEvent>();
         [DataMember]public List<AgentChildResult> Children=new List<AgentChildResult>();
         [DataMember]public Dictionary<string,string> Outputs=new Dictionary<string,string>();
-        public AgentTaskState Copy(){var c=(AgentTaskState)MemberwiseClone();c.Children=(Children??new List<AgentChildResult>()).Select(child=>child.Copy()).ToList();c.Guidance=(Guidance??new List<AgentGuidance>()).Select(g=>g.Copy()).ToList();c.Plan=(Plan??new List<AgentPlanStep>()).Select(p=>p.Copy()).ToList();c.Changes=(Changes??new List<AgentChange>()).Select(p=>p.Copy()).ToList();c.Commands=(Commands??new List<CommandResult>()).Select(p=>p.Copy()).ToList();c.Tools=(Tools??new List<AgentToolEvent>()).Select(p=>p.Copy()).ToList();c.Outputs=Outputs==null?new Dictionary<string,string>():new Dictionary<string,string>(Outputs);return c;}
+        public AgentTaskState Copy(){var c=(AgentTaskState)MemberwiseClone();c.DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords);c.Children=(Children??new List<AgentChildResult>()).Select(child=>child.Copy()).ToList();c.Guidance=(Guidance??new List<AgentGuidance>()).Select(g=>g.Copy()).ToList();c.Plan=(Plan??new List<AgentPlanStep>()).Select(p=>p.Copy()).ToList();c.Changes=(Changes??new List<AgentChange>()).Select(p=>p.Copy()).ToList();c.Commands=(Commands??new List<CommandResult>()).Select(p=>p.Copy()).ToList();c.Tools=(Tools??new List<AgentToolEvent>()).Select(p=>p.Copy()).ToList();c.Outputs=Outputs==null?new Dictionary<string,string>():new Dictionary<string,string>(Outputs);return c;}
         public string CheckpointText()
         {
             var s=new StringBuilder();s.AppendLine(TextResources.Get("agentTaskState.checkpointText.sAppendLine.alternativeA")).AppendLine(Goal);
@@ -85,6 +86,16 @@ namespace Dafeiyu
             PublishTask();
         }
         void EnsureTask(){lock(taskGate)if(task==null)task=new AgentTaskState{Workspace=Root};}
+        internal void RecordDeliveryCommand(AgentDeliveryRecord evidence)
+        {
+            EnsureTask();
+            lock (taskGate)
+            {
+                if (task.DeliveryRecords.Count >= 64) task.DeliveryRecords.RemoveAt(0);
+                task.DeliveryRecords.Add(evidence);
+            }
+            PublishTask();
+        }
         internal void PublishTask()
         {
             EnsureTask();AgentTaskState snapshot;lock(taskGate){task.Changes=Changes.ToList();task.Commands=CommandResults.Reverse().Take(8).Reverse().ToList();task.UpdatedUtc=DateTime.UtcNow;snapshot=task.Copy();}
@@ -92,6 +103,7 @@ namespace Dafeiyu
         }
         internal void RecordTool(AgentToolEvent item,string output=null)
         {
+            if(AgentMailTools.Contains(item.Name))output=null;
             EnsureTask();lock(taskGate){int index=task.Tools.FindIndex(t=>t.Id==item.Id);if(index>=0)task.Tools[index]=item.Copy();else{task.Tools.Add(item.Copy());if(task.Tools.Count>100)task.Tools.RemoveAt(0);}
                 if(output!=null){if(task.Outputs.Count>=32 && !task.Outputs.ContainsKey(item.Id))task.Outputs.Remove(task.Outputs.Keys.First());task.Outputs[item.Id]=output.Length>24000?output.Substring(0,24000):output;}}
             PublishTask();
@@ -167,6 +179,11 @@ namespace Dafeiyu
             if(imported==null)return;foreach(var source in imported){
                 if(source==null || source.Status=="restored")continue;string path=Resolve(source.Path);string expected=Path.Combine(RestrictToRoot?Root:Path.GetDirectoryName(path),BackupFolder);
                 if(source.BackupPath!=null && (!String.Equals(Path.GetDirectoryName(Path.GetFullPath(source.BackupPath)),expected,StringComparison.OrdinalIgnoreCase) || !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(source.BackupPath),"^[a-f0-9]{32}\\.bak$")))throw new ArgumentException(TextResources.Get("agentTaskState.importChanges.text"));
+                if(source.AfterHash==null&&!String.IsNullOrWhiteSpace(source.RecordedEventId)&&source.BackupPath==null)
+                {
+                    lock(changes)if(!changes.Any(c=>String.Equals(c.Path,path,StringComparison.OrdinalIgnoreCase)))changes.Add(source.Copy());
+                    continue;
+                }
                 if(source.AfterHash==null || !System.Text.RegularExpressions.Regex.IsMatch(source.AfterHash,"^[a-f0-9]{64}$"))throw new ArgumentException(TextResources.Get("agentTaskState.importChanges.text.alternativeA"));
                 lock(changes)if(!changes.Any(c=>String.Equals(c.Path,path,StringComparison.OrdinalIgnoreCase)))changes.Add(source.Copy());observed[path]=source.AfterHash;
             }

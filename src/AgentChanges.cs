@@ -12,6 +12,8 @@ namespace Dafeiyu
     [DataContract] public sealed class AgentChange
     {
         [DataMember] public string Path,BeforeHash,AfterHash,BackupPath,Status;
+        [DataMember(EmitDefaultValue=false)] public string RecordedEventId;
+        [DataMember(EmitDefaultValue=false)] public string RecordedDiff;
         [DataMember] public int? AddedLines,RemovedLines;
         public AgentChange Copy(){return (AgentChange)MemberwiseClone();}
     }
@@ -93,6 +95,7 @@ namespace Dafeiyu
         public AgentChangePreview PreviewChange(string input,CancellationToken token)
         {
             string path=Resolve(input);AgentChange change;lock(changes)change=changes.LastOrDefault(c=>String.Equals(c.Path,path,StringComparison.OrdinalIgnoreCase));if(change==null)throw new ArgumentException(TextResources.Get("agentChanges.previewChange.text"));
+            if(!String.IsNullOrEmpty(change.RecordedEventId)&&String.IsNullOrEmpty(change.BackupPath))throw new InvalidOperationException(TextResources.Get("delivery.missingBaseline"));
             string before="",current="";bool changed=true;
             if(change.BackupPath!=null)using(LockDirectories(Path.GetDirectoryName(change.BackupPath),false))before=DecodeText(ReadBytes(change.BackupPath,CancellationToken.None));
             using(LockDirectories(Path.GetDirectoryName(path),false)){if(File.Exists(path)){byte[] bytes=ReadBytes(path,token);current=DecodeText(bytes);changed=ContentHash(bytes)!=change.AfterHash;}else current=TextResources.Get("agentChanges.previewChange.current");}

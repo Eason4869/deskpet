@@ -21,6 +21,34 @@ namespace Dafeiyu.Tests
         static IEnumerable<T> All<T>(DependencyObject p)where T:DependencyObject{if(p is T)yield return(T)p;for(int i=0;i<VisualTreeHelper.GetChildrenCount(p);i++)foreach(var x in All<T>(VisualTreeHelper.GetChild(p,i)))yield return x;}
         static void CheckWidth(Window window,double requested){Check(Math.Abs(window.ActualWidth-requested)<1,"sidebar fixture actual width matches "+requested+"px (actual "+window.ActualWidth+")");}
         static object Field(ChatWindow window,string name){return typeof(ChatWindow).GetField(name,BindingFlags.Instance|BindingFlags.NonPublic).GetValue(window);}
+        static async Task CheckInspectorWheel(ChatWindow window, Border inspector)
+        {
+            var workspaceScroll=(ScrollViewer)Field(window,"inspectorSummaryScroll");
+            var transcript=All<ScrollViewer>(window).Single(view=>view.Name=="ChatHistoryScroll");
+            double maxHeight=inspector.MaxHeight;
+            inspector.MaxHeight=210;
+            try
+            {
+                window.UpdateLayout();
+                Check(workspaceScroll.ScrollableHeight>0,"work summary fixture overflows the right panel");
+                var header=((Grid)inspector.Child).Children.OfType<TextBlock>().Single();
+                var card=All<Button>(inspector).Single(button=>button.Name=="WorkSummaryChanges");
+                var padding=inspector.InputHitTest(new Point(6,header.TranslatePoint(new Point(),inspector).Y+5)) as UIElement;
+                Check(ReferenceEquals(padding,inspector),"the tested point lands on the panel background beside its title");
+                var surfaces=new[]{new{Element=(UIElement)header,Name="header"},new{Element=(UIElement)card,Name="card"},new{Element=padding,Name="background"}};
+                foreach(var source in surfaces)
+                {
+                    workspaceScroll.ScrollToHome(); window.UpdateLayout();
+                    double transcriptOffset=transcript.VerticalOffset;
+                    var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,-120){RoutedEvent=Mouse.PreviewMouseWheelEvent};
+                    source.Element.RaiseEvent(wheel);
+                    await Task.Delay(30);
+                    Check(wheel.Handled&&workspaceScroll.VerticalOffset>0&&Math.Abs(transcript.VerticalOffset-transcriptOffset)<.5,
+                        "wheel over work summary "+source.Name+" scrolls its content only");
+                }
+            }
+            finally{inspector.MaxHeight=maxHeight; workspaceScroll.ScrollToHome();}
+        }
         static void Capture(FrameworkElement host,string name){host.UpdateLayout();var bmp=new RenderTargetBitmap((int)host.ActualWidth,(int)host.ActualHeight,96,96,PixelFormats.Pbgra32);bmp.Render(host);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using(var stream=File.Create(Path.Combine("work","permissions",name)))png.Save(stream);}
         static void RunGit(string root,string arguments)
         {
@@ -130,7 +158,12 @@ namespace Dafeiyu.Tests
             DisableClipboardQueries(editor);
             chat.Session.AddLiveTurn(chat.Session.PersonaId,"Original side chat","Original reply");
             editor.Text="Unsent draft";
-            All<Button>(window).Single(button=>button.Name=="ClosePreviewTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var close=All<Button>(window).Single(button=>button.Name=="ClosePreviewTab");
+            var hover=close.Template.Triggers.OfType<MultiTrigger>().Single(trigger=>
+                trigger.Conditions.Any(condition=>condition.Property==UIElement.IsMouseOverProperty));
+            Check(hover.Setters.OfType<Setter>().Any(setter=>setter.Property==Border.BackgroundProperty&&
+                setter.Value.ToString()=="#10000000"),"preview sidebar tabs use a neutral close hover");
+            close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(area.Pages<SideChatPane>().Length==0,"closing the tab removes the side chat from the preview area");
 
             var popup=await OpenSideChatSummary(window);
@@ -231,6 +264,7 @@ namespace Dafeiyu.Tests
                 All<Button>(summary).Any(button=>button.Name=="OpenWorkspaceGoal"&&button.IsVisible)&&
                 !All<StackPanel>(summary).Any(panel=>panel.Name=="AgentTaskPlan"),
                 "populated plan and goal each have a category without repeating plan steps inline");
+            await CheckInspectorWheel(full,summary);
             var taskPanel=(AgentTaskPanel)Field(full,"taskPanel");taskPanel.IsExpanded=false;taskShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(taskPanel.IsExpanded,"relocated current task shortcut preserves task-focus action");
             project.Conversations.Add(definition);pet.Projects.Projects.Add(project);navigation.Refresh();await Task.Delay(60);Check(!taskHost.IsVisible&&All<Button>(projects).Any(b=>b.Name=="ProjectConversation"&&b.IsVisible),"rendered active conversation suppresses a duplicate current-task shortcut");pet.Projects.Projects.Remove(project);project.Conversations.Remove(definition);tasks.Remove(workspace.Session.PersonaId);full.RefreshAppearance();navigation.Refresh();await Task.Delay(60);Check(!taskHost.IsVisible&&taskHost.DesiredSize.Height<1,"clearing the task collapses the relocated shortcut height");
             full.MinWidth=normalMinWidth;full.Width=1000;await Task.Delay(90);CheckWidth(full,1000);All<Button>(full).Single(b=>b.Name=="ToggleAppSidebar").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);Check(!((FrameworkElement)Field(full,"compactTaskHost")).IsVisible,"hiding project sidebar never exposes the legacy compact task status in the chat header");All<Button>(full).Single(b=>b.Name=="ToggleAppSidebar").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));full.MinWidth=2300;full.Width=2300;await Task.Delay(90);CheckWidth(full,2300);

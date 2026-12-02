@@ -16,6 +16,8 @@ namespace Dafeiyu
     {
         private readonly PetWindow pet;
         private ConversationSession session;private ConversationQueue queue;private ConversationWorkspace workspace;
+        readonly System.Runtime.CompilerServices.ConditionalWeakTable<ConversationSession,WorkMailHost> workMailHosts =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<ConversationSession,WorkMailHost>();
         private readonly StackPanel messages;
         private readonly ScrollViewer scroll;
         private readonly ChatAtmosphere atmosphere;
@@ -58,7 +60,7 @@ namespace Dafeiyu
             earlier=LocalizedUi.Button(()=>(TextResources.Get("chatWindow.chatWindow.text.alternativeI")));earlier.Name="HistoryEarlier";earlier.FontSize=11;earlier.Click+=delegate{double offset=scroll.VerticalOffset,extent=scroll.ExtentHeight;visibleTurns+=50;ReloadHistory(false);Dispatcher.BeginInvoke(DispatcherPriority.Loaded,new Action(delegate{scroll.UpdateLayout();scroll.ScrollToVerticalOffset(offset+Math.Max(0,scroll.ExtentHeight-extent));}));};historyTools.Children.Add(earlier);
             export=LocalizedUi.Button(()=>(TextResources.Get("chatWindow.chatWindow.text.alternativeJ")));export.Name="ExportChat";export.FontSize=11;export.Click+=delegate{Export();};DockPanel.SetDock(export,Dock.Right);scroll.Content=null;var historyBody=new StackPanel();historyBody.Children.Add(historyTools);historyBody.Children.Add(messages);scroll.Content=historyBody;
             var contextIcon=UiIcons.Image("file",AgentUi.Muted);contextIcon.Width=contextIcon.Height=15;contextIcon.Margin=new Thickness(0,0,7,0);contextNotice.Children.Add(contextIcon);contextLabel.Name="ContextCompactionLabel";contextNotice.Children.Add(contextLabel);
-            Grid.SetRow(scroll,1);messageArea.Children.Add(scroll);scroll.Background=Brushes.Transparent;atmosphere=ChatAtmosphere.AttachSurface(root,1,1);atmosphere.Margin=new Thickness(0,0,0,8);RefreshArtworkOpacity();atmosphere.SetSkin(pet.Skin);Grid.SetRow(messageArea,1);root.Children.Add(messageArea);InitializeHistoryNavigation();
+            Grid.SetRow(scroll,1);messageArea.Children.Add(scroll);scroll.Background=Brushes.Transparent;atmosphere=ChatAtmosphere.AttachSurface(root,1,1);atmosphere.Margin=new Thickness(0,0,0,8);RefreshArtworkOpacity();atmosphere.SetSkin(pet.Skin);Grid.SetRow(messageArea,1);root.Children.Add(messageArea);InitializeHistoryNavigation();InitializeWorkTaskRail();
             status=Ui.Text("",11,Ui.Muted);status.Name="ChatStatus";
             input=new MarkdownEditor();input.Name="MessageInput";input.MaxLength=8000;
             record=UiIcons.Button("mic",()=>(TextResources.Get("chatWindow.chatWindow.uiIcons.alternativeA")));record.Name="VoiceRecord";
@@ -69,6 +71,7 @@ namespace Dafeiyu
             inspectorHost=new ContentControl{VerticalContentAlignment=VerticalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             var inspectorBody=new Grid();inspectorBody.MaxHeight=720;inspectorBody.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});inspectorBody.RowDefinitions.Add(new RowDefinition());var inspectorTitle=LocalizedUi.Text(()=>(TextResources.Get("chatWindow.chatWindow.text.alternativeK")),14,AgentUi.Ink);inspectorTitle.FontWeight=FontWeights.SemiBold;inspectorTitle.Margin=new Thickness(16,18,16,14);inspectorBody.Children.Add(inspectorTitle);Grid.SetRow(inspectorHost,1);inspectorBody.Children.Add(inspectorHost);
             inspector=new Border{Name="AgentWorkspaceInspector",Child=inspectorBody,Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=20,ShadowDepth=3,Opacity=.08,Color=Colors.Black},BorderBrush=Ui.Brush("#E6E7EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Margin=new Thickness(0,48,12,6),VerticalAlignment=VerticalAlignment.Top,Background=ThemeManager.Surface,Visibility=Visibility.Collapsed};Grid.SetColumn(inspector,4);Panel.SetZIndex(inspector,2);workspaceShell.Children.Add(inspector);Grid.SetColumn(filePreviewDock,6);workspaceShell.Children.Add(filePreviewDock);Content=workspaceShell;InitializeWorkspaceTools();
+            inspector.PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e){SummaryPreview.ScrollContentsFromWheel(inspectorSummaryScroll,e);};
             StateChanged+=delegate{RefreshWorkspaceLayout();};SizeChanged+=delegate{RefreshWorkspaceLayout();};workspaceShell.SizeChanged+=delegate{RefreshWorkspaceLayout();};
             MountWorkspace();pet.ObserveNotificationSession(session);InitializeAppShell();questionSurface=new AgentQuestionSurface(pet.QuestionController,r=>AgentQuestionSurface.Matches(session,r));composer.MountQuestionSurface(questionSurface);Closed+=delegate{questionSurface.Dispose();pet.CancelQuestionsWithoutHost(this);};
             pet.Workspaces.StateChanged+=PruneConversationPreviews;
@@ -123,17 +126,35 @@ namespace Dafeiyu
         public void SwitchWorkspace(ConversationWorkspace replacement)
         {
             if(closed)return;if(ReferenceEquals(workspace,replacement)){if(filePreview!=null&&filePreview.HasConversation)filePreview.SelectConversation();return;}CloseTransientSummary();RememberEntry();SuspendConversationPreview();UnmountWorkspace(false);
-            workspace=replacement;session=replacement==null?pet.Conversation:replacement.Session;queue=replacement==null?pet.InputQueue:replacement.Queue;RestoreConversationPreview();MountWorkspace();pet.ObserveNotificationSession(session);if(shellReady){ShowHomePage(false);RecordPage("home");}
+            workspace=replacement;session=replacement==null?pet.Conversation:replacement.Session;queue=replacement==null?pet.InputQueue:replacement.Queue;RestoreConversationPreview();MountWorkspace();navigation.AnimateActiveConversation();pet.ObserveNotificationSession(session);if(shellReady){ShowHomePage(false);RecordPage("home");}
         }
         void MountWorkspace()
         {
             RememberEntry();
+            AttachWorkMail();
             taskPanel=new AgentTaskPanel(pet,session,queue);WireSummaryNavigation(taskPanel);taskPanel.SetTaskWorkspace(workspace==null?null:workspace.ProjectWorkspace);if(inspectorLayout){MountInspectorSummary();taskPanel.SetWorkspaceLayout(true);taskPanel.IsExpanded=true;}else{compactTaskHost.Content=taskPanel;}
             if(composer==null){composer=new ConversationComposer(pet,this,input,record,status,false,false,session,queue);composer.Margin=new Thickness(0,12,0,0);Grid.SetRow(composer,2);conversationSurface.Children.Add(composer);}else composer.Rebind(session,queue);
+            BindWorkStatus();
             composer.PrepareSubmission=delegate{return pet.PrepareConversationSubmission(workspace);};composer.Submitted=delegate{pet.FinishConversationSubmission(workspace);RefreshProjectPicker();};RefreshProjectPicker();
             navigation=new AgentWorkspaceNavigation(pet,delegate{if(!inspectorLayout&&(transientSummary==null||!transientSummary.IsOpen))ToggleSummary();taskPanel.IsExpanded=true;if(inspectorLayout)taskPanel.Focus();else if(transientSummaryView!=null)transientSummaryView.Focus();},session,workspace==null?null:workspace.Id,SwitchEntry);navigation.Visibility=workspaceLayout?Visibility.Visible:Visibility.Collapsed;Grid.SetColumn(navigation,0);workspaceShell.Children.Add(navigation);
             messagePump=new MessageUpdatePump(session,UpdateMessage);session.AgentTaskChanged+=RefreshSummary;session.MessageAdded+=AddMessage;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;
             ReloadHistory();RefreshAppearance();RefreshState();RefreshEntryControls();
+        }
+        void AttachWorkMail()
+        {
+            if(workspace==null||workspace.Definition.Mode!="work"||pet.IsProactiveWorkspace(workspace))return;
+            var owner=session;
+            var host=workMailHosts.GetValue(owner,source=>new WorkMailHost(pet,this,()=>WorkMailOwnerCurrent(source)));
+            owner.InteractiveWorkMail=async (name,args,beforeEffect,cancel)=>
+            {
+                if(!await Dispatcher.InvokeAsync(()=>WorkMailOwnerCurrent(owner),DispatcherPriority.Normal,cancel).Task.ConfigureAwait(false))
+                    return TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("workMail.tool.unavailable"));
+                return await host.ExecuteAsync(name,args,beforeEffect,cancel).ConfigureAwait(false);
+            };
+        }
+        bool WorkMailOwnerCurrent(ConversationSession owner)
+        {
+            return !closed&&IsVisible&&ReferenceEquals(session,owner)&&workspace!=null&&workspace.Definition.Mode=="work";
         }
         // Task records live under the project workspace, not the global setting.
         PetSettings TaskSettings()
@@ -144,6 +165,8 @@ namespace Dafeiyu
         }
         void UnmountWorkspace(bool disposeComposer)
         {
+            UnbindWorkStatus();
+            if(session!=null)session.InteractiveWorkMail=null;
             if(welcomeSuggestions!=null){welcomeSuggestions.Dispose();welcomeSuggestions=null;}
             if(messagePump!=null){messagePump.Dispose();messagePump=null;}if(session!=null){session.AgentTaskChanged-=RefreshSummary;session.MessageAdded-=AddMessage;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;}pet.Live.StateChanged-=RefreshState;
             if(disposeComposer && composer!=null){conversationSurface.Children.Remove(composer);composer.Detach();composer=null;}
@@ -203,7 +226,7 @@ namespace Dafeiyu
         }
         void RefreshSummary()
         {
-            if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshSummary));return;}RefreshWorkSummaryOverviews();
+            if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshSummary));return;}RefreshWorkSummaryOverviews();RefreshWorkStatus();
             messages.Children.Remove(contextNotice);var task=session.CurrentAgentTask;var reply=task==null?null:session.History.Messages.LastOrDefault(m=>m.Role=="assistant" && m.AgentTaskId==task.Id);
             RefreshChangeSummaries(task);ChatMessageView view;if(reply!=null && rendered.TryGetValue(reply.Id,out view))view.RefreshOutputFiles();
             if(reply!=null && (task.ContextCompactions>0 || task.ContextStatus=="compacting" || task.ContextStatus=="limited" || task.ContextStatus=="cancelled") && rendered.TryGetValue(reply.Id,out view)){int index=messages.Children.IndexOf(view);if(index>=0){LocalizedUi.Set(contextLabel,"Text",()=>(task.ContextStatus=="compacting"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus"):task.ContextStatus=="limited"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeA"):task.ContextStatus=="cancelled"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeB"):TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeC")));LocalizedUi.Set(contextNotice,"ToolTip",()=>(TextResources.Format("chatWindow.refreshSummary.toolTipTaskContextCompactions",task.ContextCompactions)));messages.Children.Insert(index,contextNotice);}}
@@ -211,7 +234,7 @@ namespace Dafeiyu
         private void RefreshState()
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshState));return;}
-            RefreshAppearance();if(pet.DictationActive)return;
+            RefreshAppearance();RefreshWorkStatus();if(pet.DictationActive)return;
             if(pet.LiveActive){ShowStatus(()=>pet.Live.Status);return;}
             ShowStatus(()=>(session.Stage==ConversationStage.Recognizing?TextResources.Get("chatWindow.refreshState.showStatus"):session.Stage==ConversationStage.Thinking?TextResources.Get("chatWindow.refreshState.showStatus.alternativeA"):session.Stage==ConversationStage.Speaking?TextResources.Get("chatWindow.refreshState.showStatus.alternativeB"):String.IsNullOrEmpty(session.AgentTaskWarning)?String.IsNullOrEmpty(session.HistoryWarning)?(String.IsNullOrEmpty(session.LastNotice)?ChatUi.SendHint(pet.Settings):session.LastNotice):session.HistoryWarning:session.AgentTaskWarning));
         }

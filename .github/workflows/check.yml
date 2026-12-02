@@ -53,6 +53,31 @@ jobs:
       - name: Attachment format compatibility (Framework)
         shell: powershell
         run: .\Build.ps1 -Target FileCompatibilityTests
+      - name: Verify Codex subscription authorization and stdio protocol
+        shell: powershell
+        run: |
+          .\Build.ps1 -Target CodexOAuthTests
+          if ($LASTEXITCODE) { throw 'Codex subscription authorization failed' }
+          .\Build.ps1 -Target CodexWorkProtocolTests
+          if ($LASTEXITCODE) { throw 'Codex stdio protocol failed' }
+      - name: Verify structured Windows development and scoped playtest
+        shell: powershell
+        run: .\Build.ps1 -Target AgentDevelopmentToolsTests
+      - name: Verify GitHub credentials and repository operations
+        shell: powershell
+        run: .\Build.ps1 -Target GitHubToolsTests
+      - name: Verify Gmail and personal mailbox integration
+        shell: powershell
+        run: |
+          .\Build.ps1 -Target GmailAppServiceTests
+          if ($LASTEXITCODE) { throw 'Gmail integration failed' }
+          .\Build.ps1 -Target PersonalMailServiceTests
+          if ($LASTEXITCODE) { throw 'Personal mailbox integration failed' }
+          .\Build.ps1 -Target WorkMailHostTests
+          if ($LASTEXITCODE) { throw 'Work mailbox integration failed' }
+      - name: Verify settings artwork clears footer controls
+        shell: powershell
+        run: .\Build.ps1 -Target AboutSmoke -TestArguments '--artwork-only'
       - name: Build and run tests
         shell: powershell
         run: |
@@ -281,7 +306,7 @@ jobs:
             dotnet run --project tools/localization/VerifyArtifacts.csproj -c Release -- ((@('zh_CN','zh_TW','en_US','ja_JP','ko_KR','fr_FR','de_DE','hi_IN','id_ID','it_IT','pt_BR','es_419','es_ES') | ForEach-Object { $_+'='+((Get-FileHash ('assets/locales/'+$_+'.json')).Hash.ToLowerInvariant()) }) -join ';') desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Core.dll
             if ($LASTEXITCODE) { throw 'Core locale artifact verification failed' }
           } catch { Write-Host ($_ | Out-String); throw } finally { Stop-Transcript }
-      - name: Thirteen startup languages and complete UI capture matrix
+      - name: Thirteen startup languages and localized controls
         shell: powershell
         run: |
           ./Build.ps1 -Target SpeechLanguagePolicyTests
@@ -316,22 +341,6 @@ jobs:
             dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--language-ui='+$locale)
             if ($LASTEXITCODE) { throw ('Avalonia language dialog integration failed: '+$locale) }
           }
-          ./Build.ps1 -Target MultilingualUiAuditTests -TestArguments @('zh_CN','work/language-ui/wpf-build-smoke','light')
-          if ($LASTEXITCODE) { throw 'WPF Chinese UI audit failed' }
-          foreach ($locale in @('zh_CN','zh_TW','en_US','ja_JP','ko_KR','fr_FR','de_DE','hi_IN','id_ID','it_IT','pt_BR','es_419','es_ES')) {
-            ./tools/run_wpf_language_audit.ps1 -Executable work/MultilingualUiAuditTests.exe -Locale $locale -OutputDirectory ('work/language-ui/full/wpf/'+$locale)
-            if ($LASTEXITCODE) { throw ('WPF translated UI audit failed: '+$locale) }
-          }
-          foreach ($locale in @('zh_CN','zh_TW','en_US','ja_JP','ko_KR','fr_FR','de_DE','hi_IN','id_ID','it_IT','pt_BR','es_419','es_ES')) {
-            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--full-language-ui='+$locale)
-            if ($LASTEXITCODE) { throw ('Avalonia translated UI audit failed: '+$locale) }
-            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--onboarding-preparation-ui='+$locale)
-            if ($LASTEXITCODE) { throw ('Onboarding preparation UI failed: '+$locale) }
-            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--agent-job-ui='+$locale)
-            if ($LASTEXITCODE) { throw ('Agent task UI failed: '+$locale) }
-            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--work-binding-ui='+$locale)
-            if ($LASTEXITCODE) { throw ('Avalonia work binding UI failed: '+$locale) }
-          }
       - name: Preserve localization acceptance evidence
         if: always()
         uses: actions/upload-artifact@v6
@@ -354,10 +363,6 @@ jobs:
           name: wpf-language-diagnostics-${{ github.sha }}
           if-no-files-found: ignore
           path: |
-            work/language-ui/full/wpf/**/process.json
-            work/language-ui/full/wpf/**/process.log
-            work/language-ui/full/wpf/**/trace.log
-            work/language-ui/full/wpf/**/native-events.json
             work/feature-navigation/process/**/process.json
             work/feature-navigation/process/**/process.log
             work/feature-navigation/process/**/native-events.json
@@ -385,6 +390,59 @@ jobs:
             work/image-ui-evidence/generation-layout-failure.txt
             work/image-ui-evidence/gallery-toolbar-failure.png
             work/image-ui-evidence/gallery-toolbar-failure.txt
+  language-captures:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: desktop/global.json
+      - name: Build Avalonia fixtures for multilingual captures
+        shell: powershell
+        run: |
+          dotnet build desktop/DeskPet.Desktop.Tests/DeskPet.Desktop.Tests.csproj -c Release -m:1
+          if ($LASTEXITCODE) { throw 'Desktop language audit build failed' }
+      - name: Capture all thirteen languages on a dedicated runner
+        shell: powershell
+        run: |
+          $locales = @('zh_CN','zh_TW','en_US','ja_JP','ko_KR','fr_FR','de_DE','hi_IN','id_ID','it_IT','pt_BR','es_419','es_ES')
+          ./Build.ps1 -Target MultilingualUiAuditTests -TestArguments @('zh_CN','work/language-ui/wpf-build-smoke','light')
+          if ($LASTEXITCODE) { throw 'WPF Chinese UI audit failed' }
+          foreach ($locale in $locales) {
+            ./tools/run_wpf_language_audit.ps1 -Executable work/MultilingualUiAuditTests.exe -Locale $locale -OutputDirectory ('work/language-ui/full/wpf/'+$locale)
+            if ($LASTEXITCODE) { throw ('WPF translated UI audit failed: '+$locale) }
+          }
+          foreach ($locale in $locales) {
+            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--full-language-ui='+$locale)
+            if ($LASTEXITCODE) { throw ('Avalonia translated UI audit failed: '+$locale) }
+            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--onboarding-preparation-ui='+$locale)
+            if ($LASTEXITCODE) { throw ('Onboarding preparation UI failed: '+$locale) }
+            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--agent-job-ui='+$locale)
+            if ($LASTEXITCODE) { throw ('Agent task UI failed: '+$locale) }
+            dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll ('--work-binding-ui='+$locale)
+            if ($LASTEXITCODE) { throw ('Avalonia work binding UI failed: '+$locale) }
+          }
+      - name: Preserve multilingual capture evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: multilingual-captures-windows-${{ github.sha }}
+          if-no-files-found: ignore
+          path: |
+            work/language-ui/
+            work/agent-jobs-ui/
+      - name: Preserve compact WPF capture diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: wpf-capture-diagnostics-windows-${{ github.sha }}
+          if-no-files-found: ignore
+          path: |
+            work/language-ui/full/wpf/**/process.json
+            work/language-ui/full/wpf/**/process.log
+            work/language-ui/full/wpf/**/trace.log
+            work/language-ui/full/wpf/**/native-events.json
   thin-avalonia:
     runs-on: windows-latest
     timeout-minutes: 30

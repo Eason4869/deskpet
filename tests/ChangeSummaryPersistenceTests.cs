@@ -20,11 +20,44 @@ namespace Dafeiyu.Tests
         }
         static async Task Run()
         {
-            string root=Path.Combine(Path.GetTempPath(),"deskpet-summary-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"deskpet-summary-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try
             {
                 var state=new AgentTaskState{Id="fixture-task",Workspace=root,Status="complete",Goal="PRIVATE_INTENT",Notice="PRIVATE_NOTICE",Changes=new List<AgentChange>{new AgentChange{Path=Path.Combine(root,"first.txt"),BackupPath=Path.Combine(root,"backup.bak"),Status="modified",AddedLines=2,RemovedLines=1}}};state.Outputs["read"]="PRIVATE_OUTPUT";
+                state.Commands.Add(new CommandResult{CommandId="ordinary",CommandText="Get-Date",ExitCode=0,Output="PRIVATE_OUTPUT"});
+                state.Plan.Add(new AgentPlanStep{Text="inspect physical display",Status="pending"});
                 var summary=AgentReplyChangeSummary.FromTask(state);state.Changes[0].AddedLines=99;
+                Check(Json(summary).Contains("Get-Date")&&Json(summary).Contains("inspect physical display"),"delivery retains ordinary command evidence and explicitly unfinished steps");
+                Check(!summary.DeliveryRecords.Single().IsValidation&&!summary.DeliveryRecords.Single().Passed,"successfully executed ordinary command never becomes a passing check");
+                var selected=new AgentDeliveryRecord{Id="verify",Label="dotnet test",IsValidation=true,ExitCode=0,FinishedUtc=DateTime.UtcNow};
+                state.DeliveryRecords.Add(selected);
+                state.Commands.Add(new CommandResult{ExecutionId=selected.Id,CommandId=selected.Id,ExitCode=0,Output="PRIVATE_OUTPUT"});
+                var recorded=AgentReplyChangeSummary.FromTask(state);
+                Check(recorded.HasDelivery&&recorded.DeliveryRecords.Count==2&&recorded.DeliveryRecords.Count(r=>r.Passed)==1,"selected validation comes from one actual execution record after duplicate notifications");
+                var historyCopy=recorded.Copy().ToTask();selected.Cancelled=true;
+                Check(historyCopy.DeliveryRecords.Single(r=>r.Id=="verify").Passed&&!selected.Passed,"historical validation is immutable when the task receives later events");
+                Check(AgentProjectFact.FromDelivery(state.Id,selected)==null,"cancelled validation cannot become a confirmed project fact");
+                selected.Cancelled=false;selected.ExitCode=1;Check(!selected.Passed,"nonzero validation fails");
+                selected.ExitCode=0;selected.TimedOut=true;Check(!selected.Passed,"timeout takes precedence over zero exit status");
+                selected.TimedOut=false;selected.NotRun=true;Check(!selected.Passed,"a check explicitly skipped never passes");
+                selected.NotRun=false;selected.ExitCode=null;Check(!selected.Passed,"an unknown exit result never passes");
+                var passed=historyCopy.DeliveryRecords.Single(r=>r.Id=="verify");
+                var draft=AgentProjectFact.FromDelivery(state.Id,passed);
+                var facts=new AgentTaskMemory(root);
+                Check(facts.List().Count==0&&draft.Text=="dotnet test"&&draft.TaskId==state.Id&&draft.VerifiedUtc==passed.FinishedUtc,"evidence produces an editable draft with original verification time and no implicit write");
+                draft.Text="Build with the checked project command";facts.Save(draft);facts.Save(draft.Copy());
+                Check(facts.List().Count==1&&facts.List().Single().ExecutionId=="verify"&&new AgentTaskMemory(Path.Combine(root,"other")).List().Count==0,"duplicate confirmed saves keep the source and stay scoped to one project");
+                var external=new AgentTaskState{Workspace=root,PersonaId="fixture",Status="complete"};
+                var changedPath=Path.Combine(root,"event.txt");File.WriteAllText(changedPath,"later manual edit");
+                external.Changes.Add(new AgentChange{Path=changedPath,RecordedEventId="event-1",Status="modified"});
+                var tasks=new AgentTaskStore(Path.Combine(root,"checkpoints"));await tasks.SaveAsync(external);await tasks.FlushAsync();
+                var externalHistory=tasks.Load("fixture",root);
+                using(var project=new AgentWorkspace(root))
+                {
+                    project.BeginTask(externalHistory);Check(project.TaskState.Changes.Single().RecordedEventId=="event-1","external file events survive checkpoint reopen and task resume without inventing version hashes");
+                    bool noDiff=false;try{project.PreviewChange(changedPath,CancellationToken.None);}catch(InvalidOperationException){noDiff=true;}
+                    Check(noDiff,"missing event baseline cannot make a manual file version appear as a task-created diff");
+                }
                 Check(summary.Changes[0].AddedLines==2,"task changes are captured as an independent snapshot");
                 var message=new ChatMessage("assistant","done"){AgentTaskId=state.Id,ChangeSummary=summary};var copy=message.Copy();copy.ChangeSummary.Changes[0].AddedLines=100;copy.ChangeSummary.Changes.Clear();
                 Check(message.ChangeSummary.Changes.Count==1 && message.ChangeSummary.Changes[0].AddedLines==2,"message copy deep copies the summary and every file change");

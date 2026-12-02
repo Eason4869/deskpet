@@ -74,6 +74,103 @@ namespace Dafeiyu.Tests
             Run("chat section plus creates a draft in that section",delegate(PetWindow pet){var chat=Open(pet);var sidebar=All<ProjectSidebar>(chat).Single();var section=sidebar.CreateSection("生活");All<Button>(sidebar).Single(b=>b.Name=="NewChatInSection_"+section.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var draft=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);Check(draft.IsDraft&&draft.Definition.Mode=="chat"&&draft.Definition.SectionId==section.Id&&draft.ProjectId==ProjectCatalogStore.UnassignedProjectId,"chat plus did not create a draft under its section");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.ProjectStore.Load().UnassignedConversations.Single(c=>c.Id==draft.Id).SectionId==section.Id,"submitted chat lost the chosen section");},false);
             Run("first full-window open in work mode exposes project selection",delegate(PetWindow pet){var chat=Open(pet);Check(Picker(chat),"initial work window has no enabled project picker");Check(chat.CanChooseProject,"initial work window cannot choose project");Check(!String.IsNullOrEmpty(chat.ConversationId),"initial open did not create a draft workspace");Check(!ProjectCatalogStore.AllConversations(pet.Projects).Any(),"opening an empty window saved a conversation");},true);
             Run("first full-window open in chat mode hides project selection",delegate(PetWindow pet){var chat=Open(pet);Check(!All<Button>(chat).Any(b=>b.Name=="ConversationProjectPicker"),"chat mode exposes project selection");Check(!chat.CanChooseProject,"chat mode allows programmatic project selection");},false);
+            Run("the timeline is restricted to Work mode",delegate(PetWindow pet)
+            {
+                var chat=Open(pet);
+                var rail=All<WorkTaskStatus>(chat).Single();
+                Check(!rail.IsVisible,"an empty Work conversation hides the timeline");
+                var workspace=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+                var history=workspace.Session.History;
+                ChatMessage prompt;
+                var reply=history.BeginTurn("Timeline fixture request","text",out prompt);
+                history.LinkAgentTask(reply.Id,"timeline-fixture");
+                history.Update(reply.Id,"Timeline fixture result","complete");
+                chat.ReloadHistory();Pump();
+                Check(rail.IsVisible&&rail.VisibleTaskCount==1,"a Work conversation with task context exposes one marker");
+                Mode(chat,false);
+                Check(!rail.IsVisible,"Chat hides the timeline");
+                Mode(chat,true);
+                Check(rail.IsVisible&&rail.VisibleTaskCount==1,"Work restores the marker for its task");
+            },true);
+            Run("chat model picker offers the saved ChatGPT subscription", delegate(PetWindow pet)
+            {
+                var provider=new TextProviderSettings { Name="Codex", BrandId="codex",
+                    Connection=new ConnectionSettings { Protocol="codex-oauth", OAuthRegistrationId=new string('a',64), Model="subscription" } };
+                const string subscriptionModel="gpt-6.1-sol";
+                provider.Models.Add(subscriptionModel);
+                pet.Settings.TextProviders.Add(provider);
+                var chat=Open(pet);
+                var workspace=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+                var composer=(ConversationComposer)typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);
+                typeof(ConversationComposer).GetMethod("OpenModels",hidden).Invoke(composer,null);
+                var menu=(ContextMenu)typeof(ConversationComposer).GetField("modelMenu",hidden).GetValue(composer);
+                var item=menu.Items.OfType<MenuItem>().Single(model=>Equals(model.Tag,provider.Id+"/"+subscriptionModel));
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.IsOpen=false;
+                Check(workspace.Session.SubscriptionBinding(false).ProviderId==provider.Id&&workspace.Session.SubscriptionBinding(true)==null,
+                    "Chat selects the subscription without binding an Agent runtime");
+                var preview=(ToolTip)All<Button>(chat).Single(button=>button.Name=="ContextUsagePreview").ToolTip;
+                Check(((TextBlock)preview.Content).Text.Contains(500000.ToString("N0")),
+                    "the context ring immediately uses the selected subscription model's published default");
+            }, false);
+            Run("quick chat selects subscription models and prompts after removal", delegate(PetWindow pet)
+            {
+                const string model="gpt-6.1-sol";
+                var provider=new TextProviderSettings { Name="Codex", BrandId="codex",
+                    Connection=new ConnectionSettings { Protocol="codex-oauth", OAuthRegistrationId=new string('b',64), Model=model } };
+                provider.Models.Add(model);
+                pet.Settings.TextProviders.Add(provider);
+                pet.ShowQuickChat();Pump();
+                var quick=Application.Current.Windows.OfType<QuickChatWindow>().Single();
+                try
+                {
+                    var workspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                    var composer=(ConversationComposer)typeof(QuickChatWindow).GetField("composer",hidden).GetValue(quick);
+                    typeof(ConversationComposer).GetMethod("OpenModels",hidden).Invoke(composer,null);
+                    var menu=(ContextMenu)typeof(ConversationComposer).GetField("modelMenu",hidden).GetValue(composer);
+                    var item=menu.Items.OfType<MenuItem>().Single(option=>Equals(option.Tag,provider.Id+"/"+model));
+                    item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    menu.IsOpen=false;Pump();
+                    Check(!workspace.EffectiveSettings().AgentEnabled&&workspace.Session.SubscriptionBinding(false).Model==model&&
+                        workspace.Session.SubscriptionBinding(true)==null,"quick chat uses the ordinary subscription route even with Work as the global default");
+                    workspace.Session.ValidateTextRoute(workspace.EffectiveSettings());
+                    Check(All<TextBlock>(quick).Single(block=>block.Name=="CurrentTextModel").Text.Contains(model),
+                        "the quick picker shows the selected subscription immediately");
+                    pet.Settings.TextProviders.Remove(provider);
+                    quick.RefreshPersona();Pump();
+                    var placeholder=TextResources.Get("conversation.modelPicker.choose");
+                    Check(All<TextBlock>(quick).Single(block=>block.Name=="CurrentTextModel").Text==placeholder,
+                        "a removed subscription displays the choose-model placeholder");
+                    bool rejected=false;
+                    try { workspace.Session.ValidateTextRoute(workspace.EffectiveSettings()); }
+                    catch(ApiException e) { rejected=e.Message==placeholder; }
+                    Check(rejected,"a removed subscription asks for a new model before routing the next request");
+                }
+                finally { quick.Close();Pump(); }
+            }, true);
+            Run("unassigned work creates durable date-named folders and keeps the no-project caption", delegate(PetWindow pet)
+            {
+                string root=Directory.CreateDirectory(Path.Combine(pet.Store.DirectoryPath,"default-work")).FullName;
+                pet.Settings.AgentWorkspace=root;
+                var chat=Open(pet);
+                var first=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+                Check(!Directory.EnumerateFileSystemEntries(root).Any(),"the draft does not create a folder before submission");
+                pet.PrepareConversationSubmission(first);pet.FinishConversationSubmission(first);
+                var next=pet.CreateDraftConversation(null,true);
+                pet.PrepareConversationSubmission(next);pet.FinishConversationSubmission(next);
+                string date=DateTime.Today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+                string firstPath=Path.Combine(root,date);
+                Check(first.EffectiveSettings().AgentWorkspace==firstPath&&Directory.Exists(firstPath)&&
+                    next.EffectiveSettings().AgentWorkspace==Path.Combine(root,date+"-2"),"each new conversation owns an independent date-based directory");
+                var saved=pet.ProjectStore.Load().UnassignedConversations.Single(item=>item.Id==first.Id);
+                Check(saved.UnassignedWorkspace==firstPath&&first.ProjectId==ProjectCatalogStore.UnassignedProjectId&&pet.Projects.Projects.Count==0,
+                    "the project catalog persists the workspace and keeps both conversations unassigned");
+                chat.RefreshAppearance();Pump();
+                var picker=All<Button>(chat).Single(item=>item.Name=="ConversationProjectPicker");
+                Check(Equals(picker.ToolTip,firstPath)&&All<TextBlock>(picker).Any(item=>item.Text==
+                    TextResources.Get("conversationProjectPicker.refreshProjectPicker.inlineText.alternativeA")),
+                    "the visible caption stays No project and the folder is accessible from that control");
+            }, true);
             Run("Gmail search stays local outside Work mode", delegate(PetWindow pet)
             {
                 var chat = Open(pet);

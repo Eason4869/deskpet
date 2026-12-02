@@ -11,6 +11,7 @@
   #error Missing InstallerBaseName
 #endif
 #define UninstallWizardFlags "/SILENT /DESKPETUNINSTALLUI /DESKPETUNINSTALLCONFIRM"
+#define DeskPetAppMutex "Local\Dafeiyu.DeskPet.Installation"
 
 [Setup]
 AppId={{3B63C162-076E-4B2F-BDCC-2572664875A9}
@@ -30,7 +31,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible and not arm64
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-AppMutex=Local\Dafeiyu.DeskPet.Installation
+AppMutex={#DeskPetAppMutex}
 CloseApplications=no
 RestartApplications=no
 OutputDir={#OutputDir}
@@ -87,6 +88,7 @@ var
 #include "InstallerUi.iss"
 #include "RetireRuntime.iss"
 #include "UninstallUi.iss"
+#include "RunningApp.iss"
 
 procedure InitializeWizard;
 begin
@@ -134,7 +136,8 @@ begin
   RetiredPaths := TStringList.Create;
   Result := IsDotNetInstalled(net48, 0);
   if not Result then
-    SuppressibleMsgBox('请先安装 Microsoft .NET Framework 4.8 或更新版本，再运行此安装包。', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('请先安装 Microsoft .NET Framework 4.8 或更新版本，再运行此安装包。', mbError, MB_OK, IDOK)
+  else Result := AllowSetupWithRunningApp;
 end;
 
 function InitializeUninstall: Boolean;

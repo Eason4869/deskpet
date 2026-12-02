@@ -30,7 +30,15 @@ namespace Dafeiyu.Tests
                 session.SelectPersona(pet.Skin.Id);typeof(PetWindow).GetField("conversation",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,session);
                 var panelType=typeof(PetWindow).Assembly.GetType("Dafeiyu.AgentTaskPanel");Check(panelType!=null,"new task controls are available without replacing the chat layout");
                 chat=new ChatWindow(pet);chat.Show();Pump();Check(All<Expander>(chat).Any(p=>p.Name=="AgentTaskDetails"),"full chat mounts the additive task panel");
-                var send=session.SendTextAsync("修改 one.txt 并执行检查",cfg,pet.Skin.Name);Wait(()=>All<TextBlock>(chat).Any(t=>t.Name=="ContextCompactionLabel" && t.Text=="正在压缩，请稍后"));Check(true,"compaction in progress displays the requested waiting message");var changeStatus=All<TextBlock>(chat).Single(t=>t.Name=="AgentLiveChangeStatus");string liveChange=String.Join("",changeStatus.Inlines.OfType<System.Windows.Documents.Run>().Select(r=>r.Text));Check(changeStatus.IsVisible && liveChange.Contains("4 个文件已更改"),"running task shows its live change count above the composer");model.Release.TrySetResult(true);Wait(()=>send.IsCompleted);send.GetAwaiter().GetResult();Pump();Check(!changeStatus.IsVisible,"live change count collapses once the task ends");
+                var send=session.SendTextAsync("修改 one.txt 并执行检查",cfg,pet.Skin.Name);Wait(()=>All<TextBlock>(chat).Any(t=>t.Name=="ContextCompactionLabel" && t.Text=="正在压缩，请稍后"));
+                var taskRail=All<WorkTaskStatus>(chat).Single();
+                Check(taskRail.IsVisible&&taskRail.VisibleTaskCount==1,"running work has a task marker beside the conversation");
+                taskRail.ShowPreview(session.CurrentAgentTask.Id);
+                var taskAction=taskRail.PreviewAction;
+                Check((string)taskAction.Content=="查看任务","the running work preview exposes the task detail action");
+                model.Release.TrySetResult(true);Wait(()=>send.IsCompleted);send.GetAwaiter().GetResult();Pump();
+                taskRail.ShowPreview(session.CurrentAgentTask.Id);
+                Check((string)taskAction.Content=="查看交付","completion updates the original marker's action");
                 var completedTask=session.CurrentAgentTask;var taskButton=All<Button>(chat).Single(b=>b.Name=="WorkspaceTaskDetails");
                 pet.Settings.AgentWorkspace=Path.Combine(output,"other-project");Pump();
                 Check(session.CurrentAgentTask.Id==completedTask.Id && completedTask.Workspace==project && All<TextBlock>(taskButton).Any(t=>t.Text==completedTask.Goal) && !All<Button>(chat).Any(b=>b.Name=="WorkspaceProject"),"sidebar keeps the completed task attached to its actual project");

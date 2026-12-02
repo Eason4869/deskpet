@@ -36,6 +36,7 @@ namespace Dafeiyu
                 {
                     try
                     {
+                        PersonalMailDependencies.Ensure();
                         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                         app.DispatcherUnhandledException += delegate(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
                         {

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,6 +23,10 @@ namespace Dafeiyu.Tests
             if(args.Length>0 && args[0]=="--wait-command"){File.WriteAllText(args[1],"started");for(int i=0;i<1000;i++){if(File.Exists(args[2])){Console.WriteLine("finished naturally");return 0;}Thread.Sleep(10);}return 9;}
             if(args.Length>0 && args[0]=="--changing-error"){int count=File.Exists("count.txt")?Int32.Parse(File.ReadAllText("count.txt")):0;File.WriteAllText("count.txt",(++count).ToString());Console.Error.WriteLine("diagnostic-"+count);return 1;}
             if(args.Length>0 && args[0]=="--verify-fixture"){Console.WriteLine(File.ReadAllText("verified.txt"));return 0;}
+            Run("official 6.2 Work uses stateless Responses with the tool approval and journal", ResponsesWorkJson);
+            Run("official 6.2 Work streams Responses and waits for terminal tool output", ResponsesWorkStream);
+            Run("nonterminal Responses never run a tool", ResponsesWorkInterrupted);
+            Run("normal OpenAI chat and third-party Work keep Chat Completions", ResponsesCompatibility);
             Run("inspect_image transmits visual blocks on both protocols without logging bytes",async delegate
             {
                 foreach(bool anthropic in new[]{false,true})using(var folder=new WorkspaceFolder())
@@ -389,6 +395,292 @@ namespace Dafeiyu.Tests
                 }
             });
             Console.WriteLine("AgentProtocolTests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;
+        }
+
+        static async Task ResponsesWorkJson()
+        {
+            object[] output = { ResponseReasoning(), ResponseMessage("msg_first", "正在处理。"),
+                ResponseCall("fc_write_item", "call_write", "write_file", new { path = "responses.txt", content = "fixture verified" }),
+                ResponseCall("fc_mail_item", "call_mail", "list_mailboxes", new { }) };
+            var observedInputTokens = new List<int>();
+            using(var folder = new WorkspaceFolder())
+            using(var server = new Fixture(new[] { Json(J(Response("resp_one", "completed", output))), Json(J(Response("resp_two", "completed", new[] { ResponseMessage("msg_final", "处理完成。") }))) }))
+            using(var api = RouteOfficialClient(server))
+            using(var workspace = new AgentWorkspace(folder.Path))
+            using(UsageTracking.BeginScope("work", "responses-conversation", "responses-project", observedInputTokens.Add))
+            {
+                var task = new AgentTaskState { Workspace = folder.Path, Goal = "Responses protocol fixture" };
+                var policy = AgentPermissionRuntime.DefaultWorkspacePolicy();
+                policy.Add(new AgentPermissionRule { Action = "write", Resource = "**", Effect = AgentPermissionEffect.Ask });
+                var approval = new ResponsesApproval();
+                var session = new AgentSessionModel("responses-session", "responses-project", "responses-conversation");
+                workspace.ConfigureKernel(policy, null, approval, null, task.Id, session);
+                workspace.ConfigureDesktopSession();
+                int mailboxCalls = 0;
+                workspace.ConfigureWorkMail((name, args, beforeEffect, token) =>
+                {
+                    Assert(name == "list_mailboxes" && beforeEffect == null, "mailbox tool bypassed its read-only admission");
+                    mailboxCalls++;
+                    return Task.FromResult("fixture-mail-observation");
+                });
+                workspace.BeginTask(task);
+                var events = new List<AgentToolEvent>();
+                var pending = api.ChatAgentAsync(OfficialSettings("gpt-6.2-sol"), Messages(), workspace, null, null, events.Add, false, CancellationToken.None);
+                await ResponseEndpoint(server, pending);
+                var request = await Within(approval.Entered.Task);
+                Equal("call_write", request.CallId);
+                Equal(task.Id, request.TaskId);
+                Equal("responses-session", request.SessionId);
+                Assert(!File.Exists(Path.Combine(folder.Path, "responses.txt")), "write executed before existing tool approval");
+                approval.Decision.SetResult(true);
+                Equal("处理完成。", await Within(pending));
+                await Within(server.Done);
+                Equal("fixture verified", File.ReadAllText(Path.Combine(folder.Path, "responses.txt")));
+                Equal(1, mailboxCalls);
+                Equal(2, server.Bodies.Count);
+                Assert(observedInputTokens.SequenceEqual(new[] { 40, 40 }), "Responses input token counts did not reach the work usage scope");
+                Assert(server.Headers.All(headers => headers.StartsWith("POST /v1/responses ", StringComparison.Ordinal)), "follow-up changed endpoint");
+                var first = Object(server.Bodies[0]);
+                Assert(!first.ContainsKey("messages") && !first.ContainsKey("previous_response_id"), "Responses retained Chat Completions or a server session");
+                Equal(false, first["store"]);
+                Equal(false, first["stream"]);
+                Assert(((object[])first["include"]).Contains("reasoning.encrypted_content"), "encrypted reasoning was not requested");
+                var schemas = ((object[])first["tools"]).Cast<Dictionary<string,object>>().ToArray();
+                var expectedTools = new[] { "write_file", "list_mailboxes", "list_mail", "read_mail", "send_mail" };
+                Assert(expectedTools.All(name => schemas.Any(tool => (string)tool["name"] == name)) &&
+                    schemas.All(tool => (string)tool["type"] == "function" && tool.ContainsKey("parameters") && !tool.ContainsKey("function")),
+                    "static and dynamic tools need flattened Responses schemas");
+                var second = Object(server.Bodies[1]);
+                Equal(false, second["store"]);
+                Assert(!second.ContainsKey("previous_response_id"), "follow-up depended on a server session");
+                CheckResponseReplay((object[])second["input"], output, new[] { "call_write", "call_mail" });
+                Assert(J(second["input"]).Contains("fixture-mail-observation"), "existing mailbox observation missing from follow-up");
+                Assert(events.Any(item => item.Id == "call_write" && item.Status == "complete"), "tool observation lost the original event identity");
+                var journalRecord = Directory.GetFiles(AgentWorkspace.RunJournalPath(folder.Path), "*.run", SearchOption.AllDirectories)
+                    .Select(path => Object(Encoding.UTF8.GetString(SecretProtection.Unprotect(File.ReadAllBytes(Maintenance.CachePaths.NativePath(path))))))
+                    .Single(record => (string)record["CallId"] == "call_write");
+                Equal("completed", journalRecord["State"]);
+                Equal(task.Id, journalRecord["TaskId"]);
+            }
+        }
+
+        static async Task ResponsesWorkStream()
+        {
+            string arguments = J(new { path = "responses-stream.txt", content = "stream verified" });
+            object[] output = { ResponseReasoning(), ResponseMessage("msg_stream", "先检查。"),
+                ResponseCall("fc_stream_item", "call_stream", "write_file", new { path = "responses-stream.txt", content = "stream verified" }) };
+            string prefix = ResponsesToolEvents(output, arguments);
+            using(var folder = new WorkspaceFolder())
+            using(var server = new Fixture(new[] {
+                new Reply(prefix, ResponseTerminal("completed", output), true),
+                new Reply(ResponseEvent(new { type = "response.output_text.delta", item_id = "msg_stream_final", output_index = 0, content_index = 0, delta = "最终答复🌙" }),
+                    ResponseTerminal("completed", new[] { ResponseMessage("msg_stream_final", "最终答复🌙") }), true) }))
+            using(var api = RouteOfficialClient(server))
+            using(var workspace = new AgentWorkspace(folder.Path))
+            {
+                string visible = "";
+                var first = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var final = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var events = new List<AgentToolEvent>();
+                var settings = OfficialSettings("gpt-6.2-astra");
+                settings.BaseUrl += "/chat/completions";
+                var pending = api.ChatAgentAsync(settings, Messages(), workspace,
+                    delta => { visible += delta; if (delta.Contains("检查")) first.TrySetResult(true); if (delta.Contains("最终")) final.TrySetResult(true); },
+                    null, events.Add, true, CancellationToken.None);
+                await ResponseEndpoint(server, pending);
+                await Within(first.Task);
+                Assert(!pending.IsCompleted && !File.Exists(Path.Combine(folder.Path, "responses-stream.txt")) && events.Count == 0,
+                    "tool ran before response.completed despite awaiting a terminal envelope");
+                server.Release(0);
+                await Within(final.Task);
+                Equal("stream verified", File.ReadAllText(Path.Combine(folder.Path, "responses-stream.txt")));
+                Assert(!pending.IsCompleted, "final reply completed before the terminal event");
+                server.Release(1);
+                Equal("最终答复🌙", await Within(pending));
+                Equal("先检查。\n\n最终答复🌙", visible);
+                await Within(server.Done);
+                Equal(2, events.Count);
+                Equal("call_stream", events[1].Id);
+                var wire = Object(server.Bodies[1]);
+                Equal(true, wire["stream"]);
+                Equal(false, wire["store"]);
+                CheckResponseReplay((object[])wire["input"], output, new[] { "call_stream" });
+            }
+        }
+
+        static async Task ResponsesWorkInterrupted()
+        {
+            string arguments = J(new { path = "never-write.txt", content = "must not execute" });
+            object[] output = { ResponseReasoning(), ResponseMessage("msg_stream", "先检查。"),
+                ResponseCall("fc_stream_item", "call_stream", "write_file", new { path = "never-write.txt", content = "must not execute" }) };
+            foreach(string state in new[] { "cancel", "eof", "failed", "incomplete", "json-incomplete" })
+            using(var folder = new WorkspaceFolder())
+            using(var cancellation = new CancellationTokenSource())
+            {
+                bool hold = state == "cancel", stream = state != "json-incomplete";
+                var response = !stream ? Json(J(Response("resp_incomplete", "incomplete", output))) :
+                    new Reply(ResponsesToolEvents(output, arguments), (hold || state == "eof") ? "" : ResponseTerminal(state, output), hold);
+                using(var server = new Fixture(new[] { response }))
+                using(var api = RouteOfficialClient(server))
+                using(var workspace = new AgentWorkspace(folder.Path))
+                {
+                    var arrived = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    int toolEvents = 0;
+                    var pending = api.ChatAgentAsync(OfficialSettings("gpt-6.2-sol"), Messages(), workspace,
+                        delta => arrived.TrySetResult(true), null, item => toolEvents++, stream, cancellation.Token);
+                    await ResponseEndpoint(server, pending);
+                    if (hold)
+                    {
+                        await Within(arrived.Task);
+                        cancellation.Cancel();
+                        try { await Within(pending); throw new Exception("caller cancellation was ignored"); }
+                        catch (OperationCanceledException) { }
+                    }
+                    else
+                    {
+                        try { await Within(pending); throw new Exception("accepted nonterminal or failed Responses output: " + state); }
+                        catch (ApiException) { }
+                        await Within(server.Done);
+                    }
+                    Assert(toolEvents == 0 && !File.Exists(Path.Combine(folder.Path, "never-write.txt")), "executed a tool from " + state + " output");
+                }
+            }
+        }
+
+        static async Task ResponsesCompatibility()
+        {
+            using(var server = new Fixture(new[] { Json(FinalReply(false, "normal chat")) }))
+            using(var api = RouteOfficialClient(server))
+            {
+                Equal("normal chat", await Within(api.ChatAsync(OfficialSettings("gpt-6.2-sol"), Messages(), CancellationToken.None)));
+                await Within(server.Done);
+                Assert(server.Headers[0].StartsWith("POST /v1/chat/completions ", StringComparison.Ordinal), "normal chat changed endpoint");
+                Assert(Object(server.Bodies[0]).ContainsKey("messages"), "normal chat changed request schema");
+            }
+            foreach(string endpoint in new[] { "https://relay.example.invalid/v1", "https://api.openai.com.example.invalid/v1" })
+            using(var folder = new WorkspaceFolder())
+            using(var server = new Fixture(new[] { Json(ToolReply(false, "relay_call", "list_files", new { path = "." })), Json(FinalReply(false, "relay works")) }))
+            using(var api = RouteOfficialClient(server))
+            using(var workspace = new AgentWorkspace(folder.Path))
+            {
+                var settings = OfficialSettings("gpt-6.2-astra");
+                settings.BaseUrl = endpoint;
+                Equal("relay works", await Within(api.ChatAgentAsync(settings, Messages(), workspace, null, null, null, false, CancellationToken.None)));
+                await Within(server.Done);
+                Assert(server.Headers.All(headers => headers.StartsWith("POST /v1/chat/completions ", StringComparison.Ordinal)), "custom relay was moved to Responses by model name alone");
+                var first = Object(server.Bodies[0]);
+                Assert(first.ContainsKey("messages") && ((object[])first["tools"]).Cast<Dictionary<string,object>>().All(tool => tool.ContainsKey("function")),
+                    "relay Chat Completions schema changed");
+            }
+        }
+
+        static async Task ResponseEndpoint(Fixture server, Task<string> work)
+        {
+            await WaitCondition(() => server.Headers.Count > 0 || work.IsCompleted);
+            Assert(server.Headers.Count > 0 && server.Headers[0].StartsWith("POST /v1/responses ", StringComparison.Ordinal),
+                "official 6.2 Work must POST /v1/responses, actual " + (server.Headers.Count == 0 ? "no request" : server.Headers[0].Split('\r')[0]));
+        }
+
+        static ConnectionSettings OfficialSettings(string model)
+        {
+            return new ConnectionSettings { BaseUrl = "https://api.openai.com/v1", ApiKey = "fixture-key", Model = model, Protocol = "openai" };
+        }
+
+        static ApiClient RouteOfficialClient(Fixture fixture)
+        {
+            var api = new ApiClient(TimeSpan.FromSeconds(12));
+            var field = typeof(ApiClient).GetField("http", BindingFlags.Instance | BindingFlags.NonPublic);
+            var original = (HttpClient)field.GetValue(api);
+            field.SetValue(api, new HttpClient(new FixtureRoute(fixture.Port)) { Timeout = Timeout.InfiniteTimeSpan });
+            original.Dispose();
+            return api;
+        }
+
+        sealed class FixtureRoute : DelegatingHandler
+        {
+            readonly Uri target;
+            internal FixtureRoute(int port) : base(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+            {
+                target = new Uri("http://127.0.0.1:" + port + "/");
+            }
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancel)
+            {
+                request.RequestUri = new Uri(target, request.RequestUri.PathAndQuery);
+                return base.SendAsync(request, cancel);
+            }
+        }
+
+        sealed class ResponsesApproval : IAgentApprovalProvider
+        {
+            internal readonly TaskCompletionSource<AgentApprovalRequest> Entered = new TaskCompletionSource<AgentApprovalRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            internal readonly TaskCompletionSource<bool> Decision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            public Task<bool> ApproveAsync(AgentApprovalRequest request)
+            {
+                Entered.TrySetResult(request);
+                return Decision.Task;
+            }
+        }
+
+        static object Response(string id, string status, object[] output)
+        {
+            return new { id = id, @object = "response", status = status, output = output,
+                usage = new { input_tokens = 40, output_tokens = 12, total_tokens = 52 },
+                error = status == "failed" ? new { code = "server_error", message = "synthetic provider failure" } : null,
+                incomplete_details = status == "incomplete" ? new { reason = "max_output_tokens" } : null };
+        }
+
+        static object ResponseReasoning()
+        {
+            return new { id = "rs_fixture", type = "reasoning", summary = new object[0], encrypted_content = "encrypted-fixture-token" };
+        }
+
+        static object ResponseMessage(string id, string text)
+        {
+            return new { id = id, type = "message", role = "assistant", status = "completed",
+                content = new[] { new { type = "output_text", text = text, annotations = new object[0] } } };
+        }
+
+        static object ResponseCall(string id, string callId, string name, object args)
+        {
+            return new { id = id, type = "function_call", status = "completed", call_id = callId, name = name, arguments = J(args) };
+        }
+
+        static string ResponseEvent(object data)
+        {
+            return "event: " + Object(J(data))["type"] + "\r\n" + Event(data);
+        }
+
+        static string ResponseTerminal(string status, object[] output)
+        {
+            return ResponseEvent(new { type = "response." + status, response = Response("resp_terminal", status, output) });
+        }
+
+        static string ResponsesToolEvents(object[] output, string args)
+        {
+            int half = args.Length / 2;
+            return ResponseEvent(new { type = "response.created", response = Response("resp_terminal", "in_progress", new object[0]) }) +
+                ResponseEvent(new { type = "response.output_item.added", output_index = 0, item = new { id = "rs_fixture", type = "reasoning", summary = new object[0] } }) +
+                ResponseEvent(new { type = "response.output_item.done", output_index = 0, item = output[0] }) +
+                ResponseEvent(new { type = "response.output_item.added", output_index = 1, item = new { id = "msg_stream", type = "message", role = "assistant", status = "in_progress", content = new object[0] } }) +
+                ResponseEvent(new { type = "response.output_item.added", output_index = 2, item = new { id = "fc_stream_item", type = "function_call", call_id = "call_stream", name = "write_file", arguments = "", status = "in_progress" } }) +
+                ResponseEvent(new { type = "response.function_call_arguments.delta", output_index = 2, item_id = "fc_stream_item", delta = args.Substring(0, half) }) +
+                ResponseEvent(new { type = "response.function_call_arguments.delta", output_index = 2, item_id = "fc_stream_item", delta = args.Substring(half) }) +
+                ResponseEvent(new { type = "response.function_call_arguments.done", output_index = 2, item_id = "fc_stream_item", arguments = args }) +
+                ResponseEvent(new { type = "response.output_item.done", output_index = 2, item = output[2] }) +
+                ResponseEvent(new { type = "response.output_text.delta", item_id = "msg_stream", output_index = 1, content_index = 0, delta = "先检查。" }) +
+                ResponseEvent(new { type = "response.output_item.done", output_index = 1, item = output[1] });
+        }
+
+        static void CheckResponseReplay(object[] input, object[] expectedOutput, string[] callIds)
+        {
+            var expected = expectedOutput.Select(J).ToArray();
+            var wire = input.Select(J).ToArray();
+            int first = Array.IndexOf(wire, expected[0]);
+            Assert(first >= 0 && wire.Skip(first).Take(expected.Length).SequenceEqual(expected), "stateless input omitted or changed a complete response output item");
+            var results = input.Skip(first + expected.Length).Cast<Dictionary<string,object>>().Where(item =>
+                item.ContainsKey("type") && (string)item["type"] == "function_call_output").ToArray();
+            Assert(results.Select(item => (string)item["call_id"]).SequenceEqual(callIds) && results.All(item => item.ContainsKey("output")),
+                "function observations did not use call_id from the model's function calls");
         }
 
         sealed class LinkHandler:System.Net.Http.HttpMessageHandler

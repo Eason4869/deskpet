@@ -63,7 +63,7 @@ namespace Dafeiyu
         void ShowTransientSummary(){CloseTransientSummary();var view=CreateSummaryPreview(false,OpenSummaryTab);var popup=new Popup{PlacementTarget=summaryToggle,Placement=PlacementMode.Bottom,StaysOpen=false,AllowsTransparency=true,Child=view};transientSummaryView=view;transientSummary=popup;view.Width=Math.Min(350,Math.Max(280,ActualWidth-40));view.MaxHeight=Math.Max(220,Math.Min(650,ActualHeight-100));popup.Closed+=delegate{view.Dispose();if(ReferenceEquals(transientSummary,popup)){transientSummaryView=null;transientSummary=null;}};view.LostKeyboardFocus+=delegate{Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(delegate{if(ReferenceEquals(view,transientSummaryView)&&!view.IsKeyboardFocusWithin&&!view.Overview.GitHubMenuIsOpen)CloseTransientSummary();}));};popup.HorizontalOffset=summaryToggle.ActualWidth-view.Width;ReadWorkSummaryRepository(true);RefreshWorkSummaryOverviews();popup.IsOpen=true;view.Focus();}
         void CloseTransientSummary(){if(transientSummary!=null)transientSummary.IsOpen=false;}
         SummaryPreview CreateSummaryPreview(bool expanded,Action open){var panel=new AgentTaskPanel(pet,session,queue);panel.SetTaskWorkspace(TaskSettings().AgentWorkspace);panel.SetWorkspaceLayout(true);panel.IsExpanded=expanded;WireSummaryNavigation(panel);return new SummaryPreview(panel,new WorkSummaryOverview(this),open);}
-        void WireSummaryNavigation(AgentTaskPanel panel){panel.OpenFileRequested=path=>{CloseTransientSummary();OpenFilePreview(path);};panel.OpenDetailRequested=(title,view)=>{CloseTransientSummary();OpenDetailTab(title,view);};}
+        void WireSummaryNavigation(AgentTaskPanel panel){var boundSession=session;panel.ReconciliationOwnerCurrent=()=>!closed&&ReferenceEquals(session,boundSession);panel.OpenFileRequested=path=>{CloseTransientSummary();OpenFilePreview(path);};panel.OpenDetailRequested=(title,view)=>{CloseTransientSummary();OpenDetailTab(title,view);};}
         void OpenSummaryTab(){CloseTransientSummary();OpenDetailTab(()=>TextResources.Get("chatWorkspaceLayout.openSummaryTab.openDetailTab"),CreateSummaryPreview(true,null));RefreshWorkSummaryOverviews();}
         void OpenDetailTab(string title,FrameworkElement view){if(closed){var owned=view as IDisposable;if(owned!=null)owned.Dispose();return;}EnsurePreviewWorkspace();filePreview.AddPage(title,"file",view);PlaceFilePreview(ActualWidth>=1200);RefreshWorkspaceLayout();}
         void OpenDetailTab(Func<string> title,FrameworkElement view){if(closed){var owned=view as IDisposable;if(owned!=null)owned.Dispose();return;}EnsurePreviewWorkspace();filePreview.AddPage(title,"file",view);PlaceFilePreview(ActualWidth>=1200);RefreshWorkspaceLayout();}
@@ -80,9 +80,12 @@ namespace Dafeiyu
         protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
         {
             base.OnPreviewMouseWheel(e);
-            var scroll=(ScrollViewer)Child;
-            if(e.Handled||e.Delta==0||scroll.ScrollableHeight<=0)return;
+            ScrollContentsFromWheel(Child as ScrollViewer,e);
+        }
 
+        internal static void ScrollContentsFromWheel(ScrollViewer scroll,MouseWheelEventArgs e)
+        {
+            if(e.Handled||e.Delta==0||scroll==null||scroll.ScrollableHeight<=0)return;
             int lines=System.Windows.Forms.SystemInformation.MouseWheelScrollLines;
             if(lines==0)return;
             double distance=lines<0?scroll.ViewportHeight:lines*16.0;

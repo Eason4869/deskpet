@@ -15,20 +15,53 @@ namespace Dafeiyu
         internal void SetChangeSummary(AgentChangeSummaryCard card){changeSummaryHost.Content=card;}
         AgentChangeSummaryCard ownChangeSummary;AgentTaskState replyChangeTask;bool summaryUndoEnabled;string summarySignature;
         Action<AgentTaskState,string> showRecordedChange;Action<AgentTaskState,AgentChange> restoreRecordedChange;
+        internal bool HasTaskDelivery{get{return (ownChangeSummary!=null&&ownChangeSummary.Visibility==Visibility.Visible)||outputFiles.Visibility==Visibility.Visible;}}
+        internal bool RevealDelivery(double viewportHeight=Double.PositiveInfinity)
+        {
+            outputContent=null;if(current!=null)UpdateOutputFiles(current);
+            if(ownChangeSummary!=null&&ownChangeSummary.Visibility==Visibility.Visible){ownChangeSummary.Refresh(replyChangeTask);ownChangeSummary.UpdateLayout();ownChangeSummary.Reveal(viewportHeight);return true;}
+            if(outputFiles.Visibility!=Visibility.Visible)return false;
+            outputFiles.BringIntoView();return true;
+        }
         internal void RefreshChangeSummary(AgentTaskState snapshot,Action<AgentTaskState,string> show,Action<AgentTaskState,AgentChange> restore)
         {
             replyChangeTask=snapshot==null?null:AgentChangeSummaryData.CopyTask(snapshot);showRecordedChange=show;restoreRecordedChange=restore;
             bool undo=restore!=null;
             if(snapshot==null&&ownChangeSummary==null)return;
+            if(current!=null)UpdateOutputFiles(current);
+            bool hasFiles=outputFiles.Visibility==Visibility.Visible;
             string signature=snapshot==null?"":snapshot.Id+"|"+snapshot.Workspace+"|"+snapshot.Status+"|"+undo+"|"+String.Join(";",(snapshot.Changes??new System.Collections.Generic.List<AgentChange>()).Select(c=>c.Path+"|"+c.BeforeHash+"|"+c.AfterHash+"|"+c.Status+"|"+c.BackupPath+"|"+c.AddedLines+"|"+c.RemovedLines));
+            if(replyChangeTask!=null)
+            {
+                signature+="|"+hasFiles+"|"+String.Join("\n",replyChangeTask.Plan.Select(s=>s.Text+"|"+s.Status));
+                foreach(var r in replyChangeTask.DeliveryRecords)
+                    signature+="|"+r.Id+"|"+r.IsValidation+"|"+r.Label+"|"+r.ExitCode+"|"+r.TimedOut+"|"+r.Cancelled+"|"+r.NotRun+"|"+(r.FinishedUtc.HasValue?r.FinishedUtc.Value.Ticks:0);
+            }
             if(summarySignature==signature)return;summarySignature=signature;
+            bool wasVisible=ownChangeSummary!=null&&ownChangeSummary.Visibility==Visibility.Visible;
+            if(ownChangeSummary!=null)ownChangeSummary.AttachFiles(null);
             if(ownChangeSummary==null||summaryUndoEnabled!=undo){summaryUndoEnabled=undo;ownChangeSummary=new AgentChangeSummaryCard(path=>{if(replyChangeTask!=null&&showRecordedChange!=null)showRecordedChange(AgentChangeSummaryData.CopyTask(replyChangeTask),path);},undo?(Action<AgentChange>)(change=>{if(replyChangeTask!=null&&restoreRecordedChange!=null)restoreRecordedChange(AgentChangeSummaryData.CopyTask(replyChangeTask),change);}):null);changeSummaryHost.Content=ownChangeSummary;}
-            ownChangeSummary.Refresh(replyChangeTask);if(current!=null)UpdateOutputFiles(current);
+            var chat=host as ChatWindow;
+            if(chat!=null)
+            {
+                ownChangeSummary.OpenRecord=r=>chat.OpenDeliveryEvidence(session,replyChangeTask,r,false);
+                ownChangeSummary.SaveFact=r=>chat.OpenDeliveryEvidence(session,replyChangeTask,r,true);
+            }
+            var panel=(StackPanel)Child;
+            if(replyChangeTask!=null&&replyChangeTask.Status!="running"&&hasFiles)
+            {
+                panel.Children.Remove(outputFiles);ownChangeSummary.AttachFiles(outputFiles);
+            }
+            else if(outputFiles.Parent==null)panel.Children.Insert(panel.Children.IndexOf(actions),outputFiles);
+            ownChangeSummary.Refresh(replyChangeTask);
+            if(!wasVisible&&ownChangeSummary.Visibility==Visibility.Visible&&IsLoaded)ownChangeSummary.FadeIn();
         }
         internal void RefreshOutputFiles(){if(current!=null)UpdateOutputFiles(current);}
         void UpdateOutputFiles(ChatMessage message)
         {
-            if(user)return;if(message.Status!="complete"){outputFiles.Children.Clear();outputFiles.Visibility=Visibility.Collapsed;outputContent=null;return;}
+            if(user)return;
+            bool terminalWorkReply=replyChangeTask!=null&&replyChangeTask.Id==message.AgentTaskId&&replyChangeTask.Status!="running"&&message.Status!="pending";
+            if(message.Status!="complete"&&!terminalWorkReply){outputFiles.Children.Clear();outputFiles.Visibility=Visibility.Collapsed;outputContent=null;return;}
             var task=session.CurrentAgentTask;string root=message.ChangeSummary!=null&&message.ChangeSummary.TaskId==message.AgentTaskId?message.ChangeSummary.Workspace:replyChangeTask!=null&&replyChangeTask.Id==message.AgentTaskId?replyChangeTask.Workspace:task!=null&&task.Id==message.AgentTaskId?task.Workspace:null;
             string attachments=String.Join("|",(message.Attachments??new System.Collections.Generic.List<ChatAttachment>()).Select(f=>f.Name+"\n"+f.SourcePath+"\n"+(f.Data??"").GetHashCode()+"\n"+(f.Text??"").GetHashCode()));if(outputContent==message.Content&&outputAttachments==attachments&&outputRoot==root)return;outputContent=message.Content;outputAttachments=attachments;outputRoot=root;outputFiles.Children.Clear();
             var paths=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);

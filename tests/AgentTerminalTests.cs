@@ -27,11 +27,24 @@ namespace Dafeiyu.Tests
             using(var w=Workspace(root,approval,AgentTerminalPolicy.ConfirmEach)){
                 Check(w.AvailableToolNames.Contains("exec_command"),"confirm-each publishes real terminal");string denied=await w.ExecuteAsync("exec_command",Args("Set-Content denied.txt no",root,3),"denied",CancellationToken.None);Check(denied.StartsWith("错误：")&&!File.Exists(Path.Combine(root,"denied.txt")),"rejection never starts fixture process");
                 // These assertions test results, not cold PowerShell startup speed. Deadline behavior has its own 1s case.
+                var refusedCheck=new JavaScriptSerializer().Serialize(new{command="exit 0",working_directory=root,timeout_seconds=CompletionTimeoutSeconds,is_validation=true});
+                await w.ExecuteAsync("exec_command",refusedCheck,"refused-check",CancellationToken.None);
+                Check(w.TaskState.DeliveryRecords.Exists(r=>r.IsValidation&&r.NotRun&&!r.ExitCode.HasValue&&!r.Passed),"validation refused before start records not run with no exit code");
                 string write=fragmentedExitFixture?"[Console]::Write('中文'); Start-Sleep -Milliseconds 250; [Console]::WriteLine('测试'); ":"Write-Output '中文测试'; ";
                 approval.Allow=true;string result=await w.ExecuteAsync("exec_command",Args((delayedExitFixture?"Start-Sleep -Milliseconds 3500; ":"")+write+"[Console]::Error.WriteLine('stderr'); exit 7",root,CompletionTimeoutSeconds),"exit7",CancellationToken.None);
                 string diagnostic=ExitDiagnostic(w,result);Console.WriteLine("Terminal exit fixture: "+diagnostic);
                 Check(result.Contains("\"ExitCode\":7") && result.Contains("中文测试")&&result.Contains("[stdout]")&&result.Contains("[stderr]")&&result.Contains("\"TimedOut\":false")&&result.Contains("\"Cancelled\":false"),"terminal returns Unicode, stream labels and actual exit 7; "+diagnostic);
                 Check(approval.Last.Resource==root && approval.Last.Arguments.Contains("working_directory"),"approval shows exact execution directory");
+                Check(!AgentDeliveryRecord.FromTask(w.TaskState).Exists(r=>r.IsValidation&&!r.NotRun),"ordinary terminal executions are never promoted to checks");
+                const string checkCommand="Write-Output 'fixture verification output'; exit 0";
+                var selected=new JavaScriptSerializer().Serialize(new{command=checkCommand,working_directory=root,timeout_seconds=CompletionTimeoutSeconds,is_validation=true});
+                await w.ExecuteAsync("exec_command",selected,"validation",CancellationToken.None);
+                var check=w.TaskState.DeliveryRecords.Find(r=>r.Label==checkCommand);
+                Check(check!=null&&check.Passed&&check.FinishedUtc.HasValue,"explicitly selected successful terminal validation retains its own exit code and finish time");
+                var journal=new AgentTerminalJournal(Path.Combine(root,".deskpet-agent-kernel","executions"));
+                Check(journal.ArchivedOutput("terminal-task",check).Contains("fixture verification output")&&journal.ArchivedOutput("other-task",check)==null,"historical log opens the encrypted original output only for its source task");
+                await w.ExecuteAsync("exec_command",selected,"validation",CancellationToken.None);
+                Check(w.TaskState.DeliveryRecords.FindAll(r=>r.Id==check.Id).Count==1,"duplicate selected command results create one validation record");
                 result=await w.ExecuteAsync("exec_command",Args("[Console]::Write(('x' * 400000))",root,CompletionTimeoutSeconds),"large",CancellationToken.None);Check(result.Contains("\"Truncated\":true")&&result.Length<14000,"large terminal output is bounded and explicitly truncated");
                 string outputId=w.CommandResults[w.CommandResults.Count-1].CommandId;string page=await w.ExecuteAsync("read_output",new JavaScriptSerializer().Serialize(new{output_id=outputId,offset=20000,limit=100}),"page",CancellationToken.None);Check(page.Contains("xxxxxxxxxx"),"terminal output can be read by output ID beyond initial preview");
                 result=await w.ExecuteAsync("exec_command",Args("Start-Sleep -Seconds 20",root,1),"timeout",CancellationToken.None);Check(result.Contains("\"TimedOut\":true"),"timeout returns explicit terminal status");

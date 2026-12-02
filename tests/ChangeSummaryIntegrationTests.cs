@@ -65,9 +65,49 @@ namespace Dafeiyu.Tests
                 badge.Refresh(live,false);Check(badge.Visibility==Visibility.Collapsed&&badge.Summary.FileCount==0&&!label.Inlines.Any(),"non-work contexts hide and clear the live badge without stale text");badge.Refresh(completed,true);Check(badge.Visibility==Visibility.Collapsed,"completed work never leaves a stale live badge");restored.Status="running";badge.Refresh(restored,true);Check(badge.Visibility==Visibility.Collapsed,"fully restored running work never shows a stale changed-file badge");
                 final.Refresh(live);Check(final.Visibility==Visibility.Collapsed,"reply card retains its default completion gate");final.Refresh(live,true);Check(final.Visibility==Visibility.Visible,"an explicitly opened live changes tab can display the current real file summary");
                 var editable=new AgentChangeSummaryCard(path=>{},change=>{});editable.Refresh(completed);body.Children.Add(editable);host.UpdateLayout();Check(All<Button>(editable).Count(b=>b.Name=="RestoreSummaryFile"&&b.IsEnabled)==1&&!All<Button>(final).Any(b=>b.Name=="RestoreSummaryFile"),"explicit restore callbacks enable only backed-up net edits while historical cards stay read-only");
+                TimelineHoverChecks(host);
                 host.Close();host=null;HostChecks();
             }
             finally{if(host!=null)host.Close();app.Shutdown();}
+        }
+        static void TimelineHoverChecks(Window host)
+        {
+            var rail=new WorkTaskStatus();
+            host.Content=rail;
+            var first=new WorkTaskMarker{Id="first",Title="First task",Detail="In progress"};
+            var next=new WorkTaskMarker{Id="next",Title="Next task"};
+            rail.Present(true,new[]{first},null,null);
+            rail.Fit(280);
+            host.UpdateLayout();
+            var mark=All<Button>(rail).Single(button=>Equals(button.Tag,first.Id));
+            rail.ShowPreview(first.Id);
+            Pump();
+            var popup=(System.Windows.Controls.Primitives.Popup)typeof(WorkTaskStatus)
+                .GetField("popup",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(rail);
+            var root=(UIElement)PresentationSource.FromVisual(rail.PreviewAction).RootVisual;
+            var left=root.PointToScreen(new Point()).X;
+            var right=root.PointToScreen(new Point(root.RenderSize.Width,0)).X;
+            Check(left>=mark.PointToScreen(new Point(mark.ActualWidth,0)).X-1 || right<=mark.PointToScreen(new Point()).X+1,
+                "the preview HWND including its shadow gutter stays outside the tick hit target");
+            var dismiss=(DispatcherTimer)typeof(WorkTaskStatus).GetField("dismiss",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(rail);
+            dismiss.Start();
+            mark.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,Environment.TickCount)
+                {RoutedEvent=UIElement.MouseEnterEvent});
+            Check(!dismiss.IsEnabled&&popup.IsOpen,"re-entering a marker cancels a pending dismissal immediately");
+            bool detached=false;
+            mark.IsVisibleChanged+=delegate{if(!mark.IsVisible)detached=true;};
+            first.Detail="Updated in place";
+            rail.Present(true,new[]{first,next},null,null);
+            rail.Fit(280);
+            host.UpdateLayout();Pump();
+            Check(!detached&&popup.IsOpen&&ReferenceEquals(popup.PlacementTarget,mark)&&rail.PreviewBody==first.Detail,
+                "adding a live task and repeating viewport layout preserve the preview and its anchor");
+            var card=LogicalTreeHelper.FindLogicalNode(popup.Child,"WorkTaskPreview") as Border;
+            card.BeginAnimation(UIElement.OpacityProperty,null);
+            rail.ShowPreview(next.Id);
+            Check(rail.PreviewTitle==next.Title&&!DependencyPropertyHelper.GetValueSource(card,UIElement.OpacityProperty).IsAnimated,
+                "moving between adjacent markers updates the open card without replaying its fade-in");
+            rail.ClosePreview();
         }
         static void Pump(){var frame=new DispatcherFrame();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);}
         static void Wait(Func<bool> predicate){var deadline=DateTime.UtcNow.AddSeconds(12);while(!predicate()&&DateTime.UtcNow<deadline)Pump();if(!predicate())throw new Exception("Full host change-summary fixture timed out");}
@@ -88,17 +128,94 @@ namespace Dafeiyu.Tests
             try
             {
                 string root=Path.Combine(Directory.GetCurrentDirectory(),"work","permissions","summary-host-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"任务一.txt"),"before-one");File.WriteAllText(Path.Combine(root,"任务二.txt"),"before-two");var cfg=new PetSettings{AgentEnabled=true,AgentWorkspace=root,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,SaveChatHistory=true,ShowPredictedMessages=false,OnboardingState="completed"};foreach(var key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";cfg.Text.BaseUrl="http://127.0.0.1:1";cfg.Text.Model="local-fixture";cfg.Text.ToolSupport=CapabilitySupport.Supported;
-                pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"data","settings.json")),null);pet.Conversation.Dispose();var model=new Model();var history=new HistoryStore(Path.Combine(root,"history"));var session=new ConversationSession(model,new Silent(),()=>null,history);session.SelectPersona(pet.Skin.Id);typeof(PetWindow).GetField("conversation",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,session);chat=new ChatWindow(pet){Width=1150,Height=900};chat.Show();Pump();
-                var firstSend=session.SendTextAsync("完成第一个真实本地文件任务",cfg,pet.Skin.Name);Wait(()=>All<LiveChangeSummary>(chat).Any(b=>b.IsVisible&&b.Summary.FileCount==2));chat.UpdateLayout();Pump();var badge=All<LiveChangeSummary>(chat).Single();Check(All<TextBlock>(chat).Count(t=>t.Name=="AgentLiveChangeStatus")==1&&badge.IsVisible,"full ChatWindow mounts one live floating badge without duplicating the legacy composer status");var composer=All<ConversationComposer>(chat).Single();Check(badge.TranslatePoint(new Point(0,badge.ActualHeight),chat).Y<=composer.TranslatePoint(new Point(),chat).Y,"real live badge floats above the main composer");Capture(chat,"change-summary-live-badge.png");
-                badge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var area=All<PreviewWorkspace>(chat).Single();Check(All<AgentChangeSummaryCard>(area.Selected).Single().Visibility==Visibility.Visible&&All<Button>(area.Selected).Count(b=>b.Name=="SummaryChangedFile")==2,"real live badge click opens its corresponding running task summary in a same-window tab");area.Close(area.Selected);chat.ToggleFullTabView();Pump();
-                model.Release.TrySetResult(true);Wait(()=>firstSend.IsCompleted);firstSend.GetAwaiter().GetResult();Pump();string firstReply=session.History.Messages.Last(m=>m.Role=="assistant").Id;Check(!badge.IsVisible&&All<TextBlock>(Card(chat,firstReply)).Any(t=>t.Text=="已编辑 2 个文件"),"completion hides the real floating badge and attaches its two-file final card to that reply");
-                var secondSend=session.SendTextAsync("完成第二个独立文件任务",cfg,pet.Skin.Name);Wait(()=>secondSend.IsCompleted);secondSend.GetAwaiter().GetResult();Pump();string secondReply=session.History.Messages.Last(m=>m.Role=="assistant").Id;var firstCard=Card(chat,firstReply);var secondCard=Card(chat,secondReply);Check(!ReferenceEquals(firstCard,secondCard)&&All<Button>(firstCard).Where(b=>b.Name=="SummaryChangedFile").Any(b=>(string)b.Content=="任务一.txt")&&All<Button>(secondCard).Where(b=>b.Name=="SummaryChangedFile").Any(b=>(string)b.Content=="任务二.txt"),"two actual completed replies retain distinct correctly owned file-summary cards");Check(!All<Button>(firstCard).Any(b=>b.Name=="RestoreSummaryFile")&&All<Button>(secondCard).Any(b=>b.Name=="RestoreSummaryFile"&&b.IsEnabled),"the actual older task is read-only while the matching current task exposes guarded undo");Capture(chat,"change-summary-final-card.png");
+                pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"data","settings.json")),null);pet.Conversation.Dispose();var model=new Model();var history=new HistoryStore(Path.Combine(root,"history"));var session=new ConversationSession(model,new Silent(),()=>null,history);session.SelectPersona(pet.Skin.Id);
+                for(int i=0;i<5;i++)session.History.Commit("Earlier question "+i,String.Join("\n\n",Enumerable.Repeat("Earlier project discussion "+i,6)));
+                typeof(PetWindow).GetField("conversation",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,session);chat=new ChatWindow(pet){Width=1150,Height=900};chat.Show();Pump();
+                var rail=All<WorkTaskStatus>(chat).Single();
+                var tasks=(Dictionary<string,AgentTaskState>)typeof(ConversationSession).GetField("agentTasks",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(session);
+                tasks[session.PersonaId]=new AgentTaskState{Goal="Unlinked checkpoint",Workspace=root,Status="interrupted"};
+                chat.ReloadHistory(false);Pump();
+                Check(!rail.IsVisible&&rail.VisibleTaskCount==0,"a saved checkpoint without matching conversation context adds no tick");
+                tasks.Remove(session.PersonaId);
+                var firstSend=session.SendTextAsync("完成第一个真实本地文件任务",cfg,pet.Skin.Name);Wait(()=>session.CurrentAgentTask!=null&&session.CurrentAgentTask.Changes.Count==2&&rail.VisibleTaskCount==1);chat.UpdateLayout();Pump();
+                rail.ShowPreview(session.CurrentAgentTask.Id);
+                var taskAction=rail.PreviewAction;
+                Check(!All<LiveChangeSummary>(chat).Any() && (string)taskAction.Content==TextResources.Get("workTaskStatus.details"),"the task preview exposes the running changes action");
+                Capture(chat,"change-summary-work-status.png");
+                taskAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var area=All<PreviewWorkspace>(chat).Single();Check(All<AgentChangeSummaryCard>(area.Selected).Single().Visibility==Visibility.Visible&&All<Button>(area.Selected).Count(b=>b.Name=="SummaryChangedFile")==2,"the running task action opens its corresponding changes in a same-window tab");area.Close(area.Selected);chat.ToggleFullTabView();Pump();
+                if(area.HasConversation)area.SelectConversation();chat.UpdateLayout();Pump();
+                var reader=All<ScrollViewer>(chat).Single(s=>s.Name=="ChatHistoryScroll");
+                reader.ScrollToVerticalOffset(120);Pump();double readingOffset=reader.VerticalOffset;
+                Check(reader.ScrollableHeight-readingOffset>200,"reader is away from the live reply before it finishes");
+                model.Release.TrySetResult(true);Wait(()=>firstSend.IsCompleted);firstSend.GetAwaiter().GetResult();Pump();string firstReply=session.History.Messages.Last(m=>m.Role=="assistant").Id;
+                rail.ShowPreview(session.CurrentAgentTask.Id);
+                Check((string)taskAction.Content==TextResources.Get("workTaskStatus.delivery")&&All<TextBlock>(Card(chat,firstReply)).Any(t=>t.Text=="已编辑 2 个文件"),"completion updates the task action and attaches its two-file final card to that reply");
+                Check(Math.Abs(reader.VerticalOffset-readingOffset)<2,"delivery completion preserves the existing reading position until explicit navigation");
+                var secondSend=session.SendTextAsync("完成第二个独立文件任务",cfg,pet.Skin.Name);Wait(()=>secondSend.IsCompleted);secondSend.GetAwaiter().GetResult();Pump();string secondReply=session.History.Messages.Last(m=>m.Role=="assistant").Id;var firstCard=Card(chat,firstReply);var secondCard=Card(chat,secondReply);Check(!ReferenceEquals(firstCard,secondCard)&&All<Button>(firstCard).Where(b=>b.Name=="SummaryChangedFile").Any(b=>(string)b.Content=="任务一.txt")&&All<Button>(secondCard).Where(b=>b.Name=="SummaryChangedFile").Any(b=>(string)b.Content=="任务二.txt"),"two actual completed replies retain distinct correctly owned file-summary cards");Check(!All<Button>(firstCard).Any(b=>b.Name=="RestoreSummaryFile")&&All<Button>(secondCard).Any(b=>b.Name=="RestoreSummaryFile"&&b.IsEnabled),"the actual older task is read-only while the matching current task exposes guarded undo");
+                var firstTask=session.History.Messages.Single(m=>m.Id==firstReply).AgentTaskId;
+                var secondTask=session.History.Messages.Single(m=>m.Id==secondReply).AgentTaskId;
+                Check(rail.VisibleTaskCount==2,"the rail retains both completed tasks after another finishes");
+                var firstMark=All<Button>(rail).Single(button=>Equals(button.Tag,firstTask));
+                var secondMark=All<Button>(rail).Single(button=>Equals(button.Tag,secondTask));
+                chat.UpdateLayout();
+                Check(Math.Abs(secondMark.TranslatePoint(new Point(),rail).Y-firstMark.TranslatePoint(new Point(),rail).Y-12)<.5,
+                    "adjacent tasks use a compact 12-DIP spacing");
+                rail.ShowPreview(firstTask);Pump();
+                Check(rail.PreviewTitle=="完成第一个真实本地文件任务"&&rail.PreviewBody.Contains("第 1 个任务已完成"),"the history marker previews its own request and reply");
+                Check((double)((Border)firstMark.Content).GetAnimationBaseValue(FrameworkElement.WidthProperty)==22,
+                    "preview expands the selected tick without changing its click target");
+                firstMark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();
+                Check(rail.SelectedTaskId==firstTask,"clicking the first marker selects its context");
+                chat.ShowTaskDelivery(secondTask);Pump();Capture(chat,"change-summary-final-card.png");
+                Check(chat.ShowTaskDelivery(session.History.Messages.Single(m=>m.Id==firstReply).AgentTaskId),"the earlier reply can reveal its own delivery card");
+                Pump();var firstY=firstCard.TranslatePoint(new Point(),reader).Y;
+                Check(firstY>=-2&&firstY+firstCard.ActualHeight<=reader.ActualHeight+2,"explicit reveal puts the entire short delivery card in the reading viewport");
                 chat.ReloadHistory();Pump();Check(All<TextBlock>(Card(chat,firstReply)).Any(t=>t.Text=="已编辑 2 个文件")&&All<TextBlock>(Card(chat,secondReply)).Any(t=>t.Text=="已编辑 1 个文件"),"rebuilding the actual message controls preserves both replies' individual summaries");
+                Check(chat.ShowTaskDelivery(session.History.Messages.Single(m=>m.Id==firstReply).AgentTaskId),"the original delivery remains reachable after history reload");
                 All<Button>(Card(chat,secondReply)).Single(b=>b.Name=="RestoreSummaryFile"&&b.IsEnabled).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Wait(()=>!session.IsBusy&&File.ReadAllText(Path.Combine(root,"任务二.txt"))=="before-two");Pump();Check(All<TextBlock>(Card(chat,secondReply)).Any(t=>t.Text=="所有文件均已恢复")&&All<TextBlock>(Card(chat,firstReply)).Any(t=>t.Text=="已编辑 2 个文件"),"actual guarded undo restores the original file and updates only its matching reply summary");
                 session.FlushHistoryAsync().GetAwaiter().GetResult();var reopened=new HistoryStore(history.DirectoryPath).Load(session.PersonaId);Check(reopened.Single(m=>m.Id==firstReply).ChangeSummary.Changes.Count==2&&AgentChangeSummaryData.FromTask(reopened.Single(m=>m.Id==secondReply).ChangeSummary.ToTask()).FileCount==0,"actual host history persists the older summary and the current task's restored state independently");
                 RecordedPreviewChecks(chat,session,root);
+                TimelineHistoryChecks(chat,session,rail);
             }
             finally{if(chat!=null)chat.Close();if(pet!=null)pet.Close();}
+        }
+        static void TimelineHistoryChecks(ChatWindow chat,ConversationSession session,WorkTaskStatus rail)
+        {
+            string oldestRequest=null;
+            for (int i=0;i<64;i++)
+            {
+                // The final entry resumes the first task. It has one stable marker and a later result.
+                ChatMessage prompt;
+                var reply=session.History.BeginTurn("Timeline fixture "+i,"text",out prompt);
+                if(i==0)oldestRequest=prompt.Id;
+                session.History.LinkAgentTask(reply.Id,"timeline-"+(i==63?0:i));
+                session.History.Update(reply.Id,"Completed fixture "+i,"complete");
+            }
+            chat.ReloadHistory(false);chat.UpdateLayout();Pump();
+            Check(rail.VisibleTaskCount==65&&!All<ChatMessageView>(chat).Any(view=>Equals(view.Tag,oldestRequest)),
+                "rail lists saved tasks beyond the loaded message window and deduplicates resumed tasks");
+            var mark=All<Button>(rail).Single(button=>Equals(button.Tag,"timeline-0"));
+            var tick=(Border)mark.Content;
+            var transform=(System.Windows.Media.ScaleTransform)tick.RenderTransform;
+            Check((double)tick.GetAnimationBaseValue(FrameworkElement.WidthProperty)==7,"resting task markers use a narrow width");
+            rail.ApplySound(.81);
+            Check(transform.ScaleX>1&&mark.Width==35,"audio extends the tick while maintaining a stable click target");
+            var scales=All<Button>(rail).Where(button=>button.Name=="WorkTaskMarker")
+                .Select(button=>(System.Windows.Media.ScaleTransform)((Border)button.Content).RenderTransform).Take(4).ToArray();
+            for(int i=0;i<12;i++)rail.ApplySound(.45);
+            var firstWave=scales.Select(scale=>scale.ScaleX).ToArray();
+            for(int i=0;i<7;i++)rail.ApplySound(.45);
+            Check(firstWave.Max()-firstWave.Min()>1&&scales.Select((scale,i)=>Math.Abs(scale.ScaleX-firstWave[i])).Max()>.2,
+                "adjacent ticks visibly vary in length and move out of phase on sustained audio");
+            for(int i=0;i<30;i++)rail.ApplySound(1);
+            Check(scales.All(scale=>scale.ScaleX<=2.99),"stronger motion respects the previous full-volume length cap");
+            for(int i=0;i<100;i++)rail.ApplySound(0);
+            Check(transform.ScaleX==1,"the audio envelope decays back to the exact resting size");
+            mark.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var scroll=All<ScrollViewer>(chat).Single(view=>view.Name=="ChatHistoryScroll");
+            Wait(()=>{Pump();var target=All<ChatMessageView>(chat).FirstOrDefault(view=>Equals(view.Tag,oldestRequest));return target!=null&&target.TranslatePoint(new Point(),scroll).Y>=-2&&target.TranslatePoint(new Point(),scroll).Y<120;});
+            Check(rail.SelectedTaskId=="timeline-0","clicking an unloaded older task reveals the original request");
+            Check(rail.TranslatePoint(new Point(),scroll).X<0,"tasks stay in the left edge of the transcript outside its text");
         }
         static FrameworkElement RecordedPreview(ChatWindow chat,AgentTaskState snapshot,string path)
         {
@@ -118,6 +235,13 @@ namespace Dafeiyu.Tests
             string outsideDirectory=root+"-approved-sibling";Directory.CreateDirectory(outsideDirectory);string outside=Path.Combine(outsideDirectory,"approved.txt");File.WriteAllText(outside,"outside-before");using(var files=new AgentWorkspace(root,false)){files.BeginTask(new AgentTaskState{Workspace=root});Success(Call(files,"write_file",new{path=outside,content="outside-after"}));rootTask.Changes.Add(files.TaskState.Changes.Single().Copy());}
             string currentTask=session.CurrentAgentTask.Id;var scopedDetail=RecordedPreview(chat,rootTask,restricted);Check(HasOriginals(chat,scopedDetail,"root-before","root-after")&&session.CurrentAgentTask.Id==currentTask&&File.ReadAllText(outside)=="outside-after","an unrelated approved outside-workspace change cannot block the selected file's read-only historical preview");
             var area=All<PreviewWorkspace>(chat).Single();int beforeTabs=area.ToolCount;var previous=area.Selected;string unknown=Path.Combine(nested,"not-recorded.txt");File.WriteAllText(unknown,"untouched");RecordedPreview(chat,rootTask,unknown);Check(area.ToolCount==beforeTabs&&ReferenceEquals(area.Selected,previous)&&session.LastNotice.Contains("没有该文件的变更记录")&&File.ReadAllText(unknown)=="untouched","unknown paths are refused without creating a tab or changing an unrecorded file");
+            File.WriteAllText(local,"later manual edit");
+            var later=RecordedPreview(chat,localTask,local);Check(All<TextBlock>(later).Any(t=>t.Text.Contains(TextResources.Get("chatChangeSummaries.create.text"))),"diff explicitly marks a manual change after the task ended");
+            File.Delete(localTask.Changes.Single().BackupPath);
+            var missing=RecordedPreview(chat,localTask,local);
+            Check(!All<AgentDiffView>(missing).Any()&&All<Button>(missing).Any(b=>b.Name=="OpenRecordedCurrentFile"),"lost backup still allows the current file to open without a fabricated historical diff");
+            File.Move(local,local+".moved");var moved=RecordedPreview(chat,localTask,local);
+            Check(All<TextBlock>(moved).Any(t=>t.Text==TextResources.Get("delivery.unavailable"))&&!All<Button>(moved).Any(b=>b.Name=="OpenRecordedCurrentFile"),"moved file reports its current availability while preserving the historical row");
         }
     }
 }

@@ -156,7 +156,7 @@ namespace Dafeiyu
         public void Enqueue(string text,IList<ChatAttachment> attachments=null,bool conversationOnly=false)
         {using(session.EnterRequestActivity()){
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.enqueue.text");
-            text=Validate(text);var snapshot=settings();ApiClient.ValidateConnection(snapshot.Text,ApiClient.ChatPath(snapshot.Text));
+            text=Validate(text);var snapshot=settings();session.ValidateTextRoute(snapshot);
             lock(gate){Writable();if(Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.enqueue.text.alternativeA"));bool fresh=Current.Count==0 && !running && !session.IsBusy;var entry=CreateEntry(text,files,conversationOnly);Current.Add(entry);try{Save();}catch{Current.Remove(entry);throw;}if(fresh)paused.Remove(session.PersonaId);Notice="";}
             Announce();Kick();
         }}
@@ -219,7 +219,7 @@ namespace Dafeiyu
         }
         public Task SteerAsync(string text,string queuedId=null,IList<ChatAttachment> attachments=null,bool conversationOnly=false)
         {using(session.EnterRequestActivity()){
-            var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.steerAsync.text");text=Validate(text);var cfg=settings();ApiClient.ValidateConnection(cfg.Text,ApiClient.ChatPath(cfg.Text));QueuedMessage receipt;string persona;
+            var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.steerAsync.text");text=Validate(text);var cfg=settings();session.ValidateTextRoute(cfg);QueuedMessage receipt;string persona;
             lock(gate){Writable();var entry=queuedId==null?CreateEntry(text,files,conversationOnly):Current.SingleOrDefault(m=>m.Id==queuedId);if(entry==null)throw new InvalidOperationException(TextResources.Get("conversationQueue.steerAsync.text.alternativeA"));if(queuedId==null && Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.steerAsync.text.alternativeB"));
                 RequireCurrentGoal(entry);
                 int index=Current.IndexOf(entry);bool previous=entry.IsGuidance;string project=entry.Workspace;entry.IsGuidance=true;entry.Workspace=session.ActiveAgentWorkspace??(cfg.AgentEnabled?cfg.AgentWorkspace:null);
@@ -236,7 +236,7 @@ namespace Dafeiyu
         public async Task InterruptAsync(string text,string queuedId=null,IList<ChatAttachment> attachments=null,bool conversationOnly=false)
         {using(session.EnterRequestActivity()){
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.interruptAsync.text");
-            text=Validate(text);var snapshot=settings();ApiClient.ValidateConnection(snapshot.Text,ApiClient.ChatPath(snapshot.Text));
+            text=Validate(text);var snapshot=settings();session.ValidateTextRoute(snapshot);
             string persona,activeText;Task wait;QueuedMessage entry;List<ChatMessage> preceding;int revision;
             lock(gate)
             {

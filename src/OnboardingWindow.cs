@@ -65,6 +65,7 @@ namespace Dafeiyu
         async void ShowApprovalDemo()
         {
             if(approvalDemo!=null)return;var cancel=new CancellationTokenSource();approvalDemo=cancel;AgentApprovalSurface surface=null;
+            bool reviewed=false;
             try{
                 ReleaseScopes();RemoveHighlight();pet.GuideWorkspacePractice=true;pet.ShowChat();
                 var host=Application.Current.Windows.OfType<ChatWindow>().FirstOrDefault(w=>w.IsVisible);if(host==null)return;
@@ -72,16 +73,38 @@ namespace Dafeiyu
                 var controller=session.ApprovalProvider as AgentApprovalController;if(controller==null)return;
                 approvalDemoCallId=Guid.NewGuid().ToString("N");string callId=approvalDemoCallId;
                 surface=new AgentApprovalSurface(controller,r=>r.CallId==callId,host);
-                var request=new AgentApprovalRequest{SessionId=session.KernelSession==null?"guide-demo":session.KernelSession.SessionId,ToolName=TextResources.Get("onboardingWindow.showApprovalDemo.toolName"),Action="shell",IsolationDescription=TextResources.Get("onboardingWindow.showApprovalDemo.isolationDescription"),ReviewReason=TextResources.Get("onboardingWindow.showApprovalDemo.reviewReason"),Resource=TextResources.Get("onboardingWindow.showApprovalDemo.resource"),ProjectId="guide-demo",TaskId="guide-demo",CallId=callId,Arguments="{\"command\":\"Write-Output 'DeskPet approval demo'\",\"working_directory\":\"guide-demo\",\"timeout_seconds\":5}"};
+                // The practice has no session scope and only exercises the decision UI.
+                var request=new AgentApprovalRequest{ToolName=TextResources.Get("onboardingWindow.showApprovalDemo.toolName"),Action="shell",IsolationDescription=TextResources.Get("onboardingWindow.showApprovalDemo.isolationDescription"),ReviewReason=TextResources.Get("onboardingWindow.showApprovalDemo.reviewReason"),Resource=TextResources.Get("onboardingWindow.showApprovalDemo.resource"),ProjectId="guide-demo",TaskId="guide-demo",CallId=callId,Arguments="{\"command\":\"Write-Output 'DeskPet approval demo'\",\"working_directory\":\"guide-demo\",\"timeout_seconds\":5}"};
                 var pending=controller.ApproveAsync(request,cancel.Token);
                 var locateDispatch=Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(delegate{if(!finished&&ReferenceEquals(approvalDemo,cancel)&&!cancel.IsCancellationRequested)Locate();}));
-                // This exercises only the real decision provider. No tool runtime
-                // receives this request, so either choice has no command effects.
-                await pending;if(cancel.IsCancellationRequested||finished)return;approvalDemoReviewed=true;LocalizedUi.Set(status,"Text",()=>(TextResources.Get("onboardingWindow.showApprovalDemo.status")));RefreshReadiness();
+                await pending;
+                reviewed=true;
             }catch(OperationCanceledException){}finally{
-                if(surface!=null)surface.Dispose();if(ReferenceEquals(approvalDemo,cancel)){approvalDemo=null;approvalDemoCallId=null;pet.GuideWorkspacePractice=Step==14;if(!finished&&Current.Action=="approval-demo"){ReleaseScopes();RemoveHighlight();TargetName=Current.Target;ShowSettingsHost();SelectSettingsPage();Locate();}}
-                cancel.Dispose();
+                try { Dispatcher.Invoke(new Action(()=>CompleteApprovalDemo(cancel,surface,reviewed))); }
+                catch(OperationCanceledException){if(!Dispatcher.HasShutdownStarted)throw;}
+                finally { cancel.Dispose(); }
             }
+        }
+        void CompleteApprovalDemo(CancellationTokenSource cancel,AgentApprovalSurface surface,bool reviewed)
+        {
+            if(surface!=null)surface.Dispose();
+            if(!ReferenceEquals(approvalDemo,cancel))return;
+            approvalDemo=null;
+            approvalDemoCallId=null;
+            pet.GuideWorkspacePractice=Step==14;
+            if(finished||Current.Action!="approval-demo")return;
+            if(reviewed&&!cancel.IsCancellationRequested)
+            {
+                approvalDemoReviewed=true;
+                LocalizedUi.Set(status,"Text",()=>TextResources.Get("onboardingWindow.showApprovalDemo.status"));
+                RefreshReadiness();
+            }
+            ReleaseScopes();
+            RemoveHighlight();
+            TargetName=Current.Target;
+            ShowSettingsHost();
+            SelectSettingsPage();
+            Locate();
         }
         void CancelApprovalDemo(){var cancel=approvalDemo;if(cancel!=null)cancel.Cancel();}
         void ActionButton(Func<string> caption, string name, Action action) { var b = LocalizedUi.Button(caption,name=="GuidePreparePacks"); b.Name = name;if(name=="GuidePreparePacks"||name=="GuidePackProgress"){b.Content=LocalizedUi.With(new TextBlock{TextWrapping=TextWrapping.Wrap,MaxWidth=250},"Text",caption);} b.Margin = new Thickness(0, 0, 0, 7); b.HorizontalAlignment = HorizontalAlignment.Left; b.Click += delegate { try { action(); } catch (Exception e) { LocalizedUi.Set(status,"Text",()=>(TextResources.Format("onboardingWindow.actionButton.statusEMessage",e.Message))); } }; actions.Children.Add(b); }

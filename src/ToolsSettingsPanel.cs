@@ -8,6 +8,7 @@ namespace Dafeiyu
         readonly PetWindow pet;readonly SettingsPageHeader header;readonly ContentControl body=new ContentControl{HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch};
         WebSearchSettingsPanel web;ImChannelSettingsPanel channels;
         UIElement webPage,channelPage;
+        FrameworkElement webFooter;
         internal event Action SelectionChanged;
         internal int SelectedSection{get{return header.SelectedIndex==1?2:0;}}
         internal bool HasUnsavedChanges{get{return web!=null&&web.HasUnsavedChanges||channels!=null&&channels.HasUnsavedChanges;}}
@@ -19,8 +20,9 @@ namespace Dafeiyu
         }
         void Show(int index)
         {
-            if(index==0){if(web==null){web=new WebSearchSettingsPanel(pet,false);var surface=new DockPanel();var footer=web.DetachSaveFooter();DockPanel.SetDock(footer,Dock.Bottom);surface.Children.Add(footer);surface.Children.Add(SettingsSurface.Scroll(web));webPage=surface;}body.Content=webPage;}
+            if(index==0){if(web==null){web=new WebSearchSettingsPanel(pet,false);var surface=new DockPanel();webFooter=web.DetachSaveFooter();DockPanel.SetDock(webFooter,Dock.Bottom);surface.Children.Add(webFooter);surface.Children.Add(SettingsSurface.Scroll(web));webPage=surface;}body.Content=webPage;}
             else {if(channels==null){channels=new ImChannelSettingsPanel(pet){Margin=new Thickness(0,22,0,20)};channelPage=SettingsSurface.Scroll(channels);}body.Content=channelPage;}
+            SettingsSurface.SetFixedFooter(this,index==0?webFooter:null);
         }
         internal void SelectSection(int index){header.Select(index==2?1:0);}
         public void Dispose(){if(channels!=null)channels.Dispose();}

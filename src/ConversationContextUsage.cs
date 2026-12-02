@@ -6,18 +6,73 @@ namespace Dafeiyu
 {
     internal sealed class ContextUsageSnapshot
     {
-        internal string Model="",Endpoint="",Status="";internal int Tokens,Capacity,Budget,Compactions;
+        internal string Model="",Endpoint="",Protocol="",ProviderId="",RegistrationId="",Status="";
+        internal int Tokens,Capacity,Budget,Compactions;
+        internal bool Reported;
         internal ContextUsageSnapshot Copy(){return (ContextUsageSnapshot)MemberwiseClone();}
+        internal bool Matches(PetSettings settings,CodexWorkBinding subscription)
+        {
+            if(subscription!=null)
+                return Protocol=="codex-oauth"&&Model==subscription.Model&&ProviderId==subscription.ProviderId&&RegistrationId==subscription.RegistrationId;
+            return settings.Text!=null&&Protocol==settings.Text.Protocol&&ProviderId==settings.ActiveTextProviderId&&
+                Model==settings.Text.Model&&Endpoint==settings.Text.BaseUrl;
+        }
+        internal static bool TryReadCount(object number,out int count)
+        {
+            if(number is int){count=(int)number;return count>=0;}
+            if(number is long&&(long)number>=0&&(long)number<=Int32.MaxValue){count=(int)(long)number;return true;}
+            count=0;return false;
+        }
+        // Published defaults are for display. Runtime and model metadata take precedence.
+        internal static int PublishedCapacity(string model,string endpoint,bool subscription)
+        {
+            if(subscription)return model=="gpt-6.1-sol"?500000:0;
+            Uri uri;
+            if(!Uri.TryCreate(endpoint,UriKind.Absolute,out uri)||uri.Scheme!="https"||uri.Host!="api.openai.com"||!uri.IsDefaultPort)return 0;
+            switch(model)
+            {
+                case "gpt-6.1-sol": case "gpt-6.2-sol": case "gpt-6.2-astra": case "gpt-6.1-terra": case "gpt-6-luna": return 1050000;
+                default: return 0;
+            }
+        }
     }
     public sealed partial class ConversationSession
     {
         readonly Dictionary<string,ContextUsageSnapshot> contextUsage=new Dictionary<string,ContextUsageSnapshot>();
         internal event Action ContextUsageChanged;
         internal ContextUsageSnapshot CurrentContextUsage{get{lock(gate){ContextUsageSnapshot value;return contextUsage.TryGetValue(personaId,out value)?value.Copy():null;}}}
-        void PublishContextUsage(Operation op,int tokens,int capacity,int budget,string status,int compactions)
+        void PublishContextUsage(Operation op,int tokens,int capacity,int budget,string status,int compactions,bool reported=false)
         {
-            lock(gate)contextUsage[op.PersonaId]=new ContextUsageSnapshot{Model=op.Snapshot.Text.Model,Endpoint=op.Snapshot.Text.BaseUrl,Tokens=tokens,Capacity=capacity,Budget=budget,Status=status,Compactions=compactions};var changed=ContextUsageChanged;if(changed!=null)changed();
+            lock(gate)
+            {
+                if(disposed||active!=op)return;
+                var subscription=op.Codex;
+                var model=op.Snapshot.Text;
+                ContextUsageSnapshot previous;
+                if(contextUsage.TryGetValue(op.PersonaId,out previous)&&previous.Matches(op.Snapshot,subscription))
+                {
+                    if(!reported&&op.ReportedContext){tokens=previous.Tokens;capacity=previous.Capacity;}
+                    else if(reported)
+                    {
+                        if(capacity<=0)capacity=previous.Capacity;
+                        status=previous.Status;budget=previous.Budget;compactions=previous.Compactions;
+                    }
+                }
+                op.ReportedContext|=reported;
+                contextUsage[op.PersonaId]=new ContextUsageSnapshot
+                {
+                    Model=subscription==null?model.Model:subscription.Model,
+                    Endpoint=subscription==null?model.BaseUrl:"",
+                    Protocol=subscription==null?model.Protocol:"codex-oauth",
+                    ProviderId=subscription==null?op.Snapshot.ActiveTextProviderId:subscription.ProviderId,
+                    RegistrationId=subscription==null?"":subscription.RegistrationId,
+                    Tokens=tokens,Capacity=capacity,Budget=budget,Status=status,Compactions=compactions,Reported=op.ReportedContext
+                };
+            }
+            var changed=ContextUsageChanged;if(changed!=null)changed();
         }
+        void PublishReportedContext(Operation op,int tokens,int capacity)
+        {PublishContextUsage(op,tokens,capacity,0,"",0,true);}
         async Task PreparePlainContextAsync(Operation op,List<ChatMessage> request)
         {
             bool anthropic=op.Snapshot.Text.Protocol=="anthropic";string system=anthropic?String.Join("\n",request.Where(m=>m.Role=="system").Select(m=>m.Content)).Trim():"";var included=request.Where(m=>!anthropic||m.Role!="system").ToList();var history=included.Select(m=>(object)new Dictionary<string,object>{{"role",m.Role},{"content",ChatAttachment.Content(m,anthropic)}}).ToList();

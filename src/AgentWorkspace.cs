@@ -91,14 +91,15 @@ namespace Dafeiyu
         internal void ConfigureAgentProfile(AgentProfile profile){kernelProfile=profile;if(profile!=null)kernelPermissions=new AgentProfileRegistry().PermissionRuntime(profile.Id);kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);RegisterMcpTools();BuildSchemas();}
         internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit){ConfigureKernel(permissions,audit,null,null,null);}
         internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit,IAgentApprovalProvider approval,ExecutionClaimStore claims,string taskId){ConfigureKernel(permissions,audit,approval,claims,taskId,null);}
-        internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit,IAgentApprovalProvider approval,ExecutionClaimStore claims,string taskId,AgentSessionModel sessionModel){kernelPermissions=permissions??AgentPermissionRuntime.DefaultWorkspacePolicy();kernelAudit=audit;kernelApproval=approval;githubHumanApproval=approval!=null;kernelClaims=claims;kernelTaskId=taskId;kernelSessionModel=sessionModel;kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);if(kernelClaims!=null){subagents=new AgentSubagentManager(kernelClaims);subagentScheduler=new AgentSubagentScheduler(subagents,4);}RegisterMcpTools();BuildSchemas();}
-        internal void ConfigureDesktopSession(){desktopSession=true;BuildSchemas();}
+        internal void ConfigureKernel(AgentPermissionRuntime permissions,AgentAuditLog audit,IAgentApprovalProvider approval,ExecutionClaimStore claims,string taskId,AgentSessionModel sessionModel){kernelPermissions=permissions??AgentPermissionRuntime.DefaultWorkspacePolicy();kernelAudit=audit;kernelApproval=approval;developmentApproval=approval;githubHumanApproval=approval!=null;kernelClaims=claims;kernelTaskId=taskId;kernelSessionModel=sessionModel;kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);if(kernelClaims!=null){subagents=new AgentSubagentManager(kernelClaims);subagentScheduler=new AgentSubagentScheduler(subagents,4);}RegisterMcpTools();BuildSchemas();}
+        internal void ConfigureDesktopSession(){desktopSession=true;ConfigureDevelopmentTools();BuildSchemas();}
         internal int CumulativeTokenLimit {get;set;}
         internal AgentPermissionRuntime FreezePermissions(){return kernelPermissions.Copy();}
         bool DesktopToolAvailable(string name)
         {
             IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection) && !connection.Connected)return false;
             if(name=="exec_command")return TerminalAvailable;
+            if(AgentDevelopmentTools.Contains(name))return DevelopmentToolAvailable(name);
             if(name=="ask_user")return QuestionProvider!=null;
             if(name=="generate_image")return ImageGenerator!=null;
             if(name=="spawn_subagent" || name=="interrupt_subagent" || name=="get_subagent" || name=="wait_subagents")return childWorkers!=null;
@@ -109,12 +110,26 @@ namespace Dafeiyu
         readonly AgentExecutionGuard executionGuard=new AgentExecutionGuard();
         public Task<string> ExecuteAsync(string name,string argumentsJson,string callId,CancellationToken token)
         {
+            return ExecuteWithParentAsync(name,argumentsJson,callId,token,null);
+        }
+        Task<string> ExecuteWithParentAsync(string name,string argumentsJson,string callId,CancellationToken token,string activeCodexTurn,bool codexProjectTool=false)
+        {
             if(AgentJobTools.IsJobTool(name))return ExecuteJobAsync(name,argumentsJson,callId,token);
             token.ThrowIfCancellationRequested();if(name=="complete_subagent")return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeA"));if(ChildToolBudget>0 && Interlocked.Increment(ref childToolCalls)>ChildToolBudget)throw new ApiException(TextResources.Get("agentWorkspace.executeAsync.text"));Dictionary<string,object> args;
             try{args=new JavaScriptSerializer{MaxJsonLength=MaxFileBytes*2+4096,RecursionLimit=12}.DeserializeObject(argumentsJson??"{}") as Dictionary<string,object>;}catch(ArgumentException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeB"));}
             if(args==null)return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeB"));
             if(name=="exec_command")NormalizeTerminalArguments(args);
             string resource=name!=null&&name.StartsWith("github_",StringComparison.Ordinal)&&github!=null?github.Repository+" :: "+AgentPermissionRuntime.ResourceForTool(name,args):null;
+            if(AgentDevelopmentTools.Contains(name))
+            {
+                try{resource=PrepareDevelopmentTool(name,args,token,codexProjectTool);}
+                catch(GitHubAppGitException error){return Task.FromResult(GitHubToolError(error.LocalizedMessage()));}
+                catch(ArgumentException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(UnauthorizedAccessException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(IOException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(PlatformNotSupportedException error){return Task.FromResult(DevelopmentError(error.Message));}
+                catch(InvalidOperationException error){return Task.FromResult(DevelopmentError(error.Message));}
+            }
             if(IsGitHubPushTool(name) && GitHubAutomationAvailable(name))
             {
                 string pushError=PrepareGitHubPush(token,out resource);
@@ -123,15 +138,17 @@ namespace Dafeiyu
             else if(IsGitHubAutomationTool(name))resource=GitHubAutomationResource(name,args);
             if(name=="git_status"||name=="git_diff"||name=="git_log")try{resource=AgentGitTools.FindRoot(Resolve(GetString(args,"path",".")),Root,RestrictToRoot,token);}catch(UnauthorizedAccessException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeC"));}catch(ArgumentException ex){return Task.FromResult(TextResources.Format("agentWorkspace.executeAsync.taskFromResult",ex.Message));}catch(IOException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeD"));}
             var invocation=new AgentToolInvocation(name,args,new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,ProjectId=kernelSessionModel==null?Root:kernelSessionModel.ProjectId,AgentId=kernelProfile==null?"":kernelProfile.Id,TaskId=kernelTaskId,CallId=callId},resource??dynamicTools.Where(t=>t.Name==name).Select(t=>t.ApprovalResource).FirstOrDefault());
-            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token));
+            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token,activeCodexTurn,codexProjectTool));
         }
-        async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect)
+        async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect,bool codexProjectTool)
         {
             string name=invocation.ToolName,argumentsJson=invocation.Arguments,callId=invocation.CallId;
             token.ThrowIfCancellationRequested();
             if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text");
-            if(providerCapabilities!=null && !providerCapabilities.CanUseTool(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeA");
+            if(!codexProjectTool && providerCapabilities!=null && !providerCapabilities.CanUseTool(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeA");
+            if(AgentMailTools.Contains(name))return await ExecuteWorkMailAsync(invocation,beforeEffect,token).ConfigureAwait(false);
             if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeB");
+            if(AgentDevelopmentTools.Contains(name))return await ExecuteDevelopmentToolAsync(invocation,token,beforeEffect,codexProjectTool).ConfigureAwait(false);
             if(IsGitHubAutomationTool(name) ? !GitHubAutomationAvailable(name) : (desktopSession && !DesktopToolAvailable(name)))
                 return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeC");
             if(name=="exec_command")return await ExecuteTerminalAsync(invocation,token,beforeEffect).ConfigureAwait(false);
@@ -628,14 +645,14 @@ namespace Dafeiyu
             return (int)value;
         }
         private static string Clip(string value) { return value.Length <= MaxResultChars ? value : TextResources.Format("agentWorkspace.clip.template",value.Substring(0, MaxResultChars - 20)); }
-        public void Dispose(){if(disposed)return;disposed=true;DisposeProjectTools();if(childWorkers!=null)childWorkers.Dispose();foreach(var transport in mcpTransports){var disposable=transport as IDisposable;if(disposable!=null)disposable.Dispose();}mcpTransports.Clear();if(github!=null){github.Dispose();github=null;}}
+        public void Dispose(){if(disposed)return;disposed=true;DisposeDevelopmentApps();DisposeProjectTools();if(childWorkers!=null)childWorkers.Dispose();foreach(var transport in mcpTransports){var disposable=transport as IDisposable;if(disposable!=null)disposable.Dispose();}mcpTransports.Clear();if(github!=null){github.Dispose();github=null;}}
         readonly Dictionary<string,IMcpConnectionState> mcpAvailability=new Dictionary<string,IMcpConnectionState>();
         private void RegisterMcpTools(){if(kernelTools==null)return;dynamicTools.RemoveAll(d=>d.Name.StartsWith("mcp_",StringComparison.Ordinal));foreach(var transport in mcpTransports){try{foreach(var definition in new McpToolAdapter(transport).Register(kernelTools)){bool exists=false;foreach(var current in dynamicTools)if(current.Name==definition.Name){exists=true;break;}if(!exists)dynamicTools.Add(definition);var state=transport as IMcpConnectionState;if(state!=null)mcpAvailability[definition.Name]=state;}}catch(Exception e){throw new ApiException(TextResources.Format("agentWorkspace.registerMcpTools.template",e.Message));}}}
         private void BuildSchemas()
         {
             object[] a,b;AgentToolCatalog.Schemas(readOnly,providerCapabilities,dynamicTools,out a,out b,RuntimeToolAvailable);OpenAITools=a;AnthropicTools=b;
         }
-        bool RuntimeToolAvailable(string name){if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
+        bool RuntimeToolAvailable(string name){if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
         public string AvailableToolNames {get{return String.Join(", ",AgentToolCatalog.Definitions.Cast<AgentToolDefinition>().Concat(dynamicTools).Where(d=>d.Name!="complete_subagent"&&(!readOnly||d.ReadOnly)&&(providerCapabilities==null||providerCapabilities.CanUseTool(d.Name))&&RuntimeToolAvailable(d.Name)).Select(d=>d.Name));}}
         internal int ContextSchemaOverheadTokens;
     }

@@ -106,7 +106,7 @@ namespace Dafeiyu
             bool active=ReferenceEquals(tab.View,Selected),hover=tab.Header.IsMouseOver;
             tab.Header.Background=active?ThemeManager.Surface:hover?Ui.Brush("#F6F6F7"):Brushes.Transparent;tab.Header.BorderBrush=active?Ui.Brush("#DEDFE2"):Brushes.Transparent;
             tab.Header.Effect=active?new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=3,ShadowDepth=1,Opacity=.06,Color=Colors.Black}:null;
-            tab.Title.Foreground=active?Ui.Brush("#25282D"):Ui.Brush("#85898F");tab.Glyph.Opacity=active?1:.65;if(tab.Close!=null)tab.Close.Opacity=active||hover?.85:.55;
+            tab.Title.Foreground=active?Ui.Brush("#25282D"):Ui.Brush("#85898F");tab.Glyph.Opacity=active?1:.65;if(tab.Close!=null)tab.Close.Opacity=hover?1:active?.85:.55;
         }
 
         internal void Close(FrameworkElement view)

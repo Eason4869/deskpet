@@ -15,10 +15,12 @@ namespace Dafeiyu
     {
         internal const string PublicApi = "https://api.github.com/";
         internal const string CliProtocol = "github-cli";
+        internal const string CredentialManagerProtocol = "github-gcm";
         const int MaximumResponseBytes=2*1024*1024,MaximumTextChars=120000;
         readonly Uri apiRoot; readonly HttpClient http;
         readonly string apiToken, expectedLogin, proxyAddress;
         readonly Func<HttpMethod, string, string, CancellationToken, Task<string>> apiTransport;
+        readonly Func<CancellationToken, Task<string>> credentialProvider;
         string repository;
         bool disposed;
         internal string Repository {get{return repository;}}
@@ -27,16 +29,17 @@ namespace Dafeiyu
         {
             get
             {
-                return (apiToken.Length != 0 || (apiTransport != null && expectedLogin.Length != 0)) &&
+                return (apiToken.Length != 0 || (apiTransport != null || credentialProvider != null) && expectedLogin.Length != 0) &&
                     String.Equals(apiRoot.AbsoluteUri, PublicApi, StringComparison.OrdinalIgnoreCase);
             }
         }
         internal GitHubClient(Uri root,HttpMessageHandler handler,string repository,string token,
             Func<HttpMethod, string, string, CancellationToken, Task<string>> apiTransport = null, string expectedLogin = null,
-            string proxyAddress = null)
+            string proxyAddress = null, Func<CancellationToken, Task<string>> credentialProvider = null)
         {
             apiRoot=root??new Uri(PublicApi);this.repository=repository??"";this.apiToken=token??"";
             this.apiTransport = apiTransport;
+            this.credentialProvider = credentialProvider;
             this.expectedLogin = expectedLogin ?? "";
             this.proxyAddress = handler == null ? proxyAddress : null;
             http=new HttpClient(handler??new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=Timeout.InfiniteTimeSpan};
@@ -65,10 +68,28 @@ namespace Dafeiyu
             return client;
         }
 
+        internal static GitHubClient WithCredentialProvider(string repository,string expectedLogin,
+            Func<CancellationToken,Task<string>> provider,HttpMessageHandler handler=null,string proxyAddress=null)
+        {
+            if(provider==null)throw new ArgumentNullException("provider");
+            return new GitHubClient(new Uri(PublicApi),handler,ApplicationRepository(repository),null,
+                expectedLogin:expectedLogin,proxyAddress:proxyAddress,credentialProvider:provider);
+        }
+
+        internal static GitHubClient ForCredentialManager(string repository,string expectedLogin,GitHubCredentialManager manager,string proxyAddress)
+        {
+            return WithCredentialProvider(repository,expectedLogin,token=>manager.GetCredentialAsync(expectedLogin,proxyAddress,token),proxyAddress:proxyAddress);
+        }
+
+        internal static bool UsesCredentialManager(PetSettings settings)
+        {
+            return settings!=null&&settings.GitHub!=null&&settings.GitHub.Protocol==CredentialManagerProtocol;
+        }
+
         internal static bool UsesCli(PetSettings settings)
         {
             return settings != null && settings.GitHub != null && settings.GitHub.Protocol == CliProtocol &&
-                IsPublicEndpoint(settings.GitHub.BaseUrl) && !String.IsNullOrWhiteSpace(settings.GitHubCliAccount);
+                IsPublicEndpoint(settings.GitHub.BaseUrl) && !String.IsNullOrWhiteSpace(settings.GitHubLocalAccount);
         }
 
         internal static bool IsPublicEndpoint(string endpoint)
@@ -83,10 +104,17 @@ namespace Dafeiyu
 
         internal static GitHubClient ForConnection(string repository, PetSettings settings)
         {
+            if(UsesCredentialManager(settings))
+            {
+                var manager=GitHubCredentialManager.Find();
+                if(manager!=null&&IsPublicEndpoint(settings.GitHub.BaseUrl)&&!String.IsNullOrWhiteSpace(settings.GitHubLocalAccount))
+                    return ForCredentialManager(repository,settings.GitHubLocalAccount,manager,ConfiguredProxyAddress(settings.GitHub));
+                return ForApp(repository,null);
+            }
             if (UsesCli(settings))
             {
                 var cli = GitHubCliTransport.Find();
-                if (cli != null) return ForCli(repository, settings.GitHubCliAccount, cli, ConfiguredProxyAddress(settings.GitHub));
+                if (cli != null) return ForCli(repository, settings.GitHubLocalAccount, cli, ConfiguredProxyAddress(settings.GitHub));
                 return ForApp(repository, null);
             }
             return new GitHubClient(repository, settings == null ? null : settings.GitHub);
@@ -105,6 +133,11 @@ namespace Dafeiyu
         internal async Task<string> GetAuthenticatedLoginAsync(CancellationToken token)
         {
             string json = await SendJsonAsync(HttpMethod.Get, "/user", null, token).ConfigureAwait(false);
+            return ConfirmLogin(json);
+        }
+
+        string ConfirmLogin(string json)
+        {
             string login = GetString(ParseObject(json), "login", "");
             if (!Regex.IsMatch(login, @"\A[A-Za-z0-9][A-Za-z0-9_-]{0,99}\z")) throw new FormatException();
             if (expectedLogin.Length != 0 && !String.Equals(login, expectedLogin, StringComparison.OrdinalIgnoreCase))
@@ -115,6 +148,12 @@ namespace Dafeiyu
         internal async Task<GitHubPushAuthentication> GetPushAuthenticationAsync(CancellationToken token)
         {
             if (!CanCreateRepository) return null;
+            if(credentialProvider!=null)
+            {
+                string credential=await ReadCredentialAsync(token).ConfigureAwait(false);
+                string verified=ConfirmLogin(await SendHttpAsync(HttpMethod.Get,"/user",null,credential,token,null).ConfigureAwait(false));
+                return new GitHubPushAuthentication{Login=verified,Token=credential};
+            }
             string login = await GetAuthenticatedLoginAsync(token).ConfigureAwait(false);
             return new GitHubPushAuthentication { Login = login, CliExecutable = CliExecutable, Token = apiToken };
         }
@@ -250,10 +289,32 @@ namespace Dafeiyu
                 if (beforeEffect != null) beforeEffect();
                 return await apiTransport(method, path, body, token).ConfigureAwait(false);
             }
+            string credential=apiToken;
+            if(credentialProvider!=null)
+            {
+                if(method!=HttpMethod.Get&&expectedLogin.Length==0)throw new ApiException(TextResources.Get("gitHubApp.failed"));
+                credential=await ReadCredentialAsync(token).ConfigureAwait(false);
+                if(path!="/user"&&expectedLogin.Length!=0)
+                    ConfirmLogin(await SendHttpAsync(HttpMethod.Get,"/user",null,credential,token,null).ConfigureAwait(false));
+            }
+            return await SendHttpAsync(method,path,body,credential,token,beforeEffect).ConfigureAwait(false);
+        }
+
+        async Task<string> ReadCredentialAsync(CancellationToken token)
+        {
+            if(!IsPublicEndpoint(apiRoot.AbsoluteUri))throw new ApiException(TextResources.Get("gitHubApp.failed"));
+            string credential=await credentialProvider(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if(String.IsNullOrWhiteSpace(credential))throw new ApiException(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
+            return credential;
+        }
+
+        async Task<string> SendHttpAsync(HttpMethod method,string path,string body,string credential,CancellationToken token,Action beforeEffect)
+        {
             using(var proxy = String.IsNullOrEmpty(proxyAddress) ? null : ProxyConfiguration.CreateHttpClient(proxyAddress, false))
             using(var request=new HttpRequestMessage(method,new Uri(apiRoot,path.TrimStart('/'))))
             {
-                if(!String.IsNullOrEmpty(apiToken))request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",apiToken);
+                if(!String.IsNullOrEmpty(credential))request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",credential);
                 request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));request.Headers.Add("X-GitHub-Api-Version","2022-11-28");request.Headers.UserAgent.ParseAdd("DeskPet");
                 if(body!=null)request.Content=new StringContent(body,Encoding.UTF8,"application/json");
                 if (beforeEffect != null) beforeEffect();

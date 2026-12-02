@@ -26,7 +26,7 @@ namespace Dafeiyu.Tests
         static void MaintenanceColdSelection()
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())
-            using(var reader=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0)))
+            using(var reader=fixture.Downloads(transport,(i,c)=>Task.FromResult(0)))
             using(var entered=new ManualResetEventSlim())using(var release=new ManualResetEventSlim()){
                 var older=Revision(reader.Storage,fixture,1);var current=Revision(reader.Storage,fixture,2);
                 var unselected=Revision(reader.Storage,fixture,1,"marfu");
@@ -47,7 +47,7 @@ namespace Dafeiyu.Tests
         static void CoalescedReaderRetry()
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())
-            using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots))
+            using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots))
             using(var entered=new ManualResetEventSlim())using(var release=new ManualResetEventSlim()){
                 var first=Revision(service.Storage,fixture,1);var snapshot=service.CaptureLocalSnapshot("dafeiyu");Revision(service.Storage,fixture,2);
                 int passes=0;service.UtcNow=()=>{if(Interlocked.Increment(ref passes)==1){entered.Set();release.Wait();}return DateTime.UtcNow;};
@@ -62,7 +62,7 @@ namespace Dafeiyu.Tests
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport()){
                 var entered=new TaskCompletionSource<bool>();var release=new TaskCompletionSource<bool>();
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,async(i,c)=>{entered.TrySetResult(true);await release.Task;Check(File.Exists(i.PetManifestPath),"native validator keeps its exact generation throughout its read");},OfficialCompanionReadMode.Snapshots)){
+                using(var service=fixture.Downloads(transport,async(i,c)=>{entered.TrySetResult(true);await release.Task;Check(File.Exists(i.PetManifestPath),"native validator keeps its exact generation throughout its read");},OfficialCompanionReadMode.Snapshots)){
                     var first=Revision(service.Storage,fixture,1);
                     var validating=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Force,null,CancellationToken.None);
                     await Timeout(entered.Task);Revision(service.Storage,fixture,2);
@@ -77,7 +77,7 @@ namespace Dafeiyu.Tests
         static async Task SnapshotReaderRetirement()
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())
-            using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots)){
+            using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots)){
                 var result=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Force,null,CancellationToken.None);
                 var first=result.Installation;var reader=service.CaptureLocalSnapshot("dafeiyu");
                 var next=Revision(service.Storage,fixture,7);
@@ -87,7 +87,7 @@ namespace Dafeiyu.Tests
                 Check(!Directory.Exists(first.RootDirectory)&&Directory.Exists(next.RootDirectory),"last real reader release triggers retry without disposing download service");
             }
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())
-            using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+            using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                 var first=Revision(service.Storage,fixture,1);var raw=service.Installed("dafeiyu");Revision(service.Storage,fixture,2);
                 await service.ScheduleMaintenance();Check(File.Exists(raw.PetManifestPath),"legacy raw Installation contract retains path until service disposal");
             }
@@ -121,7 +121,7 @@ namespace Dafeiyu.Tests
         static async Task BundleDownloadBaseline()
         {
             foreach(string baseline in new[]{OfficialCompanionFixture.Version,"1.0.0","0.9.0"})
-            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                 try{
                     var result=await service.UpdateBeyondVersionAsync("e-bao",baseline,Direct,OfficialCompanionCheckMode.AfterApplicationUpdate,CancellationToken.None);
                     bool newer=baseline=="0.9.0";
@@ -132,7 +132,7 @@ namespace Dafeiyu.Tests
                     Check(fixture.Metadata==1&&fixture.Packages==(newer?1:0),"bundle check shares metadata TTL and managed installation reuse: "+baseline);
                 }finally{service.ShutdownAsync().GetAwaiter().GetResult();}
             }
-            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                 fixture.Offline=true;
                 await Reject(async()=>{await service.UpdateBeyondVersionAsync("e-bao",OfficialCompanionFixture.Version,Direct,OfficialCompanionCheckMode.AfterApplicationUpdate,CancellationToken.None);},"offline bundle metadata check remains unsuccessful");
                 Check(fixture.Packages==0&&!File.Exists(Path.Combine(service.Storage.Root,"last-checked-app-version.txt")),"offline bundle check neither downloads nor writes success marker");
@@ -142,7 +142,7 @@ namespace Dafeiyu.Tests
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport()){
                 var store=new OfficialCompanionStorage(fixture.Root);var first=Revision(store,fixture,1);
-                var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0));
+                var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0));
                 using(var snapshot=service.CaptureLocalSnapshot("dafeiyu",CancellationToken.None)){
                     Check(snapshot!=null&&service.Storage.VerificationCount==0,"snapshot reads receipt without full pack verification");
                     var original=snapshot.ReadVerifiedBytes("pet.json");Check(original.SequenceEqual(File.ReadAllBytes(first.PetManifestPath)),"snapshot returns exact verified bytes");
@@ -155,7 +155,7 @@ namespace Dafeiyu.Tests
                     Check(Directory.Exists(first.RootDirectory)&&snapshot.ReadVerifiedBytes("pet.json").SequenceEqual(original),"snapshot lease survives service disposal and pointer replacement");
                 }
                 var clean=Maintenance.OfficialCompanionMaintenance.MaintainHistory(fixture.Root,DateTime.UtcNow.AddDays(8),CancellationToken.None);Check(!Directory.Exists(first.RootDirectory),"disposing snapshot releases retired root for cleanup");
-                using(var next=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+                using(var next=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                     string root=store.CurrentRoot("dafeiyu"),receiptPath=Path.Combine(root,"receipt.json");byte[] saved=File.ReadAllBytes(receiptPath);
                     var receipt=OfficialJson.File(receiptPath,1024*1024);var files=OfficialJson.Array(receipt["files"]);OfficialJson.Object(files[0])["size"]=CompanionPackagePolicy.MaximumExpandedBytes+1;File.WriteAllBytes(receiptPath,OfficialJson.Bytes(receipt));
                     Check(next.CaptureLocalSnapshot("dafeiyu",CancellationToken.None)==null,"snapshot rejects receipt file size limits");File.WriteAllBytes(receiptPath,new byte[1024*1024+1]);Check(next.CaptureLocalSnapshot("dafeiyu",CancellationToken.None)==null,"snapshot rejects oversized receipt");File.WriteAllBytes(receiptPath,saved);
@@ -177,7 +177,7 @@ namespace Dafeiyu.Tests
                 try{
                     var receipt=OfficialJson.Object(OfficialJson.Parse(original,1024*1024));var files=OfficialJson.Array(receipt["files"]).ToList();files.Add(new{path="unused/unused.png",size=bytes.Length,sha256=OfficialCompanionSnapshot.Digest(bytes)});receipt["files"]=files.ToArray();File.WriteAllBytes(receiptPath,OfficialJson.Bytes(receipt));
                     using(var blocked=new FileStream(Path.Combine(target,"unused.png"),FileMode.Open,FileAccess.ReadWrite,FileShare.None))
-                    using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots))
+                    using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots))
                     using(var snapshot=service.CaptureLocalSnapshot("dafeiyu")){
                         Check(snapshot!=null,"metadata snapshot defers unused per-file filesystem inspection");
                         Check(snapshot.ReadVerifiedBytes("pet.json").Length>0,"metadata deferral preserves exact consumed default reads");
@@ -204,7 +204,7 @@ namespace Dafeiyu.Tests
         }
         static async Task CorruptPointerRepair()
         {
-            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                 try {
                     var first=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
                     var second=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None,true,false);
@@ -231,7 +231,7 @@ namespace Dafeiyu.Tests
         }
         static async Task ForcedRepair()
         {
-            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                 var first=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);int packages=fixture.Packages;
                 var repaired=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None,true,false);
                 Check(repaired.InstalledNow&&repaired.Installation.RootDirectory!=first.Installation.RootDirectory&&fixture.Packages>packages,"forced repair republishes identical remote content");
@@ -244,7 +244,7 @@ namespace Dafeiyu.Tests
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport()){
                 Revision(new OfficialCompanionStorage(fixture.Root),fixture,1);int nativeCalls=0;
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>{nativeCalls++;return Task.FromResult(0);}))using(var snapshot=service.CaptureLocalSnapshot("dafeiyu")){
+                using(var service=fixture.Downloads(transport,(i,c)=>{nativeCalls++;return Task.FromResult(0);}))using(var snapshot=service.CaptureLocalSnapshot("dafeiyu")){
                     var first=service.ValidateSnapshotInBackgroundAsync(snapshot);var second=service.ValidateSnapshotInBackgroundAsync(snapshot);
                     Check(await first&&await second&&service.Storage.VerificationCount==1,"background audit deduplicates once per generation");
                     var bytes=snapshot.ReadVerifiedBytes("pet.json");bytes[0]^=1;File.WriteAllBytes(snapshot.Installation.PetManifestPath,bytes);bool rejected=false;try{snapshot.ReadVerifiedBytes("pet.json");}catch(InvalidDataException){rejected=true;}Check(rejected,"successful background audit never bypasses per-read verification");
@@ -262,7 +262,7 @@ namespace Dafeiyu.Tests
         static async Task BackgroundPriorityCancellation()
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())
-            using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0)))
+            using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0)))
             using(var cancel=new CancellationTokenSource()){
                 var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
                 var admission=(OfficialCompanionTransferAdmission)typeof(OfficialCompanionDownloads).GetField("slots",flags).GetValue(service);
@@ -287,7 +287,7 @@ namespace Dafeiyu.Tests
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport()){
                 var entered=new TaskCompletionSource<bool>();var release=new TaskCompletionSource<bool>();
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,async(i,c)=>{entered.TrySetResult(true);await release.Task;}))using(var cancel=new CancellationTokenSource()){
+                using(var service=fixture.Downloads(transport,async(i,c)=>{entered.TrySetResult(true);await release.Task;}))using(var cancel=new CancellationTokenSource()){
                     var background=service.UpdateInBackgroundAsync("dafeiyu",Direct,cancel.Token);await Timeout(entered.Task);
                     var foreground=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);await WaitUntil(()=>Subscribers(service)==2);cancel.Cancel();await Canceled(background,"background cancellation releases its own transfer lease");release.SetResult(true);
                     var result=await foreground;Check(result.InstalledNow&&fixture.Packages==1,"foreground and background deduplicate same role transfer");
@@ -297,9 +297,9 @@ namespace Dafeiyu.Tests
         static async Task RepairInFlight()
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport()){
-                using(var seed=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0)))await seed.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
+                using(var seed=fixture.Downloads(transport,(i,c)=>Task.FromResult(0)))await seed.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
                 var entered=new TaskCompletionSource<bool>();var release=new TaskCompletionSource<bool>();int calls=0;
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,async(i,c)=>{if(Interlocked.Increment(ref calls)==1){entered.TrySetResult(true);await release.Task;}})){
+                using(var service=fixture.Downloads(transport,async(i,c)=>{if(Interlocked.Increment(ref calls)==1){entered.TrySetResult(true);await release.Task;}})){
                     var warm=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);await Timeout(entered.Task);
                     var repair=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None,true,false);await WaitUntil(()=>Subscribers(service)==2);release.SetResult(true);
                     var normal=await warm;var repaired=await repair;Check(!normal.InstalledNow&&repaired.InstalledNow&&normal.Installation.RootDirectory!=repaired.Installation.RootDirectory,"forced repair cannot reuse in-flight ordinary warm ensure");
@@ -307,7 +307,7 @@ namespace Dafeiyu.Tests
             }
             using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport()){
                 var newer=Revision(new OfficialCompanionStorage(fixture.Root),fixture,3);
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){var kept=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None,true,false);Check(!kept.InstalledNow&&kept.Installation.RootDirectory==newer.RootDirectory&&fixture.Packages==0,"forced repair never downgrades newer compatible material");}
+                using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){var kept=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None,true,false);Check(!kept.InstalledNow&&kept.Installation.RootDirectory==newer.RootDirectory&&fixture.Packages==0,"forced repair never downgrades newer compatible material");}
             }
         }
         static int passed;
@@ -320,7 +320,7 @@ namespace Dafeiyu.Tests
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=new GitHubUpdates()){
                 Revision(new OfficialCompanionStorage(fixture.Root),fixture,1);
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+                using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                     var clock=System.Diagnostics.Stopwatch.StartNew();var current=service.Installed("dafeiyu");long count=service.Storage.VerificationCount;
                     Check(current!=null&&count==1,"managed offline query fully verifies once; reads="+count+" elapsedMs="+clock.ElapsedMilliseconds);
                     File.AppendAllText(current.PetManifestPath," ");Check(service.Installed("dafeiyu")==null,"single-pass verification still rejects subsequently tampered material");
@@ -334,7 +334,7 @@ namespace Dafeiyu.Tests
                 string update=Path.Combine(fixture.Root,"updates",Guid.NewGuid().ToString("N"));using(Maintenance.CacheResourceLease.Acquire(fixture.Root,update))File.WriteAllBytes(Path.Combine(update,"keep.zip"),new byte[64]);
                 string tag="companions-v0.10.4-dev.4",name=OfficialCompanionFixture.PackageName("dafeiyu");fixture.Files[name]=OfficialCompanionFixture.Package("dafeiyu",files=>files["README.txt"]=new byte[]{4});
                 fixture.Intercept=(r,c)=>Task.FromResult(r.RequestUri.Host=="api.github.com"?OfficialCompanionFixture.Response(OfficialCompanionFixture.Json(new[]{fixture.Release(tag,fixture.Index())})):null);
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots)){
+                using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0),OfficialCompanionReadMode.Snapshots)){
                     service.UtcNow=()=>DateTime.UtcNow;var fourth=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Force,null,CancellationToken.None);var sweep=await service.HistoryMaintenance;
                     Check(fourth.InstalledNow&&sweep.DeletedItems==4&&!Directory.Exists(first.RootDirectory)&&!Directory.Exists(second.RootDirectory),"successful install automatically reclaims expired unused managed history");
                     Check(!Directory.Exists(third.RootDirectory)&&Directory.Exists(fourth.Installation.RootDirectory)&&!Directory.Exists(update),"automatic sweep retains latest role and removes inactive owned temporary update downloads");
@@ -360,7 +360,7 @@ namespace Dafeiyu.Tests
         {
             using(var fixture=new OfficialCompanionFixture())using(var transport=new GitHubUpdates()){
                 var store=new OfficialCompanionStorage(fixture.Root);var current=Revision(store,fixture,1);
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+                using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                     Task<bool> lockWait;bool lockBlocked;using(var entered=new ManualResetEventSlim()){
                         using(Maintenance.OfficialCompanionMaintenance.Lock(store.CharacterRoot("dafeiyu"))){lockWait=Task.Factory.StartNew(()=>{entered.Set();using(Maintenance.OfficialCompanionMaintenance.Lock(store.CharacterRoot("dafeiyu")))return true;},CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);entered.Wait();lockBlocked=Task.WhenAny(lockWait,Task.Delay(200)).GetAwaiter().GetResult()!=lockWait;}
                     }
@@ -384,7 +384,7 @@ namespace Dafeiyu.Tests
                 var store=new OfficialCompanionStorage(fixture.Root);
                 store.Commit=(from,to)=>{AtomicFile.Commit(from,to);File.WriteAllText(Path.Combine(Path.GetDirectoryName(to),"version-transaction.json"),"{\"schema_version\":99}");};
                 var published=Revision(store,fixture,1);
-                using(var service=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0)))
+                using(var service=fixture.Downloads(transport,(i,c)=>Task.FromResult(0)))
                     Check(service.Installed("dafeiyu").RootDirectory==published.RootDirectory,"maintenance recovery failure never hides a verified committed installation");
                 Check(new Maintenance.CacheMaintenanceService(fixture.Root).Scan(DateTime.UtcNow.AddDays(8)).TotalBytes==0,"unknown transaction remains protected from cleanup");
             }
@@ -445,7 +445,7 @@ namespace Dafeiyu.Tests
         }
         static async Task ConcurrentMaterialReuse()
         {
-            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var downloads=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))){
+            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var downloads=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))){
                 var entered=new TaskCompletionSource<bool>();var release=new TaskCompletionSource<bool>();var duplicate=new TaskCompletionSource<bool>();int calls=0;
                 fixture.Intercept=async(r,c)=>{if(r.RequestUri.AbsolutePath.EndsWith(".zip")){if(Interlocked.Increment(ref calls)==1)entered.TrySetResult(true);else duplicate.TrySetResult(true);await release.Task;}return null;};
                 string id="dafeiyu",name=OfficialCompanionFixture.PackageName(id);byte[] bytes=fixture.Files[name];
@@ -489,13 +489,13 @@ namespace Dafeiyu.Tests
         }
         static async Task Run()
         {
-            using(var low=new OfficialCompanionFixture())using(var transport=low.Transport())using(var service=new OfficialCompanionDownloads(low.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))) {
+            using(var low=new OfficialCompanionFixture())using(var transport=low.Transport())using(var service=low.Downloads(transport,(i,c)=>Task.FromResult(0))) {
                 var probe=CompanionPackStorage.FreeSpaceProbe;
                 try{CompanionPackStorage.FreeSpaceProbe=_=>0;await Reject(async()=>{await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);},"official low space rejects before downloading");Check(low.Packages==0,"official disk preflight starts no package transfer");}
                 finally{CompanionPackStorage.FreeSpaceProbe=probe;}
             }
 
-            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var downloads=new OfficialCompanionDownloads(fixture.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,transport,(i,c)=>Task.FromResult(0))) {
+            using(var fixture=new OfficialCompanionFixture())using(var transport=fixture.Transport())using(var downloads=fixture.Downloads(transport,(i,c)=>Task.FromResult(0))) {
                 var result=await downloads.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
                 Check(result.InstalledNow&&result.MetadataChecked&&!result.UsedOfflineFallback&&File.Exists(result.Installation.PetManifestPath),"verified complete package is published and returned");
                 Check(downloads.Installed("dafeiyu")!=null,"published receipt verifies offline");
@@ -524,7 +524,7 @@ namespace Dafeiyu.Tests
                 var snapshot=await new OfficialCompanionFeed(t,OfficialCompanionFixture.Version,UpdateChannel.Preview,Path.Combine(f.Root,"feed")).RefreshAsync(Direct,null,CancellationToken.None);
                 Check(snapshot.Assets.Count==5&&f.Requests[0].StartsWith("https://api.github.com/repos/Eason4869/deskpet/releases?",StringComparison.Ordinal)&&!f.Requests.Any(x=>x.Contains("foreign-api.example")),"public custom updater API root cannot redirect trusted official metadata");
             }
-            foreach(string mode in new[]{"size","digest","url","incomplete","incompatible","stable"})using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,mode=="stable"?UpdateChannel.Stable:UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0))) {
+            foreach(string mode in new[]{"size","digest","url","incomplete","incompatible","stable"})using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var s=f.Downloads(t,(i,c)=>Task.FromResult(0),channel:mode=="stable"?UpdateChannel.Stable:UpdateChannel.Preview)) {
                 f.WrongSize=mode=="size";f.WrongDigest=mode=="digest";f.ForeignUrl=mode=="url";f.IndexIncomplete=mode=="incomplete";f.AllIncompatible=mode=="incompatible";
                 await Reject(async()=>{await s.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Force,null,CancellationToken.None);},"metadata rejects "+mode);
                 Check(f.Packages==0,"untrusted metadata cannot start ZIP transfer: "+mode);
@@ -537,7 +537,7 @@ namespace Dafeiyu.Tests
         }
         static async Task Routing()
         {
-            using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0))) {
+            using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var s=f.Downloads(t,(i,c)=>Task.FromResult(0))) {
                 f.CorruptMirror=true;int proxy=0;t.AssetClientFactory=(enabled,address)=>{proxy++;return new HttpClient(new OfficialDelegateHandler(f.Dispatch));};
                 var routing=new OfficialDownloadRouting(true," https://mirror.example/prefix/ ",true,"http://proxy.example");
                 var routeKind=typeof(OfficialCompanionProgress).GetProperty("RouteKind");
@@ -555,7 +555,7 @@ namespace Dafeiyu.Tests
         {
             using(var f=new OfficialCompanionFixture())using(var t=f.Transport()) {
                 var entered=new TaskCompletionSource<OfficialCompanionInstallation>();var release=new TaskCompletionSource<bool>();int calls=0;
-                using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,async(i,c)=>{calls++;entered.TrySetResult(i);await release.Task;})) {
+                using(var s=f.Downloads(t,async(i,c)=>{calls++;entered.TrySetResult(i);await release.Task;})) {
                     var task=s.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);var staging=await Timeout(entered.Task);
                     Check(staging.RootDirectory.Contains(".stage-")&&s.Installed("dafeiyu")==null&&!task.IsCompleted,"native callback observes staging and blocks pointer publication");
                     foreach(string resource in Directory.GetDirectories(Path.GetDirectoryName(staging.RootDirectory)).Where(p=>Path.GetFileName(p).StartsWith(".stage-",StringComparison.Ordinal)||Path.GetFileName(p).StartsWith(".transfer-",StringComparison.Ordinal))){
@@ -565,7 +565,7 @@ namespace Dafeiyu.Tests
                     }
                     release.SetResult(true);var result=await Timeout(task);Check(!result.Installation.RootDirectory.Contains(".stage-")&&!Directory.Exists(staging.RootDirectory)&&calls==1,"returned installation binds final immutable root after asynchronous native validation");
                 }
-                using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>{throw new FormatException("private path secret");})) {
+                using(var s=f.Downloads(t,(i,c)=>{throw new FormatException("private path secret");})) {
                     await Reject(async()=>{await s.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);},"native codec failure remains a sanitized domain error");Check(s.Installed("dafeiyu")!=null,"failed process native validation preserves previous installed pointer");
                 }
             }
@@ -573,7 +573,7 @@ namespace Dafeiyu.Tests
         static async Task Batch()
         {
             using(var f=new OfficialCompanionFixture())using(var t=f.Transport()) {
-                int active=0,maximum=0;using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,async(i,c)=>{int n=Interlocked.Increment(ref active);int old;do{old=maximum;if(old>=n)break;}while(Interlocked.CompareExchange(ref maximum,n,old)!=old);await Task.Yield();Interlocked.Decrement(ref active);if(i.Asset.Id=="marfu")throw new NotSupportedException("secret codec path");})) {
+                int active=0,maximum=0;using(var s=f.Downloads(t,async(i,c)=>{int n=Interlocked.Increment(ref active);int old;do{old=maximum;if(old>=n)break;}while(Interlocked.CompareExchange(ref maximum,n,old)!=old);await Task.Yield();Interlocked.Decrement(ref active);if(i.Asset.Id=="marfu")throw new NotSupportedException("secret codec path");})) {
                     long selection=s.BeginSelection();AggregateException failure=null;try{await s.EnsureAllAsync(Direct,null,CancellationToken.None);}catch(AggregateException error){failure=error;}
                     bool expected=failure!=null&&failure.InnerExceptions.Count==1&&failure.InnerExceptions[0].Message.StartsWith("marfu：")&&!failure.ToString().Contains("secret codec path");
                     if(!expected)throw new Exception("Unexpected bulk failures at fixture root length "+f.Root.Length+": "+(failure==null?"none":String.Join(" | ",failure.InnerExceptions.Select(e=>e.Message))));
@@ -584,7 +584,7 @@ namespace Dafeiyu.Tests
         }
         static async Task PackageSecurity()
         {
-            foreach(string mode in new[]{"traversal","backslash","case","symlink","palette","crc","missing","hold"})using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0))) {
+            foreach(string mode in new[]{"traversal","backslash","case","symlink","palette","crc","missing","hold"})using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var s=f.Downloads(t,(i,c)=>Task.FromResult(0))) {
                 f.Files[OfficialCompanionFixture.PackageName("dafeiyu")]=OfficialCompanionFixture.Package("dafeiyu",files=>{
                     if(mode=="traversal")files["../escape.json"]=new byte[]{0};if(mode=="backslash")files["animations\\bad.png"]=files["preview.png"];if(mode=="case")files["PET.JSON"]=files["pet.json"];
                     if(mode=="palette")files["preview.png"]=OfficialCompanionFixture.Png(480,520,3);if(mode=="crc")files["preview.png"][29]^=1;if(mode=="missing")files.Remove("holidays/catalog.json");
@@ -615,7 +615,7 @@ namespace Dafeiyu.Tests
         {
             using(var f=new OfficialCompanionFixture())using(var t=f.Transport()) {
                 var entered=new TaskCompletionSource<bool>();var release=new TaskCompletionSource<bool>();
-                using(var service=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,async(i,c)=>{entered.TrySetResult(true);await release.Task;}))using(var cancel=new CancellationTokenSource()) {
+                using(var service=f.Downloads(t,async(i,c)=>{entered.TrySetResult(true);await release.Task;}))using(var cancel=new CancellationTokenSource()) {
                     var first=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,cancel.Token);await Timeout(entered.Task);
                     var second=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);await WaitUntil(()=>Subscribers(service)==2);cancel.Cancel();await Canceled(first,"canceling one lease cancels only its wait");
                     release.TrySetResult(true);var installed=await Timeout(second);Check(installed.Installation!=null&&f.Packages==1,"remaining subscriber completes one shared transfer and install");
@@ -623,20 +623,29 @@ namespace Dafeiyu.Tests
             }
             using(var f=new OfficialCompanionFixture())using(var t=f.Transport()) {
                 var entered=new TaskCompletionSource<bool>();var stopped=new TaskCompletionSource<bool>();bool block=true;
-                using(var service=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,async(i,c)=>{if(block){entered.TrySetResult(true);using(c.Register(()=>stopped.TrySetResult(true)))await stopped.Task;c.ThrowIfCancellationRequested();}}))using(var cancel=new CancellationTokenSource()) {
+                using(var service=f.Downloads(t,async(i,c)=>{if(block){entered.TrySetResult(true);using(c.Register(()=>stopped.TrySetResult(true)))await stopped.Task;c.ThrowIfCancellationRequested();}}))using(var cancel=new CancellationTokenSource()) {
                     var first=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,cancel.Token);await Timeout(entered.Task);cancel.Cancel();await Canceled(first,"last subscriber cancellation preserves OperationCanceledException");await Timeout(stopped.Task);
                     await WaitUntil(()=>!Directory.GetDirectories(Path.Combine(f.Root,"official-companions","dafeiyu"),".*-*").Any());Check(service.Installed("dafeiyu")==null&&!Directory.GetFiles(f.Root,"*.part",SearchOption.AllDirectories).Any(),"last lease cancellation cleans staging and leaves no pointer");
                     block=false;var retry=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);Check(retry.InstalledNow,"last canceled lease can retry cleanly");
                 }
             }
             using(var f=new OfficialCompanionFixture())using(var t=f.Transport()) {
-                var entered=new TaskCompletionSource<bool>();var stopped=new TaskCompletionSource<bool>();var service=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,async(i,c)=>{entered.TrySetResult(true);using(c.Register(()=>stopped.TrySetResult(true)))await stopped.Task;c.ThrowIfCancellationRequested();});
-                var task=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);await Timeout(entered.Task);service.Dispose();await Canceled(task,"service disposal cancels in-flight owned work");await Timeout(stopped.Task);await WaitUntil(()=>!Directory.GetDirectories(Path.Combine(f.Root,"official-companions","dafeiyu"),".*-*").Any());Check(!File.Exists(Path.Combine(f.Root,"official-companions","dafeiyu","current.txt")),"disposed service cannot publish after callback cancellation");
+                var entered=new TaskCompletionSource<bool>();var stopped=new TaskCompletionSource<bool>();var service=f.Downloads(t,async(i,c)=>{entered.TrySetResult(true);using(c.Register(()=>stopped.TrySetResult(true)))await stopped.Task;c.ThrowIfCancellationRequested();});
+                var task=service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
+                await Timeout(entered.Task);
+                service.Dispose();
+                await Canceled(task,"service disposal cancels in-flight owned work");
+                await Timeout(stopped.Task);
+                // Cancellation can resume this test inline on a worker that the fixture must drain.
+                await service.ShutdownAsync();
+                Check(!Directory.GetDirectories(Path.Combine(f.Root,"official-companions","dafeiyu"),".*-*").Any()&&
+                    !File.Exists(Path.Combine(f.Root,"official-companions","dafeiyu","current.txt")),
+                    "disposed service clears staging and cannot publish after callback cancellation");
             }
         }
         static async Task CacheAndRepublish()
         {
-            using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var service=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0))) {
+            using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var service=f.Downloads(t,(i,c)=>Task.FromResult(0))) {
                 DateTime now=new DateTime(2026,10,23,0,0,0,DateTimeKind.Utc);service.UtcNow=()=>now;
                 var first=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);now=now.AddMinutes(6);await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);Check(f.Metadata==2&&f.Packages==1,"expired TTL refreshes metadata while identical ZIP is reused");
                 byte[] index=f.Index();string tag="companions-v0.10.4-dev.1";f.Intercept=(r,c)=>Task.FromResult(r.RequestUri.Host=="api.github.com"?OfficialCompanionFixture.Response(OfficialCompanionFixture.Json(new[]{f.Release(tag,index)})):null);
@@ -647,7 +656,7 @@ namespace Dafeiyu.Tests
         }
         static async Task PublicationRollback()
         {
-            using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var service=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0))) {
+            using(var f=new OfficialCompanionFixture())using(var t=f.Transport())using(var service=f.Downloads(t,(i,c)=>Task.FromResult(0))) {
                 var old=await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);string pointer=Path.Combine(f.Root,"official-companions","dafeiyu","current.txt"),before=File.ReadAllText(pointer);
                 f.Files[OfficialCompanionFixture.PackageName("dafeiyu")]=OfficialCompanionFixture.Package("dafeiyu",files=>files["README.txt"]=new byte[]{65});byte[] index=f.Index();string tag="companions-v0.10.4-dev.1";f.Intercept=(r,c)=>Task.FromResult(r.RequestUri.Host=="api.github.com"?OfficialCompanionFixture.Response(OfficialCompanionFixture.Json(new[]{f.Release(tag,index)})):null);
                 service.Storage.Commit=(a,b)=>{throw new IOException("simulated private atomic failure");};await Reject(async()=>{await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Force,null,CancellationToken.None);},"atomic pointer failure faults new installation");Check(File.ReadAllText(pointer)==before&&service.Installed("dafeiyu").RootDirectory==old.Installation.RootDirectory,"failed atomic commit preserves old pointer and immutable package");
@@ -679,8 +688,8 @@ namespace Dafeiyu.Tests
                 };
                 // Separate clients model a second process. One service now serializes all
                 // digests for the same role, so its own newer job correctly waits.
-                using(var s=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0)))
-                using(var other=new OfficialCompanionDownloads(f.Root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>Task.FromResult(0))) {
+                using(var s=f.Downloads(t,(i,c)=>Task.FromResult(0)))
+                using(var other=f.Downloads(t,(i,c)=>Task.FromResult(0))) {
                     var slow=s.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);
                     try{
                         await Timeout(entered.Task);
@@ -734,7 +743,7 @@ namespace Dafeiyu.Tests
                 int finalRootLength=Path.Combine(root,"official-companions","dafeiyu","v-"+OfficialCompanionFixture.Version+"-"+new string('0',64)).Length;
                 string longRelative="a/"+new string('x',Math.Max(1,263-finalRootLength-7))+".png";
                 f.Files[OfficialCompanionFixture.PackageName("dafeiyu")]=OfficialCompanionFixture.Package("dafeiyu",files=>files[longRelative]=files["preview.png"]);
-                using(var service=new OfficialCompanionDownloads(root,OfficialCompanionFixture.Version,UpdateChannel.Preview,t,(i,c)=>{native=true;return Task.FromResult(0);})) {
+                using(var service=f.Downloads(t,(i,c)=>{native=true;return Task.FromResult(0);})) {
                     try{await service.EnsureAsync("dafeiyu",Direct,OfficialCompanionCheckMode.Cached,null,CancellationToken.None);}catch(ApiException){failed=true;}
                     string role=Path.Combine(root,"official-companions","dafeiyu");
                     if(failed){Check(native&&service.Installed("dafeiyu")==null&&!File.Exists(Path.Combine(role,"current.txt")),"unsupported final long path fails before pointer publication after successful short staging");Check(!Directory.GetDirectories(role).Any(),"failed long final root moves back to short staging and cleans all owned files");}

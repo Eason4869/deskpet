@@ -24,7 +24,14 @@ namespace Dafeiyu
             if(value==null)return 0;var text=value as string;if(text!=null)return (Encoding.UTF8.GetByteCount(text)+2)/3;
             if(value is bool || value is ValueType)return 2;
             var map=value as Dictionary<string,object>;
-            if(map!=null){string type=Text(map,"type");if(type=="image" || type=="image_url")return 2048;if(type=="document" || type=="file")return 4096;return map.Sum(p=>Estimate(p.Value)+4);}
+            if(map!=null)
+            {
+                string type=Text(map,"type");
+                if(type=="image" || type=="image_url" || type=="input_image")return 2048;
+                if(type=="document" || type=="file" || type=="input_file")return 4096;
+                // Encrypted reasoning is opaque. The wire byte limit still counts it.
+                return map.Where(p=>type!="reasoning" || p.Key!="encrypted_content").Sum(p=>Estimate(p.Value)+4);
+            }
             var list=value as System.Collections.IEnumerable;if(list!=null){long sum=0;foreach(object item in list)sum+=Estimate(item);return sum;}
             return Estimate(Object(value));
         }

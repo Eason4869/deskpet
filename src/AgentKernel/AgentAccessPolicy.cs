@@ -50,6 +50,7 @@ namespace Dafeiyu
             if(original.Effect==AgentPermissionEffect.Deny||Mode==AgentApprovalMode.Legacy)return original;
             foreach(string path in Paths(call.ReadArguments())){string full=Path.GetFullPath(Path.IsPathRooted(path)?path:Path.Combine(Root,path));if(full.Split(Path.DirectorySeparatorChar).Any(p=>p.Equals(".deskpet-agent-kernel",StringComparison.OrdinalIgnoreCase)||p.Equals(".deskpet-agent-backups",StringComparison.OrdinalIgnoreCase)))return Decision(call,AgentPermissionEffect.Deny,TextResources.Get("agentAccessPolicy.decide.decision"));}
             var effect=original.Effect;string why=original.Reason;
+            if(call.Action==AgentDevelopmentTools.Action)return Decision(call,AgentPermissionEffect.Ask,why);
             // Remote tools have their own boundary; annotations do not make them trusted.
             if(call.Action=="mcp"||call.Action=="github_write")return Decision(call,AgentPermissionEffect.Ask,TextResources.Get("agentAccessPolicy.decide.decision.alternativeA"));
             if(Mode==AgentApprovalMode.Full)return Decision(call,AgentPermissionEffect.Allow,TextResources.Get("agentAccessPolicy.decide.decision.alternativeB"));

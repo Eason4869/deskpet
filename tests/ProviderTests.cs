@@ -34,6 +34,7 @@ namespace Dafeiyu.Tests
     Check(loaded.TextProviders[0].Connection.ApiKey=="first-secret" && loaded.TextProviders[1].Connection.ApiKey=="second-secret","independent secrets survive reload");
     loaded.TextProviders[1].Models.Add(" third ");loaded.TextProviders[1].Models.Add("third");loaded.TextProviders.Add(null);loaded.Normalize();Check(loaded.TextProviders.Count==2 && loaded.TextProviders[1].Models.FindAll(m=>m=="third").Count==1,"normalization removes null and duplicate model entries");
     loaded.Text.Model="external-current";loaded.EnsureTextProviders();Check(loaded.Text.Model=="external-current","normalization never replaces active Text snapshot");
+    CheckRemovedModels(store,path);
     var oldAudio=new PetSettings{PersonaProfileVersion=1,VoiceUsesTextService=true,SpeechUsesTextService=true,Text=new ConnectionSettings{BaseUrl="https://api.xiaomimimo.com/v1",ApiKey="old-shared-secret",UseProxy=true,ProxyAddress="127.0.0.1:17890"},Transcription=new ConnectionSettings{Model="mimo-v2.5-asr",Protocol="mimo"},Speech=new ConnectionSettings{Model="mimo-v2.5-tts",Protocol="mimo"},VoiceName="Mia"};
     using(var stream=File.Create(path))new DataContractJsonSerializer(typeof(PetSettings)).WriteObject(stream,oldAudio);
     var migratedAudio=store.Load();Check(!migratedAudio.VoiceUsesTextService && !migratedAudio.SpeechUsesTextService,"legacy reuse switches are cleared after loading");
@@ -46,6 +47,34 @@ namespace Dafeiyu.Tests
     Console.WriteLine("ProviderTests: "+passed+" passed");return 0;
    }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
    finally {if(Directory.Exists(folder))Directory.Delete(folder,true);}
+  }
+  static void CheckRemovedModels(SettingsStore store,string path)
+  {
+   var openai=new TextProviderSettings{Id="openai",Name="OpenAI",Connection=new ConnectionSettings{BaseUrl="https://api.openai.com/v1",Model="gpt-6.2-sol",ApiKey="removed-key"}};
+   var mimo=new TextProviderSettings{Id="mimo",Name="MiMo",Connection=new ConnectionSettings{BaseUrl="https://api.xiaomimimo.com/v1",Model="mimo-v2.5-pro",ApiKey="remaining-key"}};
+   var codex=new TextProviderSettings{Id="codex",Name="Codex",Connection=new ConnectionSettings{Protocol="codex-oauth",Model="gpt-6.2-sol",OAuthRegistrationId="subscription"}};
+   var legacy=new PetSettings{Text=openai.Connection.Copy(),TextProviders=new List<TextProviderSettings>{mimo.Copy()}};
+   legacy.Text.ImageSupport=CapabilitySupport.Unsupported;
+   legacy.Normalize();
+   Check(legacy.TextProviders.Count==2&&legacy.ActiveTextProviderId!=mimo.Id&&legacy.Text.Model==openai.Connection.Model&&legacy.Text.BaseUrl==openai.Connection.BaseUrl&&
+       legacy.Text.ApiKey=="removed-key"&&legacy.Text.ImageSupport==CapabilitySupport.Unsupported,
+       "a legacy text selection with only a fallback in the catalog keeps its original endpoint, model and capabilities");
+   var settings=new PetSettings{ActiveTextProviderId=openai.Id,Text=openai.Connection.Copy(),TextProviders=new List<TextProviderSettings>{codex,mimo}};
+   settings.EnsureTextProviders();
+   Check(settings.ActiveTextProviderId==mimo.Id&&settings.Text.Model==mimo.Connection.Model&&settings.Text.BaseUrl==mimo.Connection.BaseUrl&&settings.Text.ApiKey=="remaining-key",
+       "removing the active API provider selects a configured API model with its own endpoint and key");
+   settings.Text=openai.Connection.Copy();
+   using(var stream=File.Create(path))new DataContractJsonSerializer(typeof(PetSettings)).WriteObject(stream,settings);
+   var repaired=store.Load();
+   Check(repaired.ActiveTextProviderId==mimo.Id&&repaired.Text.Model=="mimo-v2.5-pro"&&repaired.Text.ApiKey=="remaining-key",
+       "reload repairs a saved provider id paired with the removed provider's model");
+   repaired.Text.Model="removed-model";
+   repaired.Normalize();
+   Check(repaired.Text.Model=="mimo-v2.5-pro","a deleted model falls back to another model from its own provider");
+   repaired.TextProviders.RemoveAll(provider=>provider.Id!=codex.Id);
+   repaired.EnsureTextProviders();
+   Check(repaired.Text.Model==""&&repaired.Text.BaseUrl==""&&repaired.Text.ApiKey==""&&repaired.TextProviders.Exists(provider=>provider.Id==codex.Id),
+       "with only subscription providers remaining the ordinary model and credentials are cleared");
   }
   static void Check(bool ok,string name){if(!ok)throw new Exception(name);passed++;Console.WriteLine("PASS "+name);}
  }

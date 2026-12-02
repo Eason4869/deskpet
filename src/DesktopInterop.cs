@@ -7,6 +7,12 @@ namespace Dafeiyu
 {
     public static class DesktopInterop
     {
+        const string InstallerMainWindow = "DeskPet.Installer.MainWindow";
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool SetProp(IntPtr hwnd, string name, IntPtr value);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr RemoveProp(IntPtr hwnd, string name);
+        internal static void MarkInstallerMainWindow(IntPtr handle) { SetProp(handle, InstallerMainWindow, new IntPtr(1)); }
+        internal static void UnmarkInstallerMainWindow(IntPtr handle) { RemoveProp(handle, InstallerMainWindow); }
+
         [StructLayout(LayoutKind.Sequential)] private struct LastInput {public uint Size,Tick;}
         [DllImport("user32.dll")]private static extern bool GetLastInputInfo(ref LastInput input);
         public static bool TryLastInputTick(out uint tick)

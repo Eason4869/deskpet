@@ -26,16 +26,7 @@ namespace Dafeiyu
             {
                 var bytes = ReadClientBytes(manifest);
                 if (bytes == null) return null;
-                try
-                {
-                    var json = GmailAppJson.Parse(new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'));
-                    var installed = GmailAppJson.ObjectField(json, "installed");
-                    string id = GmailAppJson.String(installed, "client_id");
-                    string secret = GmailAppJson.String(installed, "client_secret");
-                    if (!GmailAppJson.IsCredential(id) || !id.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal)
-                        || !GmailAppJson.IsCredential(secret)) throw InvalidClient();
-                    return new GmailAppOAuthClient { Id = id, Secret = secret };
-                }
+                try { return Parse(bytes); }
                 finally { Array.Clear(bytes, 0, bytes.Length); }
             }
             catch (Exception error)
@@ -43,6 +34,18 @@ namespace Dafeiyu
                 if (!GmailAppTokenStore.IsStorageError(error)) throw;
                 throw InvalidClient();
             }
+        }
+
+        internal static GmailAppOAuthClient Parse(byte[] bytes)
+        {
+            if (bytes.Length == 0 || bytes.Length > MaximumClientBytes) throw InvalidClient();
+            var json = GmailAppJson.Parse(new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF'));
+            var installed = GmailAppJson.ObjectField(json, "installed");
+            string id = GmailAppJson.String(installed, "client_id");
+            string secret = GmailAppJson.String(installed, "client_secret");
+            if (!GmailAppJson.IsCredential(id) || !id.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal)
+                || !GmailAppJson.IsCredential(secret)) throw InvalidClient();
+            return new GmailAppOAuthClient { Id = id, Secret = secret };
         }
 
         static byte[] ReadClientBytes(string fixturePath)
@@ -66,6 +69,7 @@ namespace Dafeiyu
     internal static class GmailAppOAuth
     {
         internal const string Scope = "https://www.googleapis.com/auth/gmail.readonly";
+        internal const string SendScope = "https://www.googleapis.com/auth/gmail.send";
         const string AuthorizeEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
         const int MaximumCallbackBytes = 8192;
 
@@ -74,7 +78,8 @@ namespace Dafeiyu
             using (Process.Start(new ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true })) { }
         }
 
-        internal static async Task<GmailAppAuthorization> AuthorizeAsync(GmailAppOAuthClient client, Action<Uri> openBrowser, CancellationToken cancel)
+        internal static async Task<GmailAppAuthorization> AuthorizeAsync(GmailAppOAuthClient client, Action<Uri> openBrowser,
+            CancellationToken cancel, string sendAccount = null)
         {
             cancel.ThrowIfCancellationRequested();
             string state = RandomValue(), verifier = RandomValue(), challenge;
@@ -91,12 +96,15 @@ namespace Dafeiyu
             try
             {
                 var redirect = new Uri("http://127.0.0.1:" + ((IPEndPoint)listener.LocalEndpoint).Port.ToString(CultureInfo.InvariantCulture) + "/");
-                var url = new Uri(AuthorizeEndpoint + "?" + Query(new[]
+                var parameters = new List<KeyValuePair<string, string>>
                 {
                     Pair("client_id", client.Id), Pair("redirect_uri", redirect.AbsoluteUri), Pair("response_type", "code"),
-                    Pair("scope", Scope), Pair("state", state), Pair("code_challenge", challenge), Pair("code_challenge_method", "S256"),
+                    Pair("scope", sendAccount == null ? Scope : Scope + " " + SendScope), Pair("state", state),
+                    Pair("code_challenge", challenge), Pair("code_challenge_method", "S256"),
                     Pair("access_type", "offline"), Pair("prompt", "select_account consent")
-                }));
+                };
+                if (sendAccount != null) parameters.Add(Pair("login_hint", sendAccount));
+                var url = new Uri(AuthorizeEndpoint + "?" + Query(parameters));
                 cancel.ThrowIfCancellationRequested();
                 try { openBrowser(url); }
                 catch (Win32Exception) { throw BrowserError(); }

@@ -18,6 +18,7 @@ namespace Dafeiyu.Tests
         internal const string Version="0.10.3-dev.1",Tag="companions-v0.10.3-dev.1";
         internal readonly Dictionary<string,byte[]> Files=new Dictionary<string,byte[]>();
         internal readonly List<string> Requests=new List<string>();
+        readonly List<OfficialCompanionDownloads> downloads=new List<OfficialCompanionDownloads>();
         // Leave room for immutable version names and unique .part names on Framework hosts.
         // The dedicated long-path case below controls its own boundary explicitly.
         internal readonly string Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"oc",Guid.NewGuid().ToString("N"));
@@ -55,9 +56,26 @@ namespace Dafeiyu.Tests
         }
         internal static HttpResponseMessage Response(byte[] bytes,HttpStatusCode status=HttpStatusCode.OK){return new HttpResponseMessage(status){Content=new ByteArrayContent(bytes)};}
         internal GitHubUpdates Transport(){return new GitHubUpdates(new Uri("https://api.github.com/"),this);}
+        internal OfficialCompanionDownloads Downloads(GitHubUpdates transport,
+            Func<OfficialCompanionInstallation,CancellationToken,Task> validate,
+            OfficialCompanionReadMode readMode=OfficialCompanionReadMode.RetainedPaths,UpdateChannel channel=UpdateChannel.Preview)
+        {
+            var service=new OfficialCompanionDownloads(Root,Version,channel,transport,validate,readMode);
+            downloads.Add(service);
+            return service;
+        }
         internal Task<HttpResponseMessage> Dispatch(HttpRequestMessage request,CancellationToken cancel){return SendAsync(request,cancel);}
         internal static byte[] WithSymlink(byte[] bytes){using(var output=new MemoryStream()){output.Write(bytes,0,bytes.Length);output.Position=0;using(var zip=new ZipArchive(output,ZipArchiveMode.Update,true)){var entry=zip.CreateEntry("link.png");entry.ExternalAttributes=unchecked((int)0xa1ff0000);using(var writer=new StreamWriter(entry.Open()))writer.Write("preview.png");}return output.ToArray();}}
-        protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing&&Directory.Exists(Root))Directory.Delete(Root,true);}
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if(!disposing)return;
+            // IDisposable can return before the service releases retained version leases.
+            // Drain every service sharing this fixture before deleting any cache files.
+            Task.WhenAll(downloads.Select(service=>service.ShutdownAsync())).GetAwaiter().GetResult();
+            downloads.Clear();
+            if(Directory.Exists(Root))Directory.Delete(Root,true);
+        }
         internal static byte[] Package(string id,Action<Dictionary<string,byte[]>> mutate)
         {
             var normal=new Dictionary<string,object>();foreach(string action in new[]{"idle","running-right","running-left","waving","jumping","failed","waiting","running","review","lifted","landing","petting","poked","feeding","happy","sleeping","special"})normal[action]=Clip(action=="jumping"?5:1,action=="idle",action=="jumping"?1/.13:8,action=="jumping"?(id=="e-bao"?.35:id=="dafeiyu"||id=="marfu"?.05:0):0);

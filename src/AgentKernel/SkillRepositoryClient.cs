@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -20,7 +21,13 @@ namespace Dafeiyu
         public sealed class TreeEntry {public string path {get;set;} public string mode {get;set;} public string type {get;set;} public string sha {get;set;} public long size {get;set;}}
         public sealed class TreeResponse {public bool truncated {get;set;} public List<TreeEntry> tree {get;set;}}
         readonly HttpClient http;
-        public SkillRepositoryClient(HttpMessageHandler handler=null){http=new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=Timeout.InfiniteTimeSpan};http.DefaultRequestHeaders.UserAgent.ParseAdd("DeskPet-SkillDiscovery/1.0");}
+        public SkillRepositoryClient(HttpMessageHandler handler=null):
+            this(new HttpClient(handler??new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false}){Timeout=Timeout.InfiniteTimeSpan}){}
+        SkillRepositoryClient(HttpClient client){http=client;http.DefaultRequestHeaders.UserAgent.ParseAdd("DeskPet-SkillDiscovery/1.0");}
+        internal static SkillRepositoryClient WithProxy(string address)
+        {
+            return new SkillRepositoryClient(ProxyConfiguration.CreateHttpClient(address,false));
+        }
         public async Task<SkillRepositorySnapshot> ScanAsync(SkillRepositorySource source,CancellationToken token,IProgress<string> progress=null)
         {
             string repository=SkillRepositorySource.NormalizeRepository(source.Repository),branch=SkillRepositorySource.ValidateBranch(source.Branch);
@@ -37,10 +44,13 @@ namespace Dafeiyu
                 files.Add(new SkillRepositoryFile{Path=entry.path,Mode=entry.mode,Sha=entry.sha,Size=entry.size});}
             var candidates=files.Where(f=>f.Path=="SKILL.md"||f.Path.EndsWith("/SKILL.md",StringComparison.Ordinal)).ToArray();
             if(candidates.Length>2048)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.scanAsync.text.alternativeE"));
+            var archive=new Lazy<Task<Dictionary<string,byte[]>>>(()=>ReadSkillArchive(repository,commit,candidates,token));
+            // GitHub permits 60 unauthenticated API requests per hour. Large catalogs use one archive.
+            bool preferArchive=candidates.Length>50;
             var skills=new RepositorySkill[candidates.Length];int invalid=0,finished=0;long total=0;
             await Workers(candidates.Length,async index=>{
                 var file=candidates[index];if(file.Size>65536||!Regular(file)){Interlocked.Increment(ref invalid);return;}
-                byte[] data=await Bytes(Raw(repository,commit,file.Path),65536,token).ConfigureAwait(false);VerifyBlob(file,data);
+                byte[] data=await ReadFile(repository,commit,file,token,archive,preferArchive).ConfigureAwait(false);
                 if(Interlocked.Add(ref total,data.Length)>12*1024*1024)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.scanAsync.workers"));
                 try{string body=new UTF8Encoding(false,true).GetString(data);var info=AgentSkills.ParseInfo(body,SkillFolder(file.Path));skills[index]=new RepositorySkill{Name=info.Name,Description=info.Description,Path=SkillFolder(file.Path),Content=body};}
                 catch(InvalidOperationException){Interlocked.Increment(ref invalid);}catch(DecoderFallbackException){Interlocked.Increment(ref invalid);}
@@ -61,7 +71,7 @@ namespace Dafeiyu
             foreach(var file in files)if(!Regular(file))throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.installAsync.text.alternativeC"));
             string staging=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"deskpet-skill-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(staging);
             try{
-                int completed=0;await Workers(files.Length,async index=>{var file=files[index];byte[] bytes=await Bytes(Raw(snapshot.Repository,snapshot.Commit,file.Path),(int)file.Size,token).ConfigureAwait(false);VerifyBlob(file,bytes);
+                int completed=0;await Workers(files.Length,async index=>{var file=files[index];byte[] bytes=await ReadFile(snapshot.Repository,snapshot.Commit,file,token).ConfigureAwait(false);
                     string relative=file.Path.Substring(prefix.Length);SafePath(relative);string target=System.IO.Path.Combine(staging,relative.Replace('/',System.IO.Path.DirectorySeparatorChar));AgentInstructions.RequireWithin(staging,target);Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target));
                     using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None))await output.WriteAsync(bytes,0,bytes.Length,token).ConfigureAwait(false);
                     Report(progress,TextResources.Format("skillRepositoryClient.installAsync.report",Interlocked.Increment(ref completed),files.Length));
@@ -77,22 +87,119 @@ namespace Dafeiyu
             try{var result=new JavaScriptSerializer{MaxJsonLength=16*1024*1024}.Deserialize<T>(Encoding.UTF8.GetString(bytes));if(result==null)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.json.text"));return result;}
             catch(ArgumentException){throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.json.text.alternativeA"));}
         }
-        async Task<byte[]> Bytes(string url,int limit,CancellationToken token)
+        async Task<Dictionary<string,byte[]>> ReadSkillArchive(string repository,string commit,SkillRepositoryFile[] candidates,CancellationToken token)
+        {
+            byte[] bytes;
+            try
+            {
+                bytes=await Bytes("https://codeload.github.com/"+repository+"/zip/"+commit,64*1024*1024,token).ConfigureAwait(false);
+            }
+            catch(InvalidOperationException)
+            {
+                token.ThrowIfCancellationRequested();
+                return null;
+            }
+
+            var wanted=candidates.Where(file=>Regular(file)&&file.Size<=65536).ToDictionary(file=>file.Path,StringComparer.Ordinal);
+            var result=new Dictionary<string,byte[]>(StringComparer.Ordinal);
+            long total=0;
+            using(var input=new MemoryStream(bytes,false))
+            using(var zip=new ZipArchive(input,ZipArchiveMode.Read))
+            {
+                if(zip.Entries.Count>50001)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.scanAsync.text.alternativeA"));
+                foreach(var entry in zip.Entries)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int separator=entry.FullName.IndexOf('/');
+                    SkillRepositoryFile file;
+                    if(separator<=0||!wanted.TryGetValue(entry.FullName.Substring(separator+1),out file))continue;
+                    if(result.ContainsKey(file.Path))throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.scanAsync.text.alternativeC"));
+                    if(entry.Length!=file.Size)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.verifyBlob.text"));
+                    total+=file.Size;
+                    if(total>12*1024*1024)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.scanAsync.workers"));
+                    var content=new byte[(int)file.Size];
+                    using(var stream=entry.Open())
+                    {
+                        int offset=0,count;
+                        while(offset<content.Length&&(count=stream.Read(content,offset,content.Length-offset))>0)
+                            offset+=count;
+                        if(offset!=content.Length||stream.ReadByte()!=-1)
+                            throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.verifyBlob.text"));
+                    }
+                    VerifyBlob(file,content);
+                    result.Add(file.Path,content);
+                }
+            }
+            return result;
+        }
+
+        static async Task<byte[]> ArchiveFile(Lazy<Task<Dictionary<string,byte[]>>> archive,string path)
+        {
+            if(archive==null)return null;
+            var files=await archive.Value.ConfigureAwait(false);
+            byte[] content;
+            return files!=null&&files.TryGetValue(path,out content)?content:null;
+        }
+
+        async Task<byte[]> ReadFile(string repository,string commit,SkillRepositoryFile file,CancellationToken token,
+            Lazy<Task<Dictionary<string,byte[]>>> archive=null,bool preferArchive=false)
+        {
+            int limit=(int)file.Size;
+            byte[] bytes=preferArchive?await ArchiveFile(archive,file.Path).ConfigureAwait(false):null;
+            if(bytes==null)bytes=await Bytes(Raw(repository,commit,file.Path),limit,token,allowBlobFallback:true).ConfigureAwait(false);
+            if(bytes==null&&!preferArchive)bytes=await ArchiveFile(archive,file.Path).ConfigureAwait(false);
+            if(bytes==null)
+            {
+                string blob="https://api.github.com/repos/"+repository+"/git/blobs/"+file.Sha;
+                bytes=await Bytes(blob,limit,token,accept:"application/vnd.github.raw+json").ConfigureAwait(false);
+            }
+            VerifyBlob(file,bytes);
+            return bytes;
+        }
+
+        async Task<byte[]> Bytes(string url,int limit,CancellationToken token,bool allowBlobFallback=false,string accept="application/vnd.github+json")
         {
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(token)){timeout.CancelAfter(TimeSpan.FromSeconds(40));
-                try{using(var request=new HttpRequestMessage(HttpMethod.Get,url)){
-                    if(request.RequestUri.Host=="api.github.com"){request.Headers.Accept.ParseAdd("application/vnd.github+json");request.Headers.Add("X-GitHub-Api-Version","2022-11-28");}
-                    using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false)){
+                try{
+                    using(var response=await Get(url,accept,timeout.Token).ConfigureAwait(false)){
                         int status=(int)response.StatusCode;
+                        if(allowBlobFallback&&(status==502||status==503||status==504))return null;
                         if(status==403||status==429)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text"));
                         if(status==404)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeA"));
                         if(!response.IsSuccessStatusCode)throw new InvalidOperationException(TextResources.Format("skillRepositoryClient.bytes.template",status));
                         if(response.Content.Headers.ContentLength>limit)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeB"));
                         using(var input=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))using(var output=new MemoryStream()){
                             var buffer=new byte[81920];int count;while((count=await input.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(false))>0){if(output.Length+count>limit)throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeB"));output.Write(buffer,0,count);}return output.ToArray();}
-                    }}
+                    }
                 }catch(OperationCanceledException){if(token.IsCancellationRequested)throw;throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeC"));}
                 catch(HttpRequestException){throw new InvalidOperationException(TextResources.Get("skillRepositoryClient.bytes.text.alternativeD"));}}
+        }
+
+        async Task<HttpResponseMessage> Get(string url,string accept,CancellationToken token)
+        {
+            var current=new Uri(url);
+            // GitHub retains old repository URLs after a rename. Follow bounded same-origin redirects.
+            for(int redirects=0;;redirects++)
+            {
+                using(var request=new HttpRequestMessage(HttpMethod.Get,current))
+                {
+                    if(current.Host=="api.github.com")
+                    {
+                        request.Headers.Accept.ParseAdd(accept);
+                        request.Headers.Add("X-GitHub-Api-Version","2022-11-28");
+                    }
+                    var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false);
+                    int status=(int)response.StatusCode;
+                    var location=response.Headers.Location;
+                    Uri next;
+                    if(redirects>=2||(status!=301&&status!=302&&status!=307&&status!=308)||location==null||
+                        !Uri.TryCreate(current,location,out next)||next.Scheme!="https"||next.Host!=current.Host||
+                        !next.IsDefaultPort||next.UserInfo.Length!=0)
+                        return response;
+                    response.Dispose();
+                    current=next;
+                }
+            }
         }
         static async Task Workers(int count,Func<int,Task> operation,CancellationToken token)
         {

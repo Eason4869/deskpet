@@ -50,6 +50,28 @@ namespace Dafeiyu.Tests
                 var popup=(System.Windows.Controls.Primitives.Popup)actualWith.Template.FindName("PART_Popup",actualWith);var popupContent=(FrameworkElement)popup.Child;popupContent.UpdateLayout();var menuBitmap=new RenderTargetBitmap((int)Math.Ceiling(popupContent.ActualWidth),(int)Math.Ceiling(popupContent.ActualHeight),96,96,PixelFormats.Pbgra32);menuBitmap.Render(popupContent);var menuPng=new PngBitmapEncoder();menuPng.Frames.Add(BitmapFrame.Create(menuBitmap));using(var output=File.Create(Path.Combine(Directory.GetCurrentDirectory(),"work","permissions","open-with-menu.png")))menuPng.Save(output);actualWith.IsSubmenuOpen=false;actualMenu.IsOpen=false;
                 bool missingRejected=false;try{WindowsOpenWith.ChooseApplication(Path.Combine(root,"missing.txt"),IntPtr.Zero);}catch(FileNotFoundException){missingRejected=true;}Check(missingRejected,"missing file is rejected before opening the system picker");
                 var picture=new ChatMessage("assistant","图片已准备好");picture.SetAttachments(new[]{ChatAttachment.CreateImage("fixture.png",new byte[]{137,80,78,71,13,10,26,10})});view.Update(picture);Check(!All<Border>(view).Single(b=>b.Name=="OutputFileCard").ContextMenu.Items.OfType<MenuItem>().Single(i=>(string)i.Header=="复制文件内容").IsEnabled,"assistant binary image attachment cannot copy encoded content as text");
+                history.Children.Clear();
+                var passed=new AgentDeliveryRecord{Id="explicit-check",Label="dotnet test",IsValidation=true,ExitCode=0,FinishedUtc=new DateTime(2026,10,24,12,0,0,DateTimeKind.Utc)};
+                task.DeliveryRecords.Add(passed);task.DeliveryRecords.Add(new AgentDeliveryRecord{Id="ordinary",Label="Get-Date",ExitCode=0});
+                message.AgentTaskId=task.Id;message.ChangeSummary=AgentReplyChangeSummary.FromTask(task);
+                var ownedView=new ChatMessageView(message,history,pet,host);history.Children.Add(ownedView);
+                ownedView.RefreshChangeSummary(task,(t,p)=>{},null);host.UpdateLayout();
+                var ownedCard=All<AgentChangeSummaryCard>(ownedView).Single();
+                Check(All<Border>(ownedCard).Count(b=>b.Name=="OutputFileCard")==2&&ownedView.RevealDelivery(),"task-linked output files share the card and its explicit reveal action");
+                ownedView.RefreshChangeSummary(task,(t,p)=>{},(t,c)=>{});host.UpdateLayout();
+                Check(All<Border>(ownedView).Count(b=>b.Name=="OutputFileCard")==2,"gaining undo capability maintains both explicit outputs without duplicating them");
+                history.Children.Clear();
+                var cardWithFacts=new AgentChangeSummaryCard(p=>{});AgentFactsPane pane=null;
+                cardWithFacts.SaveFact=r=>{pane=new AgentFactsPane(task,r);history.Children.Add(pane);};cardWithFacts.Refresh(task);history.Children.Add(cardWithFacts);host.UpdateLayout();
+                All<Button>(cardWithFacts).Single(b=>b.Name=="SaveDeliveryFact").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));host.UpdateLayout();
+                var field=All<TextBox>(pane).Single(b=>b.Name=="AgentProjectFactText");
+                var factStore=new AgentTaskMemory(root);
+                Check(field.Text=="dotnet test"&&factStore.List().Count==0,"only confirmed validation offers an editable unsaved fact");
+                field.Text="dotnet test (project suite)";All<Button>(pane).Single(b=>b.Name=="SaveAgentProjectFact").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var fact=factStore.List().Single();Check(fact.Text==field.Text&&fact.TaskId==task.Id&&fact.ExecutionId==passed.Id&&fact.VerifiedUtc==passed.FinishedUtc,"editor confirmation preserves user edits and the original evidence");
+                history.Children.Clear();var again=new AgentFactsPane(task,passed);history.Children.Add(again);host.UpdateLayout();
+                Check(All<TextBox>(again).Single(b=>b.Name=="AgentProjectFactText").Text==fact.Text,"reopening the same evidence edits the existing fact");
+                All<Button>(again).Single(b=>b.Name=="DeleteAgentProjectFact").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(factStore.List().Count==0,"deleting the confirmed fact removes it from project context");
                 Console.WriteLine("Final output files: "+checks+" passed");return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{foreach(var window in app.Windows.OfType<Window>().ToArray())window.Close();if(pet!=null)pet.Close();app.Shutdown();}
         }

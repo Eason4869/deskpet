@@ -25,6 +25,8 @@ namespace Dafeiyu.Tests
    string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"provider-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
    PetWindow pet=null;SettingsWindow window=null;
    try {
+    CheckCodexProvider(folder);
+    if(args.Contains("--codex-only"))return 0;
     CheckAudioPages(folder);
     if(!args.Contains("--without-device-playback"))CheckSeparateVoiceTests(folder);
     else Console.WriteLine("INFO device playback/Live preview is excluded by explicit fixture mode; no real audio acceptance is claimed.");
@@ -175,6 +177,30 @@ namespace Dafeiyu.Tests
      Check(editor.ReadProviders()[0].Models.Count==1,"a failed replacement endpoint cannot add stale candidates");
     }finally{host.Close();Pump();}
    }
+  }
+  static void CheckCodexProvider(string folder)
+  {
+   var config=new PetSettings {GreetingEnabled=false,AutoUpdate=false,ReadReplies=false,FollowCursor=false,Wander=false};
+   foreach(string hotkey in config.Hotkeys.Keys.ToArray())config.Hotkeys[hotkey]="";
+   config.Text=new ConnectionSettings {BaseUrl="http://127.0.0.1:1/v1",Model="ordinary"};
+   var store=new SettingsStore(Path.Combine(folder,"codex-provider.json"));
+   var pet=new PetWindow(null,config,store,null);var window=new SettingsWindow(pet);
+   try {
+    window.Show();window.SelectAiSection(0);Pump();
+    ChooseProvider(window,"codex",Path.Combine(folder,"codex-provider-picker.png"));
+    var mode=FindIn<ComboBox>(window,"CodexProxyMode");
+    Check(mode!=null && (string)mode.SelectedValue=="system" && FindIn<Button>(window,"CodexLogin").IsVisible,"Codex opens a dedicated sign-in page with system proxy");
+    Check(!FindIn<Button>(window,"CodexTest").IsEnabled,"subscription completion cannot be claimed before authorization");
+    mode.SelectedValue="manual";FindIn<TextBox>(window,"CodexProxyAddress").Text="127.0.0.1:9876";
+    Click(window,"SaveConnections");
+    var saved=pet.Settings.TextProviders.Single(p=>p.BrandId=="codex");
+    Check(saved.Connection.OAuthProxyMode=="manual" && saved.Connection.ProxyAddress=="127.0.0.1:9876" && saved.Connection.ApiKey.Length==0,"Codex save preserves scoped proxy without an API key");
+    Check(pet.Settings.Text.Model=="ordinary" && pet.Settings.ActiveTextProviderId!=saved.Id,"ordinary chat keeps its configured provider");
+    window.Close();window=new SettingsWindow(pet);window.Show();window.SelectAiSection(0);
+    FindIn<ListBox>(window,"TextProviderList").SelectedIndex=1;Pump();
+    Check((string)FindIn<ComboBox>(window,"CodexProxyMode").SelectedValue=="manual","saved Codex connection reopens under its own provider");
+    Capture(window,Path.Combine(folder,"codex-provider-connection.png"));
+   }finally{window.Close();pet.Close();Pump();}
   }
   static void CheckNewProviderFlow(string folder)
   {

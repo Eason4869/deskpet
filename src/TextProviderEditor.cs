@@ -154,6 +154,13 @@ namespace Dafeiyu
         {
             if(providerDetail==null){selected=provider;if(IsEmptyInitial(provider)){RefreshProviders();return;}EnsureDetails();return;}
             CancelFetch();
+            if(codexPanel!=null){codexPanel.Cancel();Children.Remove(codexPanel);codexPanel=null;}
+            if(kind=="text"&&CodexOAuth.IsCodex(provider.Connection)){
+                updating=true;selected=provider;connection=null;providerDetail.Visibility=Visibility.Collapsed;emptyProviderHint.Visibility=Visibility.Collapsed;
+                codexPanel=new CodexConnectionPanel(provider,()=>{RefreshProviders();RaiseChanged();},RememberCodexRegistration);Grid.SetColumn(codexPanel,1);Children.Add(codexPanel);
+                RefreshProviders();removeProvider.IsEnabled=true;updating=false;return;
+            }
+            providerDetail.Visibility=Visibility.Visible;
             updating=true;selected=provider;providerName.Text=provider.Name;automaticName=ProviderIdentity.AutomaticName(provider.Name,provider);
             bool expanded=kind!="text" || unsavedProviders.Contains(provider.Id) || !ValidCatalog(provider.Connection);
             SettingsConstructionTrace.Mark("provider.connection.before");
@@ -176,6 +183,36 @@ namespace Dafeiyu
             bool previous=updating;updating=true;providers.Items.Clear();
             foreach(var provider in drafts){if(IsEmptyInitial(provider))continue;var name=Ui.Text(String.IsNullOrWhiteSpace(provider.Name)?TextResources.Get("textProviderEditor.refreshProviders.text"):ProviderIdentity.DisplayName(provider),11);name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;var row=new DockPanel();var logo=ProviderLogo.Create(provider==selected && connection!=null?connection.Draft().BaseUrl:provider.Connection.BaseUrl,provider.Name,22,provider.BrandId);logo.Margin=new Thickness(0,0,7,0);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);row.Children.Add(name);var item=new ListBoxItem{Style=ProviderItemStyle,Tag=provider,Content=row,ToolTip=ProviderIdentity.DisplayName(provider),Padding=new Thickness(6,9,6,9),Margin=new Thickness(0,0,0,4)};providers.Items.Add(item);if(provider==selected)item.IsSelected=true;}
             updating=previous;
+        }
+        CodexConnectionPanel codexPanel;
+        readonly Dictionary<string,HashSet<string>> pendingCodexAccounts=new Dictionary<string,HashSet<string>>();
+        bool codexDisposed;
+        void RememberCodexRegistration(string providerId,string registrationId)
+        {
+            if(codexDisposed){CodexOAuth.Default.DiscardDraft(providerId,registrationId);return;}
+            HashSet<string> registrations;
+            if(!pendingCodexAccounts.TryGetValue(providerId,out registrations))pendingCodexAccounts[providerId]=registrations=new HashSet<string>();
+            registrations.Add(registrationId);
+        }
+        internal void DisposeCodexDrafts()
+        {
+            codexDisposed=true;if(codexPanel!=null)codexPanel.Cancel();
+            foreach(var pair in pendingCodexAccounts)
+                foreach(var registration in pair.Value)CodexOAuth.Default.DiscardDraft(pair.Key,registration);
+            pendingCodexAccounts.Clear();
+        }
+        readonly List<TextProviderSettings> removedCodex=new List<TextProviderSettings>();
+        internal async Task<bool> CompleteCodexRemovalsAsync(PetSettings saved)
+        {
+            bool revoked=true;
+            foreach(var provider in saved.TextProviders)
+                if(CodexOAuth.IsCodex(provider.Connection) && !String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId))pendingCodexAccounts.Remove(provider.Id);
+            foreach(var provider in removedCodex.ToArray()){
+                if(saved.TextProviders.Exists(p=>p.Id==provider.Id))continue;
+                revoked=await CodexOAuth.Default.RemoveProviderAsync(provider,CancellationToken.None)&&revoked;
+                removedCodex.Remove(provider);
+            }
+            return revoked;
         }
         void RefreshModels()
         {
@@ -281,10 +318,14 @@ namespace Dafeiyu
             if(drafts.Count>=32){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.addProvider.feedback")));return;}
             var picker=new ProviderPickerWindow(Window.GetWindow(this),kind);if(picker.ShowDialog()!=true)return;Capture();var preset=picker.SelectedProvider;
             var draft=new ConnectionSettings{BaseUrl=preset.Url,Protocol=preset.Protocol,Model=kind=="text"?"":preset.Model};
-            drafts.RemoveAll(IsEmptyInitial);selected=new TextProviderSettings{BrandId=preset.Url.Length==0?"custom":ProviderIdentity.Brand(preset.Url),Name=preset.Url.Length==0?TextResources.Format("textProviderEditor.addProvider.presetUrlLength",(drafts.Count+1)):ProviderIdentity.Name(draft),Connection=draft};drafts.Add(selected);unsavedProviders.Add(selected.Id);RefreshProviders();Show(selected);RaiseChanged();
+            bool codex=CodexOAuth.IsCodex(draft);
+            if(!codex)drafts.RemoveAll(IsEmptyInitial);
+            selected=new TextProviderSettings{BrandId=codex?"codex":preset.Url.Length==0?"custom":ProviderIdentity.Brand(preset.Url),Name=codex?"Codex":preset.Url.Length==0?TextResources.Format("textProviderEditor.addProvider.presetUrlLength",(drafts.Count+1)):ProviderIdentity.Name(draft),Connection=draft};drafts.Add(selected);unsavedProviders.Add(selected.Id);RefreshProviders();Show(selected);RaiseChanged();
         }
         void RemoveProvider()
         {
+            if(CodexOAuth.IsCodex(selected.Connection) && !PermissionChangeDialog.Confirm(Window.GetWindow(this),CodexOAuth.Text("remove"),CodexOAuth.Text("removeConfirm")))return;
+            if(CodexOAuth.IsCodex(selected.Connection))removedCodex.Add(selected.Copy());
             if(drafts.Count<=1)return;int index=drafts.IndexOf(selected);drafts.Remove(selected);selected=drafts[Math.Min(index,drafts.Count-1)];RefreshProviders();Show(selected);RaiseChanged();
         }
         bool AddModel()
@@ -301,7 +342,7 @@ namespace Dafeiyu
             selected.ModelContextOverrides.Remove(id);
             selected.ModelCapabilities.Remove(id);
 
-            if(connection.Draft().Model==id)
+            if(selected.Connection.Model==id||connection.Draft().Model==id)
             {
                 selected.Connection.Model=selected.Models.Count==0?"":selected.Models[0];
                 updating=true;
@@ -326,24 +367,25 @@ namespace Dafeiyu
             }return result;
         }
         public void ExpandConnection(){EnsureDetails();var details=connectionHost.Content as Expander;if(details!=null)details.IsExpanded=true;}
-        public ConnectionSettings Read(){ValidateContextCapacity();Capture();var result=connection==null?selected.Connection.Copy():connection.Read();result.ContextWindowTokens=selected.ContextCapacity(result.Model);selected.ApplyModelCapabilities(result);return result;}
+        public ConnectionSettings Read(){if(codexPanel==null)ValidateContextCapacity();Capture();var result=connection==null?selected.Connection.Copy():connection.Read();result.ContextWindowTokens=selected.ContextCapacity(result.Model);selected.ApplyModelCapabilities(result);return result;}
         public TextProviderSettings ReadConnectionProvider(){Capture(false);if(String.IsNullOrWhiteSpace(selected.Name))throw new InvalidOperationException(TextResources.Get("textProviderEditor.readConnectionProvider.text"));return selected.Copy();}
         public void ConnectionSaved(PetSettings settings){baseline=settings.ProviderSnapshot(kind);}
         public List<TextProviderSettings> ReadProviders()
         {
-            ValidateContextCapacity();Capture();var result=new List<TextProviderSettings>();
+            if(codexPanel==null)ValidateContextCapacity();Capture();var result=new List<TextProviderSettings>();
             foreach(var provider in drafts){
-                if(IsEmptyInitial(provider))continue;
+                if(IsEmptyInitial(provider) && !drafts.Exists(p=>CodexOAuth.IsCodex(p.Connection)))continue;
                 if(String.IsNullOrWhiteSpace(provider.Name))throw new InvalidOperationException(TextResources.Get("textProviderEditor.readProviders.text"));
                 if(provider.Models.Count>TextProviderSettings.MaximumModels || provider.Models.Exists(m=>m.Length>256))throw new InvalidOperationException(TextResources.Format("textProviderEditor.readProviders.template",TextProviderSettings.MaximumModels));
+                if(CodexOAuth.IsCodex(provider.Connection)){if(CodexOAuth.Mode(provider.Connection)=="manual")ProxyConfiguration.Endpoint(provider.Connection.ProxyAddress);var oauth=provider.Copy();oauth.Normalize();result.Add(oauth);continue;}
                 ProxyConfiguration.Endpoint(ProxyConfiguration.Normalize(provider.Connection.ProxyAddress));
                 if(provider.Connection.ApiKey.IndexOfAny(new[]{'\r','\n'})>=0)throw new InvalidOperationException(TextResources.Get("textProviderEditor.readProviders.text.alternativeA"));
                 if(!String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)){var probe=provider.Connection.Copy();probe.Model="validation";if(kind=="live"){probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}else ApiClient.Endpoint(probe,ApiClient.ChatPath(probe));}
                 var copy=provider.Copy();copy.Normalize();result.Add(copy);
             }return result;
         }
-        internal bool HasDraftChanges(){Capture(false);return ProviderBytes(new ServiceProviderSettings{Providers=drafts.ConvertAll(p=>p.Copy()),ActiveProviderId=SelectedProviderId})!=ProviderBytes(baseline);}
-        string ProviderBytes(ServiceProviderSettings value){var copy=value.Copy();if(kind=="text")foreach(var provider in copy.Providers)provider.Connection.Protocol=provider.Connection.Protocol=="anthropic"?"anthropic":"openai";using(var stream=new System.IO.MemoryStream()){new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ServiceProviderSettings)).WriteObject(stream,copy);return Convert.ToBase64String(stream.ToArray());}}
+        internal bool HasDraftChanges(){Capture(false);return ProviderBytes(new ServiceProviderSettings{Providers=drafts.ConvertAll(p=>p.Copy()),ActiveProviderId=CodexOAuth.IsCodex(selected.Connection)?baseline.ActiveProviderId:SelectedProviderId})!=ProviderBytes(baseline);}
+        string ProviderBytes(ServiceProviderSettings value){var copy=value.Copy();if(kind=="text")foreach(var provider in copy.Providers)if(!CodexOAuth.IsCodex(provider.Connection))provider.Connection.Protocol=provider.Connection.Protocol=="anthropic"?"anthropic":"openai";using(var stream=new System.IO.MemoryStream()){new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ServiceProviderSettings)).WriteObject(stream,copy);return Convert.ToBase64String(stream.ToArray());}}
         public bool Matches(PetSettings settings)
         {
             return MatchesView(settings.ProviderView(kind));
@@ -352,7 +394,7 @@ namespace Dafeiyu
         {return MatchesProviders(settings.TextProviders,settings.ActiveTextProviderId);}
         bool MatchesProviders(System.Collections.Generic.List<TextProviderSettings> saved,string activeProviderId)
         {
-            Capture(false);if(drafts.Count!=saved.Count || SelectedProviderId!=activeProviderId)return false;
+            Capture(false);if(drafts.Count!=saved.Count || (SelectedProviderId!=activeProviderId && !CodexOAuth.IsCodex(selected.Connection)))return false;
             for(int i=0;i<drafts.Count;i++) {var a=drafts[i];var b=saved[i];if(a.Id!=b.Id || a.Name!=b.Name || a.BrandId!=b.BrandId || a.Models.Count!=b.Models.Count || !SameConnection(a.Connection,b.Connection))return false;for(int m=0;m<a.Models.Count;m++)if(a.Models[m]!=b.Models[m] || a.DisplayName(a.Models[m])!=b.DisplayName(b.Models[m]) || !SameCapacities(a,b,a.Models[m]))return false;}
             return true;
         }
@@ -367,6 +409,7 @@ namespace Dafeiyu
         }
         bool SameConnection(ConnectionSettings a,ConnectionSettings b)
         {
+            if(CodexOAuth.IsCodex(a)||CodexOAuth.IsCodex(b))return a.Protocol==b.Protocol&&a.Model==b.Model&&a.OAuthRegistrationId==b.OAuthRegistrationId&&CodexOAuth.Mode(a)==CodexOAuth.Mode(b)&&a.ProxyAddress==b.ProxyAddress;
             return a.BaseUrl==b.BaseUrl && a.Model==b.Model && a.ApiKey==b.ApiKey && (kind=="text"?(a.Protocol=="anthropic")== (b.Protocol=="anthropic"):a.Protocol==b.Protocol) && a.UseProxy==b.UseProxy && a.ProxyAddress==b.ProxyAddress && a.StreamReplies==b.StreamReplies;
         }
     }

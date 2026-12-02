@@ -293,6 +293,7 @@ namespace Dafeiyu
             SourceInitialized+=delegate
             {
                 handle=new WindowInteropHelper(this).Handle;
+                DesktopInterop.MarkInstallerMainWindow(handle);
                 HwndSource.FromHwnd(handle).AddHook(WindowMessage);
                 DesktopInterop.MakeToolWindow(handle);DesktopInterop.SetClickThrough(handle,Settings.ClickThrough || !petDisplayed);
                 hotkeys=new HotkeyRegistry(handle);
@@ -344,7 +345,7 @@ namespace Dafeiyu
             // normal popup capture still dismisses the menu on an outside click.
             menu.StaysOpen=false;menu.Opened+=delegate {Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate {if(menu.IsOpen && !GuideActive && !DesktopInterop.ForegroundBelongsToPet())DesktopInterop.ForegroundMenu(menu);}));};
             AddMenu(menu,()=>TextResources.Get("petWindow.createMenu.addMenu"),ShowQuickChat);AddMenu(menu,()=>TextResources.Get("petWindow.createMenu.addMenu.alternativeA"),ShowChat); var appearance=LocalizedUi.With(new MenuItem{Header=TextResources.Get("petWindow.createMenu.header"),Name="QuickAppearanceMenu"},"Header",()=>(TextResources.Get("petWindow.createMenu.header")));menu.Items.Add(appearance);
-            menu.Opened+=delegate{RefreshAppearanceMenu(appearance);};RefreshAppearanceMenu(appearance);
+            menu.Opened+=delegate{RefreshAppearanceMenu(appearance);};RefreshAppearanceMenu(appearance);AddPendingWorkMenu(menu);
             AddMenu(menu,()=>TextResources.Get("petWindow.createMenu.addMenu.alternativeB"),ShowSettings);
             var replyLast=LocalizedUi.With(new MenuItem{Name="ReplyLastGreeting",Header=TextResources.Get("desktopObservation.replyLast")},"Header",()=>TextResources.Get("desktopObservation.replyLast"));replyLast.Click+=delegate{OpenProactiveReply(LastProactiveEvent());};menu.Opened+=delegate{replyLast.IsEnabled=HasLastProactiveEvent();};menu.Items.Add(replyLast);menu.Items.Add(new Separator());
             var actions=LocalizedUi.With(new MenuItem { Header=TextResources.Get("petWindow.createMenu.header.alternativeA") },"Header",()=>(TextResources.Get("petWindow.createMenu.header.alternativeA")));
@@ -1069,6 +1070,7 @@ namespace Dafeiyu
             var owner=ProjectCatalogStore.FindProject(Projects,workspace.ProjectId,Settings);if(owner==null || owner.Archived)throw new InvalidOperationException(TextResources.Get("petWindow.prepareConversationSubmission.text"));
             var definition=workspace.Definition;string previousActive=Projects.ActiveProjectId;
             if(owner.Conversations.Any(c=>c.Id==definition.Id))return null;
+            workspace.PrepareUnassignedWorkspace(Settings);
             owner.Conversations.Add(definition);Projects.ActiveProjectId=owner.Id==ProjectCatalogStore.UnassignedProjectId||owner.Id==ProjectCatalogStore.QuickProjectId?"":owner.Id;
             try{ProjectStore.Save(Projects);}catch{owner.Conversations.Remove(definition);Projects.ActiveProjectId=previousActive;throw;}
             return delegate{owner.Conversations.Remove(definition);Projects.ActiveProjectId=previousActive;ProjectStore.Save(Projects);};
@@ -1396,9 +1398,11 @@ namespace Dafeiyu
         }
         void CleanupClosedWindow()
         {
+            if(handle!=IntPtr.Zero)DesktopInterop.UnmarkInstallerMainWindow(handle);
             if(preferenceSaves!=null)preferenceSaves.Dispose();if(preferenceMaintenance!=null)preferenceMaintenance.Dispose();if(explicitSettingsMaintenance!=null)explicitSettingsMaintenance.Dispose();exitWindowEnabled.Clear();
             if(imChannels!=null)imChannels.Dispose();
             DisposeGmailApp();
+            DisposePersonalMail();
             foreach(var binding in proactiveReplies.Values.ToArray()){if(binding.Full!=null)binding.Full.Close();if(binding.Quick!=null)binding.Quick.Close();}
             if(quick!=null)quick.Close();if(chat!=null)chat.Close();if(conversation!=null){conversation.StateChanged-=ConversationChanged;conversation.HistoryChanged-=ConversationMemoryChanged;}if(preferences!=null)preferences.Dispose();
             Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;if(greeting!=null)greeting.Close();if(updateNotice!=null)updateNotice.Close();

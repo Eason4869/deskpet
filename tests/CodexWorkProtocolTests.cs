@@ -1,0 +1,206 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace Dafeiyu.Tests
+{
+    public static class CodexWorkProtocolTests
+    {
+        public static int Main(string[] args)
+        {
+            if (args.Length > 0 && args[0] == "--codex-fixture") return Fixture();
+            try { Run().GetAwaiter().GetResult(); Console.WriteLine("Codex work protocol: passed"); return 0; }
+            catch (Exception error) { Console.Error.WriteLine(error); return 1; }
+        }
+
+        static async Task Run()
+        {
+            var payload = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(
+                "{\"tokenUsage\":{\"last\":{\"totalTokens\":12500},\"total\":{\"totalTokens\":999999},\"modelContextWindow\":258400}}");
+            int used, capacity;
+            if (!CodexWorkRun.TryReadContextUsage(payload, out used, out capacity) || used != 12500 || capacity != 258400)
+                throw new Exception("Work context must use the latest reported tokens and effective window, rather than lifetime usage.");
+            var noWindow = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(
+                "{\"tokenUsage\":{\"last\":{\"totalTokens\":42},\"modelContextWindow\":null}}");
+            if (!CodexWorkRun.TryReadContextUsage(noWindow, out used, out capacity) || used != 42 || capacity != 0 ||
+                CodexWorkRun.TryReadContextUsage(new Dictionary<string,object>(), out used, out capacity))
+                throw new Exception("Missing capacity preserves measured usage, and missing usage does not become zero.");
+            string scratch = Path.Combine(Directory.GetCurrentDirectory(), "work", "codex-protocol-" + Guid.NewGuid().ToString("N"));
+            var credentials = new CodexAccessLease { AccessToken = "fixture-token-not-secret", ProxyMode = "manual", ProxyAddress = "127.0.0.1:3210" };
+            var manual = CodexWorkRun.StartInfo("codex.exe", scratch, scratch, "fixture", credentials, false);
+            if (manual.EnvironmentVariables["HTTPS_PROXY"] != "http://127.0.0.1:3210/" ||
+                manual.EnvironmentVariables["DESKPET_CODEX_ACCESS_TOKEN"] != credentials.AccessToken ||
+                manual.Arguments.Contains(credentials.AccessToken) || !manual.Arguments.Contains("features.shell_tool=false") ||
+                !manual.Arguments.Contains("shell_environment_policy.inherit=core") ||
+                !manual.Arguments.Contains("shell_environment_policy.ignore_default_excludes=false") ||
+                !manual.Arguments.Contains("shell_environment_policy.exclude=['DESKPET_CODEX_ACCESS_TOKEN','HTTP_PROXY','HTTPS_PROXY']"))
+                throw new Exception("Manual proxy, runtime-only token and disabled command policy must be enforced together.");
+            credentials.ProxyMode = "direct";
+            var direct = CodexWorkRun.StartInfo("codex.exe", scratch, scratch, "fixture", credentials, true);
+            if (direct.EnvironmentVariables["HTTPS_PROXY"] != null || !direct.Arguments.Contains("features.system_proxy_fallback=false"))
+                throw new Exception("Direct connection must not inherit a proxy from the shell.");
+            if (!CodexRuntimeLocator.SupportsVersionBanner("codex-cli 0.171.0-alpha.13.2") ||
+                CodexRuntimeLocator.SupportsVersionBanner("codex-cli 0.170.0"))
+                throw new Exception("The runtime compatibility floor must reject unsupported releases.");
+            var provider = new TextProviderSettings { Id = "fixture", Connection = new ConnectionSettings { Protocol = "codex-oauth", OAuthRegistrationId = "trial" }, Models = new List<string> { "fixture-model" } };
+            using (var existing = new ConversationSession(new ApiClient(), new Silent(), () => null))
+            {
+                existing.ConfigureKernelSession(new AgentSessionModel("existing", "project", "conversation"), null);
+                ChatMessage user;
+                existing.History.BeginTurn("a previously sent native request", "text", out user);
+                bool refused = false;
+                try { existing.SetCodexBinding(provider, "fixture-model"); }
+                catch (ApiException) { refused = true; }
+                if (!refused || existing.SubscriptionBinding(true) != null) throw new Exception("An existing native conversation must not be rebound to Codex.");
+            }
+            using (var subscribed = new ConversationSession(new ApiClient(), new Silent(), () => null))
+            {
+                subscribed.ConfigureKernelSession(new AgentSessionModel("subscribed", "project", "conversation-b"), null);
+                subscribed.SetCodexBinding(provider, "fixture-model");
+                var noApiKey = new PetSettings { AgentEnabled = true };
+                noApiKey.Text.BaseUrl = "https://api.openai.com/v1";
+                noApiKey.Text.ApiKey = "";
+                noApiKey.TextProviders.Add(provider.Copy());
+                subscribed.ValidateTextRoute(noApiKey);
+                noApiKey.TextProviders.Clear();
+                bool removedProviderRejected = false;
+                try { subscribed.ValidateTextRoute(noApiKey); }
+                catch (ApiException error) { removedProviderRejected = error.Message == TextResources.Get("conversation.modelPicker.choose"); }
+                if (!removedProviderRejected) throw new Exception("A removed subscription must prompt for a model before starting a Work request.");
+            }
+            var started = new ProcessStartInfo(Assembly.GetExecutingAssembly().Location, "--codex-fixture");
+            string trace = Path.Combine(scratch, "stdio-fixture-trace.log");
+            started.EnvironmentVariables["DESKPET_TEST_CODEX_TRACE"] = trace;
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12)))
+            using (var peer = new CodexRpcPeer(started))
+            {
+                var notifications = new List<string>();
+                var known = new TaskCompletionSource<bool>();
+                var cleared = new TaskCompletionSource<bool>();
+                peer.Notification = (method, data) =>
+                {
+                    notifications.Add(method);
+                    if (method == "turn/completed") known.TrySetResult(true);
+                };
+                peer.ServerRequest = async (method, data, cancel) =>
+                {
+                    if (method == "item/fileChange/requestApproval") return new { decision = "decline" };
+                    if (method == "item/tool/call" && CodexRpcPeer.String(data,"tool") == "deskpet_capture_app")
+                    {
+                        using (var bitmap = new System.Drawing.Bitmap(16, 12))
+                        using (var png = new MemoryStream())
+                        {
+                            bitmap.SetPixel(5, 4, System.Drawing.Color.CornflowerBlue);
+                            bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                            var frame = AgentImageInspection.Parse("window.png", png.ToArray(), "");
+                            return CodexWorkRun.DevelopmentReply(frame.Summary(), true, frame);
+                        }
+                    }
+                    try { await Task.Delay(Timeout.Infinite, cancel).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { cleared.TrySetResult(true); }
+                    return new { decision = "cancel" };
+                };
+                try { await CodexWorkRun.InitializeAsync(peer, timeout.Token); }
+                catch (Exception error)
+                {
+                    string details = File.Exists(trace) ? File.ReadAllText(trace) : "The fixture wrote no startup trace.";
+                    throw new InvalidOperationException("The fixture did not complete initialize. " + details, error);
+                }
+                IDictionary<string, object> result;
+                try
+                {
+                    result = await peer.CallAsync("turn/start", new { threadId = "th-a", prompt = "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a" }, timeout.Token);
+                }
+                catch (Exception error) { throw new InvalidOperationException("The fixture did not accept the UTF-8 turn.", error); }
+                if (CodexRpcPeer.String(result, "accepted") != "yes") throw new Exception("Reply must match the outgoing request id.");
+                using (timeout.Token.Register(() => { known.TrySetCanceled(); cleared.TrySetCanceled(); }))
+                    await Task.WhenAll(known.Task, cleared.Task);
+                if (String.Join(",", notifications) != "item/started,serverRequest/resolved,turn/completed") throw new Exception("Notifications must be received in wire order.");
+            }
+        }
+
+        static int Fixture()
+        {
+            string trace = Environment.GetEnvironmentVariable("DESKPET_TEST_CODEX_TRACE");
+            Action<string> record = value =>
+            {
+                if (!String.IsNullOrEmpty(trace)) File.AppendAllText(trace, value + Environment.NewLine);
+            };
+            record("Started fixture.");
+            var encoding = new System.Text.UTF8Encoding(false, true);
+            try
+            {
+                using (var input = new StreamReader(Console.OpenStandardInput(), encoding, false))
+                using (var output = new StreamWriter(Console.OpenStandardOutput(), encoding) { AutoFlush = true })
+                {
+                    record("Opened redirected streams.");
+                    return Exchange(input, output, record);
+                }
+            }
+            catch (Exception error)
+            {
+                record(error.GetType().Name + " " + error.HResult.ToString("x8"));
+                return 9;
+            }
+        }
+
+        static int Exchange(TextReader input, TextWriter output, Action<string> record)
+        {
+            var codec = new JavaScriptSerializer();
+            var first = input.ReadLine();
+            record(first == null ? "Initialize reached EOF." : "Read initialize line.");
+            var init = (Dictionary<string, object>)codec.DeserializeObject(first);
+            var startup = CodexRpcPeer.Object(init, "params");
+            if (CodexRpcPeer.String(init, "method") != "initialize" ||
+                !Equals(CodexRpcPeer.Value(CodexRpcPeer.Object(startup, "capabilities"), "experimentalApi"), true))
+            {
+                record("Initialize parameters did not match.");
+                return 5;
+            }
+            output.WriteLine(codec.Serialize(new { id = init["id"], result = new { } }));
+            record("Wrote initialize response.");
+            var ready = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
+            if (CodexRpcPeer.String(ready, "method") != "initialized") return 6;
+            var request = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
+            var parameters = (Dictionary<string, object>)request["params"];
+            if (!Equals(parameters["prompt"], "\u4fee\u590d \uc548\ub155 \u3072\u3089\u304c\u306a")) return 4;
+            output.WriteLine(codec.Serialize(new { method = "item/started", @params = new { threadId = "th-a", turnId = "turn-1" } }));
+            output.WriteLine(codec.Serialize(new { id = "approval-1", method = "item/fileChange/requestApproval", @params = new { threadId = "th-a" } }));
+            output.WriteLine(codec.Serialize(new { id = request["id"], result = new { accepted = "yes" } }));
+            var decision = (Dictionary<string, object>)codec.DeserializeObject(input.ReadLine());
+            if (!Equals(decision["id"], "approval-1") || !codec.Serialize(decision).Contains("decline")) return 2;
+            output.WriteLine(codec.Serialize(new {id="tool-1",method="item/tool/call",@params=new {threadId="th-a",turnId="turn-1",
+                callId="fixture-call",tool="deskpet_capture_app",arguments=new {app_handle="fixture"}}}));
+            var call = (Dictionary<string,object>)codec.DeserializeObject(input.ReadLine());
+            var toolResult = CodexRpcPeer.Object(call,"result");
+            var items = CodexRpcPeer.Value(toolResult,"contentItems") as object[];
+            if (!Equals(call["id"],"tool-1") || !Equals(CodexRpcPeer.Value(toolResult,"success"),true) || items == null || items.Length != 2 ||
+                CodexRpcPeer.String(items[0] as IDictionary<string,object>,"type") != "inputText") return 7;
+            var snapshot = items[1] as IDictionary<string,object>;
+            const string prefix = "data:image/png;base64,";
+            string imageUrl = CodexRpcPeer.String(snapshot,"imageUrl");
+            if (CodexRpcPeer.String(snapshot,"type") != "inputImage" || !imageUrl.StartsWith(prefix,StringComparison.Ordinal)) return 8;
+            using (var png = new MemoryStream(Convert.FromBase64String(imageUrl.Substring(prefix.Length))))
+            using (var bitmap = new System.Drawing.Bitmap(png))
+                if (bitmap.Size.Width != 16 || bitmap.Size.Height != 12 || bitmap.GetPixel(5,4).ToArgb() != System.Drawing.Color.CornflowerBlue.ToArgb()) return 9;
+            output.WriteLine(codec.Serialize(new { id = "question-2", method = "item/tool/requestUserInput", @params = new { threadId = "th-a" } }));
+            output.WriteLine(codec.Serialize(new { method = "serverRequest/resolved", @params = new { requestId = "question-2", threadId = "th-a" } }));
+            output.WriteLine(codec.Serialize(new { method = "turn/completed", @params = new { threadId = "th-a", turnId = "turn-1" } }));
+            if (input.ReadLine() != null) return 3;
+            return 0;
+        }
+
+        sealed class Silent : IReplySpeech
+        {
+            public Task SpeakAsync(string reply, PetSettings settings, CancellationToken cancel) { return Task.FromResult(true); }
+            public void SetVolume(int volume) { }
+            public void Stop() { }
+            public void Dispose() { }
+        }
+    }
+}

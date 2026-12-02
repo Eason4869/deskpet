@@ -219,7 +219,7 @@ try
             var journal = new AgentRunJournal(AgentWorkspace.RunJournalPath(pendingProject));
             journal.BeforeSave = record => { if (record.State == "completed") throw new IOException("fixture checkpoint failure"); };
             var invocation = new AgentToolInvocation("write_file", new Dictionary<string, object> { ["path"] = "result.txt" },
-                new AgentToolExecutionContext { SessionId = "fixture", ProjectId = "pending", TaskId = pending.Id, CallId = "fixture-write" });
+                new AgentToolExecutionContext { SessionId = "", ProjectId = pendingProject, TaskId = pending.Id, CallId = "fixture-write" });
             try
             {
                 Complete(journal.ExecuteAsync(invocation, before => { before(); return Task.FromResult("written"); }));
@@ -235,8 +235,21 @@ try
             Until(() => acknowledge.IsVisible && acknowledge.IsEnabled);
             Check(!continueTask.IsEnabled && pendingNotice.IsVisible && pendingNotice.Text?.Contains("待核对") == true, "an unverified task explains the check required before continuation");
             acknowledge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Until(() => continueTask.IsEnabled && !acknowledge.IsVisible);
-            Check(owner.Session.CurrentAgentTask.Status == "interrupted" && !journal.HasPending(pending.Id), "acknowledging the pending operation clears the journal and makes continuation available");
+            Until(() => window.OwnedWindows.Any(w => w.Name == "AgentReconciliationDialog"));
+            var review = window.OwnedWindows.Single(w => w.Name == "AgentReconciliationDialog");
+            var operation = review.GetLogicalDescendants().OfType<Expander>().Single();
+            var judgment = operation.GetLogicalDescendants().OfType<ComboBox>().Single();
+            var save = operation.GetLogicalDescendants().OfType<Button>().Single();
+            Check(!save.IsEnabled && journal.HasPending(pending.Id), "opening the review asks for an explicit judgment on the recorded operation");
+            judgment.SelectedIndex = 2;
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Until(() => review.GetLogicalDescendants().OfType<ComboBox>().Any(choice => choice != judgment && choice.SelectedIndex == 2 && choice.IsEffectivelyEnabled));
+            Check(!continueTask.IsEnabled && journal.HasPending(pending.Id), "saving an unknown judgment keeps continuation blocked");
+            operation = review.GetLogicalDescendants().OfType<Expander>().Single();
+            operation.GetLogicalDescendants().OfType<ComboBox>().Single().SelectedIndex = 0;
+            operation.GetLogicalDescendants().OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Until(() => !review.IsVisible && continueTask.IsEnabled && !acknowledge.IsVisible);
+            Check(!review.IsVisible && owner.Session.CurrentAgentTask.Status == "interrupted" && !journal.HasPending(pending.Id), "saving the final judgment closes the review and enables explicit continuation");
             Console.WriteLine("Agent task progress UI: " + assertions + " passed");
         }
         finally { window.Close(); CloseController(owner); }

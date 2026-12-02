@@ -11,19 +11,21 @@ namespace Dafeiyu
     {
         internal string ClientId, EmailAddress, AccessToken, RefreshToken;
         internal DateTimeOffset ExpiresUtc;
+        internal bool CanSend, SendEnabled;
     }
 
     internal sealed class GmailAppTokenStore
     {
         const int MaximumBytes = 48 * 1024;
         readonly object gate = new object();
-        readonly string directory, path;
+        readonly string directory, path, clientPath;
 
         internal GmailAppTokenStore(string root)
         {
             if (String.IsNullOrWhiteSpace(root)) throw new ArgumentException("root");
             directory = Path.Combine(Path.GetFullPath(root), "gmail-app");
             path = Path.Combine(directory, "tokens.bin");
+            clientPath = Path.Combine(directory, "client.bin");
         }
 
         internal bool Exists { get { lock (gate) return File.Exists(path); } }
@@ -35,16 +37,18 @@ namespace Dafeiyu
                 byte[] plain = null;
                 try
                 {
-                    var cipher = ReadFile(path, MaximumBytes);
-                    if (cipher == null) return null;
-                    plain = SecretProtection.Unprotect(cipher);
+                    plain = ReadProtected(path);
+                    if (plain == null) return null;
                     var json = GmailAppJson.Parse(new UTF8Encoding(false, true).GetString(plain));
                     long expires;
                     var value = new GmailAppCredentials
                     {
                         ClientId = GmailAppJson.String(json, "client_id"), EmailAddress = GmailAppJson.String(json, "email_address"),
-                        AccessToken = GmailAppJson.String(json, "access_token"), RefreshToken = GmailAppJson.String(json, "refresh_token")
+                        AccessToken = GmailAppJson.String(json, "access_token"), RefreshToken = GmailAppJson.String(json, "refresh_token"),
+                        CanSend = GmailAppJson.String(json, "gmail_send_scope") == "1",
+                        SendEnabled = GmailAppJson.String(json, "send_enabled") == "1"
                     };
+                    value.SendEnabled &= value.CanSend;
                     if (!GmailAppJson.IsCredential(value.ClientId) || !GmailAppJson.IsEmail(value.EmailAddress)
                         || !GmailAppJson.IsCredential(value.AccessToken) || !GmailAppJson.IsCredential(value.RefreshToken)
                         || !Int64.TryParse(GmailAppJson.String(json, "expires_utc_ticks"), NumberStyles.None, CultureInfo.InvariantCulture, out expires))
@@ -63,18 +67,57 @@ namespace Dafeiyu
 
         internal void Write(GmailAppCredentials value)
         {
+            WriteProtected(path, new Dictionary<string, string>
+            {
+                { "client_id", value.ClientId }, { "email_address", value.EmailAddress },
+                { "access_token", value.AccessToken }, { "refresh_token", value.RefreshToken },
+                { "gmail_send_scope", value.CanSend ? "1" : "0" }, { "send_enabled", value.SendEnabled ? "1" : "0" },
+                { "expires_utc_ticks", value.ExpiresUtc.UtcTicks.ToString(CultureInfo.InvariantCulture) }
+            });
+        }
+
+        internal GmailAppOAuthClient ReadClient()
+        {
+            lock (gate)
+            {
+                byte[] plain = null;
+                try
+                {
+                    plain = ReadProtected(clientPath);
+                    return plain == null ? null : GmailAppOAuthClient.Parse(plain);
+                }
+                catch (Exception error)
+                {
+                    if (!IsStorageError(error)) throw;
+                    throw StorageError();
+                }
+                finally { if (plain != null) Array.Clear(plain, 0, plain.Length); }
+            }
+        }
+
+        internal void WriteClient(GmailAppOAuthClient client)
+        {
+            WriteProtected(clientPath, new Dictionary<string, object>
+            {
+                { "installed", new Dictionary<string, string> { { "client_id", client.Id }, { "client_secret", client.Secret } } }
+            });
+        }
+
+        static byte[] ReadProtected(string target)
+        {
+            var cipher = ReadFile(target, MaximumBytes);
+            return cipher == null ? null : SecretProtection.Unprotect(cipher);
+        }
+
+        void WriteProtected(string target, object value)
+        {
             lock (gate)
             {
                 byte[] plain = null;
                 string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
                 try
                 {
-                    plain = Encoding.UTF8.GetBytes(GmailAppJson.Serialize(new Dictionary<string, string>
-                    {
-                        { "client_id", value.ClientId }, { "email_address", value.EmailAddress },
-                        { "access_token", value.AccessToken }, { "refresh_token", value.RefreshToken },
-                        { "expires_utc_ticks", value.ExpiresUtc.UtcTicks.ToString(CultureInfo.InvariantCulture) }
-                    }));
+                    plain = Encoding.UTF8.GetBytes(GmailAppJson.Serialize(value));
                     var cipher = SecretProtection.Protect(plain);
                     if (cipher.Length > MaximumBytes) throw StorageError();
                     Directory.CreateDirectory(directory);
@@ -83,7 +126,7 @@ namespace Dafeiyu
                         file.Write(cipher, 0, cipher.Length);
                         file.Flush(true);
                     }
-                    AtomicFile.Commit(temporary, path);
+                    AtomicFile.Commit(temporary, target);
                 }
                 catch (Exception error)
                 {
