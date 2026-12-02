@@ -165,6 +165,8 @@ jobs:
         run: |
           set -euo pipefail
           dotnet build desktop/DeskPet.Desktop.Tests/DeskPet.Desktop.Tests.csproj -c Release -p:BuildInParallel=false -m:1 -nr:false
+          dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --live-language-ui-only | tee "$REPORT_ROOT/live-language-ui.log"
+          dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --relationship-feedback-motion | tee "$REPORT_ROOT/relationship-feedback-motion.log"
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --theme-reveal | tee "$REPORT_ROOT/theme-reveal.log"
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --companion-window-reveal | tee "$REPORT_ROOT/companion-window-reveal.log"
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --notification-sounds | tee "$REPORT_ROOT/notification-sounds.log"
