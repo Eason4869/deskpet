@@ -134,7 +134,7 @@ namespace Dafeiyu
             AttachWorkMail();
             taskPanel=new AgentTaskPanel(pet,session,queue);WireSummaryNavigation(taskPanel);taskPanel.SetTaskWorkspace(workspace==null?null:workspace.ProjectWorkspace);if(inspectorLayout){MountInspectorSummary();taskPanel.SetWorkspaceLayout(true);taskPanel.IsExpanded=true;}else{compactTaskHost.Content=taskPanel;}
             if(composer==null){composer=new ConversationComposer(pet,this,input,record,status,false,false,session,queue);composer.Margin=new Thickness(0,12,0,0);Grid.SetRow(composer,2);conversationSurface.Children.Add(composer);}else composer.Rebind(session,queue);
-            BindWorkStatus();
+            BindWorkStatus();pet.Plugins.Changed+=RefreshPluginEntries;
             composer.PrepareSubmission=delegate{return pet.PrepareConversationSubmission(workspace);};composer.Submitted=delegate{pet.FinishConversationSubmission(workspace);RefreshProjectPicker();};RefreshProjectPicker();
             navigation=new AgentWorkspaceNavigation(pet,delegate{if(!inspectorLayout&&(transientSummary==null||!transientSummary.IsOpen))ToggleSummary();taskPanel.IsExpanded=true;if(inspectorLayout)taskPanel.Focus();else if(transientSummaryView!=null)transientSummaryView.Focus();},session,workspace==null?null:workspace.Id,SwitchEntry);navigation.Visibility=workspaceLayout?Visibility.Visible:Visibility.Collapsed;Grid.SetColumn(navigation,0);workspaceShell.Children.Add(navigation);
             messagePump=new MessageUpdatePump(session,UpdateMessage);session.AgentTaskChanged+=RefreshSummary;session.MessageAdded+=AddMessage;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;
@@ -165,7 +165,7 @@ namespace Dafeiyu
         }
         void UnmountWorkspace(bool disposeComposer)
         {
-            UnbindWorkStatus();
+            UnbindWorkStatus();pet.Plugins.Changed-=RefreshPluginEntries;
             if(session!=null)session.InteractiveWorkMail=null;
             if(welcomeSuggestions!=null){welcomeSuggestions.Dispose();welcomeSuggestions=null;}
             if(messagePump!=null){messagePump.Dispose();messagePump=null;}if(session!=null){session.AgentTaskChanged-=RefreshSummary;session.MessageAdded-=AddMessage;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;}pet.Live.StateChanged-=RefreshState;

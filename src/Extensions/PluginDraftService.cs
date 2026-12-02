@@ -18,21 +18,36 @@ namespace Dafeiyu
             string instructions="Create a declarative DeskPet plugin. Return ONLY JSON {files:{relativePath:text},asset:optionalAssetId}. No scripts, HTML, executables or external URLs. Ask {question:...} if unsupported. "
                 +"Required files: plugin.json. The plugin.json text has {name:unique-lowercase-id,version:1.0.0,description:...,extensions:{'io.github.eason4869.deskpet':{apiVersion:1,displayName:...,composerCompanion:{position:'top-right',image:'gugugaga.png'}}}}. Use double quotes in JSON. "
                 +"The only image asset is deskpet.companion.gugugaga. Return asset:'deskpet.companion.gugugaga' and the host adds gugugaga.png; never include image data in files. "
-                +"Optional extensions actions array: {id,title,type:'runAgentPreset',input:'request' or 'delivery',preset:'skills/handoff/SKILL.md',command:'handoff',deliveryCard:true,tools:['list_files','find_files','read_file']}. Tools may be empty; no other tools. Include each preset Markdown in files. "
+                +"Optional extensions actions array: {id,title,type:'runAgentPreset',input:'request' or 'delivery',preset:'skills/handoff/SKILL.md',command:'handoff',description:optionalText,parameterHint:optionalText,template:optionalTextFile,deliveryCard:true,tools:['list_files','find_files','read_file']}. Tools may be empty; no other tools. Include each preset and any optional output template in files. "
                 +"Optional settings array: {id,title,type:'text' or 'toggle' or 'select',value:string,options:array for select}. Toggle value is 'true' or 'false'. New plugins must never use reserved name deskpet-composer-companion. Match user language. ";
-            if(editing!=null){
-                using(var source=new PluginPackageReader().Prepare(editing.DirectoryPath,cancellation)){
-                    if(source.Digest!=editing.Digest)throw new InvalidOperationException("Plugin files changed. Open the plugin again.");
+            using(var previous=Snapshot(editing,cancellation)){
+                if(previous!=null){
                     instructions+="Update the supplied plugin, keep its name/id and increase version. Existing package:\n";
-                    foreach(string file in source.Files.Where(p=>!p.EndsWith(".png",StringComparison.OrdinalIgnoreCase)))
-                        instructions+=file+"\n"+File.ReadAllText(PluginPackageReader.Reference(source.DirectoryPath,file))+"\n";
+                    var image=previous.Manifest.DeskPet.composerCompanion;
+                    if(image!=null)instructions+="The installed image at "+image.image+
+                        " is available locally. Keep that path and omit asset to preserve it.\n";
+                    foreach(string file in previous.Files.Where(p=>!p.EndsWith(".png",StringComparison.OrdinalIgnoreCase)))
+                        instructions+=file+"\n"+File.ReadAllText(PluginPackageReader.Reference(previous.DirectoryPath,file))+"\n";
                 }
+                string answer;
+                using(UsageTracking.BeginScope("plugin-draft"))
+                    answer=await api.ChatAsync(model,new[]{new ChatMessage("system",instructions),new ChatMessage("user",request)},cancellation).ConfigureAwait(false);
+                return ParseDraft(answer,cancellation,editing,previous);
             }
-            string answer;
-            using(UsageTracking.BeginScope("plugin-draft"))answer=await api.ChatAsync(model,new[]{new ChatMessage("system",instructions),new ChatMessage("user",request)},cancellation).ConfigureAwait(false);
-            cancellation.ThrowIfCancellationRequested();return Parse(answer,cancellation,editing);
+        }
+        static PluginPreview Snapshot(InstalledPlugin editing,CancellationToken cancellation)
+        {
+            if(editing==null)return null;
+            var source=new PluginPackageReader().Prepare(editing.DirectoryPath,cancellation);
+            if(source.Digest==editing.Digest)return source;
+            source.Dispose();
+            throw new InvalidOperationException("Plugin files changed. Open the plugin again.");
         }
         public static PluginPreview Parse(string answer,CancellationToken cancellation,InstalledPlugin editing=null)
+        {
+            using(var previous=Snapshot(editing,cancellation))return ParseDraft(answer,cancellation,editing,previous);
+        }
+        static PluginPreview ParseDraft(string answer,CancellationToken cancellation,InstalledPlugin editing,PluginPreview previous)
         {
             cancellation.ThrowIfCancellationRequested();var reply=PluginPackageReader.Json.Deserialize<Reply>(answer);
             if(reply==null||reply.files==null||reply.files.Count==0||reply.files.Count>64)throw new InvalidOperationException(reply!=null&&reply.question!=null?reply.question:"Model returned no valid plugin files.");
@@ -41,10 +56,27 @@ namespace Dafeiyu
             try{
                 foreach(var file in reply.files){cancellation.ThrowIfCancellationRequested();SkillRepositoryClient.SafePath(file.Key);if(!new[]{".json",".md",".txt"}.Contains(Path.GetExtension(file.Key))||file.Value==null||file.Value.Length>256*1024)throw new InvalidOperationException("Invalid model file: "+file.Key);string target=Path.Combine(source,file.Key.Replace('/',Path.DirectorySeparatorChar));AgentInstructions.RequireWithin(source,target);Directory.CreateDirectory(Path.GetDirectoryName(target));File.WriteAllText(target,file.Value);}
                 if(reply.asset!=null)PluginAssets.Copy("gugugaga.png",Path.Combine(source,"gugugaga.png"));
+                else if(previous!=null)CopyRetainedImage(previous,source);
                 var preview=new PluginPackageReader().Prepare(source,cancellation);
                 if(editing==null&&preview.Manifest.name=="deskpet-composer-companion"||editing!=null&&(preview.Manifest.name!=editing.Id||new Version(preview.Manifest.version)<=new Version(editing.Version))){preview.Dispose();throw new InvalidOperationException("Generated plugin must have a new identity or a newer version of the selected plugin.");}
                 return preview;
             }finally{Directory.Delete(source,true);}
+        }
+        static void CopyRetainedImage(PluginPreview previous,string draft)
+        {
+            var oldImage=previous.Manifest.DeskPet.composerCompanion;
+            if(oldImage==null)return;
+            string manifestPath=PluginPackageReader.Reference(draft,"plugin.json");
+            var manifest=PluginPackageReader.Json.Deserialize<PluginManifest>(File.ReadAllText(manifestPath));
+            PluginExtension contribution;
+            if(manifest==null||manifest.extensions==null||
+                !manifest.extensions.TryGetValue(PluginPackageReader.ExtensionKey,out contribution)||
+                contribution==null||contribution.composerCompanion==null||
+                contribution.composerCompanion.image!=oldImage.image)return;
+            string target=Path.Combine(draft,oldImage.image.Replace('/',Path.DirectorySeparatorChar));
+            AgentInstructions.RequireWithin(draft,target);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.Copy(PluginPackageReader.Reference(previous.DirectoryPath,oldImage.image),target);
         }
     }
     internal static class PluginAssets

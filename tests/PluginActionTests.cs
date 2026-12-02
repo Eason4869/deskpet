@@ -27,7 +27,9 @@ namespace Dafeiyu.Tests
             }
             Check(Reject(()=>PluginActionRuntime.Resolve(request,"conversation-a",root,out installed)),"disable revokes queued binding");library.SetEnabled("handoff",true);Check(Reject(()=>PluginActionRuntime.Resolve(request,"conversation-a",root,out installed)),"re-enable cannot resurrect prior binding");
             string manifest=Path.Combine(source,"plugin.json");
-            File.WriteAllText(manifest,File.ReadAllText(manifest).Replace("1.0.0","1.1.0").Replace("request","delivery"));
+            File.WriteAllText(manifest,File.ReadAllText(manifest).Replace("1.0.0","1.1.0").Replace("request","delivery")
+                .Replace("\"preset\":","\"template\":\"outline.md\",\"preset\":"));
+            File.WriteAllText(Path.Combine(source,"outline.md"),"## Verification record");
             using(var preview=new PluginPackageReader(root).Prepare(source,CancellationToken.None))library.Install(preview);
             var task=new AgentTaskState{Id="selected-delivery",Status="complete",Workspace=root,Goal="private task intent",Notice="private runtime notice"};
             task.Changes.Add(new AgentChange{Path=Path.Combine(root,"src","example.cs"),Status="modified"});
@@ -53,6 +55,7 @@ namespace Dafeiyu.Tests
                 Check(reply.Status=="complete"&&reply.Content=="Fixture result"&&transport.Calls.Count==1,
                     "confirmed plugin delivery completes through the native queue and Agent");
                 Check(transport.Calls[0].Contains("selected-delivery")&&transport.Calls[0].Contains("src/example.cs")&&
+                    transport.Calls[0].Contains("## Verification record")&&
                     transport.Tools[0]=="read_file","native Agent receives selected delivery and plugin tool subset (tools: "+transport.Tools[0]+")");
                 queue.Enqueue("Ordinary work request");
                 await Drain(queue);

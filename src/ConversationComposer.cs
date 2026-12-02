@@ -642,7 +642,7 @@ namespace Dafeiyu
         }
         void BuildSlashItems()
         {
-            if(!conversationOnly&&WorkSettings.AgentEnabled&&session.SubscriptionBinding(true)==null)foreach(var plugin in pet.Plugins.List().Where(p=>p.Enabled&&p.Manifest!=null))foreach(var action in plugin.Manifest.DeskPet.actions??new PluginAction[0])if(!String.IsNullOrEmpty(action.command)){string pluginId=plugin.Id,actionId=action.id;triggerItems.Add(new TriggerItem{Title=action.command,Hint=action.title,Icon="mcp",Action=()=>PluginActionView.Show(pet,host,session,queue,pluginId,actionId)});}
+            if(!conversationOnly&&WorkSettings.AgentEnabled&&session.SubscriptionBinding(true)==null)foreach(var plugin in pet.Plugins.List().Where(p=>p.Enabled&&p.Manifest!=null))foreach(var action in plugin.Manifest.DeskPet.actions??new PluginAction[0])if(!String.IsNullOrEmpty(action.command)){string pluginId=plugin.Id,actionId=action.id;triggerItems.Add(new TriggerItem{Title=action.command,Hint=String.IsNullOrWhiteSpace(action.description)?action.title:action.description,Icon="mcp",Action=()=>PluginActionView.Show(pet,host,session,queue,pluginId,actionId)});}
             var chat=host as ChatWindow;
             if(CanOpenWorkGmail())triggerItems.Add(new TriggerItem{Title="Gmail",Hint=TextResources.Get("apps.gmail.search"),Icon="file",Action=()=>OpenWorkGmail("")});
             if(chat!=null)triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=TextResources.Get("chatFilePreview.openSideChat.filePreviewAddPage"),Hint=TextResources.Get("sideChatPane.contextHint"),Icon="chat",Action=chat.OpenSideChat},"Title",()=>TextResources.Get("chatFilePreview.openSideChat.filePreviewAddPage")));
@@ -747,7 +747,7 @@ namespace Dafeiyu
         async void ReloadPluginCompanion()
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){await Dispatcher.InvokeAsync(new Action(ReloadPluginCompanion));return;}
-            int revision=++companionRevision;renderedCompanion=null;RefreshPluginCompanion();var library=pet.Plugins;
+            CloseTrigger();int revision=++companionRevision;renderedCompanion=null;RefreshPluginCompanion();var library=pet.Plugins;
             try{var installed=await System.Threading.Tasks.Task.Run(()=>library.GetComposerCompanion());if(closed||revision!=companionRevision)return;renderedCompanion=installed;RefreshPluginCompanion();}
             catch(Exception e){if(!(e is System.IO.IOException||e is UnauthorizedAccessException||e is InvalidOperationException||e is ArgumentException))throw;status.Text=e.Message;}
         }

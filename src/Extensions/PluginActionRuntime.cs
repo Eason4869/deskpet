@@ -14,8 +14,10 @@ namespace Dafeiyu
     {
         public static PluginActionRequest Prepare(PluginLibrary library,string id,string actionId,string conversation,string workspace,string input,AgentTaskState delivery=null)
         {
-            var plugin=library.List().First(p=>p.Id==id);var action=plugin.Manifest.DeskPet.actions.First(a=>a.id==actionId);
-            if(!plugin.Enabled||plugin.Error!=null)throw new InvalidOperationException("Plugin is not enabled.");
+            var plugin=library.Find(id);
+            if(plugin==null||!plugin.Enabled||plugin.Error!=null)throw new InvalidOperationException("Plugin is not enabled.");
+            var action=(plugin.Manifest.DeskPet.actions??new PluginAction[0]).FirstOrDefault(a=>a.id==actionId);
+            if(action==null)throw new InvalidOperationException("Plugin action is unavailable.");
             string root=Path.GetFullPath(workspace);
             if(action.input=="delivery"){
                 if(delivery==null||delivery.Status!="complete"||!String.Equals(Path.GetFullPath(delivery.Workspace),root,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Select a completed delivery from this project.");
@@ -36,7 +38,9 @@ namespace Dafeiyu
         public static string Instructions(PluginActionRequest request,string conversation,string workspace)
         {
             InstalledPlugin plugin;var action=Resolve(request,conversation,workspace,out plugin);
-            return "\nPlugin: "+plugin.Name+" ("+plugin.Id+" @ "+plugin.Version+")\n"+File.ReadAllText(PluginPackageReader.Reference(plugin.DirectoryPath,action.preset))+"\nPlugin settings: "+PluginPackageReader.Json.Serialize(plugin.Settings)+"\nSelected input:\n"+request.Input;
+            string template=action.template==null?"":"\nOutput template ("+action.template+"):\n"+
+                File.ReadAllText(PluginPackageReader.Reference(plugin.DirectoryPath,action.template));
+            return "\nPlugin: "+plugin.Name+" ("+plugin.Id+" @ "+plugin.Version+")\n"+File.ReadAllText(PluginPackageReader.Reference(plugin.DirectoryPath,action.preset))+template+"\nPlugin settings: "+PluginPackageReader.Json.Serialize(plugin.Settings)+"\nSelected input:\n"+request.Input;
         }
     }
 }

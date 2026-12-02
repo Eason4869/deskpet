@@ -22,6 +22,22 @@ namespace Dafeiyu.Tests
             File.WriteAllText(manifest,original.Replace("read_file","run_command"));Check(Reject(()=>reader.Prepare(bad,CancellationToken.None)),"unknown tools rejected");
             File.WriteAllText(manifest,original.Replace("runAgentPreset","executeScript"));Check(Reject(()=>reader.Prepare(bad,CancellationToken.None)),"unknown action rejected");
             string evilZip=Path.Combine(root,"evil.zip");using(var z=ZipFile.Open(evilZip,ZipArchiveMode.Create)){using(var w=new StreamWriter(z.CreateEntry("../escape.txt").Open()))w.Write("bad");}Check(Reject(()=>reader.Prepare(evilZip,CancellationToken.None)),"zip traversal rejected");
+            string linkedZip=Path.Combine(root,"linked.zip");
+            using(var archive=ZipFile.Open(linkedZip,ZipArchiveMode.Create)){
+                var link=archive.CreateEntry("linked.txt");
+                link.ExternalAttributes=unchecked((int)0xA0000000);
+                using(var writer=new StreamWriter(link.Open()))writer.Write("outside.txt");
+            }
+            Check(Reject(()=>reader.Prepare(linkedZip,CancellationToken.None)),"ZIP link entries are rejected before extraction");
+            string large=Path.Combine(source,"oversized.txt");
+            using(var output=File.Create(large))output.SetLength(16L*1024*1024+1);
+            Check(Reject(()=>reader.Prepare(source,CancellationToken.None)),"expanded package contents are bounded");
+            File.Delete(large);
+            var invalid=PluginPackageReader.Json.Deserialize<PluginManifest>(original);
+            var duplicate=invalid.DeskPet.actions[0];
+            invalid.DeskPet.actions=new[]{duplicate,duplicate};
+            File.WriteAllText(manifest,PluginPackageReader.Json.Serialize(invalid));
+            Check(Reject(()=>reader.Prepare(bad,CancellationToken.None)),"duplicate action IDs rejected");
             var cts=new CancellationTokenSource();cts.Cancel();bool cancelled=false;try{reader.Prepare(source,cts.Token);}catch(OperationCanceledException){cancelled=true;}Check(cancelled,"cancelled preparation yields no preview");
             var library=new PluginLibrary(Path.Combine(root,"library"));
             using(var preview=reader.Prepare(source,CancellationToken.None)){
@@ -37,6 +53,11 @@ namespace Dafeiyu.Tests
             string previous=library.List()[0].DirectoryPath;
             string v2=Package(root,"sample","1.1.0");using(var next=reader.Prepare(v2,CancellationToken.None)){library.Install(next);Check(!library.List()[0].Enabled&&library.List()[0].Settings["style"]=="detailed","update preserves disabled state and valid settings");}
             Check(!Directory.Exists(previous),"successful update removes superseded package copy");
+            using(var originalVersion=reader.Prepare(source,CancellationToken.None))
+            using(var proposed=reader.Prepare(v2,CancellationToken.None)){
+                Check(proposed.ChangesFrom(originalVersion).SequenceEqual(new[]{"~ plugin.json","~ preset.md"}),
+                    "update preview lists changed files using validated package contents");
+            }
             string prior=library.List()[0].Generation;
             string v3=Package(root,"sample","1.2.0");using(var next=reader.Prepare(v3,CancellationToken.None))using(var held=new FileStream(Path.Combine(root,"library","registry.json"),FileMode.Open,FileAccess.Read,FileShare.Read)){Check(Reject(()=>library.Install(next)),"blocked registry commit fails update");Check(library.List()[0].Generation==prior&&library.List()[0].Version=="1.1.0","failed update preserves prior version");}
             File.AppendAllText(Path.Combine(library.List()[0].DirectoryPath,"preset.md"),"tamper");Check(library.List()[0].Error!=null&&!library.List()[0].Enabled,"tampered installed package remains visible but inactive");

@@ -15,12 +15,12 @@ namespace Dafeiyu
         internal void SetChangeSummary(AgentChangeSummaryCard card){changeSummaryHost.Content=card;}
         AgentChangeSummaryCard ownChangeSummary;AgentTaskState replyChangeTask;bool summaryUndoEnabled;string summarySignature;
         Action<AgentTaskState,string> showRecordedChange;Action<AgentTaskState,AgentChange> restoreRecordedChange;
-        internal void RefreshPluginActions(PetWindow pet,ConversationSession owner,ConversationQueue queue)
+        internal void RefreshPluginActions(PetWindow pet,ConversationSession owner,ConversationQueue queue,InstalledPlugin[] activePlugins)
         {
             if(ownChangeSummary==null)return;
-            var settings=pet.ConversationSettings(owner);var buttons=new WrapPanel{Margin=new Thickness(0,12,0,0)};
-            if(replyChangeTask!=null&&replyChangeTask.Status=="complete"&&settings.AgentEnabled&&owner.SubscriptionBinding(true)==null)
-                foreach(var plugin in pet.Plugins.List().Where(p=>p.Enabled&&p.Manifest!=null))foreach(var action in plugin.Manifest.DeskPet.actions??new PluginAction[0])if(action.deliveryCard){string id=plugin.Id,actionId=action.id;var task=AgentChangeSummaryData.CopyTask(replyChangeTask);var button=Ui.Button(action.title);button.Click+=delegate{PluginActionView.Show(pet,host,owner,queue,id,actionId,task);};buttons.Children.Add(button);}
+            var buttons=new WrapPanel{Margin=new Thickness(0,12,0,0)};
+            if(replyChangeTask!=null&&replyChangeTask.Status=="complete"&&activePlugins!=null)
+                foreach(var plugin in activePlugins)foreach(var action in plugin.Manifest.DeskPet.actions??new PluginAction[0])if(action.deliveryCard){string id=plugin.Id,actionId=action.id;var task=AgentChangeSummaryData.CopyTask(replyChangeTask);var button=Ui.Button(action.title);button.Click+=delegate{PluginActionView.Show(pet,host,owner,queue,id,actionId,task);};buttons.Children.Add(button);}
             if(replyChangeTask!=null&&!String.IsNullOrWhiteSpace(replyChangeTask.PluginSource))buttons.Children.Add(Ui.Text(replyChangeTask.PluginSource,12,Ui.Muted));
             ownChangeSummary.SetPluginActions(buttons.Children.Count==0?null:buttons);
         }

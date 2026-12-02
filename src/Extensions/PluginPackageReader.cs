@@ -16,6 +16,9 @@ namespace Dafeiyu
     {
         public string id {get;set;} public string title {get;set;} public string type {get;set;}
         public string input {get;set;} public string preset {get;set;} public string command {get;set;}
+        public string description {get;set;}
+        public string parameterHint {get;set;}
+        public string template {get;set;}
         public bool deliveryCard {get;set;} public string[] tools {get;set;}
     }
     public sealed class PluginSetting
@@ -39,6 +42,18 @@ namespace Dafeiyu
     {
         public string DirectoryPath {get;internal set;} public string Digest {get;internal set;}
         public PluginManifest Manifest {get;internal set;} public string[] Files {get;internal set;}
+        internal Dictionary<string,string> FileDigests {get;set;}
+        internal string[] ChangesFrom(PluginPreview previous)
+        {
+            return Files.Concat(previous.Files).Distinct(StringComparer.Ordinal)
+                .OrderBy(path=>path,StringComparer.Ordinal)
+                .Select(path=>{
+                    string before,after;
+                    if(!previous.FileDigests.TryGetValue(path,out before))return "+ "+path;
+                    if(!FileDigests.TryGetValue(path,out after))return "- "+path;
+                    return before==after?null:"~ "+path;
+                }).Where(change=>change!=null).ToArray();
+        }
         public void Dispose(){if(DirectoryPath!=null&&Directory.Exists(DirectoryPath)){AgentInstructions.RejectLinks(DirectoryPath);Directory.Delete(DirectoryPath,true);}DirectoryPath=null;}
     }
     public sealed class PluginPackageReader
@@ -116,9 +131,12 @@ namespace Dafeiyu
             var ids=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach(var action in ext.actions??new PluginAction[0]){
                 if(action==null||!ValidId(action.id)||!ids.Add(action.id)||String.IsNullOrWhiteSpace(action.title)||action.type!="runAgentPreset"||!new[]{"request","delivery"}.Contains(action.input))throw new InvalidOperationException("Invalid or duplicate plugin action.");
-                if(action.command!=null&&!ValidId(action.command))throw new InvalidOperationException("Invalid plugin command.");
+                if(action.command!=null&&!ValidId(action.command)||action.description!=null&&action.description.Length>512||
+                    action.parameterHint!=null&&action.parameterHint.Length>512)
+                    throw new InvalidOperationException("Invalid plugin command description or parameter hint.");
                 if((action.tools??new string[0]).Any(t=>!new[]{"list_files","find_files","read_file"}.Contains(t)))throw new InvalidOperationException("Unsupported plugin tool.");
-                string preset=Reference(directory,action.preset);if(Path.GetExtension(preset)!=".md"||new FileInfo(preset).Length>64*1024)throw new InvalidOperationException("Invalid plugin preset.");
+                ValidateActionText(directory,action.preset,true);
+                if(action.template!=null)ValidateActionText(directory,action.template,false);
             }
             ids.Clear();foreach(var setting in ext.settings??new PluginSetting[0]){
                 if(setting==null||!ValidId(setting.id)||!ids.Add(setting.id)||!new[]{"text","toggle","select"}.Contains(setting.type))throw new InvalidOperationException("Invalid plugin setting.");
@@ -126,10 +144,18 @@ namespace Dafeiyu
             }
             if(ext.composerCompanion==null&&(ext.actions==null||ext.actions.Length==0))throw new InvalidOperationException("Plugin declares no supported contribution.");
             var checkedFiles=new List<string>();long totalBytes=0;int entries=0;CollectFiles(directory,directory,checkedFiles,ref totalBytes,ref entries,0);string[] files=checkedFiles.OrderBy(f=>f,StringComparer.Ordinal).ToArray();
+            var fileDigests=new Dictionary<string,string>(StringComparer.Ordinal);
             using(var sha=SHA256.Create())using(var memory=new MemoryStream()){
-                foreach(string file in files){string full=Reference(directory,file);byte[] name=Encoding.UTF8.GetBytes(file+"\n");memory.Write(name,0,name.Length);byte[] hash;using(var input=File.OpenRead(full))hash=sha.ComputeHash(input);memory.Write(hash,0,hash.Length);}
-                memory.Position=0;return new PluginPreview{DirectoryPath=directory,Manifest=manifest,Files=files,Digest=BitConverter.ToString(sha.ComputeHash(memory)).Replace("-","")};
+                foreach(string file in files){string full=Reference(directory,file);byte[] name=Encoding.UTF8.GetBytes(file+"\n");memory.Write(name,0,name.Length);byte[] hash;using(var input=File.OpenRead(full))hash=sha.ComputeHash(input);memory.Write(hash,0,hash.Length);fileDigests.Add(file,Convert.ToBase64String(hash));}
+                memory.Position=0;return new PluginPreview{DirectoryPath=directory,Manifest=manifest,Files=files,FileDigests=fileDigests,Digest=BitConverter.ToString(sha.ComputeHash(memory)).Replace("-","")};
             }
+        }
+        static void ValidateActionText(string directory,string relative,bool markdown)
+        {
+            string path=Reference(directory,relative);
+            string extension=Path.GetExtension(path).ToLowerInvariant();
+            if((extension!=".md"&&(markdown||extension!=".txt"))||new FileInfo(path).Length>64*1024)
+                throw new InvalidOperationException("Invalid plugin action text: "+relative);
         }
         static void CollectFiles(string root,string current,List<string> files,ref long bytes,ref int entries,int depth)
         {

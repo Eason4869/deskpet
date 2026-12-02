@@ -27,6 +27,19 @@ namespace Dafeiyu.Tests
             Check(Reject(()=>PluginDraftService.Parse(answer.Replace("deskpet.companion.gugugaga","unknown.asset"),CancellationToken.None)),"unknown model asset rejected");
             Check(Reject(()=>PluginDraftService.Parse("not json",CancellationToken.None)),"invalid model JSON rejected");
             Check(Reject(()=>PluginDraftService.Parse(answer.Replace("my-companion","deskpet-composer-companion"),CancellationToken.None)),"generated new plugin cannot replace bundled identity");
+            string custom=Path.Combine(root,"image-source");Directory.CreateDirectory(Path.Combine(custom,"art"));
+            byte[] image=File.ReadAllBytes(Path.Combine(library.List().Single(p=>p.Id=="my-companion").DirectoryPath,"gugugaga.png"));
+            File.WriteAllBytes(Path.Combine(custom,"art","local.png"),image);
+            string customManifest=manifest.Replace("my-companion","local-companion").Replace("gugugaga.png","art/local.png");
+            File.WriteAllText(Path.Combine(custom,"plugin.json"),customManifest);
+            using(var preview=new PluginPackageReader().Prepare(custom,CancellationToken.None))library.Install(preview);
+            var previous=library.List().Single(p=>p.Id=="local-companion");
+            string revision=json.Serialize(new{files=new Dictionary<string,string>{{"plugin.json",customManifest.Replace("1.0.0","1.1.0")}}});
+            using(var preview=PluginDraftService.Parse(revision,CancellationToken.None,previous)){
+                Check(File.ReadAllBytes(Path.Combine(preview.DirectoryPath,"art","local.png")).SequenceEqual(image),
+                    "revising a local plugin preserves its exact PNG without requesting image data from the model");
+                Check(library.List().Single(p=>p.Id=="local-companion").Version=="1.0.0","revision remains a draft until confirmation");
+            }
             Console.WriteLine("Plugin draft tests: "+count+" passed");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}}
     }

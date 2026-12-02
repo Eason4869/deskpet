@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,6 +19,7 @@ namespace Dafeiyu
         readonly TextBox search=Ui.Field();
         string draftRequest="";
         TextBlock overlayNotice;
+        IInputElement returnFocus;
         readonly TextBlock notice=Ui.Text("",12,Ui.Muted);
         PluginPreview preview;
         CancellationTokenSource generation;
@@ -103,8 +104,11 @@ namespace Dafeiyu
                 if(items.Length==0)rows.Children.Add(Ui.Text(T("empty"),14,Ui.Muted));
             });
         }
-        void Open(string title,UIElement body){page.IsEnabled=false;var content=new StackPanel();overlayNotice=Ui.Text("",12,Ui.Muted);content.Children.Add(overlayNotice);content.Children.Add(body);overlay.Open(()=>title,()=>"",Ui.Scroll(content));}
-        void Closed(){page.IsEnabled=true;if(generation!=null){generation.Cancel();generation.Dispose();generation=null;}if(preview!=null){preview.Dispose();preview=null;}search.Focus();}
+        void Open(string title,UIElement body){if(!overlay.IsOpen)returnFocus=System.Windows.Input.Keyboard.FocusedElement;page.IsEnabled=false;var content=new StackPanel();overlayNotice=Ui.Text("",12,Ui.Muted);content.Children.Add(overlayNotice);content.Children.Add(body);overlay.Open(()=>title,()=>"",Ui.Scroll(content));}
+        void Closed(){page.IsEnabled=true;if(generation!=null){generation.Cancel();generation.Dispose();generation=null;}if(preview!=null){preview.Dispose();preview=null;}
+            var focus=returnFocus as UIElement;returnFocus=null;
+            if(focus==null||!focus.IsVisible||!focus.IsEnabled||!focus.Focus())search.Focus();
+        }
         void ShowAdd()
         {
             var menu=ChatUi.Menu();foreach(var key in new[]{"local","create"}){string option=key;var item=new MenuItem{Header=T(option)};item.Click+=delegate{if(option=="local")Local();else Draft(null);};menu.Items.Add(item);}menu.PlacementTarget=this;menu.IsOpen=true;
@@ -114,12 +118,24 @@ namespace Dafeiyu
         internal void Preview(string origin)
         {
             var body=Describe(preview.Manifest,preview.DirectoryPath);body.Children.Add(SourceFiles(preview.DirectoryPath,preview.Files));
-            var prior=library.List().FirstOrDefault(p=>p.Id==preview.Manifest.name);if(prior!=null){body.Children.Add(Ui.Text(T("version")+"  "+prior.Version+" → "+preview.Manifest.version,13,Ui.PageInk));if(prior.Manifest!=null)body.Children.Add(new Expander{Header=T("installed"),Content=Describe(prior.Manifest,prior.DirectoryPath)});}
+            var prior=library.Find(preview.Manifest.name);
+            if(prior!=null){
+                body.Children.Add(Ui.Text(T("version")+"  "+prior.Version+" → "+preview.Manifest.version,13,Ui.PageInk));
+                if(prior.Manifest!=null){
+                    var snapshot=PluginPackageReader.Inspect(prior.DirectoryPath);
+                    string[] changes=preview.ChangesFrom(snapshot);
+                    if(changes.Length>0)body.Children.Add(Ui.Text(String.Join("\n",changes),12,Ui.PageInk));
+                    body.Children.Add(new Expander{Header=T("installed"),Content=Describe(prior.Manifest,prior.DirectoryPath)});
+                }
+            }
             body.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=preview.Manifest.name+".zip"};if(picker.ShowDialog()==true)PluginLibrary.ExportDirectory(preview.DirectoryPath,picker.FileName);})));
             if(origin=="ai")body.Children.Add(Button("generate",()=>Draft(editing)));
             var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,20,0,0)};buttons.Children.Add(Button("cancel",()=>overlay.Close()));
-            bool update=library.List().Any(p=>p.Id==preview.Manifest.name);var install=Button(update?"update":"install",()=>Guard(delegate{
-                if(editing!=null&&!library.List().Any(p=>p.Id==editing.Id&&p.Generation==editing.Generation))throw new InvalidOperationException("The selected plugin changed. Generate a new draft.");
+            var install=Button(prior!=null?"update":"install",()=>Guard(delegate{
+                var current=library.Find(preview.Manifest.name);
+                string generation=current==null?null:current.Generation;
+                if(generation!=(prior==null?null:prior.Generation)||editing!=null&&generation!=editing.Generation)
+                    throw new InvalidOperationException("The selected plugin changed. Preview it again.");
                 library.Install(preview,origin);overlay.Close();notice.Text=T("installed");}));install.Name="ConfirmPluginInstall";buttons.Children.Add(install);body.Children.Add(buttons);Open(T("preview"),body);
         }
         static Expander SourceFiles(string directory,System.Collections.Generic.IEnumerable<string> files)
@@ -158,7 +174,12 @@ namespace Dafeiyu
             var generate=Button("generate",()=>{});generate.Name="GeneratePlugin";generate.Click+=async delegate{
                 if(generation!=null)return;var cancellation=new CancellationTokenSource();generation=cancellation;generate.IsEnabled=false;state.Text=T("generating");
                 try{var choice=model.SelectedItem as ScheduledModelChoice;var connection=pet.Settings.Text.Copy();if(choice!=null&&!String.IsNullOrEmpty(choice.ProviderId)){var provider=pet.Settings.TextProviders.First(p=>p.Id==choice.ProviderId);connection=provider.Connection.Copy();connection.Model=choice.Model;provider.ApplyModelCapabilities(connection);}ApiClient.ValidateConnection(connection,ApiClient.ChatPath(connection));
-                    var result=await new PluginDraftService(new ApiClient()).GenerateAsync(request.Text,connection,cancellation.Token,selected);if(disposed||cancellation.IsCancellationRequested){result.Dispose();return;}if(preview!=null)preview.Dispose();preview=result;Preview("ai");
+                    var result=await new PluginDraftService(new ApiClient()).GenerateAsync(request.Text,connection,cancellation.Token,selected);if(disposed||cancellation.IsCancellationRequested){result.Dispose();return;}
+                    if(selected==null&&library.Find(result.Manifest.name)!=null){
+                        result.Dispose();
+                        throw new InvalidOperationException("A plugin with this ID is already installed. Generate a new draft.");
+                    }
+                    if(preview!=null)preview.Dispose();preview=result;Preview("ai");
                 }catch(OperationCanceledException){state.Text=T("draftHint");}catch(Exception e){state.Text=T("error")+e.Message;}finally{generate.IsEnabled=true;if(generation==cancellation){generation=null;cancellation.Dispose();}}
             };body.Children.Add(generate);body.Children.Add(Button("cancel",()=>overlay.Close()));Open(T(selected==null?"create":"revise"),body);
         }

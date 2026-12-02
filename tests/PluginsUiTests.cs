@@ -69,6 +69,47 @@ namespace Dafeiyu.Tests
             Check(visited,"management dialog completed without changing the app tab");
         }
 
+        static void CheckPluginLocalFlows(PluginsPage page,PetWindow pet,string fixture)
+        {
+            var panel=All<PluginListPanel>(page).Single();
+            var search=Control<TextBox>(page,"SearchPlugins");
+            var source=Path.Combine(fixture,"local-extension");
+            Directory.CreateDirectory(source);
+            string manifest=LocalPluginManifest();
+            File.WriteAllText(Path.Combine(source,"plugin.json"),manifest);
+            File.WriteAllText(Path.Combine(source,"preset.md"),"Summarize the selected input.");
+            search.Focus();
+            panel.Prepare(source);Pump();
+            Check(Control<Button>(page,"ConfirmPluginInstall").IsVisible&&pet.Plugins.List().Count==1,
+                "folder opens the shared preview without installing");
+            Click(page,"ConfirmPluginInstall");
+            Check(pet.Plugins.List().Any(item=>item.Id=="fixture-local"&&item.Enabled),"folder confirmation adds the local plugin to the unified list");
+            search.Text="unique local description";Pump();
+            Check(All<Border>(page).Count(row=>row.Name=="InstalledPluginRow")==1,"plugin search matches the description");
+            search.Text="";Pump();
+            string archive=Path.Combine(fixture,"plugin-update.zip");
+            File.WriteAllText(Path.Combine(source,"plugin.json"),manifest.Replace("1.0.0","1.1.0"));
+            System.IO.Compression.ZipFile.CreateFromDirectory(source,archive);
+            search.Focus();
+            panel.Prepare(archive);Pump();
+            Check(All<TextBlock>(page).Any(text=>text.Text=="~ plugin.json"),"ZIP update preview identifies the changed file");
+            All<SkillAddOverlay>(page).Single(item=>item.IsOpen).Close();Pump();
+            Check(pet.Plugins.Find("fixture-local").Version=="1.0.0"&&search.IsKeyboardFocusWithin,
+                "cancelling the ZIP update keeps the installed version and restores focus");
+            panel.Prepare(archive);Pump();Click(page,"ConfirmPluginInstall");
+            Check(pet.Plugins.Find("fixture-local").Version=="1.1.0","ZIP confirms an update through the shared preview");
+            pet.Plugins.Remove("fixture-local");
+        }
+        static string LocalPluginManifest()
+        {
+            var action=new PluginAction{id="local",title="Local action",input="request",type="runAgentPreset",preset="preset.md"};
+            return PluginPackageReader.Json.Serialize(new{
+                name="fixture-local",version="1.0.0",description="unique local description",
+                extensions=new Dictionary<string,PluginExtension>{{PluginPackageReader.ExtensionKey,
+                    new PluginExtension{apiVersion=1,displayName="Local fixture",actions=new[]{action}}}}
+            });
+        }
+
         [STAThread] public static int Main(string[] args)
         {
             if(args.Contains("--compile-only")){Console.WriteLine("Plugins UI tests compiled; GUI execution intentionally deferred.");return 0;}
@@ -92,7 +133,7 @@ namespace Dafeiyu.Tests
                 All<SkillAddOverlay>(page).Single(o=>o.IsOpen).Close();Pump();
                 host.Width=520;host.Height=560;ThemeManager.Apply("dark");Pump();Save(page,"plugins-unified-dark-narrow.png");
                 Inside(page,Control<FrameworkElement>(page,"PluginEnabled"));Inside(page,Control<FrameworkElement>(page,"ManagePlugin"));
-                host.Width=1050;host.Height=840;ThemeManager.Apply("light");Click(page,"PluginsSkillsTab");
+                host.Width=1050;host.Height=840;ThemeManager.Apply("light");CheckPluginLocalFlows(page,pet,fixture);Click(page,"PluginsSkillsTab");
                 ThemeManager.Apply("dark");Pump();var selectedTab=Control<Button>(page,"PluginsSkillsTab");Check(((SolidColorBrush)selectedTab.Background).Color!=((SolidColorBrush)page.Background).Color,"dark selected plugin tab visibly separates from the page");ThemeManager.Apply("light");Pump();
                 Check(Control<TextBlock>(page,"ManagedSkillsEmpty").IsVisible,"a fresh library has an actionable empty state");
                 Check((string)Control<Button>(page,"PluginsSkillsTab").Content=="技能  0"&&(string)Control<Button>(page,"PluginsMcpTab").Content=="MCP  0","tab counts come from the local library and saved MCP configurations");

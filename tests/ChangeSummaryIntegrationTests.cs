@@ -152,6 +152,7 @@ namespace Dafeiyu.Tests
                 Check((string)taskAction.Content==TextResources.Get("workTaskStatus.delivery")&&All<TextBlock>(Card(chat,firstReply)).Any(t=>t.Text=="已编辑 2 个文件"),"completion updates the task action and attaches its two-file final card to that reply");
                 Check(Math.Abs(reader.VerticalOffset-readingOffset)<2,"delivery completion preserves the existing reading position until explicit navigation");
                 var secondSend=session.SendTextAsync("完成第二个独立文件任务",cfg,pet.Skin.Name);Wait(()=>secondSend.IsCompleted);secondSend.GetAwaiter().GetResult();Pump();string secondReply=session.History.Messages.Last(m=>m.Role=="assistant").Id;var firstCard=Card(chat,firstReply);var secondCard=Card(chat,secondReply);Check(!ReferenceEquals(firstCard,secondCard)&&All<Button>(firstCard).Where(b=>b.Name=="SummaryChangedFile").Any(b=>(string)b.Content=="任务一.txt")&&All<Button>(secondCard).Where(b=>b.Name=="SummaryChangedFile").Any(b=>(string)b.Content=="任务二.txt"),"two actual completed replies retain distinct correctly owned file-summary cards");Check(!All<Button>(firstCard).Any(b=>b.Name=="RestoreSummaryFile")&&All<Button>(secondCard).Any(b=>b.Name=="RestoreSummaryFile"&&b.IsEnabled),"the actual older task is read-only while the matching current task exposes guarded undo");
+                VerifyPluginEntries(pet,chat,firstReply,secondReply);
                 var firstTask=session.History.Messages.Single(m=>m.Id==firstReply).AgentTaskId;
                 var secondTask=session.History.Messages.Single(m=>m.Id==secondReply).AgentTaskId;
                 Check(rail.VisibleTaskCount==2,"the rail retains both completed tasks after another finishes");
@@ -179,6 +180,54 @@ namespace Dafeiyu.Tests
             }
             finally{if(chat!=null)chat.Close();if(pet!=null)pet.Close();}
         }
+        static void VerifyPluginEntries(PetWindow pet,ChatWindow chat,string firstReply,string secondReply)
+        {
+            const string pluginId="deskpet-delivery-handoff",title="Draft handoff note";
+            string source=Path.Combine(Directory.GetCurrentDirectory(),"examples","plugins","delivery-handoff");
+            using(var preview=new PluginPackageReader().Prepare(source,CancellationToken.None))pet.Plugins.Install(preview);
+            Pump();
+            var first=All<Button>(Card(chat,firstReply)).Single(button=>Equals(button.Content,title));
+            Check(All<Button>(Card(chat,secondReply)).Any(button=>Equals(button.Content,title)),
+                "installed delivery plugin contributes one action to each completed card");
+            InspectPluginDialog(chat,title,()=>first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>{
+                var input=All<TextBox>(dialog).Single(field=>field.Name=="PluginActionInput");
+                Check(input.IsReadOnly&&input.Text.Contains("任务一.txt")&&!input.Text.Contains("任务二.txt"),
+                    "opening a delivery card previews only that card's own task");
+            });
+            var editor=All<MarkdownEditor>(chat).Single(input=>input.Name=="MessageInput");
+            editor.Focus();editor.Text="/handoff-note";editor.CaretIndex=editor.Text.Length;Pump();
+            InspectPluginDialog(chat,title,()=>{
+                var enter=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(editor),Environment.TickCount,System.Windows.Input.Key.Enter){
+                    RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent
+                };
+                editor.RaiseEvent(enter);
+            },dialog=>{
+                var picker=All<ComboBox>(dialog).Single(field=>field.Name=="PluginDeliveryPicker");
+                Check(picker.Items.Count==2,"slash command offers a choice of the completed deliveries");
+                picker.SelectedIndex=1;
+                var input=All<TextBox>(dialog).Single(field=>field.Name=="PluginActionInput");
+                Check(input.Text.Contains("任务二.txt")&&!input.Text.Contains("任务一.txt"),
+                    "slash command previews only the delivery selected in the picker");
+            });
+            pet.Plugins.SetEnabled(pluginId,false);Pump();
+            Check(!All<Button>(Card(chat,firstReply)).Any(button=>Equals(button.Content,title))&&
+                  !All<Button>(Card(chat,secondReply)).Any(button=>Equals(button.Content,title)),
+                "disabling a plugin removes the actions from existing delivery cards");
+        }
+        static void InspectPluginDialog(Window owner,string title,Action launch,Action<Window> inspect)
+        {
+            bool seen=false;Exception failure=null;
+            owner.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+                var dialog=Application.Current.Windows.OfType<Window>().FirstOrDefault(window=>window.Owner==owner&&window.Title==title);
+                if(dialog==null)return;
+                try{seen=true;inspect(dialog);}catch(Exception e){failure=e;}finally{dialog.Close();}
+            }));
+            launch();Pump();
+            if(failure!=null)throw failure;
+            Check(seen,"plugin opens its input preview before running");
+        }
+
         static void TimelineHistoryChecks(ChatWindow chat,ConversationSession session,WorkTaskStatus rail)
         {
             string oldestRequest=null;
