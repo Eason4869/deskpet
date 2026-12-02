@@ -1,14 +1,20 @@
 ﻿param([string]$Compiler = '', [string]$OutputDirectory = '',
-    [string]$SignToolPath = '', [string]$SigningCertificateThumbprint = '')
+    [string]$SignToolPath = '', [string]$SigningCertificateThumbprint = '',
+    [string]$ArtifactSigningDlibPath = '', [string]$ArtifactSigningMetadataPath = '',
+    [string]$ArtifactSigningPublisherSubject = '')
 $ErrorActionPreference = 'Stop'
 $projectRoot = $PSScriptRoot
 $outputRoot = Join-Path (Split-Path $projectRoot -Parent) 'outputs'
 if ($OutputDirectory) { $outputRoot = [IO.Path]::GetFullPath($OutputDirectory) }
 $runtimeRoot = Join-Path $outputRoot 'DafeiyuDeskPet'
 $signing = $null
-if ($SignToolPath -or $SigningCertificateThumbprint) {
+if ($SignToolPath -or $SigningCertificateThumbprint -or $ArtifactSigningDlibPath -or
+    $ArtifactSigningMetadataPath -or $ArtifactSigningPublisherSubject) {
     . (Join-Path $projectRoot 'tools/WindowsPublisherSigning.ps1')
-    $signing = Get-DeskPetSigningContext $SignToolPath $SigningCertificateThumbprint
+    $signing = Get-DeskPetSigningContext -SignToolPath $SignToolPath -Thumbprint $SigningCertificateThumbprint `
+        -ArtifactSigningDlibPath $ArtifactSigningDlibPath -ArtifactSigningMetadataPath $ArtifactSigningMetadataPath `
+        -ArtifactSigningPublisherSubject $ArtifactSigningPublisherSubject
+    $signCommand = Get-DeskPetInnoSignCommand $signing
 }
 $releaseSource = Get-Content -LiteralPath (Join-Path $projectRoot 'src\ReleaseInfo.cs') -Raw -Encoding UTF8
 $productVersion = [regex]::Match($releaseSource, 'DisplayVersion="([^"]+)"').Groups[1].Value
@@ -40,7 +46,6 @@ if ($signing) {
     }
     $signedUninstallers = Join-Path $stagingRoot 'signed-uninstaller'
     New-Item -ItemType Directory -Path $signedUninstallers -Force | Out-Null
-    $signCommand = '$q' + $signing.Tool + '$q ' + ($signing.Arguments -join ' ') + ' $f'
     $definitions += @('/DDeskPetSignedBuild', ('/DSignedUninstallersDir='+$signedUninstallers),
         ('/SDeskPetPublisher='+$signCommand))
 }

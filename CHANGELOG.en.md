@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.10-dev.2 · Development preview
+
+- Windows release builds support Authenticode publisher signing for the app, updater, installer, and uninstaller. Signed builds verify the publisher and timestamp before assets are packaged and published.
+
 ## 1.0.10-dev.1 · Development preview
 
 - On Windows, open Extensions → Plugins to preview and manage plugins from local folders, ZIP files, or AI drafts.

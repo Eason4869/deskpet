@@ -68,7 +68,16 @@ Windows EXE 的 AssemblyVersion/FileVersion 保持数字四段（例如 `0.9.5.0
 
 证书需要位于签名机的当前用户「个人」证书存储，并可使用私钥。脚本先对主程序和更新助手签名并核验，再生成便携版 ZIP 和独立程序。Inno Setup 使用同一发布者签署安装器及卸载器。最终安装器验证通过后才写入其 SHA-256，摘要对应签名后的字节。工作目录应为空，方便辨别本次生成的产物。
 
-这条路径生成待审核的文件。本机签名证书和私钥留在签名机。现有 GitHub Actions 构建与本地未签名测试保持原流程。安全软件的启发式告警应按被拦截文件的哈希向厂商复核，签名只能建立可验证的发布者身份。
+本机签名证书和私钥留在签名机。GitHub Actions 的 Windows 发布工作流也支持 Azure Artifact Signing。启用 `sign_windows` 前需准备签名账户并配置以下 Repository variables。
+
+| 变量 | 值 |
+| --- | --- |
+| `DESKPET_SIGNING_CLIENT_ID`、`DESKPET_SIGNING_TENANT_ID` | Microsoft Entra 应用客户端 ID 和租户 ID |
+| `DESKPET_SIGNING_ENDPOINT` | 签名账户所在区域的 HTTPS Artifact Signing 端点 |
+| `DESKPET_SIGNING_ACCOUNT`、`DESKPET_SIGNING_PROFILE` | Artifact Signing 账户名和受公开信任的证书配置文件名 |
+| `DESKPET_SIGNING_SUBJECT` | 发布者证书的完整 Subject，使用 Windows `Get-AuthenticodeSignature` 返回的格式 |
+
+Entra 联合凭据应限制到仓库中受保护的发布工作流来源，签名身份只授予目标证书配置文件的 Artifact Signing Certificate Profile Signer 角色。启用签名时缺少配置、签名失败或验证失败都会中止该构建。签名后的应用二进制先进入便携包和安装包，发布前再次核对安装包、独立主程序的发布者及时间戳。签名让发布者和产物可验证，火绒是否继续检出需要用最终签名产物复测。
 
 ## 0.11.1：独立素材版本
 

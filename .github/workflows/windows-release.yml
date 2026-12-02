@@ -10,6 +10,10 @@ on:
         description: Publish after verification (default is build only)
         default: false
         type: boolean
+      sign_windows:
+        description: Use the configured Azure Artifact Signing publisher
+        default: false
+        type: boolean
       draft_only:
         description: Retain verified draft for macOS asset promotion before publication
         default: false
@@ -25,6 +29,9 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,6 +47,13 @@ jobs:
         run: |
           git fetch origin main dev --tags
           if ($LASTEXITCODE) { throw 'Fetch failed' }
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[1-9][0-9]*)?$') { throw 'Invalid release tag' }
+          $sourceBranch = if ($env:RELEASE_TAG.Contains('-dev.')) { 'dev' } else { 'main' }
+          $head = git rev-parse HEAD
+          $tagCommit = git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}"
+          if ($LASTEXITCODE -or $head -ne $tagCommit) { throw 'Checked-out commit does not match the release tag' }
+          git merge-base --is-ancestor $head "refs/remotes/origin/$sourceBranch"
+          if ($LASTEXITCODE) { throw 'Release tag is outside the expected source branch' }
           python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/release-metadata.json
           if ($LASTEXITCODE) { throw 'Release identity validation failed' }
       - name: Build and test
@@ -57,10 +71,59 @@ jobs:
           if ($LASTEXITCODE) { throw 'Asset checks failed' }
           python tests/WindowsReleaseTests.py
           if ($LASTEXITCODE) { throw 'Publication guard checks failed' }
+          if (Test-Path -LiteralPath './tests/WindowsPublisherSigningTests.ps1') {
+            ./tests/WindowsPublisherSigningTests.ps1
+          }
+      - name: Prepare Artifact Signing client
+        if: ${{ inputs.sign_windows }}
+        shell: pwsh
+        env:
+          SIGNING_ENDPOINT: ${{ vars.DESKPET_SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT: ${{ vars.DESKPET_SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.DESKPET_SIGNING_PROFILE }}
+          SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
+        run: |
+          if ($env:SIGNING_ENDPOINT -notmatch '^https://[a-z0-9]+\.codesigning\.azure\.net/?$' -or
+              !$env:SIGNING_ACCOUNT -or !$env:SIGNING_PROFILE -or [string]::IsNullOrWhiteSpace($env:SIGNING_SUBJECT)) {
+            throw 'Configure the Azure Artifact Signing endpoint, account, profile and expected publisher subject.'
+          }
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/10.0.26100.0/x64/signtool.exe'
+          if (!(Test-Path -LiteralPath $sdk -PathType Leaf)) { throw 'Windows SDK x64 SignTool was not found.' }
+          $client = Join-Path $env:RUNNER_TEMP 'DeskPetArtifactSigning'
+          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -NonInteractive -OutputDirectory $client -Source https://api.nuget.org/v3/index.json
+          if ($LASTEXITCODE) { throw 'Artifact Signing client installation failed.' }
+          $dlib = Join-Path $client 'Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll'
+          if (!(Test-Path -LiteralPath $dlib -PathType Leaf)) { throw 'Artifact Signing x64 client was not found.' }
+          $clientSignature = Get-AuthenticodeSignature -LiteralPath $dlib
+          if ($clientSignature.Status -ne 'Valid' -or
+              $clientSignature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne 'Microsoft Corporation') {
+            throw 'The Artifact Signing client does not have a valid Microsoft publisher signature.'
+          }
+          $metadata = Join-Path $client 'metadata.json'
+          @{
+            Endpoint = $env:SIGNING_ENDPOINT
+            CodeSigningAccountName = $env:SIGNING_ACCOUNT
+            CertificateProfileName = $env:SIGNING_PROFILE
+            CorrelationId = ('DeskPet-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT)
+            ExcludeCredentials = @('EnvironmentCredential','ManagedIdentityCredential','WorkloadIdentityCredential',
+              'SharedTokenCacheCredential','VisualStudioCredential','VisualStudioCodeCredential',
+              'AzurePowerShellCredential','AzureDeveloperCliCredential','InteractiveBrowserCredential')
+          } | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding utf8
+          @("DESKPET_SIGNING_TOOL=$sdk", "DESKPET_SIGNING_DLIB=$dlib", "DESKPET_SIGNING_METADATA=$metadata") |
+            Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
+      - name: Sign in to Azure with OIDC
+        if: ${{ inputs.sign_windows }}
+        uses: azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
+        with:
+          client-id: ${{ vars.DESKPET_SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.DESKPET_SIGNING_TENANT_ID }}
+          allow-no-subscriptions: true
       - name: Package verified artifacts
         shell: pwsh
         env:
           DESKPET_GMAIL_OAUTH_CLIENT_JSON: ${{ secrets.DESKPET_GMAIL_OAUTH_CLIENT_JSON }}
+          SIGN_WINDOWS: ${{ inputs.sign_windows }}
+          SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
         run: |
           $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
           $appBuild = @{ Target = 'App'; OutputDirectory = (Join-Path $artifacts 'DafeiyuDeskPet') }
@@ -77,9 +140,24 @@ jobs:
           } finally {
             if ($gmailManifest -and (Test-Path -LiteralPath $gmailManifest)) { Remove-Item -LiteralPath $gmailManifest }
           }
+          $installer = @{ OutputDirectory = $artifacts }
+          if ($env:SIGN_WINDOWS -eq 'true') {
+            . ./tools/WindowsPublisherSigning.ps1
+            $signingParameters = @{
+              SignToolPath = $env:DESKPET_SIGNING_TOOL
+              ArtifactSigningDlibPath = $env:DESKPET_SIGNING_DLIB
+              ArtifactSigningMetadataPath = $env:DESKPET_SIGNING_METADATA
+              ArtifactSigningPublisherSubject = $env:SIGNING_SUBJECT
+            }
+            $signing = Get-DeskPetSigningContext @signingParameters
+            foreach ($name in @('桌面伙伴.exe','DeskPet.Update.exe')) {
+              Set-DeskPetPublisherSignature (Join-Path $appBuild.OutputDirectory $name) $signing
+            }
+            $installer += $signingParameters
+          }
           python Package.py --output-directory $artifacts
           if ($LASTEXITCODE) { throw 'Packaging failed' }
-          & ./BuildInstaller.ps1 -OutputDirectory $artifacts
+          & ./BuildInstaller.ps1 @installer
           if ($LASTEXITCODE) { throw 'Installer build failed' }
           Copy-Item work/release-metadata.json $artifacts
       - uses: actions/upload-artifact@v6
@@ -118,6 +196,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_DRAFT_ONLY: ${{ inputs.draft_only }}
+          SIGN_WINDOWS: ${{ inputs.sign_windows }}
+          SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
         run: |
           $ErrorActionPreference = 'Stop'
           git fetch origin main dev --tags
@@ -146,6 +226,14 @@ jobs:
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) { throw "Bad digest: $name" }
             $files += $path
             $hashes[[IO.Path]::GetFileName($path)] = $digest
+          }
+          if ($env:SIGN_WINDOWS -eq 'true') {
+            . ./tools/WindowsPublisherSigning.ps1
+            $publisher = @{ Subject = $env:SIGNING_SUBJECT }
+            foreach ($name in @("DeskPet-Windows-Setup-$($expected.version).exe", "DeskPet-Windows-App-$($expected.version).exe")) {
+              if (!$hashes.ContainsKey($name)) { throw "Signed release is missing ${name}." }
+              Assert-DeskPetPublisherSignature (Join-Path "$PWD/work/artifacts" $name) $publisher
+            }
           }
           $flags = @('--draft','--verify-tag','--title',("DeskPet " + $expected.version),'--notes-file','CHANGELOG.md')
           if ($expected.prerelease) { $flags += '--prerelease' }
