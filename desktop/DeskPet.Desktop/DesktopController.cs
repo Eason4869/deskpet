@@ -164,6 +164,7 @@ internal sealed partial class DesktopController : IDisposable
     {
         RegisterHotkeys();
         StartScheduledTasks();
+        StartCloudSync();
         if (startupReleaseNotes != null || showAutomaticGuide) Dispatcher.UIThread.Post(() => Run(ShowStartupWindowsAsync));
         Dispatcher.UIThread.Post(() => Run(StartOfficialCompanionsAsync));
         if (!string.IsNullOrWhiteSpace(store.Warning)) Dispatcher.UIThread.Post(() => Error(new InvalidOperationException(store.Warning)));
@@ -386,6 +387,7 @@ internal sealed partial class DesktopController : IDisposable
     }
     public void Dispose()
     {
+        StopCloudSync();
         if(Interlocked.Exchange(ref disposeStarted,1)!=0)return;
         exiting = true;
         relationshipFeedback.Dispose();relationshipNotice?.Close();

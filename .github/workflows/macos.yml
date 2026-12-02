@@ -142,6 +142,7 @@ jobs:
           python3 tools/verify_language_packs.py --report "$REPORT_ROOT/language-pack-audit.json"
           dotnet build desktop/DeskPet.Tests/DeskPet.Tests.csproj -c Release -p:BuildInParallel=false -m:1 -nr:false
           dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --image-model-resolver-only 2>&1 | tee "$REPORT_ROOT/image-model-resolver.log"
+          dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --cloud-sync-only 2>&1 | tee "$REPORT_ROOT/cloud-sync.log"
           dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --image-input-router-only 2>&1 | tee "$REPORT_ROOT/image-input-router.log"
           dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --desktop-observation-only 2>&1 | tee "$REPORT_ROOT/desktop-observation-capture.log"
           dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --proactive-conversation-only 2>&1 | tee "$REPORT_ROOT/proactive-conversation.log"

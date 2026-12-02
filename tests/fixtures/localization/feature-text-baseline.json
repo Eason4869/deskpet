@@ -7314,6 +7314,402 @@
       "expected": "选择 ZIP",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "cloudSync.accessKey",
+      "expected": "访问密钥 ID",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.account",
+      "expected": "账号",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.applicationPassword",
+      "expected": "应用密码",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.auth",
+      "expected": "服务商拒绝了访问。请检查账号、凭据和存储权限。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.automatic",
+      "expected": "自动同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.bucket",
+      "expected": "存储桶",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.changed",
+      "expected": "配置已变化。请重新测试连接或刷新冲突后再确认。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.companion",
+      "expected": "当前伙伴",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.conflicts",
+      "expected": "有同步冲突待处理",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.create",
+      "expected": "该位置还没有云端配置。启用后会创建一份配置并上传。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.differences",
+      "expected": "本机与云端不同的设置 · {0} 项",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "cloudSync.directory",
+      "expected": "同步目录或对象前缀",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.disabled",
+      "expected": "尚未设置云同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.enable",
+      "expected": "启用同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.endpoint",
+      "expected": "服务地址",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.etag",
+      "expected": "服务端未能通过条件写入检查。请选择支持安全双向同步的地址。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.failed",
+      "expected": "云同步未完成。请检查连接和本机存储后重试。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.invalid",
+      "expected": "连接信息不完整或格式有误。请检查填写的内容。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.language",
+      "expected": "界面语言",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.lastSuccess",
+      "expected": "上次成功同步 · {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "cloudSync.local",
+      "expected": "本机",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.locked",
+      "expected": "另一台设备可能正在写入。请稍后重试同步。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.merge",
+      "expected": "合并设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.model",
+      "expected": "文字模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.newProfile",
+      "expected": "新建连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.nutstore",
+      "expected": "坚果云",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.offline",
+      "expected": "无法连接服务。联网后可再次同步。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.paused",
+      "expected": "自动同步已暂停",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.pending",
+      "expected": "有设置等待应用",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.persona",
+      "expected": "人设",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.profileName",
+      "expected": "连接名称",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.provider",
+      "expected": "服务商",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.providerTestRequired",
+      "expected": "启用前请测试连接，确认服务商支持安全的双向同步。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.redirect",
+      "expected": "服务地址返回了重定向。请填写最终的 HTTPS 地址。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.region",
+      "expected": "区域",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.remote",
+      "expected": "云端",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.remoteProblem",
+      "expected": "云端配置缺失、已替换或格式暂不受支持。请核对连接和云端文件。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.remove",
+      "expected": "移除连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.removeNote",
+      "expected": "移除此设备上的连接。云端配置会保留。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.resolve",
+      "expected": "应用冲突选择",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.retry",
+      "expected": "服务暂时不可用。请稍后重试。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.savedCredential",
+      "expected": "留空可继续使用此连接已保存的凭据。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.scope",
+      "expected": "在设备之间同步外观、伙伴配置与模型选择。聊天记录、文件、密钥及设备权限留在本机。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.secretKey",
+      "expected": "访问密钥",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.settings",
+      "expected": "同步设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.syncNow",
+      "expected": "立即同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.synced",
+      "expected": "已同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.syncing",
+      "expected": "正在同步…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.test",
+      "expected": "测试连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.theme",
+      "expected": "主题",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.title",
+      "expected": "云同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.token",
+      "expected": "会话令牌（可选）",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.unset",
+      "expected": "未设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.useCloud",
+      "expected": "使用云端设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.verified",
+      "expected": "已验证连接及条件写入。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.voice",
+      "expected": "音色",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.waiting",
+      "expected": "等待同步",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.choose",
+      "expected": "选择工作目录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.inUse",
+      "expected": "此会话正在工作，请在任务结束后修改工作目录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.missing",
+      "expected": "找不到此目录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.primary",
+      "expected": "主要",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.setPrimary",
+      "expected": "设为主要",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.title",
+      "expected": "工作目录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.useDefault",
+      "expected": "使用默认目录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.add",
+      "expected": "添加文件夹",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workDirectories.edit",
+      "expected": "编辑",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }

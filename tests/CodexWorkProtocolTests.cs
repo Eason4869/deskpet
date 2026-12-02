@@ -31,6 +31,11 @@ namespace Dafeiyu.Tests
                 CodexWorkRun.TryReadContextUsage(new Dictionary<string,object>(), out used, out capacity))
                 throw new Exception("Missing capacity preserves measured usage, and missing usage does not become zero.");
             string scratch = Path.Combine(Directory.GetCurrentDirectory(), "work", "codex-protocol-" + Guid.NewGuid().ToString("N"));
+            var savedDirectory=new CodexWorkBinding{ThreadId="remembered-thread",WorkDirectory=scratch};
+            if(!CodexWorkRun.ThreadMatchesDirectory(savedDirectory,scratch+Path.DirectorySeparatorChar)||
+                CodexWorkRun.ThreadMatchesDirectory(savedDirectory,Path.Combine(scratch,"other"))||
+                CodexWorkRun.ThreadMatchesDirectory(new CodexWorkBinding{ThreadId="legacy-thread"},scratch))
+                throw new Exception("Codex resume requires a verified matching work directory and must start fresh after explicit rebinding.");
             var credentials = new CodexAccessLease { AccessToken = "fixture-token-not-secret", ProxyMode = "manual", ProxyAddress = "127.0.0.1:3210" };
             var manual = CodexWorkRun.StartInfo("codex.exe", scratch, scratch, "fixture", credentials, false);
             if (manual.EnvironmentVariables["HTTPS_PROXY"] != "http://127.0.0.1:3210/" ||

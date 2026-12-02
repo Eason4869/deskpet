@@ -15,6 +15,23 @@ namespace Dafeiyu
         static readonly Dictionary<string,List<ProjectConfigurationPublication>> configurationPublications=new Dictionary<string,List<ProjectConfigurationPublication>>(Path.DirectorySeparatorChar=='\\'?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal);
         internal Action BeforeConfigurationWrite=null,BeforeConfigurationCommit=null,BeforeConfigurationPublication=null;
 
+        // Publish the primary and additional paths as one ordered value. A stale
+        // host cannot replace just the primary out of a newer directory list.
+        static object ConfigurationValue(ProjectDefinition project,FieldInfo field)
+        {return field.Name=="Workspace"?(object)WorkDirectories(project).ToArray():field.GetValue(project);}
+
+        static bool SameConfigurationValue(object first,object second)
+        {
+            var directories=first as string[];
+            return directories==null?Object.Equals(first,second):directories.SequenceEqual((string[])second,WorkDirectoryComparer);
+        }
+
+        static void SetConfigurationValue(ProjectDefinition project,FieldInfo field,object value)
+        {
+            if(field.Name=="Workspace")PublishWorkDirectories(project,(string[])value);
+            else field.SetValue(project,value);
+        }
+
         internal sealed class ConfigurationChange
         {internal FieldInfo Field;internal object Original,Current;}
         internal sealed class ProjectConfigurationPublication:IDisposable
@@ -25,16 +42,17 @@ namespace Dafeiyu
             internal void Merge(ProjectCatalog candidate)
             {
                 var project=candidate.Projects.FirstOrDefault(p=>p.Id==ProjectId);if(project==null)return;
-                foreach(var change in Changes)if(Object.Equals(change.Field.GetValue(project),change.Original))change.Field.SetValue(project,change.Current);
+                foreach(var change in Changes)
+                    if(SameConfigurationValue(ConfigurationValue(project,change.Field),change.Original))SetConfigurationValue(project,change.Field,change.Current);
             }
             internal void Observe(ProjectCatalog committed)
             {
                 var project=committed.Projects.FirstOrDefault(p=>p.Id==ProjectId);removed=project==null;
-                if(project!=null)foreach(var change in Changes)change.Current=change.Field.GetValue(project);
+                if(project!=null)foreach(var change in Changes)change.Current=ConfigurationValue(project,change.Field);
             }
             internal void Publish(ProjectDefinition target)
             {
-                lock(configurationGate){if(disposed)throw new ObjectDisposedException("ProjectConfigurationPublication");if(target.Id!=ProjectId)throw new ArgumentException("Project identity changed.");if(!removed)foreach(var change in Changes)change.Field.SetValue(target,change.Current);}
+                lock(configurationGate){if(disposed)throw new ObjectDisposedException("ProjectConfigurationPublication");if(target.Id!=ProjectId)throw new ArgumentException("Project identity changed.");if(!removed)foreach(var change in Changes)SetConfigurationValue(target,change.Field,change.Current);}
             }
             public void Dispose()
             {
@@ -42,13 +60,14 @@ namespace Dafeiyu
             }
         }
         internal static ProjectDefinition ConfigurationSnapshot(ProjectDefinition source)
-        {var result=new ProjectDefinition{Id=source.Id};foreach(var field in configurationFields)field.SetValue(result,field.GetValue(source));return result;}
-        // Only scalar configuration intent crosses the worker boundary. Never queue
+        {var result=new ProjectDefinition{Id=source.Id};foreach(var field in configurationFields)SetConfigurationValue(result,field,ConfigurationValue(source,field));return result;}
+        // Only detached configuration intent crosses the worker boundary. Never queue
         // a whole catalog captured before concurrent chats/renames/sidebar edits.
         internal Task<ProjectConfigurationPublication> SaveProjectConfigurationAsync(ProjectDefinition original,ProjectDefinition edited)
         {
             if(original==null||edited==null||original.Id!=edited.Id)throw new ArgumentException("Project identity changed.");
-            var changes=configurationFields.Where(field=>!Object.Equals(field.GetValue(original),field.GetValue(edited))).Select(field=>new ConfigurationChange{Field=field,Original=field.GetValue(original),Current=field.GetValue(edited)}).ToArray();
+            var changes=configurationFields.Select(field=>new ConfigurationChange{Field=field,Original=ConfigurationValue(original,field),Current=ConfigurationValue(edited,field)})
+                .Where(change=>!SameConfigurationValue(change.Original,change.Current)).ToArray();
             var publication=new ProjectConfigurationPublication(path,original.Id,changes);
             return Task.Run(delegate{
                 if(BeforeConfigurationWrite!=null)BeforeConfigurationWrite();
@@ -62,7 +81,7 @@ namespace Dafeiyu
                             try{using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))latest=(ProjectCatalog)new DataContractJsonSerializer(typeof(ProjectCatalog)).ReadObject(stream);NormalizeDefaults(latest);Validate(latest);}
                             catch{readFailed=true;throw;}
                             var project=latest.Projects.FirstOrDefault(p=>p.Id==publication.ProjectId);if(project==null)throw new InvalidOperationException("Project no longer exists.");
-                            foreach(var change in changes)change.Field.SetValue(project,change.Current);
+                            foreach(var change in changes)SetConfigurationValue(project,change.Field,change.Current);
                             NormalizeDefaults(latest);Validate(latest);if(BeforeSave!=null)BeforeSave(latest);
                             using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)){new DataContractJsonSerializer(typeof(ProjectCatalog)).WriteObject(stream,latest);stream.Flush(true);}
                             if(BeforeConfigurationCommit!=null)BeforeConfigurationCommit();AtomicFile.Commit(temporary,path);

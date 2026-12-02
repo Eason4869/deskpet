@@ -7,6 +7,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 namespace Dafeiyu.Tests
 {
@@ -26,6 +27,142 @@ namespace Dafeiyu.Tests
         static ChatWindow Open(PetWindow pet){pet.ShowChat();Pump();return Application.Current.Windows.OfType<ChatWindow>().Single();}
         static bool Picker(ChatWindow chat){return All<Button>(chat).Any(b=>b.Name=="ConversationProjectPicker"&&b.IsVisible&&b.IsEnabled);}
         static void Mode(ChatWindow chat,bool work){chat.SwitchEntry(work);Pump();}
+
+        static void Click(Button button){button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();}
+
+        static void WithDirectoryDialog<T>(Action open,Action<T> verify) where T:Window
+        {
+            bool visited=false;
+            Exception failure=null;
+            var existing=new HashSet<Window>(Application.Current.Windows.OfType<Window>());
+            var watchdog=new DispatcherTimer(DispatcherPriority.ApplicationIdle){Interval=TimeSpan.FromSeconds(8)};
+            watchdog.Tick+=delegate
+            {
+                watchdog.Stop();
+                failure=new TimeoutException("The work directory action left an unexpected modal window open.");
+                foreach(var window in Application.Current.Windows.OfType<Window>().Where(item=>item.IsVisible&&!existing.Contains(item)).ToArray())window.Close();
+            };
+            var edit=Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate
+            {
+                var dialog=Application.Current.Windows.OfType<T>().SingleOrDefault(item=>item.IsVisible&&!existing.Contains(item));
+                if(dialog==null)return;
+                visited=true;
+                try{verify(dialog);}
+                catch(Exception error){failure=error;}
+                finally{if(dialog.IsVisible)dialog.Close();}
+            }));
+            watchdog.Start();
+            try{open();}
+            finally{watchdog.Stop();edit.Abort();}
+            Pump();
+            if(failure!=null)throw failure;
+            Check(visited,"the directory action opens "+typeof(T).Name);
+        }
+
+        static IEnumerable<Button> PopupButtons(string name)
+        {
+            return PresentationSource.CurrentSources.Cast<PresentationSource>().Where(source=>source.RootVisual!=null)
+                .SelectMany(source=>All<Button>(source.RootVisual)).Where(button=>button.Name==name&&button.IsVisible);
+        }
+
+        static void CaptureDirectories(Window dialog,string name)
+        {
+            dialog.UpdateLayout();
+            var size=dialog.RenderSize;
+            var frame=new RenderTargetBitmap((int)Math.Ceiling(size.Width),(int)Math.Ceiling(size.Height),96,96,PixelFormats.Pbgra32);
+            frame.Render(dialog);
+            var encoder=new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(frame));
+            string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"work-directory-ui-evidence");
+            Directory.CreateDirectory(folder);
+            using(var output=File.Create(Path.Combine(folder,name+".png")))encoder.Save(output);
+        }
+
+        static void VerifyWorkDirectoryEntries(PetWindow pet)
+        {
+            string root=Directory.CreateDirectory(Path.Combine(pet.Store.DirectoryPath,"work-directory-ui")).FullName;
+            string primary=Directory.CreateDirectory(Path.Combine(root,"primary")).FullName;
+            string second=Directory.CreateDirectory(Path.Combine(root,"second")).FullName;
+            string third=Directory.CreateDirectory(Path.Combine(root,"third")).FullName;
+            string defaultFolder=Directory.CreateDirectory(Path.Combine(root,"default")).FullName;
+            pet.Settings.AgentWorkspace=root;
+            var project=ProjectCatalogStore.CreateProject(pet.Projects,"Directory fixture",primary);
+            ProjectCatalogStore.SetWorkDirectories(project,new[]{primary,second});
+            var first=project.Conversations[0];first.Mode="work";
+            var sibling=ProjectCatalogStore.CreateConversation(pet.Projects,project.Id,"Other conversation");sibling.Mode="work";
+            pet.ProjectStore.Save(pet.Projects);
+
+            var chat=Open(pet);chat.Width=1200;chat.Height=800;Pump();
+            var draft=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+            Check(draft.IsDraft&&draft.ProjectId==ProjectCatalogStore.UnassignedProjectId,"an unassigned Work draft exposes the picker without registering a conversation");
+
+            var sidebar=All<ProjectSidebar>(chat).Single();
+            var conversation=All<Button>(sidebar).Single(button=>button.Name=="WorkspaceConversation_"+first.Id);
+            var conversationEdit=conversation.ContextMenu.Items.OfType<MenuItem>().Single(item=>item.Name=="EditConversationDirectory");
+            Check(Equals(conversationEdit.Header,TextResources.Get("workDirectories.title")),"the conversation menu labels the action Work directory");
+            WithDirectoryDialog<WorkConversationDirectoryDialog>(()=>conversationEdit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)),dialog=>
+            {
+                var choices=All<ComboBox>(dialog).Single(box=>box.Name=="SavedWorkDirectories");
+                Check(choices.Items.Contains(primary)&&choices.Items.Contains(second),"the conversation editor offers both project roots");
+                choices.SelectedItem=second;
+                CaptureDirectories(dialog,"conversation-work-directory");
+                Click(All<Button>(dialog).Single(button=>button.Name=="SaveWorkDirectory"));
+            });
+            var saved=pet.ProjectStore.Load().Projects.Single(item=>item.Id==project.Id);
+            Check(saved.Conversations.Single(item=>item.Id==first.Id).WorkDirectory==second&&
+                String.IsNullOrEmpty(saved.Conversations.Single(item=>item.Id==sibling.Id).WorkDirectory)&&
+                ProjectCatalogStore.WorkDirectories(saved).SequenceEqual(new[]{primary,second}),
+                "saving the conversation directory leaves its sibling and project roots untouched");
+
+            Click(All<Button>(chat).Single(button=>button.Name=="ConversationProjectPicker"));
+            var select=PopupButtons("SelectConversationProject").Single(button=>Equals(button.Tag,project.Id));
+            var popupEdit=((DockPanel)select.Parent).Children.OfType<Button>().Single(button=>button.Name=="EditPickerProjectDirectories");
+            Check(Equals(popupEdit.Content,TextResources.Get("workDirectories.edit")),"the draft project row offers Edit next to project selection");
+            WithDirectoryDialog<NewProjectDialog>(()=>Click(popupEdit),dialog=>
+            {
+                var folders=All<WorkDirectoryList>(dialog).Single();
+                Check(folders.Directories.SequenceEqual(new[]{primary,second}),"the draft picker opens the same project directory editor");
+                folders.AddDirectory(third);
+                Click(All<Button>(dialog).Single(button=>button.Name=="CreateProject"));
+            });
+            saved=pet.ProjectStore.Load().Projects.Single(item=>item.Id==project.Id);
+            Check(ProjectCatalogStore.WorkDirectories(saved).SequenceEqual(new[]{primary,second,third})&&
+                draft.ProjectId==ProjectCatalogStore.UnassignedProjectId&&draft.IsDraft,
+                "editing a project in the picker adds the directory while keeping the draft unassigned");
+
+            Click(All<Button>(chat).Single(button=>button.Name=="ConversationProjectPicker"));
+            var noProjectEdit=PopupButtons("EditNoProjectWorkDirectory").Single();
+            Check(Equals(noProjectEdit.Content,TextResources.Get("workDirectories.edit")),"No project offers Edit in the draft picker");
+            WithDirectoryDialog<WorkConversationDirectoryDialog>(()=>Click(noProjectEdit),dialog=>
+            {
+                Check(dialog.Name=="EditDefaultWorkDirectory","No project opens the global default directory editor");
+                All<WorkDirectoryList>(dialog).Single().AddDirectory(defaultFolder);
+                CaptureDirectories(dialog,"default-work-directory");
+                Click(All<Button>(dialog).Single(button=>button.Name=="SaveWorkDirectory"));
+            });
+            Check(pet.Settings.AgentWorkspace==defaultFolder&&pet.Store.Load().AgentWorkspace==defaultFolder&&
+                String.IsNullOrEmpty(draft.Definition.WorkDirectory)&&draft.IsDraft&&
+                !ProjectCatalogStore.AllConversations(pet.ProjectStore.Load()).Any(item=>item.Id==draft.Id),
+                "No project changes the saved default without creating a conversation override or record");
+
+            sidebar=All<ProjectSidebar>(chat).Single();
+            var parentProject=All<Button>(sidebar).Single(button=>Equals(button.Tag,project.Id)&&button.Name.StartsWith("WorkspaceProject",StringComparison.Ordinal));
+            var projectEdit=parentProject.ContextMenu.Items.OfType<MenuItem>().Single(item=>item.Name=="EditProjectDirectories");
+            Check(Equals(projectEdit.Header,TextResources.Get("workDirectories.edit")),"the project menu offers Edit");
+            WithDirectoryDialog<NewProjectDialog>(()=>projectEdit.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)),dialog=>
+            {
+                var folders=All<WorkDirectoryList>(dialog).Single();
+                var makePrimary=All<Button>(folders).Single(button=>button.Name=="SetPrimaryWorkDirectory"&&
+                    All<TextBlock>((DockPanel)button.Parent).Any(text=>text.Text==third));
+                Click(makePrimary);
+                Check(dialog.Workspace==third,"the visible default-directory control moves the selected folder to first place");
+                CaptureDirectories(dialog,"project-work-directories");
+                Click(All<Button>(dialog).Single(button=>button.Name=="CreateProject"));
+            });
+            saved=pet.ProjectStore.Load().Projects.Single(item=>item.Id==project.Id);
+            Check(ProjectCatalogStore.WorkDirectories(saved).SequenceEqual(new[]{third,primary,second})&&
+                saved.Conversations.Single(item=>item.Id==first.Id).WorkDirectory==second&&pet.Settings.AgentWorkspace==defaultFolder,
+                "changing the project default preserves explicit conversation directories and the global default");
+        }
         static void PublishPlan(ConversationSession session, ChatMessage plan)
         {
             var subscribers=(Action<ChatMessage>)typeof(ConversationSession).GetField("MessageUpdated",hidden).GetValue(session);
@@ -66,9 +203,11 @@ namespace Dafeiyu.Tests
             }
             finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
         }
-        [STAThread]public static int Main()
+        [STAThread]public static int Main(string[] args)
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            Run("Work directory edits preserve the scope of sidebar and draft picker actions",VerifyWorkDirectoryEntries,true);
+            if(args.Contains("--work-directories-only")){app.Shutdown();return failed==0?0:1;}
             Run("full window personal draft is registered outside the quick section",delegate(PetWindow pet){var draft=pet.CreateDraftConversation(null,false);Check(draft.ProjectId==ProjectCatalogStore.UnassignedProjectId&&draft.Definition.Mode=="chat","full window draft uses quick owner");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.Projects.UnassignedConversations.Any(c=>c.Id==draft.Id)&&!pet.Projects.QuickConversations.Any(c=>c.Id==draft.Id),"submitted full window chat was saved as quick chat");},false);
             Run("quick window registers only in the quick section on submission",delegate(PetWindow pet){pet.ShowQuickChat();Pump();var draft=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);Check(draft.IsDraft&&draft.Definition.Mode=="quick"&&pet.Projects.QuickConversations.Count==0,"opening quick chat registered an empty record");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.Projects.QuickConversations.Count==1&&pet.Projects.QuickConversations[0].Mode=="quick"&&!pet.Projects.UnassignedConversations.Any(),"submitted quick window did not use a quick record");foreach(var quick in Application.Current.Windows.OfType<QuickChatWindow>().ToArray())quick.Close();},false);
             Run("chat section plus creates a draft in that section",delegate(PetWindow pet){var chat=Open(pet);var sidebar=All<ProjectSidebar>(chat).Single();var section=sidebar.CreateSection("生活");All<Button>(sidebar).Single(b=>b.Name=="NewChatInSection_"+section.Id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();var draft=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);Check(draft.IsDraft&&draft.Definition.Mode=="chat"&&draft.Definition.SectionId==section.Id&&draft.ProjectId==ProjectCatalogStore.UnassignedProjectId,"chat plus did not create a draft under its section");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.ProjectStore.Load().UnassignedConversations.Single(c=>c.Id==draft.Id).SectionId==section.Id,"submitted chat lost the chosen section");},false);

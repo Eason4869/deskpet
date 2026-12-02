@@ -110,6 +110,66 @@ namespace Dafeiyu.Tests
             });
         }
 
+        static Rect Bounds(FrameworkElement child,Visual relativeTo)
+        {
+            return child.TransformToAncestor(relativeTo).TransformBounds(new Rect(child.RenderSize));
+        }
+
+        static void CheckCompanionLayout(PetWindow pet,string fixture)
+        {
+            var project=new ProjectDefinition{Id="companion-fixture",Name="Companion layout",Workspace=fixture};
+            var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="Companion layout",Mode="work"};
+            var workspace=pet.Workspaces.CreateWorkspace(project,definition);
+            var chat=new ChatWindow(pet,workspace){Width=950,Height=720};
+            chat.Show();
+            Pump();
+            try
+            {
+                var header=Control<Border>(chat,"ConversationProjectHeader");
+                var settings=Control<Button>(chat,"ConversationProjectSettings");
+                var mascot=Control<Image>(chat,"ComposerPluginCompanion");
+                var before=Bounds(header,chat);
+                pet.Plugins.SetEnabled("deskpet-composer-companion",true);
+                var timeout=DateTime.UtcNow.AddSeconds(10);
+                while(!mascot.IsVisible&&DateTime.UtcNow<timeout){Pump();System.Threading.Thread.Sleep(5);}
+                chat.UpdateLayout();
+                Check(mascot.IsVisible,"the bundled companion appears on the full work composer");
+                var after=Bounds(header,chat);
+                Check(Math.Abs(before.Top-after.Top)<1&&Math.Abs(before.Bottom-after.Bottom)<1,
+                    "enabling the companion leaves the workspace header in place");
+                Check(Bounds(mascot,chat).Right<=Bounds(settings,chat).Left-4&&!mascot.IsHitTestVisible,
+                    "the companion leaves room for the workspace settings button");
+                Save((FrameworkElement)chat.Content,"plugins-companion-work.png");
+            }
+            finally
+            {
+                pet.Plugins.SetEnabled("deskpet-composer-companion",false);
+                chat.Close();
+            }
+        }
+
+        static void CheckPluginManagementActions(PluginsPage page,Window host)
+        {
+            var card=All<Border>(page).Single(border=>border.Name=="SkillAddCard"&&border.IsVisible);
+            var buttons=All<Button>(card).Where(button=>button.Content is string).ToArray();
+            var done=buttons.Single(button=>(string)button.Content==PluginListPanel.T("done"));
+            Check(ReferenceEquals(done.Background,Ui.Blue)&&ReferenceEquals(done.Foreground,Brushes.White),
+                "Done uses the blue primary button style");
+            var remove=buttons.Single(button=>(string)button.Content==PluginListPanel.T("remove"));
+            Check(Math.Abs(Bounds(done,card).Bottom-Bounds(remove,card).Bottom)<1&&Bounds(done,card).Left>Bounds(remove,card).Right,
+                "wide management aligns Done to the right of the five actions");
+            var width=host.Width;
+            try
+            {
+                host.Width=460;
+                Pump();
+                Check(buttons.All(button=>Bounds(button,card).Left>=0&&Bounds(button,card).Right<=card.ActualWidth),
+                    "all six management actions fit inside the narrow overlay");
+                Save(page,"plugins-companion-manage-narrow.png");
+            }
+            finally{host.Width=width;Pump();}
+        }
+
         [STAThread] public static int Main(string[] args)
         {
             if(args.Contains("--compile-only")){Console.WriteLine("Plugins UI tests compiled; GUI execution intentionally deferred.");return 0;}
@@ -126,8 +186,10 @@ namespace Dafeiyu.Tests
                 Check(pet.Plugins.List().Count==1&&!pet.Plugins.List()[0].Enabled,"bundled example is initially disabled in unified list");
                 Check(Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"list exposes disabled enable switch before Manage");
                 Save(page,"plugins-unified-light.png");
+                CheckCompanionLayout(pet,fixture);
                 Control<CheckBox>(page,"PluginEnabled").IsChecked=true;Pump();Check(pet.Plugins.List()[0].Enabled,"list switch enables actual installed plugin");
                 Click(page,"ManagePlugin");Check(Control<CheckBox>(page,"PluginDetailEnabled").IsChecked==true,"management reflects list switch");
+                CheckPluginManagementActions(page,host);
                 Save(page,"plugins-companion-manage.png");
                 Control<CheckBox>(page,"PluginDetailEnabled").IsChecked=false;Pump();Check(!pet.Plugins.List()[0].Enabled&&Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"management disable synchronizes list and persistence");
                 All<SkillAddOverlay>(page).Single(o=>o.IsOpen).Close();Pump();

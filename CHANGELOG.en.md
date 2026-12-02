@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.10-dev.3 · Development preview
+
+- Added settings sync under General → Data management with WebDAV and S3-compatible connection tests, automatic sync, and conflict resolution. Credentials, chat history, and work permissions stay on each device.
+- Reorganized the plugin management footer. The sample companion leaves space for the settings button and keeps the work bar in place.
+- Fixed opening a previously maximized full conversation from Quick Chat after restart.
+- Fixed starting Work conversations without a project after renaming the installation folder. Existing conversations can reconnect to their relocated dated workspace folders.
+- Projects can store multiple working folders and designate a primary folder. Work conversations can edit their own folder from the sidebar or composer.
+
 ## 1.0.10-dev.2 · Development preview
 
 - Fixed switching an existing Windows Work conversation to an authorized Codex subscription model. The model picker keeps the conversation and its local history. You can switch back before the first Codex request. An established Codex thread stays bound to its original account and project.

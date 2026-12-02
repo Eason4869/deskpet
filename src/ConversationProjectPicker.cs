@@ -16,9 +16,9 @@ namespace Dafeiyu
             if(composer==null)return;
             if(workspace==null||!workspace.EffectiveSettings().AgentEnabled){composer.SetProjectHeader(null);projectPickerAnchor=null;return;}
             var current=workspace;
-            var row=new DockPanel{LastChildFill=true};var settings=UiIcons.Button("settings",()=>(TextResources.Get("conversationProjectPicker.refreshProjectPicker.uiIcons")));settings.Name="ConversationProjectSettings";settings.Width=settings.Height=26;settings.Padding=new Thickness(4);settings.Margin=new Thickness(0);settings.Click+=delegate{if(current.ProjectId==ProjectCatalogStore.UnassignedProjectId)pet.ShowWorkSettings();else pet.EditProject(current.Project);};DockPanel.SetDock(settings,Dock.Right);row.Children.Add(settings);
+            var row=new DockPanel{LastChildFill=true};var settings=UiIcons.Button("settings",()=>TextResources.Get("workDirectories.title"));settings.Name="ConversationProjectSettings";settings.Width=settings.Height=26;settings.Padding=new Thickness(4);settings.Margin=new Thickness(0);settings.Click+=delegate{pet.EditConversationWorkDirectory(current.Project,current.Definition);};DockPanel.SetDock(settings,Dock.Right);row.Children.Add(settings);
             var button=Ui.Button("");projectPickerAnchor=button;button.Name="ConversationProjectPicker";button.Background=Brushes.Transparent;button.BorderBrush=Brushes.Transparent;button.HorizontalAlignment=HorizontalAlignment.Left;button.Padding=new Thickness(5,2,7,2);button.MinHeight=26;button.IsEnabled=current.IsDraft;
-            string folder=current.ProjectId==ProjectCatalogStore.UnassignedProjectId?current.Definition.UnassignedWorkspace:null;
+            string folder=current.IsDraft?current.Definition.WorkDirectory:current.EffectiveSettings().AgentWorkspace;
             if(!String.IsNullOrEmpty(folder))
             {
                 button.ToolTip=folder;
@@ -30,7 +30,7 @@ namespace Dafeiyu
             {
                 if(current.IsDraft){OpenProjectPicker(button,current);return;}
                 if(String.IsNullOrEmpty(folder))return;
-                if(!System.IO.Directory.Exists(folder)){ShowStatus(TextResources.Get("conversationSession.openAgentWorkspace.text"));return;}
+                if(!System.IO.Directory.Exists(folder)){pet.EditConversationWorkDirectory(current.Project,current.Definition);return;}
                 try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder){UseShellExecute=true});}
                 catch(System.ComponentModel.Win32Exception){ShowStatus(TextResources.Get("conversationSession.openAgentWorkspace.text.alternativeB"));}
             };composer.SetProjectHeader(panel);
@@ -42,10 +42,24 @@ namespace Dafeiyu
             var body=new StackPanel{Width=310,Margin=new Thickness(8)};var search=Ui.Field("");search.Name="ProjectPickerSearch";LocalizedUi.Set(search,"ToolTip",()=>(TextResources.Get("conversationProjectPicker.openProjectPicker.searchToolTip")));search.Margin=new Thickness(2,2,2,6);body.Children.Add(search);var list=new StackPanel();body.Children.Add(new ScrollViewer{Content=list,MaxHeight=230,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
             Action<ProjectDefinition> select=delegate(ProjectDefinition project){current.FollowProject(project??ProjectCatalogStore.UnassignedProject(pet.Projects,pet.Settings));popup.IsOpen=false;RefreshProjectPicker();taskPanel.SetTaskWorkspace(current.ProjectWorkspace);input.Focus();};
             Action render=delegate{
-                list.Children.Clear();var none=AgentUi.Nav(()=> (TextResources.Get("conversationProjectPicker.openProjectPicker.agentUiNav")),"SelectNoProject");none.Click+=delegate{select(null);};list.Children.Add(none);
-                foreach(var project in pet.Projects.Projects.Where(p=>!p.Archived&&(String.IsNullOrWhiteSpace(search.Text)||p.Name.IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0))){var choice=project;var item=AgentUi.Nav(project.Name,"SelectConversationProject");item.Tag=project.Id;item.Click+=delegate{select(choice);};list.Children.Add(item);}
+                list.Children.Clear();var none=AgentUi.Nav(()=> (TextResources.Get("conversationProjectPicker.openProjectPicker.agentUiNav")),"SelectNoProject");none.Click+=delegate{select(null);};
+                list.Children.Add(ProjectPickerRow(none,"EditNoProjectWorkDirectory",()=>TextResources.Get("workDirectories.edit"),delegate{popup.IsOpen=false;pet.EditDefaultWorkDirectory();}));
+                foreach(var project in pet.Projects.Projects.Where(p=>!p.Archived&&(String.IsNullOrWhiteSpace(search.Text)||p.Name.IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0))){
+                    var choice=project;var item=AgentUi.Nav(project.Name,"SelectConversationProject");item.Tag=project.Id;item.Click+=delegate{select(choice);};
+                    list.Children.Add(ProjectPickerRow(item,"EditPickerProjectDirectories",()=>TextResources.Get("workDirectories.edit"),delegate{popup.IsOpen=false;pet.EditProject(choice);}));
+                }
             };search.TextChanged+=delegate{render();};render();body.Children.Add(new Separator{Margin=new Thickness(2,5,2,4)});var create=AgentUi.Nav(()=> (TextResources.Get("conversationProjectPicker.openProjectPicker.agentUiNav.alternativeA")),"NewProjectFromPicker");create.Click+=delegate{popup.IsOpen=false;try{var project=pet.CreateProjectForConversation();if(project!=null)select(project);}catch(Exception error){ShowStatus(error.Message);}};body.Children.Add(create);
             popup.Child=new Border{Child=body,Background=ThemeManager.Surface,BorderBrush=Ui.Brush("#E6E8EC"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Margin=new Thickness(3)};anchor.Unloaded+=delegate{popup.IsOpen=false;};popup.Opened+=delegate{search.Focus();};popup.IsOpen=true;
+        }
+
+        static FrameworkElement ProjectPickerRow(Button select,string editName,Func<string> caption,Action editFolder)
+        {
+            var row=new DockPanel{LastChildFill=true};
+            var edit=AgentUi.Nav(caption,editName);
+            edit.Margin=new Thickness(5,0,0,0);edit.Padding=new Thickness(9,3,9,3);
+            edit.Click+=delegate{editFolder();};DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);
+            select.HorizontalAlignment=HorizontalAlignment.Stretch;row.Children.Add(select);
+            return row;
         }
     }
 }

@@ -72,7 +72,8 @@ namespace Dafeiyu
                 {
                     ProviderId = provider.Id, RegistrationId = provider.Connection.OAuthRegistrationId, Model = model,
                     ThreadId = previous == null ? null : previous.ThreadId, ProjectId = kernelSession.ProjectId,
-                    ToolsetVersion = previous == null ? 0 : previous.ToolsetVersion
+                    ToolsetVersion = previous == null ? 0 : previous.ToolsetVersion,
+                    WorkDirectory = previous == null ? null : previous.WorkDirectory
                 };
                 PersistCodexBinding(binding);
                 codexIssue = "";
@@ -129,6 +130,7 @@ namespace Dafeiyu
                         var updated = binding.Copy();
                         updated.ThreadId = threadId;
                         updated.ToolsetVersion = CodexWorkRun.ToolsetVersionFor(op.Workspace);
+                        updated.WorkDirectory = op.Workspace.Root;
                         PersistCodexBinding(updated);
                     }
                 }, SetCodexIssue, cancel).ConfigureAwait(false);

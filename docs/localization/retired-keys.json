@@ -164,5 +164,11 @@
   "settingsLayout.toolsDescription": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
   "onboarding.mcp.overview": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
   "workMail.error.notConnected": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
-  "pluginsPage.selectSkills.footer": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact."
+  "pluginsPage.selectSkills.footer": "Replaced by an Extensions navigation or help label in 1.0.10-dev.1. Keep the historical translation intact.",
+  "conversationProjectPicker.refreshProjectPicker.uiIcons": "The composer gear now opens the current conversation's working-folder picker and uses workDirectories.title.",
+  "projectSidebar.folderHint.inlineText": "The project editor shows a list of working folders with a separate workDirectories.add action.",
+  "projectSidebar.newProjectDialog.inlineText": "The add action in the project editor uses the more specific workDirectories.add label.",
+  "projectSidebar.projectMenu.header.alternativeA": "Project rows now use the requested workDirectories.edit label to open the project editor.",
+  "projectSidebar.refreshFolder.folderHintHas": "The editor lists each selected working folder and marks the primary folder on its row.",
+  "projectSidebar.refreshFolder.folderHintHas.alternativeA": "The project editor offers a distinct workDirectories.add action for choosing the first or another folder."
 }

@@ -69,6 +69,7 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)] internal volatile ConversationWorkOptions WorkOptions;
         [DataMember(EmitDefaultValue=false)] public string Origin;
         [DataMember(EmitDefaultValue=false)] internal string UnassignedWorkspace;
+        [DataMember(EmitDefaultValue=false)] public string WorkDirectory;
         [DataMember] public ImageDescriptionOverride ImageDescriptionOverride;
         [DataMember] public string SectionId="";
         [DataMember] public bool HasPermissionOverride,SandboxEnabled;[DataMember] public AgentApprovalMode ApprovalMode;
@@ -78,6 +79,7 @@ namespace Dafeiyu
     [DataContract] public sealed class ProjectDefinition
     {
         [DataMember] public string Id="",Name="",Workspace="",Goal="",SectionId="projects";
+        [DataMember(EmitDefaultValue=false)] public List<string> AdditionalWorkDirectories;
         [DataMember(EmitDefaultValue=false)] public string GitHubRepositoryLink;
         [DataMember] public bool IsQuickChatDefault,Pinned;
         [DataMember] public bool FullAccess=true,BackupFiles=true,PlanMode=false,CommandsEnabled=false;
@@ -91,7 +93,13 @@ namespace Dafeiyu
         [DataMember] public long LastOpenedUtcTicks;[DataMember] public bool Archived;
         [DataMember] public List<ConversationDefinition> Conversations=new List<ConversationDefinition>();
         [OnDeserializing] void BeforeDeserialize(StreamingContext context){ApprovalMode=AgentApprovalMode.Legacy;SandboxEnabled=false;BackgroundJobTimeoutSeconds=1800;}
-        public ProjectDefinition Copy(){var copy=(ProjectDefinition)MemberwiseClone();copy.Conversations=(Conversations??new List<ConversationDefinition>()).Select(c=>c.Copy()).ToList();return copy;}
+        public ProjectDefinition Copy()
+        {
+            var copy=(ProjectDefinition)MemberwiseClone();
+            copy.Conversations=(Conversations??new List<ConversationDefinition>()).Select(c=>c.Copy()).ToList();
+            copy.AdditionalWorkDirectories=AdditionalWorkDirectories==null?null:new List<string>(AdditionalWorkDirectories);
+            return copy;
+        }
     }
     [DataContract] public sealed class SidebarSection
     {
@@ -127,6 +135,75 @@ namespace Dafeiyu
     public sealed partial class ProjectCatalogStore
     {
         public const string UnassignedProjectId="unassigned",QuickProjectId="quick",DefaultChatSectionId="default_chat";
+        static readonly StringComparer WorkDirectoryComparer=Path.DirectorySeparatorChar=='\\'?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal;
+
+        public static IList<string> WorkDirectories(ProjectDefinition project)
+        {
+            if(project==null)throw new ArgumentNullException("project");
+            // Older builds trimmed the trailing separator of a Windows volume root.
+            string primary=project.Workspace;
+            if(Path.DirectorySeparatorChar=='\\'&&primary!=null&&primary.Length==2&&Char.IsLetter(primary[0])&&primary[1]==':')primary+="\\";
+            return new[]{primary}.Concat(project.AdditionalWorkDirectories??Enumerable.Empty<string>())
+                .Where(directory=>!String.IsNullOrWhiteSpace(directory)).Select(NormalizeWorkDirectory)
+                .Distinct(WorkDirectoryComparer).ToList().AsReadOnly();
+        }
+
+        public static void SetWorkDirectories(ProjectDefinition project,IEnumerable<string> directories)
+        {
+            if(project==null)throw new ArgumentNullException("project");
+            if(directories==null)throw new ArgumentNullException("directories");
+            var roots=directories.Select(ValidateSelectedWorkDirectory).Distinct(WorkDirectoryComparer).ToArray();
+            if(roots.Length==0)throw new ArgumentException(TextResources.Get("projectCatalog.createProject.text.alternativeA"));
+            PublishWorkDirectories(project,roots);
+        }
+
+        static void PublishWorkDirectories(ProjectDefinition project,IList<string> directories)
+        {
+            project.Workspace=directories.Count==0?"":directories[0];
+            project.AdditionalWorkDirectories=directories.Count<=1?null:directories.Skip(1).ToList();
+        }
+
+        public static void SetConversationWorkDirectory(ProjectDefinition project,ConversationDefinition conversation,string directory)
+        {
+            if(project==null)throw new ArgumentNullException("project");
+            if(conversation==null)throw new ArgumentNullException("conversation");
+            if(project.Id==QuickProjectId||(!String.IsNullOrEmpty(conversation.Mode)&&conversation.Mode!="work"))
+                throw new InvalidOperationException(TextResources.Get("agent.work.notAvailable"));
+            conversation.WorkDirectory=String.IsNullOrWhiteSpace(directory)?null:ValidateSelectedWorkDirectory(directory);
+            if(project.Id==UnassignedProjectId)conversation.UnassignedWorkspace=null;
+        }
+
+        static string ValidateSelectedWorkDirectory(string directory)
+        {
+            string full=NormalizeWorkDirectory(directory);
+            if(!Directory.Exists(full)||WorkDirectoryComparer.Equals(full,Path.GetPathRoot(full)))
+                throw new ArgumentException(TextResources.Get("projectCatalog.createProject.text.alternativeA"));
+            AgentInstructions.RejectLinks(full);
+            if(Environment.OSVersion.Platform==PlatformID.Win32NT)
+                using(var workspace=new AgentWorkspace(full)){return workspace.Root;}
+            return full;
+        }
+
+        static string NormalizeWorkDirectory(string directory)
+        {
+            string root=String.IsNullOrWhiteSpace(directory)?null:Path.GetPathRoot(directory);
+            if(String.IsNullOrEmpty(root)||(Path.DirectorySeparatorChar=='\\'&&(root.Length<3||root.EndsWith(":",StringComparison.Ordinal))))
+                throw new ArgumentException(TextResources.Get("projectCatalog.createProject.text.alternativeA"));
+            string full=Path.GetFullPath(directory);
+            string volume=Path.GetPathRoot(full);
+            string trimmed=full.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+            return WorkDirectoryComparer.Equals(trimmed,volume.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar))?volume:trimmed;
+        }
+
+        internal static bool SameWorkDirectory(string first,string second)
+        {
+            if(String.IsNullOrWhiteSpace(first)||String.IsNullOrWhiteSpace(second))return false;
+            try{return WorkDirectoryComparer.Equals(NormalizeWorkDirectory(first),NormalizeWorkDirectory(second));}
+            catch(ArgumentException){return false;}
+            catch(NotSupportedException){return false;}
+            catch(PathTooLongException){return false;}
+        }
+
         public static ProjectDefinition QuickProject(ProjectCatalog catalog,PetSettings settings=null){var result=UnassignedProject(catalog,settings);result.Id=QuickProjectId;result.Name=TextResources.Get("projectCatalog.quickProject.resultName");result.Conversations=catalog.QuickConversations;return result;}
         public static ProjectDefinition UnassignedProject(ProjectCatalog catalog,PetSettings settings=null)
         {
@@ -142,16 +219,39 @@ namespace Dafeiyu
             {
                 try{if(!File.Exists(path)){readFailed=false;return new ProjectCatalog();}
                 ProjectCatalog catalog;using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))catalog=(ProjectCatalog)new DataContractJsonSerializer(typeof(ProjectCatalog)).ReadObject(stream);
-                NormalizeDefaults(catalog);Validate(catalog);foreach(var conversation in catalog.Projects.SelectMany(p=>p.Conversations).Concat(catalog.UnassignedConversations).Concat(catalog.QuickConversations))if(conversation.Status=="running")conversation.Status="idle";readFailed=false;return catalog;}catch{readFailed=true;throw;}
+                NormalizeDefaults(catalog);Validate(catalog);RestoreRelocatedUnassignedWorkspaces(catalog);foreach(var conversation in catalog.Projects.SelectMany(p=>p.Conversations).Concat(catalog.UnassignedConversations).Concat(catalog.QuickConversations))if(conversation.Status=="running")conversation.Status="idle";readFailed=false;return catalog;}catch{readFailed=true;throw;}
+            }
+        }
+        static void RestoreRelocatedUnassignedWorkspaces(ProjectCatalog catalog)
+        {
+            var assignedPaths=catalog.UnassignedConversations.Select(c=>c.UnassignedWorkspace)
+                .Concat(catalog.Projects.SelectMany(WorkDirectories)).Concat(AllConversations(catalog).Select(c=>c.WorkDirectory));
+            var assigned=new HashSet<string>(assignedPaths.Where(p=>!String.IsNullOrEmpty(p)).Select(p=>p.TrimEnd('\\','/')),WorkDirectoryComparer);
+            foreach(var conversation in catalog.UnassignedConversations.Where(c=>c.Mode=="work"&&String.IsNullOrEmpty(c.WorkDirectory)&&!String.IsNullOrEmpty(c.UnassignedWorkspace)))
+            {
+                string path=ConversationWorkspace.RelocatedDefaultWorkspace(conversation.UnassignedWorkspace,allocatedConversation:true);
+                if(path!=conversation.UnassignedWorkspace&&assigned.Add(path))conversation.UnassignedWorkspace=path;
             }
         }
         internal Action<ProjectCatalog> BeforeSave,AfterSave;
         internal static string WorkBindingSignature(ProjectCatalog catalog)
         {
             var parts=new List<string>();
+            parts.Add(catalog.Projects.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
             foreach(var project in catalog.Projects.OrderBy(p=>p.Id,StringComparer.Ordinal))
-            {parts.Add(project.Id);parts.Add(project.Workspace);foreach(var conversation in project.Conversations.OrderBy(c=>c.Id,StringComparer.Ordinal)){parts.Add(conversation.Id);parts.Add(conversation.Mode);}}
-            foreach(var conversation in catalog.UnassignedConversations.Where(c=>c.Mode=="work"||String.IsNullOrEmpty(c.Mode)).OrderBy(c=>c.Id,StringComparer.Ordinal))parts.Add(conversation.Id);
+            {
+                parts.Add(project.Id);
+                var directories=WorkDirectories(project);
+                parts.Add(directories.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                parts.AddRange(directories);
+                parts.Add(project.Conversations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                foreach(var conversation in project.Conversations.OrderBy(c=>c.Id,StringComparer.Ordinal)){
+                    parts.Add(conversation.Id);parts.Add(conversation.Mode);parts.Add(conversation.WorkDirectory);
+                }
+            }
+            foreach(var conversation in catalog.UnassignedConversations.Where(c=>c.Mode=="work"||String.IsNullOrEmpty(c.Mode)).OrderBy(c=>c.Id,StringComparer.Ordinal)){
+                parts.Add(conversation.Id);parts.Add(conversation.UnassignedWorkspace);parts.Add(conversation.WorkDirectory);
+            }
             parts.Add(catalog.OwnershipVersion.ToString());parts.Add(catalog.LegacyRootImported.ToString());
             // Length-prefix each field so untrusted names cannot collide with separators.
             return String.Concat(parts.Select(value=>(value??"").Length+":"+(value??"")));
@@ -229,14 +329,22 @@ namespace Dafeiyu
         internal static void NormalizeDefaults(ProjectCatalog catalog)
         {
             if(catalog==null || catalog.Projects==null)throw new SerializationException();
-            foreach(var project in catalog.Projects)if(project!=null)project.BackgroundJobTimeoutSeconds=Math.Max(1,Math.Min(28800,project.BackgroundJobTimeoutSeconds));
+            foreach(var project in catalog.Projects){
+                if(project==null)continue;
+                project.BackgroundJobTimeoutSeconds=Math.Max(1,Math.Min(28800,project.BackgroundJobTimeoutSeconds));
+                if(!String.IsNullOrWhiteSpace(project.Workspace))PublishWorkDirectories(project,WorkDirectories(project));
+            }
             if(catalog.Sections==null){catalog.Sections=new List<SidebarSection>();catalog.RecentIncludeProjects=true;}
             if(catalog.UnassignedConversations==null)catalog.UnassignedConversations=new List<ConversationDefinition>();
             if(catalog.QuickConversations==null)catalog.QuickConversations=new List<ConversationDefinition>();
             if(catalog.SidebarConversationOrder==null)catalog.SidebarConversationOrder=new Dictionary<string,List<string>>();
             if(catalog.SidebarSectionLabels==null)catalog.SidebarSectionLabels=new Dictionary<string,string>();
             catalog.LegacyImageDescriptionOverrides=(catalog.LegacyImageDescriptionOverrides??new Dictionary<string,ImageDescriptionOverride>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>{var copy=p.Value.Copy();copy.Normalize();return copy;});
-            foreach(var conversation in catalog.Projects.Where(p=>p!=null).SelectMany(p=>p.Conversations??new List<ConversationDefinition>()).Concat(catalog.UnassignedConversations).Concat(catalog.QuickConversations))if(conversation!=null&&conversation.ImageDescriptionOverride!=null)conversation.ImageDescriptionOverride.Normalize();
+            foreach(var conversation in catalog.Projects.Where(p=>p!=null).SelectMany(p=>p.Conversations??new List<ConversationDefinition>()).Concat(catalog.UnassignedConversations).Concat(catalog.QuickConversations)){
+                if(conversation==null)continue;
+                if(conversation.ImageDescriptionOverride!=null)conversation.ImageDescriptionOverride.Normalize();
+                conversation.WorkDirectory=String.IsNullOrWhiteSpace(conversation.WorkDirectory)?null:NormalizeWorkDirectory(conversation.WorkDirectory);
+            }
             foreach(var section in catalog.Sections)if(section!=null&&String.IsNullOrEmpty(section.Mode))section.Mode="work";
             if(!catalog.Sections.Any(s=>s!=null&&s.Id==DefaultChatSectionId))catalog.Sections.Add(new SidebarSection{Id=DefaultChatSectionId,Name=TextResources.Get("projectCatalog.normalizeDefaults.name"),Mode="chat"});
             // Full-window chats were previously stored beside quick-window chats.

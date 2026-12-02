@@ -81,7 +81,7 @@ namespace Dafeiyu
             notice.Margin=new Thickness(0,0,0,8);Grid.SetRow(notice,1);page.Children.Add(notice);var scroll=Ui.Scroll(rows);Grid.SetRow(scroll,2);page.Children.Add(scroll);Children.Add(page);Panel.SetZIndex(overlay,10);overlayParent.Children.Add(overlay);
             overlay.Closed+=Closed;library.Changed+=Refresh;Refresh();
         }
-        internal static Button Button(string key,Action action){var button=LocalizedUi.Button(()=>T(key));button.Margin=new Thickness(5,0,0,0);button.Click+=delegate{action();};return button;}
+        internal static Button Button(string key,Action action,bool primary=false){var button=LocalizedUi.Button(()=>T(key),primary);button.Margin=new Thickness(5,0,0,0);button.Click+=delegate{action();};return button;}
         void Guard(Action action){try{action();}catch(Exception e){if(!(e is IOException||e is UnauthorizedAccessException||e is ArgumentException||e is InvalidOperationException||e is System.Net.Http.HttpRequestException))throw;notice.Text=T("error")+e.Message;if(overlay.IsOpen&&overlayNotice!=null)overlayNotice.Text=notice.Text;}}
         CheckBox EnableToggle(string id,bool initial,string label)
         {
@@ -104,7 +104,27 @@ namespace Dafeiyu
                 if(items.Length==0)rows.Children.Add(Ui.Text(T("empty"),14,Ui.Muted));
             });
         }
-        void Open(string title,UIElement body){if(!overlay.IsOpen)returnFocus=System.Windows.Input.Keyboard.FocusedElement;page.IsEnabled=false;var content=new StackPanel();overlayNotice=Ui.Text("",12,Ui.Muted);content.Children.Add(overlayNotice);content.Children.Add(body);overlay.Open(()=>title,()=>"",Ui.Scroll(content));}
+        void Open(string title,UIElement body,UIElement footer=null)
+        {
+            if(!overlay.IsOpen)returnFocus=System.Windows.Input.Keyboard.FocusedElement;
+            page.IsEnabled=false;
+            var content=new StackPanel();
+            overlayNotice=Ui.Text("",12,Ui.Muted);
+            content.Children.Add(overlayNotice);
+            content.Children.Add(body);
+            UIElement view=Ui.Scroll(content);
+            if(footer!=null)
+            {
+                var layout=new Grid();
+                layout.RowDefinitions.Add(new RowDefinition());
+                layout.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+                layout.Children.Add(view);
+                Grid.SetRow(footer,1);
+                layout.Children.Add(footer);
+                view=layout;
+            }
+            overlay.Open(()=>title,()=>"",view);
+        }
         void Closed(){page.IsEnabled=true;if(generation!=null){generation.Cancel();generation.Dispose();generation=null;}if(preview!=null){preview.Dispose();preview=null;}
             var focus=returnFocus as UIElement;returnFocus=null;
             if(focus==null||!focus.IsVisible||!focus.IsEnabled||!focus.Focus())search.Focus();
@@ -162,9 +182,24 @@ namespace Dafeiyu
                     else{var field=Ui.Field(value);body.Children.Add(field);settings[definition.id]=()=>field.Text;}
                 }
                 if(settings.Count>0)body.Children.Add(Button("save",()=>Guard(()=>library.SaveSettings(id,settings.ToDictionary(p=>p.Key,p=>p.Value())))));
-                var buttons=new WrapPanel{Margin=new Thickness(0,20,0,0)};
+                var buttons=new WrapPanel{Margin=new Thickness(0,0,12,0)};
                 buttons.Children.Add(Button("source",()=>Guard(delegate{using(var source=new PluginPackageReader().Prepare(plugin.DirectoryPath,CancellationToken.None))Open(T("source"),SourceFiles(source.DirectoryPath,source.Files));})));buttons.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=plugin.Id+".zip"};if(picker.ShowDialog()==true)library.Export(id,picker.FileName);})));buttons.Children.Add(Button("update",Local));if(plugin.Manifest!=null)buttons.Children.Add(Button("revise",()=>Guard(()=>Draft(plugin))));
-                buttons.Children.Add(Button("remove",delegate{var confirmation=new StackPanel();confirmation.Children.Add(Ui.Text(T("removeHint"),14,Ui.PageInk));confirmation.Children.Add(Button("cancel",()=>Manage(id)));confirmation.Children.Add(Button("remove",()=>Guard(delegate{library.Remove(id);overlay.Close();})));Open(T("remove"),confirmation);}));body.Children.Add(buttons);body.Children.Add(Button("done",()=>overlay.Close()));Open(plugin.Name,body);
+                buttons.Children.Add(Button("remove",delegate{var confirmation=new StackPanel();confirmation.Children.Add(Ui.Text(T("removeHint"),14,Ui.PageInk));confirmation.Children.Add(Button("cancel",()=>Manage(id)));confirmation.Children.Add(Button("remove",()=>Guard(delegate{library.Remove(id);overlay.Close();})));Open(T("remove"),confirmation);}));
+                foreach(Button button in buttons.Children)button.Margin=new Thickness(0,0,6,6);
+
+                var actions=new Grid();
+                actions.ColumnDefinitions.Add(new ColumnDefinition());
+                actions.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+                actions.Children.Add(buttons);
+                var done=Button("done",()=>overlay.Close(),true);
+                done.MinWidth=84;
+                done.Margin=new Thickness(0,0,0,6);
+                done.VerticalAlignment=VerticalAlignment.Bottom;
+                Grid.SetColumn(done,1);
+                actions.Children.Add(done);
+                var footer=new Border{Child=actions,BorderBrush=ThemeManager.CardBorder,
+                    BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,12,0,0),Padding=new Thickness(0,10,0,0)};
+                Open(plugin.Name,body,footer);
             });
         }
         internal void Draft(InstalledPlugin selected)

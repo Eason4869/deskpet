@@ -64,6 +64,68 @@ internal static class DataManagementUiChecks
             host.SelectSection("text");Dispatcher.UIThread.RunJobs();var textPage=pageHost.Content!;var modelNavigationItem=navigation.SelectedItem;host.SelectSection("image");Dispatcher.UIThread.RunJobs();host.SelectSection("storage");Dispatcher.UIThread.RunJobs();
             host.SelectSection("behavior");Dispatcher.UIThread.RunJobs();Click(Named<Button>(host,"GeneralDataManagement"));Check(Named<Button>(host,"ClearAllHistory").IsVisible,"native actual General entry opens Data management");
             Check(Named<CheckBox>(host,"SaveChatHistory")!=null,"native General Data management retains chat saving toggle");
+            var dataCards=host.GetLogicalDescendants().OfType<DataManagementView>().Distinct().Single().Children.OfType<Border>().ToArray();
+            Check(dataCards[1].Name=="CloudSyncCard"&&Named<Button>(dataCards[0],"ClearAllHistory")!=null&&
+                Named<Button>(dataCards[2],"RestoreDefaultPreferences")!=null,"native cloud sync sits between history and default preferences");
+            Click(Named<Button>(host,"OpenCloudSyncSettings"));
+            var sync=host.OwnedWindows.OfType<CloudSyncSettingsWindow>().Single();
+            var provider=Named<ComboBox>(sync,"CloudSyncProvider");
+            var secret=Named<TextBox>(sync,"CloudSyncSecret");
+            var token=Named<TextBox>(sync,"CloudSyncToken");
+            Check(sync.Owner==host&&secret.PasswordChar!='\0'&&!secret.RevealPassword&&!token.IsEffectivelyVisible,
+                "native cloud sync masks credentials and hides the token for WebDAV");
+            provider.SelectedItem=provider.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,"r2"));Dispatcher.UIThread.RunJobs();
+            Check(token.IsEffectivelyVisible&&Named<TextBox>(sync,"CloudSyncRegion").Text=="auto"&&
+                Named<TextBox>(sync,"CloudSyncBucket").IsEffectivelyVisible,"native R2 shows bucket and session token with the default region");
+            Capture(sync,"cloud-sync-r2");
+            provider.SelectedItem=provider.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,"nutstore"));Dispatcher.UIThread.RunJobs();
+            var endpoint=Named<TextBox>(sync,"CloudSyncEndpoint");
+            Check(endpoint.IsReadOnly&&endpoint.Text=="https://dav.jianguoyun.com/dav/"&&
+                !Named<Button>(sync,"CloudSyncEnable").IsEffectivelyVisible,"native Nutstore requires a successful test before enabling");
+            sync.Close();
+            var syncStore=new SettingsStore(Path.Combine(directory,"sync-fixture","settings.json"));
+            var syncSettings=new PetSettings{ThemeMode="light"};syncStore.Save(syncSettings);
+            var backend=new CloudUiTarget();
+            using(var fixture=new CloudSyncService(syncStore,syncSettings,()=>true,_=>true,_=>Task.CompletedTask,backend.Open))
+            {
+                var editor=new CloudSyncSettingsWindow(fixture);
+                _=editor.ShowDialog(host);Dispatcher.UIThread.RunJobs();
+                try
+                {
+                    Named<TextBox>(editor,"CloudSyncEndpoint").Text="https://example.invalid/dav/";
+                    Named<TextBox>(editor,"CloudSyncAccount").Text="fixture";
+                    Named<TextBox>(editor,"CloudSyncSecret").Text="fixture-only";
+                    Click(Named<Button>(editor,"CloudSyncTest"));Wait(editor.PendingOperation);
+                    Check(backend.Probes==1&&backend.Bytes==null&&Named<Button>(editor,"CloudSyncEnable").IsEffectivelyVisible,
+                        "native connection test previews initialization without writing settings");
+                    Named<TextBox>(editor,"CloudSyncProfileName").Text="Cloud fixture";
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!Named<Button>(editor,"CloudSyncEnable").IsEffectivelyVisible,
+                        "native editing a tested profile invalidates the confirmation");
+                    Click(Named<Button>(editor,"CloudSyncTest"));Wait(editor.PendingOperation);
+                    Click(Named<Button>(editor,"CloudSyncEnable"));Wait(editor.PendingOperation);
+                    Check(fixture.Active?.Label=="Cloud fixture"&&backend.Bytes!=null&&
+                        String.IsNullOrEmpty(Named<TextBox>(editor,"CloudSyncSecret").Text),
+                        "native activation stores the connection and clears entered credentials from the editor");
+                    Named<CheckBox>(editor,"CloudSyncAutomatic").IsChecked=true;Dispatcher.UIThread.RunJobs();
+                    Check(fixture.Automatic,"native automatic toggle enables background sync for the active connection");
+                    syncSettings.ThemeMode="dark";syncStore.Save(syncSettings);
+                    backend.EditTheme("system");
+                    Click(Named<Button>(editor,"CloudSyncNow"));Wait(editor.PendingOperation);
+                    var choices=Named<StackPanel>(editor,"CloudSyncConflictRows").GetLogicalDescendants().OfType<RadioButton>().ToArray();
+                    Check(choices.Length==2&&fixture.Status=="conflict"&&!Named<Button>(editor,"CloudSyncResolve").IsEnabled,
+                        "native conflict presents local and cloud values and requires a selection");
+                    choices[1].IsChecked=true;
+                    Click(Named<Button>(editor,"CloudSyncResolve"));Wait(editor.PendingOperation);
+                    Check(syncSettings.ThemeMode=="system"&&fixture.Conflicts.Count==0,"native conflict applies the selected cloud value");
+                    Click(Named<Button>(editor,"CloudSyncRemove"));
+                    var remove=editor.OwnedWindows.OfType<DataActionConfirmationWindow>().Single();
+                    Check(fixture.Active!=null,"native remove first requests confirmation");
+                    Confirm(remove);remove.Close();
+                    Check(fixture.Active==null&&backend.Bytes!=null,"native removal preserves remote settings");
+                }
+                finally{editor.Close();}
+            }
             foreach(string action in new[]{"ClearAllHistory","RestoreDefaultPreferences"})foreach(string cancel in new[]{"cancel","escape","close"}){
                 var dialog=Open(action);if(cancel=="cancel")Click(Named<Button>(dialog,"CancelDataAction"));else if(cancel=="escape")dialog.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=Key.Escape});else dialog.Close();
                 Check(!dialog.IsVisible&&owner.Pet.IsVisible,"native "+action+" "+cancel+" leaves pet alive");
@@ -72,6 +134,7 @@ internal static class DataManagementUiChecks
             var emptyStatus=Named<TextBlock>(host,"DataManagementStatus");var previousWidth=host.Width;var previousHeight=host.Height;var previousTheme=DesktopTheme.IsDark?"dark":"light";
             foreach(string theme in new[]{"light","dark"})foreach(int width in new[]{570,790}){
                 DesktopTheme.Apply(theme);host.Width=width;host.Height=860;Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Click(attachments);Until(()=>attachments.IsEnabled);AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 var bounds=new Rect(emptyStatus.Bounds.Size).TransformToAABB(emptyStatus.TransformToVisual(host)!.Value);
                 Check(emptyStatus.IsEffectivelyVisible&&emptyStatus.Text==TextResources.Get("dataManagement.attachmentsEmpty")&&bounds.Left>=0&&bounds.Right<=host.Bounds.Width&&bounds.Top>=0&&bounds.Bottom<=host.Bounds.Height,"actual empty attachment status remains visible "+language+" "+theme+" "+width);
                 Capture(host,"attachments-empty-"+theme+"-"+width);
@@ -159,5 +222,37 @@ internal static class DataManagementUiChecks
     private sealed class VolumeSpeech:IReplySpeech
     {
         internal int Volume;public void SetVolume(int value)=>Volume=value;public void Stop(){}public void Dispose(){}public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel)=>Task.CompletedTask;
+    }
+
+    private sealed class CloudUiTarget
+    {
+        internal byte[]? Bytes;
+        internal int Probes;
+        int version;
+        string Tag=>"\""+version+"\"";
+
+        internal ICloudSettingsTransport Open(CloudConnection profile)
+        {profile.BaseUri();return new Transport(this);}
+
+        internal void EditTheme(string theme)
+        {
+            var document=CloudSettingsDocument.Read(Bytes!);
+            document.Fields["ThemeMode"]=theme;
+            Bytes=CloudSyncJson.Write(document);
+            version++;
+        }
+
+        private sealed class Transport(CloudUiTarget target):ICloudSettingsTransport
+        {
+            public Task ProbeAsync(CancellationToken token){target.Probes++;return Task.CompletedTask;}
+            public Task<CloudRemote> ReadAsync(CancellationToken token)=>Task.FromResult(target.Bytes==null?null!:new CloudRemote(target.Tag,target.Bytes));
+            public Task<bool> WriteAsync(byte[] content,string expectedETag,CancellationToken token)
+            {
+                if(expectedETag!=(target.Bytes==null?null:target.Tag))return Task.FromResult(false);
+                target.Bytes=content;target.version++;
+                return Task.FromResult(true);
+            }
+            public void Dispose(){}
+        }
     }
 }

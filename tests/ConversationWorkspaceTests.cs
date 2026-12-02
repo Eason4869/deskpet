@@ -41,6 +41,8 @@ namespace Dafeiyu.Tests
             try
             {
                 string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"workspaces-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+                CheckRelocatedUnassignedWorkspace(root);
+                CheckMultipleWorkDirectories(root);
                 var project=new ProjectDefinition{Id="p",Name="project",Workspace=root};var chatA=new ConversationDefinition{Id="a",Name="A"};var chatB=new ConversationDefinition{Id="b",Name="B"};
                 using(var a=ConversationWorkspace.Create(project,chatA,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
                 using(var b=ConversationWorkspace.Create(project,chatB,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
@@ -92,6 +94,120 @@ namespace Dafeiyu.Tests
                 CheckStopActiveGoal(root,project).GetAwaiter().GetResult();
                 Console.WriteLine("Conversation workspace tests: "+checks+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
+        }
+
+        static void CheckRelocatedUnassignedWorkspace(string root)
+        {
+            var currentInstallation=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\','/'));
+            string previousName=currentInstallation.Name.Equals("DafeiyuDeskPet",StringComparison.OrdinalIgnoreCase)?"EbaoDeskPet":"DafeiyuDeskPet";
+            string previousInstallation=Path.Combine(currentInstallation.Parent.FullName,previousName);
+            Check(!Directory.Exists(previousInstallation),"relocation fixture leaves the old stock installation missing");
+            string previous=Path.Combine(previousInstallation,"data","agent-workspace");
+            string current=Path.Combine(currentInstallation.FullName,"data","agent-workspace");
+            string settingsPath=Path.Combine(root,"relocated-settings.json");
+            var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+            File.WriteAllText(settingsPath,json.Serialize(new { AgentWorkspace=previous }));
+            var settings=new SettingsStore(settingsPath).Load();
+            Check(settings.AgentWorkspace==current,"settings load rebases the missing stock default to this installation");
+
+            string restoredName="2091-06-10-17",missingName="2091-06-11",claimedName="2091-06-12";
+            string existing=Directory.CreateDirectory(Path.Combine(current,restoredName)).FullName;
+            string claimed=Directory.CreateDirectory(Path.Combine(current,claimedName)).FullName;
+            string original=Path.Combine(existing,"original-output.txt");
+            File.WriteAllText(original,"retained workspace result");
+            var catalog=new ProjectCatalog();
+            catalog.UnassignedConversations.Add(new ConversationDefinition{Id="restored-work",Name="Restored",UnassignedWorkspace=Path.Combine(previous,restoredName)});
+            catalog.UnassignedConversations.Add(new ConversationDefinition{Id="missing-work",Name="Missing",UnassignedWorkspace=Path.Combine(previous,missingName)});
+            catalog.UnassignedConversations.Add(new ConversationDefinition{Id="claimed-work",Name="Claimed",UnassignedWorkspace=Path.Combine(previous,claimedName)});
+            var named=new ProjectDefinition{Id="explicit-project",Name="Custom",Workspace=Path.Combine(previous,restoredName)};
+            catalog.Projects.Add(named);
+            catalog.Projects.Add(new ProjectDefinition{Id="claimed-project",Name="Existing",Workspace=claimed});
+            var store=new ProjectCatalogStore(Path.Combine(root,"relocated-projects.json"));
+            store.Save(catalog);
+            var reopened=store.Load();
+            var restored=reopened.UnassignedConversations.Single(item=>item.Id=="restored-work");
+            var missing=reopened.UnassignedConversations.Single(item=>item.Id=="missing-work");
+            Check(restored.UnassignedWorkspace==existing&&File.ReadAllText(original)=="retained workspace result",
+                "the reopened no-project conversation uses the moved folder and retains its files");
+            Check(missing.UnassignedWorkspace==Path.Combine(previous,missingName)&&!Directory.Exists(Path.Combine(current,missingName))&&
+                reopened.Projects.Single(item=>item.Id==named.Id).Workspace==named.Workspace,"absent conversation data and explicit project paths remain bound to their original location");
+            Check(reopened.UnassignedConversations.Single(item=>item.Id=="claimed-work").UnassignedWorkspace==Path.Combine(previous,claimedName),
+                "relocation preserves a folder already bound to a named project");
+            var unassigned=ProjectCatalogStore.UnassignedProject(reopened,settings);
+            using(var workspace=ConversationWorkspace.Create(unassigned,restored,root,"pet",()=>new Api(),()=>new Speech(),()=>null,()=>settings,()=>true))
+            using(var agentWorkspace=ConversationSession.OpenAgentWorkspace(workspace.EffectiveSettings()))
+                Check(agentWorkspace.Root==existing,"resuming work opens the relocated conversation folder");
+
+            var draft=new ConversationDefinition{Id="new-unassigned-work",Name="New work"};
+            using(var workspace=ConversationWorkspace.Create(unassigned,draft,root,"pet",()=>new Api(),()=>new Speech(),()=>null,()=>settings,()=>true))
+            {
+                workspace.PrepareUnassignedWorkspace(settings);
+                Check(Path.GetDirectoryName(workspace.EffectiveSettings().AgentWorkspace)==current&&Directory.Exists(draft.UnassignedWorkspace),
+                    "a new no-project conversation allocates its workspace beneath the current default on submission");
+            }
+            string custom=Path.Combine(root,"missing-custom-directory");
+            File.WriteAllText(settingsPath,json.Serialize(new { AgentWorkspace=custom }));
+            settings=new SettingsStore(settingsPath).Load();
+            bool rejected=false;
+            try { using(var agentWorkspace=ConversationSession.OpenAgentWorkspace(settings)){} }
+            catch(InvalidOperationException e) { rejected=e.Message==TextResources.Get("conversationSession.openAgentWorkspace.text"); }
+            Check(rejected&&settings.AgentWorkspace==custom&&!Directory.Exists(custom),"a missing custom workspace still requires the user to select a folder");
+        }
+
+        static void CheckMultipleWorkDirectories(string root)
+        {
+            string primary=Directory.CreateDirectory(Path.Combine(root,"primary")).FullName;
+            string alternate=Directory.CreateDirectory(Path.Combine(root,"alternate")).FullName;
+            string independent=Directory.CreateDirectory(Path.Combine(root,"independent")).FullName;
+            var catalog=new ProjectCatalog();
+            var project=ProjectCatalogStore.CreateProject(catalog,"multiple roots",primary);
+            var conversation=project.Conversations.Single();
+            ProjectCatalogStore.SetWorkDirectories(project,new[]{primary,alternate,alternate+Path.DirectorySeparatorChar});
+            Check(ProjectCatalogStore.WorkDirectories(project).SequenceEqual(new[]{primary,alternate})&&project.Workspace==primary,
+                "work directories retain their order, remove duplicates, and preserve the old primary field");
+            ProjectCatalogStore.SetConversationWorkDirectory(project,conversation,independent);
+            Check(conversation.WorkDirectory==independent&&ProjectCatalogStore.WorkDirectories(project).SequenceEqual(new[]{primary,alternate}),
+                "an independent directory is pinned on one conversation without altering its project directory list");
+            bool missingRejected=false;
+            try{ProjectCatalogStore.SetConversationWorkDirectory(project,conversation,Path.Combine(root,"missing-destination"));}
+            catch(ArgumentException){missingRejected=true;}
+            Check(missingRejected&&conversation.WorkDirectory==independent,"a missing destination cannot replace the accepted conversation directory");
+
+            var store=new ProjectCatalogStore(Path.Combine(root,"multiple-roots.json"));
+            store.Save(catalog);
+            var reopened=store.Load();
+            var stored=reopened.Projects.Single();
+            var pinned=stored.Conversations.Single();
+            Check(ProjectCatalogStore.WorkDirectories(stored).SequenceEqual(new[]{primary,alternate})&&pinned.WorkDirectory==independent,
+                "directory order and conversation binding survive catalog reload");
+            using(var workspace=ConversationWorkspace.Create(stored,pinned,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
+            {
+                var active=workspace.EffectiveSettings();
+                Check(active.AgentWorkspace==independent&&workspace.ProjectWorkspace==independent,
+                    "the runtime receives one selected root instead of widening access to the project directory list");
+                ProjectCatalogStore.SetWorkDirectories(stored,new[]{alternate});
+                Check(workspace.EffectiveSettings().AgentWorkspace==independent,"project directory edits preserve the independent conversation pin");
+                ProjectCatalogStore.SetConversationWorkDirectory(stored,pinned,null);
+                Check(workspace.EffectiveSettings().AgentWorkspace==alternate&&active.AgentWorkspace==independent,
+                    "clearing a named project pin uses its primary without changing earlier settings snapshots");
+            }
+
+            var noProject=ProjectCatalogStore.UnassignedProject(reopened,new PetSettings{AgentWorkspace=primary});
+            var noProjectConversation=new ConversationDefinition{Id="rebind-unassigned",UnassignedWorkspace=alternate};
+            noProject.Conversations.Add(noProjectConversation);
+            using(var workspace=ConversationWorkspace.Create(noProject,noProjectConversation,root,"pet",()=>new Api(),()=>new Speech(),()=>null,
+                ()=>new PetSettings{AgentWorkspace=primary},()=>true))
+            {
+                ProjectCatalogStore.SetConversationWorkDirectory(noProject,noProjectConversation,independent);
+                workspace.PrepareUnassignedWorkspace(new PetSettings{AgentWorkspace=primary});
+                Check(workspace.EffectiveSettings().AgentWorkspace==independent,"an explicit no-project rebind supersedes the managed directory");
+                ProjectCatalogStore.SetConversationWorkDirectory(noProject,noProjectConversation,null);
+                Check(String.IsNullOrEmpty(noProjectConversation.UnassignedWorkspace)&&String.IsNullOrEmpty(noProjectConversation.WorkDirectory),
+                    "returning a no-project conversation to its default clears both paths before managed allocation");
+                workspace.PrepareUnassignedWorkspace(new PetSettings{AgentWorkspace=primary});
+                Check(Path.GetDirectoryName(workspace.EffectiveSettings().AgentWorkspace)==primary,
+                    "a reset no-project conversation can allocate under its configured default again");
+            }
         }
 
         static void CheckDraftOptions(string root,ProjectDefinition project)

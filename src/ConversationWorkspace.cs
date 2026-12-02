@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -90,7 +91,7 @@ namespace Dafeiyu
             if(project==null || conversation==null)throw new ArgumentNullException("project");
             if(String.IsNullOrWhiteSpace(project.Id) || String.IsNullOrWhiteSpace(conversation.Id))throw new ArgumentException(TextResources.Get("conversationWorkspace.create.text"));
             if(apiFactory==null || speechFactory==null || recorderFactory==null || settings==null)throw new ArgumentNullException("factories");
-            var workspace=new ConversationWorkspace{Id=conversation.Id,ProjectId=project.Id,Name=conversation.Name,ProjectWorkspace=project.Workspace,project=project,Definition=conversation,settings=settingsOverride??settings,persistenceAdmitted=!transient};
+            var workspace=new ConversationWorkspace{Id=conversation.Id,ProjectId=project.Id,Name=conversation.Name,ProjectWorkspace=ChooseWorkDirectory(project,conversation,project.Workspace),project=project,Definition=conversation,settings=settingsOverride??settings,persistenceAdmitted=!transient};
             workspace.saveHistory=delegate{return workspace.persistenceAdmitted && (saveHistory==null || saveHistory());};
             workspace.DataDirectory=transient?TransientDataDirectory(dataRoot,conversation.Id):ResolveDataDirectory(dataRoot,conversation.Id);
             if(!transient)Directory.CreateDirectory(workspace.DataDirectory);
@@ -115,7 +116,14 @@ namespace Dafeiyu
         // Rebinds an open workspace to another project after a drag-and-drop move.
         public void FollowProject(ProjectDefinition project)
         {
-            if(project==null)return;bool changed=project.Id!=ProjectId;if(changed && (Session.IsBusy || Queue.IsRunning))throw new InvalidOperationException(TextResources.Get("conversationWorkspace.followProject.text"));this.project=project;ProjectId=project.Id;ProjectWorkspace=project.Workspace;KernelSession.ProjectId=project.Id;if(changed&&IsDraft&&DraftProjectChanged!=null)DraftProjectChanged();
+            if(project==null)return;
+            bool changed=project.Id!=ProjectId;
+            if(changed&&(Session.IsBusy||Queue.IsRunning))throw new InvalidOperationException(TextResources.Get("conversationWorkspace.followProject.text"));
+            this.project=project;
+            ProjectId=project.Id;
+            ProjectWorkspace=ChooseWorkDirectory(project,Definition,project.Workspace);
+            KernelSession.ProjectId=project.Id;
+            if(changed&&IsDraft&&DraftProjectChanged!=null)DraftProjectChanged();
         }
         public PetSettings EffectiveSettings()
         {
@@ -146,8 +154,7 @@ namespace Dafeiyu
                 cfg.AgentTrustProjectInstructions=project.TrustProjectInstructions;cfg.AgentGlobalInstructions=project.GlobalInstructions;cfg.AgentSkillsDirectory=project.SkillsDirectory;cfg.AgentContextTokenLimit=project.ContextTokenLimit;
             }
             if(!String.IsNullOrEmpty(Definition.Mode))cfg.AgentEnabled=Definition.Mode=="work";
-            if(cfg.AgentEnabled&&ProjectId==ProjectCatalogStore.UnassignedProjectId&&!String.IsNullOrEmpty(Definition.UnassignedWorkspace))
-                cfg.AgentWorkspace=Definition.UnassignedWorkspace;
+            if(cfg.AgentEnabled)cfg.AgentWorkspace=ChooseWorkDirectory(project,Definition,cfg.AgentWorkspace);
             if(Definition.HasPermissionOverride){cfg.AgentApprovalMode=Definition.ApprovalMode;cfg.AgentSandboxEnabled=Definition.SandboxEnabled;}
             if(!localAgentSupported)cfg.AgentEnabled=false;
             bool allowWork=cfg.AgentEnabled&&ProjectId!=ProjectCatalogStore.QuickProjectId;
@@ -162,18 +169,83 @@ namespace Dafeiyu
 
         internal void PrepareUnassignedWorkspace(PetSettings settings)
         {
-            if(ProjectId!=ProjectCatalogStore.UnassignedProjectId||Definition.Mode!="work"||
-                !String.IsNullOrEmpty(Definition.UnassignedWorkspace))return;
+            if(ProjectId==ProjectCatalogStore.UnassignedProjectId&&Definition.Mode=="work")PrepareStandaloneWorkDirectory(Definition,settings);
+        }
+
+        static string ChooseWorkDirectory(ProjectDefinition project,ConversationDefinition conversation,string fallback)
+        {
+            if(project.Id==ProjectCatalogStore.QuickProjectId||(!String.IsNullOrEmpty(conversation.Mode)&&conversation.Mode!="work"))return fallback;
+            if(!String.IsNullOrEmpty(conversation.WorkDirectory))return conversation.WorkDirectory;
+            if(project.Id==ProjectCatalogStore.UnassignedProjectId&&!String.IsNullOrEmpty(conversation.UnassignedWorkspace))
+                return conversation.UnassignedWorkspace;
+            return fallback;
+        }
+
+        internal static void PrepareStandaloneWorkDirectory(ConversationDefinition conversation,PetSettings settings)
+        {
+            if((!String.IsNullOrEmpty(conversation.Mode)&&conversation.Mode!="work")||
+                !String.IsNullOrEmpty(conversation.WorkDirectory)||!String.IsNullOrEmpty(conversation.UnassignedWorkspace))return;
             string root=ConversationSession.EnsureDefaultWorkDirectory(settings.AgentWorkspace);
             for(var directory=new DirectoryInfo(root);directory!=null;directory=directory.Parent)
                 if((directory.Attributes&FileAttributes.ReparsePoint)!=0)
                     throw new IOException(TextResources.Get("conversationSession.openAgentWorkspace.text.alternativeA"));
-            string date=DateTime.Today.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+            string date=DateTime.Today.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
             string path=Path.Combine(root,date);
             for(int next=2;Directory.Exists(path)||File.Exists(path);next++)
-                path=Path.Combine(root,date+"-"+next.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                path=Path.Combine(root,date+"-"+next.ToString(CultureInfo.InvariantCulture));
             Directory.CreateDirectory(path);
-            Definition.UnassignedWorkspace=path;
+            conversation.UnassignedWorkspace=path;
+        }
+
+        internal static string RelocatedDefaultWorkspace(string storedPath,bool allocatedConversation)
+        {
+            try
+            {
+                if(!Path.IsPathRooted(storedPath))return storedPath;
+                string full=Path.GetFullPath(storedPath).TrimEnd('\\','/');
+                var currentInstallation=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\','/'));
+                var previousDefault=new DirectoryInfo(allocatedConversation?Path.GetDirectoryName(full):full);
+                var previousData=previousDefault.Parent;
+                var previousInstallation=previousData==null?null:previousData.Parent;
+                if(previousInstallation==null||previousInstallation.Parent==null||currentInstallation.Parent==null||
+                    !String.Equals(previousInstallation.Parent.FullName,currentInstallation.Parent.FullName,StringComparison.OrdinalIgnoreCase)||
+                    String.Equals(previousInstallation.FullName,currentInstallation.FullName,StringComparison.OrdinalIgnoreCase)||
+                    !String.Equals(previousDefault.Name,"agent-workspace",StringComparison.OrdinalIgnoreCase)||
+                    !String.Equals(previousData.Name,"data",StringComparison.OrdinalIgnoreCase))return storedPath;
+
+                // Portable and installed packages used different stock directory names.
+                // A live sibling remains a separate installation with its own workspace.
+                var product=previousInstallation.Name;
+                if(!String.Equals(product,"DafeiyuDeskPet",StringComparison.OrdinalIgnoreCase)&&
+                    !String.Equals(product,"EbaoDeskPet",StringComparison.OrdinalIgnoreCase))return storedPath;
+                try{File.GetAttributes(previousInstallation.FullName);return storedPath;}
+                catch(FileNotFoundException){}
+                catch(DirectoryNotFoundException){}
+
+                string target=Path.Combine(currentInstallation.FullName,"data","agent-workspace");
+                if(allocatedConversation)
+                {
+                    string folder=Path.GetFileName(full);
+                    if(!IsAllocatedWorkFolder(folder))return storedPath;
+                    target=Path.Combine(target,folder);
+                    if(!Directory.Exists(target))return storedPath;
+                }
+                AgentInstructions.RejectLinks(target);
+                return target;
+            }
+            catch(Exception error)
+            {
+                if(!(error is ArgumentException||error is NotSupportedException||error is IOException||error is UnauthorizedAccessException))throw;
+                return storedPath;
+            }
+        }
+
+        static bool IsAllocatedWorkFolder(string folder)
+        {
+            DateTime date;
+            if(folder.Length<10||!DateTime.TryParseExact(folder.Substring(0,10),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out date))return false;
+            int index;
+            return folder.Length==10||folder[10]=='-'&&Int32.TryParse(folder.Substring(11),NumberStyles.None,CultureInfo.InvariantCulture,out index)&&index>=2;
         }
         static string TransientDataDirectory(string dataRoot,string conversationId)
         {

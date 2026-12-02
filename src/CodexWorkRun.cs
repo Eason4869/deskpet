@@ -57,12 +57,19 @@ namespace Dafeiyu
             this.contextUsage = contextUsage;
         }
 
+        internal static bool ThreadMatchesDirectory(CodexWorkBinding binding, string directory)
+        {
+            return binding != null && ProjectCatalogStore.SameWorkDirectory(binding.WorkDirectory, directory);
+        }
+
         internal async Task<string> RunAsync(CodexWorkBinding binding, string input, IList<ChatMessage> messages,
             int modelCapacity, string applicationData, Action<string> saveThread, Action<string> setIssue, CancellationToken cancel)
         {
             taskId = workspace.TaskState.Id;
+            // Starting a new thread copies local conversation context while
+            // binding the remote process and tools to the newly selected root.
             bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) ||
-                binding.ToolsetVersion != ToolsetVersionFor(workspace);
+                binding.ToolsetVersion != ToolsetVersionFor(workspace) || !ThreadMatchesDirectory(binding, workspace.Root);
             var dynamicTools = firstTurn ? workspace.DevelopmentToolsForCodex() : new object[0];
             string instructions = firstTurn ? ProjectExecutionInstructions + workspace.DevelopmentExecutionGuidance(true) + "\n\n" +
                 String.Join("\n\n", messages.Where(message => message.Role == "system").Select(message => message.Content)) : "";

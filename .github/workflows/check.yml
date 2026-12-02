@@ -278,6 +278,7 @@ jobs:
             dotnet build desktop/DeskPet.Tests/DeskPet.Tests.csproj -c Release -m:1
             if ($LASTEXITCODE) { throw 'Shared business build failed' }
             dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --image-model-resolver-only
+            dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --cloud-sync-only
             if ($LASTEXITCODE) { throw 'Shared image model resolver tests failed' }
             dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --image-input-router-only
             if ($LASTEXITCODE) { throw 'Shared image input router tests failed' }

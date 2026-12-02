@@ -15,6 +15,7 @@ namespace Dafeiyu.Tests
         static int contractChecks;
         public static int Main(string[] args)
         {
+            if(args.Length==1&&args[0]=="--cloud-sync-only")using(var protector=new TestProtector()){SecretProtection.Configure(protector);return CloudSyncTests.Run();}
             if(args.Length==1&&args[0]=="--project-goal-resume-only")using(var protector=new TestProtector())
             {SecretProtection.Configure(protector);ProjectGoalResume().GetAwaiter().GetResult();return 0;}
             if(args.Length==1&&args[0]=="--scheduled-tasks-only")using(var protector=new TestProtector()){SecretProtection.Configure(protector);return ScheduledTaskTests.Run();}

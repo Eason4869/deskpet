@@ -134,6 +134,13 @@ namespace Dafeiyu
         {
             settings.Normalize();SaveVoiceProfile(settings,false);settings.VoiceProfileVersion=1;
         }
+        internal static void RefreshPortablePersona(PetSettings settings,string defaultPrompt,string officialId)
+        {
+            string prompt;
+            settings.SystemPrompt=settings.PersonaOverrides.TryGetValue(settings.SkinId,out prompt)?LocalizeDefaultPrompt(prompt):DefaultPrompt(defaultPrompt,officialId);
+            settings.VoiceName=VoiceFor(settings,settings.SkinId,"speech",settings.SpeechConnection());
+            settings.LiveVoice=VoiceFor(settings,settings.SkinId,"live",settings.Live);
+        }
         static void SaveVoiceProfile(PetSettings settings,bool migrating)
         {
             PersonaVoiceProfile profile;

@@ -37,6 +37,7 @@ namespace Dafeiyu
         internal Popup HoverDetails {get{return hover;}}
         internal void RefreshIfNeeded(){if(renderedSignature!=Signature())Refresh();}
         internal Action<ProjectDefinition> BackgroundJobsRequested;
+        internal Action<ProjectDefinition,ConversationDefinition> EditConversationDirectoryRequested;
         ContextMenu ProjectMenu(ProjectDefinition project)
         {
             var menu=ChatUi.Menu();
@@ -44,7 +45,7 @@ namespace Dafeiyu
             if(!project.Archived){var pin=LocalizedUi.With(new MenuItem{Name="PinProject",Header=project.Pinned?TextResources.Get("projectSidebar.projectMenu.headerProjectPinned"):TextResources.Get("projectSidebar.projectMenu.headerProjectPinned.alternativeA"),Icon=UiIcons.Image("pin",AgentUi.Muted)},"Header",()=>(project.Pinned?TextResources.Get("projectSidebar.projectMenu.headerProjectPinned"):TextResources.Get("projectSidebar.projectMenu.headerProjectPinned.alternativeA")));pin.Click+=delegate{try{ToggleProjectPin(project);}catch(Exception e){DialogUi.Alert(e.Message,()=>TextResources.Get("projectSidebar.projectMenu.messageBoxShow"));}};menu.Items.Add(pin);}
             if(project.Archived){if(restoreProject!=null){var restore=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.projectMenu.header"),Icon=UiIcons.Image("folder-open",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.projectMenu.header")));restore.Click+=delegate{restoreProject(project);};menu.Items.Add(restore);}}
             else{
-                var edit=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.projectMenu.header.alternativeA"),Icon=UiIcons.Image("settings",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.projectMenu.header.alternativeA")));edit.Click+=delegate{editProject(project);};menu.Items.Add(edit);
+                var edit=LocalizedUi.With(new MenuItem{Name="EditProjectDirectories",Header=TextResources.Get("workDirectories.edit"),Icon=UiIcons.Image("settings",AgentUi.Muted)},"Header",()=>TextResources.Get("workDirectories.edit"));edit.Click+=delegate{editProject(project);};menu.Items.Add(edit);
                 if(renameProject!=null){var rename=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.projectMenu.header.alternativeB"),Icon=UiIcons.Image("edit",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.projectMenu.header.alternativeB")));rename.Click+=delegate{renameProject(project);};menu.Items.Add(rename);}
                 var add=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.projectMenu.header.alternativeC"),Icon=UiIcons.Image("chat",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.projectMenu.header.alternativeC")));add.Click+=delegate{newConversation(project);};menu.Items.Add(add);menu.Items.Add(new Separator());
             }
@@ -55,7 +56,12 @@ namespace Dafeiyu
         }
         ContextMenu ConversationMenu(ProjectDefinition project,ConversationDefinition conversation)
         {
-            var menu=ChatUi.Menu();if(!conversation.Archived){var pin=LocalizedUi.With(new MenuItem{Header=conversation.Pinned?TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned"):TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned.alternativeA"),Icon=UiIcons.Image("pin",AgentUi.Muted)},"Header",()=>(conversation.Pinned?TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned"):TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned.alternativeA")));pin.Click+=delegate{try{ToggleConversationPin(conversation);}catch(Exception e){DialogUi.Alert(e.Message,()=>TextResources.Get("projectSidebar.conversationMenu.messageBoxShow"));}};menu.Items.Add(pin);}if(conversation.Archived){if(restoreConversation!=null){var restore=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header"),Icon=UiIcons.Image("chat",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header")));restore.Click+=delegate{restoreConversation(project,conversation);};menu.Items.Add(restore);}}else{if(renameConversation!=null){var rename=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeA"),Icon=UiIcons.Image("edit",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeA")));rename.Click+=delegate{renameConversation(project,conversation);};menu.Items.Add(rename);}var open=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeB"),Icon=UiIcons.Image("chat",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeB")));open.Click+=delegate{conversationActivated(project,conversation);};menu.Items.Add(open);if(archiveConversation!=null){var archive=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeC"),Icon=UiIcons.Image("folder",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeC")));archive.Click+=delegate{archiveConversation(project,conversation);};menu.Items.Add(archive);}}if(deleteConversation!=null){var delete=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeD"),Icon=UiIcons.Image("trash",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeD")));delete.Click+=delegate{deleteConversation(project,conversation);};menu.Items.Add(delete);}return menu;
+            var menu=ChatUi.Menu();if(!conversation.Archived){var pin=LocalizedUi.With(new MenuItem{Header=conversation.Pinned?TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned"):TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned.alternativeA"),Icon=UiIcons.Image("pin",AgentUi.Muted)},"Header",()=>(conversation.Pinned?TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned"):TextResources.Get("projectSidebar.conversationMenu.headerConversationPinned.alternativeA")));pin.Click+=delegate{try{ToggleConversationPin(conversation);}catch(Exception e){DialogUi.Alert(e.Message,()=>TextResources.Get("projectSidebar.conversationMenu.messageBoxShow"));}};menu.Items.Add(pin);}if(conversation.Archived){if(restoreConversation!=null){var restore=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header"),Icon=UiIcons.Image("chat",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header")));restore.Click+=delegate{restoreConversation(project,conversation);};menu.Items.Add(restore);}}else{if(renameConversation!=null){var rename=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeA"),Icon=UiIcons.Image("edit",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeA")));rename.Click+=delegate{renameConversation(project,conversation);};menu.Items.Add(rename);}
+                if(EditConversationDirectoryRequested!=null&&conversation.Mode!="chat"&&!project.IsQuickChatDefault){
+                    var edit=LocalizedUi.With(new MenuItem{Name="EditConversationDirectory",Header=TextResources.Get("workDirectories.title"),Icon=UiIcons.Image("folder",AgentUi.Muted)},"Header",()=>TextResources.Get("workDirectories.title"));
+                    edit.Click+=delegate{EditConversationDirectoryRequested(project,conversation);};menu.Items.Add(edit);
+                }
+                var open=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeB"),Icon=UiIcons.Image("chat",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeB")));open.Click+=delegate{conversationActivated(project,conversation);};menu.Items.Add(open);if(archiveConversation!=null){var archive=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeC"),Icon=UiIcons.Image("folder",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeC")));archive.Click+=delegate{archiveConversation(project,conversation);};menu.Items.Add(archive);}}if(deleteConversation!=null){var delete=LocalizedUi.With(new MenuItem{Header=TextResources.Get("projectSidebar.conversationMenu.header.alternativeD"),Icon=UiIcons.Image("trash",AgentUi.Muted)},"Header",()=>(TextResources.Get("projectSidebar.conversationMenu.header.alternativeD")));delete.Click+=delegate{deleteConversation(project,conversation);};menu.Items.Add(delete);}return menu;
         }        internal const string DragFormat="DeskPet.Conversation";
         static string[] ParseDrag(IDataObject data)
         {
@@ -101,11 +107,11 @@ namespace Dafeiyu
         void LatchHover(){hoverLatched=true;hoverClose.Stop();hoverClose.Start();}
         internal void NewProjectRequested(string sectionId="projects")
         {
-            var dialog=new NewProjectDialog();if(dialog.ShowDialog()!=true)return;try{CreateProject(dialog.ProjectName,dialog.Workspace,sectionId);}catch(Exception error){DialogUi.Alert(error.Message,()=>TextResources.Get("projectSidebar.newProjectRequested.messageBoxShow"));}
+            var dialog=new NewProjectDialog();if(dialog.ShowDialog()!=true)return;try{CreateProject(dialog.ProjectName,dialog.Workspace,sectionId,dialog.WorkDirectories);}catch(Exception error){DialogUi.Alert(error.Message,()=>TextResources.Get("projectSidebar.newProjectRequested.messageBoxShow"));}
         }
-        internal void CreateProject(string name,string workspace,string sectionId="projects")
+        internal void CreateProject(string name,string workspace,string sectionId="projects",System.Collections.Generic.IEnumerable<string> directories=null)
         {
-            var previous=catalog.Copy();ProjectDefinition project;try{project=ProjectCatalogStore.CreateProject(catalog,name,workspace,sectionId);store.Save(catalog);}catch(Exception){catalog.Projects.Clear();catalog.Projects.AddRange(previous.Projects);catalog.ActiveProjectId=previous.ActiveProjectId;throw;}Refresh();projectActivated(project);
+            var previous=catalog.Copy();ProjectDefinition project;try{project=ProjectCatalogStore.CreateProject(catalog,name,workspace,sectionId);if(directories!=null)ProjectCatalogStore.SetWorkDirectories(project,directories);store.Save(catalog);}catch(Exception){catalog.Projects.Clear();catalog.Projects.AddRange(previous.Projects);catalog.ActiveProjectId=previous.ActiveProjectId;throw;}Refresh();projectActivated(project);
         }
     }
     internal sealed class ConversationRenameDialog : Window
@@ -124,11 +130,11 @@ namespace Dafeiyu
     internal sealed class NewProjectDialog : Window
     {
         readonly TextBox name=new TextBox{MaxLength=80,BorderThickness=new Thickness(0),Background=Brushes.Transparent};
-        string workspacePath="";readonly TextBlock notice=Ui.Text("",11,AgentUi.Muted);
-        readonly TextBlock folderHint=LocalizedUi.InlineText(()=>(TextResources.Get("projectSidebar.folderHint.inlineText")),13,AgentUi.Muted);
-        readonly TextBlock folderPath=Ui.Text("",12,AgentUi.Muted);
+        readonly WorkDirectoryList folders;
+        readonly TextBlock notice=Ui.Text("",11,AgentUi.Muted);
         public string ProjectName {get{return name.Text.Trim();}}
-        public string Workspace {get{return workspacePath.Trim();}}
+        public string Workspace {get{return folders.Primary;}}
+        public System.Collections.Generic.IList<string> WorkDirectories {get{return folders.Directories;}}
         public bool RemoveRequested {get;private set;}public bool WorkSettingsRequested {get;private set;}
         public NewProjectDialog(ProjectDefinition initial=null)
         {
@@ -153,27 +159,9 @@ namespace Dafeiyu
 
             var sourceLabel=LocalizedUi.Text(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeC")),12,AgentUi.Muted);sourceLabel.Margin=new Thickness(0,16,0,0);Grid.SetRow(sourceLabel,2);root.Children.Add(sourceLabel);
 
-            var drop=new Border{Name="ProjectSourceFolder",BorderBrush=Ui.Brush("#E6E8EC"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Background=ThemeManager.Surface,Margin=new Thickness(0,7,0,0),Padding=new Thickness(12)};
-            var dropBody=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
-            var pick=Ui.Button("");pick.Name="BrowseProjectWorkspace";pick.Background=Brushes.Transparent;pick.BorderBrush=Brushes.Transparent;pick.Cursor=System.Windows.Input.Cursors.Hand;pick.Padding=new Thickness(8,2,8,2);pick.Margin=new Thickness(0);pick.MinHeight=28;
-            var pickRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-            pickRow.Children.Add(folderHint);var chevron=UiIcons.Image("down",AgentUi.Muted);chevron.Width=chevron.Height=11;chevron.Margin=new Thickness(6,0,0,0);chevron.VerticalAlignment=VerticalAlignment.Center;pickRow.Children.Add(chevron);pick.Content=pickRow;
-            pick.Click+=delegate{Browse();};dropBody.Children.Add(pick);
-            folderPath.TextWrapping=TextWrapping.Wrap;folderPath.HorizontalAlignment=HorizontalAlignment.Center;folderPath.Margin=new Thickness(0,2,0,0);folderPath.Visibility=Visibility.Collapsed;dropBody.Children.Add(folderPath);
-            var add=Ui.Button("");add.Name="AddProjectSourceFolder";add.Background=Ui.Brush("#F1F4F9");add.BorderBrush=Ui.Brush("#D8DEE7");add.Padding=new Thickness(13,5,13,5);add.Margin=new Thickness(0,10,0,0);add.Cursor=System.Windows.Input.Cursors.Hand;
-            var addRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-            var addIcon=UiIcons.Image("folder",Ui.Ink);addIcon.Width=addIcon.Height=15;addIcon.Margin=new Thickness(0,0,6,0);addIcon.VerticalAlignment=VerticalAlignment.Center;addRow.Children.Add(addIcon);addRow.Children.Add(LocalizedUi.InlineText(()=>(TextResources.Get("projectSidebar.newProjectDialog.inlineText")),13,Ui.Ink));add.Content=addRow;
-            add.Click+=delegate{Browse();};dropBody.Children.Add(add);if(initial!=null){var removeSource=LocalizedUi.Button(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeD")));removeSource.Name="RemoveProjectSourceFolder";removeSource.Background=Brushes.Transparent;removeSource.BorderBrush=Brushes.Transparent;removeSource.FontSize=11;removeSource.Click+=delegate{workspacePath="";RefreshFolder();};dropBody.Children.Add(removeSource);}
-            drop.Child=new ScrollViewer{Content=dropBody,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalContentAlignment=VerticalAlignment.Center};
-            // Dropping a folder is the fastest way to point at a source directory.
-            drop.AllowDrop=true;
-            drop.DragOver+=delegate(object sender,DragEventArgs e){if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.Link;}else e.Effects=DragDropEffects.None;e.Handled=true;};
-            drop.Drop+=delegate(object sender,DragEventArgs e){
-                if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;var paths=e.Data.GetData(DataFormats.FileDrop) as string[];e.Handled=true;
-                if(paths==null || paths.Length==0)return;string picked=paths.FirstOrDefault(System.IO.Directory.Exists);if(picked==null)return;
-                workspacePath=picked;RefreshFolder();
-            };
-            Grid.SetRow(drop,3);root.Children.Add(drop);
+            folders=new WorkDirectoryList(initial==null?null:ProjectCatalogStore.WorkDirectories(initial));
+            folders.Changed+=delegate{notice.Text="";};
+            Grid.SetRow(folders,3);root.Children.Add(folders);
 
             notice.Name="NewProjectNotice";notice.Margin=new Thickness(0,8,0,0);notice.MaxHeight=34;notice.TextWrapping=TextWrapping.Wrap;Grid.SetRow(notice,4);root.Children.Add(notice);
 
@@ -182,26 +170,15 @@ namespace Dafeiyu
             var create=LocalizedUi.Button(()=>(initial==null?TextResources.Get("projectSidebar.newProjectDialog.text"):TextResources.Get("common.save")),true);create.Name="CreateProject";create.IsDefault=true;create.Background=ThemeManager.ActionSurface;create.BorderBrush=create.Background;create.Foreground=Brushes.White;create.FontWeight=FontWeights.SemiBold;
             create.Click+=delegate{
                 if(ProjectName.Length<1 || ProjectName.Length>80){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("projectSidebar.newProjectDialog.notice")));return;}
-                if(!Path.IsPathRooted(Workspace) || !Directory.Exists(Workspace)){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("projectSidebar.newProjectDialog.notice.alternativeA")));return;}
+                if(WorkDirectories.Count==0||WorkDirectories.Any(path=>!Path.IsPathRooted(path)||!Directory.Exists(path))){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("projectSidebar.newProjectDialog.notice.alternativeA")));return;}
                 DialogResult=true;Close();
             };
             actions.Children.Add(cancel);actions.Children.Add(create);
             var footer=new Grid();footer.ColumnDefinitions.Add(new ColumnDefinition());footer.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});Grid.SetColumn(actions,1);footer.Children.Add(actions);
             if(initial!=null){var extras=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Bottom};var remove=LocalizedUi.Button(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeE")));remove.Name="RemoveEditedProject";remove.Background=Ui.Brush("#FBE9E9");remove.Foreground=Ui.Brush("#D34646");remove.BorderBrush=Brushes.Transparent;remove.Click+=delegate{RemoveRequested=true;DialogResult=false;Close();};extras.Children.Add(remove);var advanced=LocalizedUi.Button(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeF")));advanced.Name="ProjectAdvancedSettings";advanced.Click+=delegate{WorkSettingsRequested=true;DialogResult=false;Close();};extras.Children.Add(advanced);footer.Children.Add(extras);}
             Grid.SetRow(footer,5);root.Children.Add(footer);
-            if(initial!=null){name.Text=initial.Name;workspacePath=initial.Workspace;RefreshFolder();}DialogUi.Apply(this,root);Loaded+=delegate{name.Focus();name.SelectAll();};
-        }
-        void Browse()
-        {
-            var picker=new System.Windows.Forms.FolderBrowserDialog{ShowNewFolderButton=false};if(!String.IsNullOrEmpty(workspacePath))picker.SelectedPath=workspacePath;
-            if(picker.ShowDialog()==System.Windows.Forms.DialogResult.OK){workspacePath=picker.SelectedPath;RefreshFolder();}
-        }
-        void RefreshFolder()
-        {
-            bool has=!String.IsNullOrWhiteSpace(workspacePath);
-            LocalizedUi.Set(folderHint,"Text",()=>(has?TextResources.Get("projectSidebar.refreshFolder.folderHintHas"):TextResources.Get("projectSidebar.refreshFolder.folderHintHas.alternativeA")));
-            folderPath.Text=has?workspacePath:"";folderPath.Visibility=has?Visibility.Visible:Visibility.Collapsed;
-            notice.Text="";
+            if(initial!=null)name.Text=initial.Name;
+            DialogUi.Apply(this,root);Loaded+=delegate{name.Focus();name.SelectAll();};
         }
     }
 }
