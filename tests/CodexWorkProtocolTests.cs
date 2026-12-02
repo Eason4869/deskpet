@@ -48,15 +48,48 @@ namespace Dafeiyu.Tests
                 CodexRuntimeLocator.SupportsVersionBanner("codex-cli 0.170.0"))
                 throw new Exception("The runtime compatibility floor must reject unsupported releases.");
             var provider = new TextProviderSettings { Id = "fixture", Connection = new ConnectionSettings { Protocol = "codex-oauth", OAuthRegistrationId = "trial" }, Models = new List<string> { "fixture-model" } };
+            var store = new AgentSessionStore(Path.Combine(scratch, "sessions"));
+            var existingModel = new AgentSessionModel("existing", "project", "conversation");
             using (var existing = new ConversationSession(new ApiClient(), new Silent(), () => null))
             {
-                existing.ConfigureKernelSession(new AgentSessionModel("existing", "project", "conversation"), null);
+                existing.ConfigureKernelSession(existingModel, store);
                 ChatMessage user;
-                existing.History.BeginTurn("a previously sent native request", "text", out user);
-                bool refused = false;
-                try { existing.SetCodexBinding(provider, "fixture-model"); }
-                catch (ApiException) { refused = true; }
-                if (!refused || existing.SubscriptionBinding(true) != null) throw new Exception("An existing native conversation must not be rebound to Codex.");
+                var reply = existing.History.BeginTurn("a previously sent native request", "text", out user);
+                existing.History.Update(reply.Id, "the native reply", "complete");
+                existing.SetCodexBinding(provider, "fixture-model");
+                var binding = store.Load("project", "conversation").Codex;
+                if (binding.ProviderId != provider.Id || binding.RegistrationId != "trial" || binding.Model != "fixture-model" ||
+                    binding.ProjectId != "project" || !String.IsNullOrEmpty(binding.ThreadId) ||
+                    existing.History.Messages[0].Id != user.Id)
+                    throw new Exception("Switching an existing native conversation must persist Codex selection without replacing its history or inheriting a thread.");
+
+                const string followUp = "continue from the native reply";
+                var messages = existing.History.ForRequest("system instructions", followUp);
+                using (var workspace = new AgentWorkspace(scratch))
+                {
+                    var run = new CodexWorkRun(workspace, existingModel, credentials, null, null,
+                        new PetSettings { SaveChatHistory = true }, null, null, null);
+                    var serializer = new JavaScriptSerializer();
+                    string firstInput = serializer.Serialize(run.BuildInput(followUp, messages, includePriorMessages: true));
+                    string resumedInput = serializer.Serialize(run.BuildInput(followUp, messages));
+                    if (!firstInput.Contains("user: a previously sent native request") || !firstInput.Contains("assistant: the native reply") ||
+                        !firstInput.Contains(followUp) || resumedInput.Contains("Prior messages") || !resumedInput.Contains(followUp))
+                        throw new Exception("A new Codex thread must receive recent native history, while a resumed thread gets only the new request.");
+                }
+
+                existing.SetCodexBinding(null, null);
+                if (existing.SubscriptionBinding(true) != null || store.Load("project", "conversation").Codex != null)
+                    throw new Exception("The native route must remain selectable until a Codex thread has been created.");
+                existing.SetCodexBinding(provider, "fixture-model");
+
+                existingModel.Codex.ThreadId = "original-thread";
+                var otherAccount = provider.Copy();
+                otherAccount.Connection.OAuthRegistrationId = "other-account";
+                bool otherAccountRejected = false;
+                try { existing.SetCodexBinding(otherAccount, "fixture-model"); }
+                catch (ApiException) { otherAccountRejected = true; }
+                if (!otherAccountRejected || existing.SubscriptionBinding(true).ThreadId != "original-thread")
+                    throw new Exception("Switching models must not transfer an existing Codex thread across accounts.");
             }
             using (var subscribed = new ConversationSession(new ApiClient(), new Silent(), () => null))
             {

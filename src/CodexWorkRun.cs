@@ -72,12 +72,12 @@ namespace Dafeiyu
             using (var peer = launched)
             using (var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
-                bool refreshToolset = settings.SaveChatHistory && !String.IsNullOrEmpty(binding.ThreadId) && binding.ToolsetVersion != ToolsetVersionFor(workspace);
+                bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) ||
+                    binding.ToolsetVersion != ToolsetVersionFor(workspace);
                 using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     startup.CancelAfter(TimeSpan.FromSeconds(35));
                     await InitializeAsync(peer, startup.Token).ConfigureAwait(false);
-                    bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) || refreshToolset;
                     object arguments = firstTurn ? (object)new
                     {
                         model = binding.Model, cwd = workspace.Root,
@@ -96,7 +96,7 @@ namespace Dafeiyu
 
                 string runId = "turn-" + Guid.NewGuid().ToString("N");
                 activeRunId = runId;
-                var data = BuildInput(input, messages, refreshToolset);
+                var data = BuildInput(input, messages, includePriorMessages: firstTurn);
                 peer.Notification = ReadNotification;
                 peer.ServerRequest = async (method, parameters, requestCancel) =>
                 {
@@ -188,11 +188,11 @@ namespace Dafeiyu
             peer.Notify("initialized");
         }
 
-        IList<object> BuildInput(string input, IList<ChatMessage> messages, bool transferContext = false)
+        internal IList<object> BuildInput(string input, IList<ChatMessage> messages, bool includePriorMessages = false)
         {
             var entries = new List<object>();
             var builder = new StringBuilder(input ?? "");
-            if (!settings.SaveChatHistory || transferContext)
+            if (includePriorMessages)
             {
                 var earlier = messages.Where(item => item.Role == "user" || item.Role == "assistant").ToArray();
                 var context = earlier.Take(Math.Max(0, earlier.Length - 1)).Reverse().Take(12).Reverse()
