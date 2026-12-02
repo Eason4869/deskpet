@@ -204,7 +204,6 @@ begin
   Form.BorderStyle := bsNone;
   Form.ClientWidth := ScaleX(UninstallWizardWidth);
   Form.ClientHeight := ScaleY(UninstallWizardHeight);
-  RoundWizardFrame(Form);
   Header := UninstallPanel(Form, Background, 0, 0, UninstallWizardWidth, 54);
   InitializeHeaderDrag(Header, Form);
   if CanClose then begin
@@ -217,11 +216,12 @@ begin
   Brand := UninstallLabel(Header, '桌面伙伴 · 卸载向导', 64, 17, 185, 26, 11);
   Brand.Font.Style := [fsBold];
   Version := UninstallLabel(Header, '{#ProductVersion}', 244, 19, 170, 24, 9);
-  if HighContrastActive then Exit;
+  if HighContrastActive then begin RoundWizardFrame(Form); Exit; end;
   Version.Font.Color := UninstallMuted;
   UninstallPanel(Form, $00EFE3DC, 0, 54, UninstallWizardWidth, 1);
   Hero := UninstallPanel(Form, UninstallCardColor, 0, 55, 267, UninstallWizardHeight-55);
   AddUninstallArtwork(Hero, UninstallArt, 0, 0, 267, UninstallWizardHeight-55);
+  RoundWizardFrame(Form);
 end;
 
 procedure StopUninstallPopup;

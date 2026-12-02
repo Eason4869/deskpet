@@ -4,6 +4,8 @@
 
 ## 1.0.10-dev.2 · Development preview
 
+- Added a thin rounded outline to the installation and uninstallation wizards to distinguish them from light backgrounds.
+- Windows Agent foreground commands and background jobs use RemoteSigned to retain execution checks for unsigned PowerShell scripts marked as downloaded from the Internet, without changing system execution policy.
 - Windows release builds support Authenticode publisher signing for the app, updater, installer, and uninstaller. Signed builds verify the publisher and timestamp before assets are packaged and published.
 
 ## 1.0.10-dev.1 · Development preview

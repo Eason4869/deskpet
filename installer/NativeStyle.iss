@@ -29,6 +29,8 @@ function StyleAlpha(Window: HWND; Key: LongWord; Alpha: Byte; Flags: LongWord): 
 function StyleGetFocus: HWND; external 'GetFocus@user32.dll stdcall';
 function StyleRegion(Left, Top, Right, Bottom, RX, RY: Integer): LongWord; external 'CreateRoundRectRgn@gdi32.dll stdcall';
 function StyleSetRegion(Window: HWND; Region: LongWord; Redraw: Boolean): Integer; external 'SetWindowRgn@user32.dll stdcall';
+function StyleCombineRegion(Destination, First, Second: LongWord; Mode: Integer): Integer; external 'CombineRgn@gdi32.dll stdcall';
+function StyleDeleteObject(Handle: LongWord): Boolean; external 'DeleteObject@gdi32.dll stdcall';
 function StyleReleaseCapture: Boolean; external 'ReleaseCapture@user32.dll stdcall';
 function StyleShowWindow(Window: HWND; Command: Integer): Boolean; external 'ShowWindow@user32.dll stdcall';
 function StyleCallProc(Previous: LongWord; Window: HWND; Msg, WParam, LParam: LongWord): Longint; external 'CallWindowProcW@user32.dll stdcall';
@@ -181,8 +183,23 @@ begin
 end;
 
 procedure RoundWizardFrame(Form: TSetupForm);
+var Border: TPanel; OuterRegion, InnerRegion: LongWord;
 begin
   StyleSetRegion(Form.Handle, StyleRegion(0, 0, Form.Width, Form.Height, ScaleX(24), ScaleY(24)), True);
+  Border := TPanel(Form.FindComponent('WizardFrameBorder'));
+  if Border = nil then begin
+    Border := TPanel.Create(Form); Border.Name := 'WizardFrameBorder'; Border.Parent := Form;
+    Border.BevelOuter := bvNone; Border.ParentBackground := False; Border.Caption := ''; Border.Enabled := False;
+  end;
+  if HighContrastActive then Border.Color := clWindowText else Border.Color := $00ECDFD7;
+  Border.SetBounds(0, 0, Form.ClientWidth, Form.ClientHeight);
+  { A one-device-pixel ring follows the rounded outline; its empty center leaves controls untouched. }
+  OuterRegion := StyleRegion(0, 0, Border.Width, Border.Height, ScaleX(24), ScaleY(24));
+  InnerRegion := StyleRegion(1, 1, Border.Width-1, Border.Height-1, ScaleX(24)-2, ScaleY(24)-2);
+  StyleCombineRegion(OuterRegion, OuterRegion, InnerRegion, 4); { RGN_DIFF }
+  StyleDeleteObject(InnerRegion);
+  if StyleSetRegion(Border.Handle, OuterRegion, True) = 0 then StyleDeleteObject(OuterRegion);
+  Border.BringToFront;
 end;
 
 procedure StopNativeStyle;
