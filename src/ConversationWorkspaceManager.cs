@@ -24,12 +24,12 @@ namespace Dafeiyu
                 if(binding==null){binding=new Dafeiyu.Maintenance.DataMaintenanceGate();bindingGates[projectId]=new WeakReference(binding);}return binding;
             }
         }
-        internal async Task<IDisposable> BeginProjectConfigurationAsync(string projectId)
+        internal async Task<IDisposable> BeginProjectConfigurationAsync(string projectId,bool allowPending=false)
         {
             var reservation=await ProjectBindingGate(projectId).BeginAsync().ConfigureAwait(false);
             try{
                 var owners=OpenWorkspaces.Where(workspace=>workspace.ProjectId==projectId).ToArray();
-                if(owners.Any(workspace=>workspace.Session.IsBusy||workspace.Queue.HasPending))throw new InvalidOperationException(TextResources.Get("dataMaintenance.busy"));
+                if(owners.Any(workspace=>workspace.Session.IsBusy||workspace.Queue.IsRunning||!allowPending&&workspace.Queue.HasPending))throw new InvalidOperationException(TextResources.Get("dataMaintenance.busy"));
                 return reservation;
             }catch{reservation.Dispose();throw;}
         }

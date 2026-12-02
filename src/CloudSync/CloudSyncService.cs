@@ -179,7 +179,7 @@ namespace Dafeiyu
             connections.Automatic=automatic;
             current=state;
             CloudSyncJson.Save(connectionsPath,connections);
-            await RunAsync(preview.ETag,true,useCloud,null,token);
+            await RunAsync(preview.ETag,true,useCloud,null,token,preview.Local);
         }
 
         internal void SetAutomatic(bool value)
@@ -215,7 +215,7 @@ namespace Dafeiyu
         Dictionary<string,string> ReadLocal()
         {return CloudSettingsProjection.Capture(store.ReadCloudSnapshot(settings));}
 
-        async Task RunAsync(string previewTag,bool confirmPreview,bool useCloud,Dictionary<string,bool> resolution,CancellationToken external)
+        async Task RunAsync(string previewTag,bool confirmPreview,bool useCloud,Dictionary<string,bool> resolution,CancellationToken external,Dictionary<string,string> previewLocal=null)
         {
             var profile=Active;
             if(profile==null||disposed||syncing)return;
@@ -234,7 +234,7 @@ namespace Dafeiyu
                     using(var backend=transport(profile)){
                         for(int attempt=0;attempt<3;attempt++){
                             linked.Token.ThrowIfCancellationRequested();
-                            if(await SyncRoundAsync(profile,backend,previewTag,confirmPreview,useCloud,resolution,linked.Token)){
+                            if(await SyncRoundAsync(profile,backend,previewTag,confirmPreview,useCloud,resolution,linked.Token,previewLocal)){
                                 nextPoll=DateTime.UtcNow.AddSeconds(180+new Random().Next(-10,11));
                                 failures=0;backoffUntil=DateTime.MinValue;
                                 if(round==generation)SetStatus(Conflicts.Count>0?"conflict":HasDeferred?"pending":"synced");
@@ -264,7 +264,7 @@ namespace Dafeiyu
         }
 
         async Task<bool> SyncRoundAsync(CloudConnection profile,ICloudSettingsTransport backend,string previewTag,bool confirmPreview,
-            bool useCloud,Dictionary<string,bool> resolution,CancellationToken token)
+            bool useCloud,Dictionary<string,bool> resolution,CancellationToken token,Dictionary<string,string> previewLocal)
         {
             var target=await backend.ReadAsync(token);
             token.ThrowIfCancellationRequested();
@@ -278,6 +278,7 @@ namespace Dafeiyu
             if(remote==null && !confirmPreview && state.Intent==null)throw new CloudSyncException("missing");
             if(remote!=null&&!String.IsNullOrEmpty(state.Workspace)&&remote.Workspace!=state.Workspace)throw new CloudSyncException("workspace");
             var actual=ReadLocal();
+            if(confirmPreview&&!Same(previewLocal,actual))throw new CloudSyncException("changed");
             var local=new Dictionary<string,string>(actual,StringComparer.Ordinal);
             var baseline=state.Baseline??CloudSettingsProjection.Capture(new PetSettings());
             var remoteFields=remote==null?new Dictionary<string,string>():remote.Fields;

@@ -191,6 +191,19 @@ namespace Dafeiyu.Tests
                         Check(error.Code=="changed"&&first.Active.Label=="First","a stale preview must preserve the existing connection");
                     }
 
+                    var confirmed=await first.PrepareAsync(DavProfile("Concurrent local edit"),NoCancellation);
+                    int activationReads=0;
+                    cloud.OnRead=()=>{
+                        if(++activationReads!=2)return;
+                        cloud.OnRead=null;
+                        firstSettings.ChatArtworkOpacity=72;
+                        firstStore.Save(firstSettings);
+                    };
+                    await first.ActivateAsync(confirmed,false,true,NoCancellation);
+                    Check(first.Status=="changed"&&firstSettings.ChatArtworkOpacity==72&&
+                        cloud.Document.Fields["ChatArtworkOpacity"]=="61",
+                        "an edit during the confirmed round must preserve both versions and require a fresh preview");
+
                     cloud.Remove();
                     await second.SyncNowAsync(NoCancellation);
                     Check(second.Status=="missing"&&cloud.Document==null,"removing an existing remote file must not recreate it automatically");
@@ -310,6 +323,7 @@ namespace Dafeiyu.Tests
             int revision;
             internal int RejectedWrites {get;private set;}
             internal Action OnNextConditionalWrite;
+            internal Action OnRead;
             internal CloudSettingsDocument Document {get{return current==null?null:CloudSettingsDocument.Read(current.Bytes);}}
             internal ICloudSettingsTransport Open() {return new ClientTransport(this);}
             internal void Remove(){current=null;}
@@ -326,7 +340,13 @@ namespace Dafeiyu.Tests
                 readonly SharedCloud cloud;
                 internal ClientTransport(SharedCloud cloud){this.cloud=cloud;}
                 public Task ProbeAsync(CancellationToken token){token.ThrowIfCancellationRequested();return Task.FromResult(0);}
-                public Task<CloudRemote> ReadAsync(CancellationToken token){token.ThrowIfCancellationRequested();return Task.FromResult(cloud.current);}
+                public Task<CloudRemote> ReadAsync(CancellationToken token)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var onRead=cloud.OnRead;
+                    if(onRead!=null)onRead();
+                    return Task.FromResult(cloud.current);
+                }
                 public Task<bool> WriteAsync(byte[] content,string expectedETag,CancellationToken token)
                 {
                     token.ThrowIfCancellationRequested();

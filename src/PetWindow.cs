@@ -875,8 +875,10 @@ namespace Dafeiyu
             var previousDirectories=project.AdditionalWorkDirectories==null?null:project.AdditionalWorkDirectories.ToList();
             try
             {
-                if(!TryChangeWorkBindings(new[]{project.Id},null,delegate{project.Name=dialog.ProjectName;ProjectCatalogStore.SetWorkDirectories(project,dialog.WorkDirectories);ProjectStore.Save(Projects);}))
-                {Notice=TextResources.Get("petWindow.moveConversation.notice");return;}
+                using(Workspaces.BeginProjectConfigurationAsync(project.Id).GetAwaiter().GetResult()){
+                    if(!TryChangeWorkBindings(new[]{project.Id},null,delegate{project.Name=dialog.ProjectName;ProjectCatalogStore.SetWorkDirectories(project,dialog.WorkDirectories);ProjectStore.Save(Projects);}))
+                    {Notice=TextResources.Get("petWindow.moveConversation.notice");return;}
+                }
             }
             catch(Exception error){project.Name=name;project.Workspace=path;project.AdditionalWorkDirectories=previousDirectories;ShowProjectSaveError(error);return;}
             foreach(var workspace in Workspaces.OpenWorkspaces.Where(w=>w.ProjectId==project.Id))workspace.FollowProject(project);NotifyProjectsChanged();RefreshChatAppearance();

@@ -22,15 +22,16 @@ namespace Dafeiyu
             if(dialog.ShowDialog()!=true)return false;
             if(!dialog.WasEdited)return false;
             try {
-                if(!TryChangeWorkBindings(new[]{project.Id},conversation.Id,delegate{
-                    if(open!=null&&(open.Session.IsBusy||open.Queue.IsRunning))throw new InvalidOperationException(TextResources.Get("workDirectories.inUse"));
-                    ProjectCatalogStore.SetConversationWorkDirectory(project,conversation,dialog.SelectedDirectory);
-                    if(open!=null&&open.IsDraft)return;
-                    if(unassigned&&String.IsNullOrEmpty(dialog.SelectedDirectory))
-                        ConversationWorkspace.PrepareStandaloneWorkDirectory(conversation,Settings);
-                    ProjectStore.Save(Projects);
-                })){
-                    ShowWorkDirectoryBusy();return false;
+                using(Workspaces.BeginProjectConfigurationAsync(project.Id,true).GetAwaiter().GetResult()){
+                    if(!TryChangeWorkBindings(new[]{project.Id},conversation.Id,delegate{
+                        ProjectCatalogStore.SetConversationWorkDirectory(project,conversation,dialog.SelectedDirectory);
+                        if(open!=null&&open.IsDraft)return;
+                        if(unassigned&&String.IsNullOrEmpty(dialog.SelectedDirectory))
+                            ConversationWorkspace.PrepareStandaloneWorkDirectory(conversation,Settings);
+                        ProjectStore.Save(Projects);
+                    })){
+                        ShowWorkDirectoryBusy();return false;
+                    }
                 }
             } catch(Exception error) {
                 conversation.WorkDirectory=previousPath;
@@ -56,8 +57,10 @@ namespace Dafeiyu
                 string selected=dialog.SelectedDirectory;
                 string path=String.IsNullOrEmpty(selected)?new PetSettings().AgentWorkspace:WorkSettingsPanel.ValidateDirectory(selected,!Settings.AgentFullAccess);
                 bool saved=false;
-                if(!TryChangeWorkBindings(new[]{ProjectCatalogStore.UnassignedProjectId},null,()=>saved=CommitSettingsNow(settings=>settings.AgentWorkspace=path))){
-                    ShowWorkDirectoryBusy();return;
+                using(Workspaces.BeginProjectConfigurationAsync(ProjectCatalogStore.UnassignedProjectId,true).GetAwaiter().GetResult()){
+                    if(!TryChangeWorkBindings(new[]{ProjectCatalogStore.UnassignedProjectId},null,()=>saved=CommitSettingsNow(settings=>settings.AgentWorkspace=path))){
+                        ShowWorkDirectoryBusy();return;
+                    }
                 }
                 if(!saved)return;
                 foreach(var workspace in Workspaces.OpenWorkspaces.Where(item=>item.ProjectId==ProjectCatalogStore.UnassignedProjectId))workspace.EffectiveSettings();

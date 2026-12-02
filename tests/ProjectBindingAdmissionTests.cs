@@ -42,6 +42,16 @@ namespace Dafeiyu.Tests
                 api.Pending.SetResult("finished reply");await sending;api.Pending=null;
                 using(await manager.BeginProjectConfigurationAsync(project.Id))Check(!workspace.Session.IsBusy,"request completion releases project admission for configuration");
                 await workspace.Session.SendTextAsync("after configuration",workspace.EffectiveSettings(),"fixture");Check(api.Calls==2,"normal sends resume after configuration publication");
+                api.Pending=new TaskCompletionSource<string>();
+                var blocker=workspace.Session.SendTextAsync("hold the queue",workspace.EffectiveSettings(),"fixture");
+                workspace.Queue.Enqueue("paused until the folder is restored");
+                workspace.Queue.Hold();
+                api.Pending.SetResult("finished holding");await blocker;api.Pending=null;
+                using(await manager.BeginProjectConfigurationAsync(project.Id,true)){
+                    bool rejected=false;try{workspace.Queue.Resume();}catch(InvalidOperationException){rejected=true;}
+                    Check(rejected&&workspace.Queue.IsPaused&&workspace.Queue.HasPending&&api.Calls==3,
+                        "a paused backlog survives a directory edit while queue resume is blocked");
+                }
             }
         }
     }
