@@ -133,6 +133,9 @@ namespace Dafeiyu.Maintenance
                     try{SkillRepositoryClient.ValidateSnapshot(SkillStorage.ReadJson<SkillRepositorySnapshot>(path,SkillRepositoryCatalog.MaximumSnapshotBytes));}
                     catch(InvalidOperationException){return null;}
                     catch(ArgumentException){return null;}
+#if PORTABLE
+                    catch(System.Text.Json.JsonException){return null;}
+#endif
                 }else{
                     using(var reader=new BinaryReader(stream,Encoding.UTF8,true))
                         if(!WaveData.IsWave(reader.ReadBytes(44)))return null;
