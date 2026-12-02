@@ -39,6 +39,7 @@ namespace Dafeiyu
         internal Action<string,IList<AgentGuidance>> GuidanceApplied;
         internal string ActiveAgentWorkspace{get{lock(gate)return active!=null && active.Snapshot.AgentEnabled?active.Snapshot.AgentWorkspace:null;}}
         internal AgentMailToolHandler InteractiveWorkMail {get;set;}
+        internal Func<PluginPreview,CancellationToken,Task<bool>> InteractiveWorkPluginDraft {get;set;}
         public event Action AgentTaskChanged;
         public IAgentApprovalProvider ApprovalProvider {get;set;}
         internal AgentPermissionSelection PermissionOverride;
@@ -399,6 +400,8 @@ namespace Dafeiyu
                     if(op.PluginRequest!=null)op.Workspace.ConfigurePlugin(op.PluginRequest);
                     var mail=InteractiveWorkMail;
                     if(mail!=null)op.Workspace.ConfigureWorkMail(mail);
+                    var pluginDraft=InteractiveWorkPluginDraft;
+                    if(op.PluginRequest==null&&pluginDraft!=null)op.Workspace.ConfigureWorkPluginDraft(pluginDraft);
                     op.Workspace.SetAttachmentScope(AttachmentDataRoot,request);
                     if(kernelSession==null&&(QuestionProvider!=null||ImageClient!=null))kernelSession=new AgentSessionModel(Guid.NewGuid().ToString("N"),"","local-"+Guid.NewGuid().ToString("N"));
                     op.Workspace.AttachKernelSession(kernelSession);

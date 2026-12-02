@@ -14,7 +14,6 @@ namespace Dafeiyu
         readonly StackPanel groups;
         readonly TextBox search;
         readonly ScrollViewer scroll;
-        readonly TextBlock placeholder;
         readonly Brush ink=Ui.Brush("#282A2F"),muted=Ui.Brush("#7A7E86"),line=Ui.Brush("#E4E7EC");
 
         internal ShortcutHelpDialog(Window owner,IEnumerable<ShellCommand> source)
@@ -37,7 +36,10 @@ namespace Dafeiyu
             var inputLayer=new Grid();
             search=new TextBox{Name="ShortcutSearch",Background=Brushes.Transparent,BorderThickness=new Thickness(0),Padding=new Thickness(0),MinHeight=44,FontSize=13,Foreground=ink,VerticalContentAlignment=VerticalAlignment.Center,TabIndex=0};
             LocalizedUi.Automation(search,()=>(TextResources.Get("shortcutHelpDialog.shortcutHelpDialog.automationAutomationPropertiesSetName")));
-            inputLayer.Children.Add(search);placeholder=LocalizedUi.Text(()=>(TextResources.Get("shortcutHelpDialog.shortcutHelpDialog.text.alternativeA")),13,muted);placeholder.VerticalAlignment=VerticalAlignment.Center;placeholder.IsHitTestVisible=false;inputLayer.Children.Add(placeholder);searchRow.Children.Add(inputLayer);
+            inputLayer.Children.Add(search);
+            var placeholder=LocalizedUi.Text(()=>(TextResources.Get("shortcutHelpDialog.shortcutHelpDialog.text.alternativeA")),13,muted);
+            placeholder.Name="ShortcutSearchPlaceholder";
+            inputLayer.Children.Add(placeholder);Ui.AlignFieldPlaceholder(inputLayer,search,placeholder);searchRow.Children.Add(inputLayer);
             var searchBox=new Border{Child=searchRow,Background=ThemeManager.Surface,BorderBrush=line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Padding=new Thickness(13,0,13,0),Margin=new Thickness(0,0,0,18)};
             Grid.SetRow(searchBox,1);root.Children.Add(searchBox);
             groups=new StackPanel{Margin=new Thickness(0,0,12,0)};
@@ -50,7 +52,7 @@ namespace Dafeiyu
             var overlay=(Grid)((Border)Content).Child;
             foreach(var button in overlay.Children.OfType<Button>())if(button.Name=="CloseDialog"){button.IsCancel=true;button.TabIndex=2;}
             KeyboardNavigation.SetTabNavigation(root,KeyboardNavigationMode.Continue);
-            search.TextChanged+=delegate{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;RenderGroups();};
+            search.TextChanged+=delegate{RenderGroups();};
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape){e.Handled=true;Close();}};
             Loaded+=delegate{search.Focus();};RenderGroups();
         }

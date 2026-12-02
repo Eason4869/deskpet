@@ -36,9 +36,10 @@ namespace Dafeiyu
             Name="CloudSyncSettings";MinWidth=400;MinHeight=420;ShowInTaskbar=false;WindowStartupLocation=WindowStartupLocation.CenterOwner;
             LocalizedUi.SetOptions(providers,()=>CloudSyncPresentation.Providers.Select(CloudSyncPresentation.Provider));
             var body=new StackPanel();
-            body.Children.Add(DataManagementVisual.Header("settings",()=>TextResources.Get("cloudSync.title"),20));
+            var heading=DataManagementVisual.Header("cloud",()=>TextResources.Get("cloudSync.title"),20);
+            heading.Margin=new Thickness(0,0,38,12);
             var scope=LocalizedUi.Text(()=>TextResources.Get("cloudSync.scope"),13,Ui.Muted);
-            scope.Margin=new Thickness(0,10,0,10);body.Children.Add(scope);
+            scope.Margin=new Thickness(0,0,0,10);body.Children.Add(scope);
             status.Name="CloudSyncStatus";status.Margin=new Thickness(0,0,0,10);body.Children.Add(status);
             LocalizedUi.Label(body,()=>TextResources.Get("cloudSync.settings"),profiles);
             body.Children.Add(form);
@@ -97,8 +98,14 @@ namespace Dafeiyu
             var footer=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
             foreach(var button in new[]{remove,sync,test,close,activate}){button.Margin=new Thickness(5,3,0,3);footer.Children.Add(button);}
             var grid=new Grid{Margin=new Thickness(20)};
-            grid.RowDefinitions.Add(new RowDefinition());grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            grid.Children.Add(Ui.Scroll(body));Grid.SetRow(footer,1);grid.Children.Add(footer);DialogUi.Apply(this,grid);
+            grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            grid.RowDefinitions.Add(new RowDefinition());
+            grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            var scroll=Ui.Scroll(body);scroll.Name="CloudSyncScroll";
+            grid.Children.Add(heading);
+            Grid.SetRow(scroll,1);grid.Children.Add(scroll);
+            Grid.SetRow(footer,2);grid.Children.Add(footer);
+            DialogUi.Apply(this,grid);
             profiles.SelectionChanged+=delegate{if(!populating)LoadProfile();};
             providers.SelectionChanged+=delegate{
                 if(populating)return;
@@ -223,7 +230,7 @@ namespace Dafeiyu
             var button=LocalizedUi.Button(()=>TextResources.Get("cloudSync.settings"));
             button.Name="CloudSyncSettingsButton";DataManagementVisual.Button(button);
             button.Click+=delegate{new CloudSyncSettingsWindow(service){Owner=Window.GetWindow(button)}.ShowDialog();};
-            var row=DataManagementVisual.ActionRow("settings",()=>TextResources.Get("cloudSync.title"),()=>CloudSyncPresentation.Status(service),button);
+            var row=DataManagementVisual.ActionRow("cloud",()=>TextResources.Get("cloudSync.title"),()=>CloudSyncPresentation.Status(service),button);
             var card=DataManagementVisual.Card(row);card.Name="CloudSyncCard";
             // ActionRow's text is localized. Rebind its status line when the
             // background synchronization state changes as well.

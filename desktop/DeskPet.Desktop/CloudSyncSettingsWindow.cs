@@ -99,8 +99,7 @@ internal sealed class CloudSyncSettingsWindow : Window
         var footer=new DockPanel{Margin=new Thickness(0,12,0,0)};
         DockPanel.SetDock(close,Dock.Right);footer.Children.Add(close);
         footer.Children.Add(SettingsVisual.Wrap(test,syncNow,remove));
-        var heading=SettingsVisual.Text(()=>TextResources.Get("cloudSync.title"),21);
-        heading.FontWeight=FontWeight.SemiBold;
+        var heading=SettingsVisual.Header("cloud",()=>TextResources.Get("cloudSync.title"),21);
         var body=Ui.Column(SettingsVisual.Text(()=>TextResources.Get("cloudSync.scope"),13,true),
             profiles,SettingsVisual.Card(form),activationCard,conflictCard);
         LocalizedUi.Automation(profiles,()=>TextResources.Get("cloudSync.profileName"));

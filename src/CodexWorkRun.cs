@@ -15,7 +15,11 @@ namespace Dafeiyu
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
         internal const int ToolsetVersion = 5;
-        internal static int ToolsetVersionFor(AgentWorkspace workspace) { return workspace.HasWorkMailTools ? ToolsetVersion : 4; }
+        internal static int ToolsetVersionFor(AgentWorkspace workspace)
+        {
+            int version=workspace.HasWorkMailTools?ToolsetVersion:4;
+            return workspace.HasWorkPluginDraftTool?version+2:version;
+        }
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
             "If the user asks for a runnable EXE, create the actual source and build entry in the workspace. Use deskpet_build_project, inspect its exit code and verify the produced EXE. " +
@@ -71,7 +75,7 @@ namespace Dafeiyu
             bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) ||
                 binding.ToolsetVersion != ToolsetVersionFor(workspace) || !ThreadMatchesDirectory(binding, workspace.Root);
             var dynamicTools = firstTurn ? workspace.DevelopmentToolsForCodex() : new object[0];
-            string instructions = firstTurn ? ProjectExecutionInstructions + workspace.DevelopmentExecutionGuidance(true) + "\n\n" +
+            string instructions = firstTurn ? ProjectExecutionInstructions + workspace.DevelopmentExecutionGuidance(true) + workspace.PluginDraftGuidance(true) + "\n\n" +
                 String.Join("\n\n", messages.Where(message => message.Role == "system").Select(message => message.Content)) : "";
             int overheadTokens = firstTurn ? AgentContextBudget.EstimateTokens(dynamicTools.Concat(new object[] { instructions })) : 0;
             var data = BuildInput(input, messages, firstTurn, modelCapacity, overheadTokens);
@@ -436,9 +440,9 @@ namespace Dafeiyu
                 args==null||id.Length==0||id.Length>160)
                 return DevelopmentReply(TextResources.Get("workDevice.development.invalidArguments"),false,null);
             string name=toolName.Substring(prefix.Length),callId="codex-dev-"+id;
-            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name)&&!AgentMailTools.Contains(name))
+            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name)&&!AgentMailTools.Contains(name)&&name!=AgentPluginDraftTool.Name)
                 return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
-            var item=new AgentToolEvent{Id=callId,Name=name,Summary=name,Status="running"};
+            var item=new AgentToolEvent{Id=callId,Name=name,Summary=name==AgentPluginDraftTool.Name?AgentPluginDraftTool.Caption:name,Status="running"};
             workspace.RecordTool(item);
             tool(item.Copy());
             string result;

@@ -132,6 +132,7 @@ namespace Dafeiyu
         {
             RememberEntry();
             AttachWorkMail();
+            AttachWorkPluginDraft();
             taskPanel=new AgentTaskPanel(pet,session,queue);WireSummaryNavigation(taskPanel);taskPanel.SetTaskWorkspace(workspace==null?null:workspace.ProjectWorkspace);if(inspectorLayout){MountInspectorSummary();taskPanel.SetWorkspaceLayout(true);taskPanel.IsExpanded=true;}else{compactTaskHost.Content=taskPanel;}
             if(composer==null){composer=new ConversationComposer(pet,this,input,record,status,false,false,session,queue);composer.Margin=new Thickness(0,12,0,0);Grid.SetRow(composer,2);conversationSurface.Children.Add(composer);}else composer.Rebind(session,queue);
             BindWorkStatus();pet.Plugins.Changed+=RefreshPluginEntries;
@@ -156,6 +157,16 @@ namespace Dafeiyu
         {
             return !closed&&IsVisible&&ReferenceEquals(session,owner)&&workspace!=null&&workspace.Definition.Mode=="work";
         }
+        void AttachWorkPluginDraft()
+        {
+            if(workspace==null||workspace.Definition.Mode!="work"||pet.IsProactiveWorkspace(workspace))return;
+            var owner=session;
+            owner.InteractiveWorkPluginDraft=(draft,cancel)=>Dispatcher.InvokeAsync(()=>{
+                cancel.ThrowIfCancellationRequested();
+                if(!WorkMailOwnerCurrent(owner)||WindowState==WindowState.Minimized||Content is LiveCallView)return false;
+                return ShowWorkPluginDraft(draft);
+            },DispatcherPriority.Normal,cancel).Task;
+        }
         // Task records live under the project workspace, not the global setting.
         PetSettings TaskSettings()
         {
@@ -166,7 +177,7 @@ namespace Dafeiyu
         void UnmountWorkspace(bool disposeComposer)
         {
             UnbindWorkStatus();pet.Plugins.Changed-=RefreshPluginEntries;
-            if(session!=null)session.InteractiveWorkMail=null;
+            if(session!=null){session.InteractiveWorkMail=null;session.InteractiveWorkPluginDraft=null;}
             if(welcomeSuggestions!=null){welcomeSuggestions.Dispose();welcomeSuggestions=null;}
             if(messagePump!=null){messagePump.Dispose();messagePump=null;}if(session!=null){session.AgentTaskChanged-=RefreshSummary;session.MessageAdded-=AddMessage;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;}pet.Live.StateChanged-=RefreshState;
             if(disposeComposer && composer!=null){conversationSurface.Children.Remove(composer);composer.Detach();composer=null;}

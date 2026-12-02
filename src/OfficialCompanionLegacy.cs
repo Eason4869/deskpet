@@ -30,14 +30,19 @@ namespace Dafeiyu
         static Dictionary<string,object> Record(string id)
         {return Records.FirstOrDefault(x=>(string)x["id"]==id);}
 
+        internal static string BundledCacheName(string characterId)
+        {
+            var record=Record(characterId);
+            return record==null?null:characterId+"-"+((string)record["cache_version"]).Substring(0,24);
+        }
+
         // Caller runs hashing and subsequent native decoding off the dispatcher.
         public static OfficialCompanionLegacySource FindBundled(string dataRoot,string characterId,CancellationToken cancel)
         {
-            var record=Record(characterId);if(record==null)return null;
+            string name=BundledCacheName(characterId);if(name==null)return null;
             try {
                 string parent=CompanionPackStorage.AssetPath(Path.GetFullPath(dataRoot),"bundled-skins");
                 if(!Directory.Exists(parent))return null;
-                string name=characterId+"-"+((string)record["cache_version"]).Substring(0,24);
                 string first=CompanionPackStorage.AssetPath(parent,name);
                 var found=Match(first,characterId,cancel,true);if(found!=null)return found;
                 int inspected=0;

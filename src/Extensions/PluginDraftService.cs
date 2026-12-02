@@ -10,16 +10,18 @@ namespace Dafeiyu
     public sealed class PluginDraftService
     {
         public sealed class Reply { public Dictionary<string,string> files {get;set;} public string asset {get;set;} public string question {get;set;} }
+        internal const string PackageContract=
+            "The files object maps relative paths to UTF-8 text. No scripts, HTML, executables or external URLs. "+
+            "Required file plugin.json: {name:unique-lowercase-id,version:1.0.0,description:...,extensions:{'io.github.eason4869.deskpet':{apiVersion:1,displayName:...}}}. Use double quotes in JSON. "+
+            "The extension must declare a composerCompanion or at least one action. For a composerCompanion use {position:'top-right',image:'gugugaga.png'} and set asset:'deskpet.companion.gugugaga' in the tool arguments or reply. The host adds the image; never include image data in files. "+
+            "Optional extension actions array: {id,title,type:'runAgentPreset',input:'request' or 'delivery',preset:'skills/handoff/SKILL.md',command:'handoff',description:optionalText,parameterHint:optionalText,template:optionalTextFile,deliveryCard:true,tools:['list_files','find_files','read_file']}. Tools may be empty; no other tools. Include each preset and any optional output template in files. "+
+            "Optional settings array: {id,title,type:'text' or 'toggle' or 'select',value:string,options:array for select}. Toggle value is 'true' or 'false'. New plugins must never use reserved name deskpet-composer-companion. Match user language. ";
         readonly IConversationApi api;
         public PluginDraftService(IConversationApi api){this.api=api;}
         public async Task<PluginPreview> GenerateAsync(string request,ConnectionSettings model,CancellationToken cancellation,InstalledPlugin editing=null)
         {
             if(String.IsNullOrWhiteSpace(request))throw new ArgumentException("Describe the plugin to create.");
-            string instructions="Create a declarative DeskPet plugin. Return ONLY JSON {files:{relativePath:text},asset:optionalAssetId}. No scripts, HTML, executables or external URLs. Ask {question:...} if unsupported. "
-                +"Required files: plugin.json. The plugin.json text has {name:unique-lowercase-id,version:1.0.0,description:...,extensions:{'io.github.eason4869.deskpet':{apiVersion:1,displayName:...,composerCompanion:{position:'top-right',image:'gugugaga.png'}}}}. Use double quotes in JSON. "
-                +"The only image asset is deskpet.companion.gugugaga. Return asset:'deskpet.companion.gugugaga' and the host adds gugugaga.png; never include image data in files. "
-                +"Optional extensions actions array: {id,title,type:'runAgentPreset',input:'request' or 'delivery',preset:'skills/handoff/SKILL.md',command:'handoff',description:optionalText,parameterHint:optionalText,template:optionalTextFile,deliveryCard:true,tools:['list_files','find_files','read_file']}. Tools may be empty; no other tools. Include each preset and any optional output template in files. "
-                +"Optional settings array: {id,title,type:'text' or 'toggle' or 'select',value:string,options:array for select}. Toggle value is 'true' or 'false'. New plugins must never use reserved name deskpet-composer-companion. Match user language. ";
+            string instructions="Create a declarative DeskPet plugin. Return ONLY JSON {files:{relativePath:text},asset:optionalAssetId}. Ask {question:...} if unsupported. "+PackageContract;
             using(var previous=Snapshot(editing,cancellation)){
                 if(previous!=null){
                     instructions+="Update the supplied plugin, keep its name/id and increase version. Existing package:\n";

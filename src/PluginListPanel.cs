@@ -77,12 +77,19 @@ namespace Dafeiyu
             this.pet=pet;library=pet.Plugins;Name="PluginListPanel";
             page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});page.RowDefinitions.Add(new RowDefinition());
             var toolbar=new DockPanel{Margin=new Thickness(0,0,0,16)};var add=Button("add",ShowAdd);add.Name="AddPlugin";add.Background=ThemeManager.ActionSurface;add.Foreground=Brushes.White;DockPanel.SetDock(add,Dock.Right);toolbar.Children.Add(add);
-            search.Name="SearchPlugins";search.Width=240;search.MaxWidth=290;search.HorizontalAlignment=HorizontalAlignment.Left;search.ToolTip=T("search");search.Margin=new Thickness(0,0,12,0);search.TextChanged+=delegate{Refresh();};LocalizedUi.Automation(search,()=>T("search"));var searchBox=new Grid{HorizontalAlignment=HorizontalAlignment.Left};searchBox.Children.Add(search);var placeholder=LocalizedUi.Text(()=>T("search"),13,Ui.Muted);placeholder.IsHitTestVisible=false;placeholder.Margin=new Thickness(12,0,0,0);placeholder.VerticalAlignment=VerticalAlignment.Center;searchBox.Children.Add(placeholder);search.TextChanged+=delegate{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;};toolbar.Children.Add(searchBox);page.SizeChanged+=delegate{search.Width=Math.Min(240,Math.Max(100,page.ActualWidth-120));};page.Children.Add(toolbar);
+            search.Name="SearchPlugins";search.Width=240;search.MaxWidth=290;search.HorizontalAlignment=HorizontalAlignment.Left;search.ToolTip=T("search");search.Margin=new Thickness(0,0,12,0);search.TextChanged+=delegate{Refresh();};LocalizedUi.Automation(search,()=>T("search"));
+            var searchBox=new Grid{HorizontalAlignment=HorizontalAlignment.Left};
+            searchBox.Children.Add(search);
+            var placeholder=LocalizedUi.Text(()=>T("search"),13,Ui.Muted);
+            placeholder.Name="SearchPluginsPlaceholder";
+            searchBox.Children.Add(placeholder);
+            Ui.AlignFieldPlaceholder(searchBox,search,placeholder);
+            toolbar.Children.Add(searchBox);page.SizeChanged+=delegate{search.Width=Math.Min(240,Math.Max(100,page.ActualWidth-120));};page.Children.Add(toolbar);
             notice.Margin=new Thickness(0,0,0,8);Grid.SetRow(notice,1);page.Children.Add(notice);var scroll=Ui.Scroll(rows);Grid.SetRow(scroll,2);page.Children.Add(scroll);Children.Add(page);Panel.SetZIndex(overlay,10);overlayParent.Children.Add(overlay);
             overlay.Closed+=Closed;library.Changed+=Refresh;Refresh();
         }
         internal static Button Button(string key,Action action,bool primary=false){var button=LocalizedUi.Button(()=>T(key),primary);button.Margin=new Thickness(5,0,0,0);button.Click+=delegate{action();};return button;}
-        void Guard(Action action){try{action();}catch(Exception e){if(!(e is IOException||e is UnauthorizedAccessException||e is ArgumentException||e is InvalidOperationException||e is System.Net.Http.HttpRequestException))throw;notice.Text=T("error")+e.Message;if(overlay.IsOpen&&overlayNotice!=null)overlayNotice.Text=notice.Text;}}
+        void Guard(Action action){try{action();}catch(Exception e){if(!(e is IOException||e is UnauthorizedAccessException||e is ArgumentException||e is InvalidOperationException||e is System.Net.Http.HttpRequestException))throw;notice.Text=T("error")+e.Message;if(overlay.IsOpen&&overlayNotice!=null){overlayNotice.Text=notice.Text;overlayNotice.Visibility=Visibility.Visible;}}}
         CheckBox EnableToggle(string id,bool initial,string label)
         {
             bool changing=false;CheckBox toggle=null;
@@ -104,12 +111,14 @@ namespace Dafeiyu
                 if(items.Length==0)rows.Children.Add(Ui.Text(T("empty"),14,Ui.Muted));
             });
         }
-        void Open(string title,UIElement body,UIElement footer=null)
+        void Open(string title,UIElement body,UIElement footer=null,double? compactWidth=null)
         {
             if(!overlay.IsOpen)returnFocus=System.Windows.Input.Keyboard.FocusedElement;
             page.IsEnabled=false;
             var content=new StackPanel();
             overlayNotice=Ui.Text("",12,Ui.Muted);
+            overlayNotice.Visibility=Visibility.Collapsed;
+            overlayNotice.Margin=new Thickness(0,0,0,10);
             content.Children.Add(overlayNotice);
             content.Children.Add(body);
             UIElement view=Ui.Scroll(content);
@@ -123,7 +132,7 @@ namespace Dafeiyu
                 layout.Children.Add(footer);
                 view=layout;
             }
-            overlay.Open(()=>title,()=>"",view);
+            overlay.Open(()=>title,()=>"",view,compactWidth);
         }
         void Closed(){page.IsEnabled=true;if(generation!=null){generation.Cancel();generation.Dispose();generation=null;}if(preview!=null){preview.Dispose();preview=null;}
             var focus=returnFocus as UIElement;returnFocus=null;
@@ -133,12 +142,40 @@ namespace Dafeiyu
         {
             var menu=ChatUi.Menu();foreach(var key in new[]{"local","create"}){string option=key;var item=new MenuItem{Header=T(option)};item.Click+=delegate{if(option=="local")Local();else Draft(null);};menu.Items.Add(item);}menu.PlacementTarget=this;menu.IsOpen=true;
         }
-        void Local(){var body=new StackPanel();body.Children.Add(Button("folder",delegate{using(var picker=new System.Windows.Forms.FolderBrowserDialog()){if(picker.ShowDialog()==System.Windows.Forms.DialogResult.OK)Prepare(picker.SelectedPath);}}));body.Children.Add(Button("zip",delegate{var picker=new Microsoft.Win32.OpenFileDialog{Filter="ZIP|*.zip"};if(picker.ShowDialog()==true)Prepare(picker.FileName);}));Open(T("local"),body);}
+        void Local()
+        {
+            var folder=Button("folder",delegate{
+                using(var picker=new System.Windows.Forms.FolderBrowserDialog())
+                    if(picker.ShowDialog()==System.Windows.Forms.DialogResult.OK)Prepare(picker.SelectedPath);
+            });
+            var zip=Button("zip",delegate{
+                var picker=new Microsoft.Win32.OpenFileDialog{Filter="ZIP|*.zip"};
+                if(picker.ShowDialog()==true)Prepare(picker.FileName);
+            });
+            var choices=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Left};
+            foreach(var choice in new[]{folder,zip}){
+                choice.Margin=new Thickness(0,0,8,6);
+                choices.Children.Add(choice);
+            }
+            Open(T("local"),choices,compactWidth:420);
+        }
         internal void Prepare(string source){Guard(delegate{if(preview!=null)preview.Dispose();preview=new PluginPackageReader().Prepare(source,CancellationToken.None);editing=null;Preview("local");});}
-        internal void Preview(string origin)
+        internal bool TryPreviewWorkDraft(PluginPreview draft)
+        {
+            if(disposed||overlay.IsOpen||generation!=null||library.Find(draft.Manifest.name)!=null)return false;
+            preview=draft;editing=null;
+            try{Preview("ai",true);return true;}
+            catch{
+                if(overlay.IsOpen)overlay.Close();
+                preview=null;page.IsEnabled=true;
+                throw;
+            }
+        }
+        internal void Preview(string origin,bool newPluginOnly=false)
         {
             var body=Describe(preview.Manifest,preview.DirectoryPath);body.Children.Add(SourceFiles(preview.DirectoryPath,preview.Files));
             var prior=library.Find(preview.Manifest.name);
+            if(newPluginOnly&&prior!=null)throw new InvalidOperationException("A plugin with this ID is already installed. Use a new plugin ID.");
             if(prior!=null){
                 body.Children.Add(Ui.Text(T("version")+"  "+prior.Version+" → "+preview.Manifest.version,13,Ui.PageInk));
                 if(prior.Manifest!=null){
@@ -149,19 +186,29 @@ namespace Dafeiyu
                 }
             }
             body.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=preview.Manifest.name+".zip"};if(picker.ShowDialog()==true)PluginLibrary.ExportDirectory(preview.DirectoryPath,picker.FileName);})));
-            if(origin=="ai")body.Children.Add(Button("generate",()=>Draft(editing)));
+            if(origin=="ai"&&!newPluginOnly)body.Children.Add(Button("generate",()=>Draft(editing)));
             var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,20,0,0)};buttons.Children.Add(Button("cancel",()=>overlay.Close()));
             var install=Button(prior!=null?"update":"install",()=>Guard(delegate{
                 var current=library.Find(preview.Manifest.name);
                 string generation=current==null?null:current.Generation;
                 if(generation!=(prior==null?null:prior.Generation)||editing!=null&&generation!=editing.Generation)
                     throw new InvalidOperationException("The selected plugin changed. Preview it again.");
-                library.Install(preview,origin);overlay.Close();notice.Text=T("installed");}));install.Name="ConfirmPluginInstall";buttons.Children.Add(install);body.Children.Add(buttons);Open(T("preview"),body);
+                if(newPluginOnly)library.InstallNewDraft(preview);else library.Install(preview,origin);
+                overlay.Close();notice.Text=T("installed");}));install.Name="ConfirmPluginInstall";buttons.Children.Add(install);body.Children.Add(buttons);Open(T("preview"),body);
         }
-        static Expander SourceFiles(string directory,System.Collections.Generic.IEnumerable<string> files)
+        static Expander SourceFiles(string directory,IEnumerable<string> files,bool expanded=false)
         {
-            var contents=new StackPanel();foreach(string relative in files){var text=Ui.Field(Path.GetExtension(relative).Equals(".png",StringComparison.OrdinalIgnoreCase)?relative:File.ReadAllText(PluginPackageReader.Reference(directory,relative)),true);text.IsReadOnly=true;text.MaxHeight=240;contents.Children.Add(new Expander{Header=relative,Content=text});}return new Expander{Header=T("files"),Content=contents};
+            var contents=new StackPanel{Margin=new Thickness(16,6,0,0)};
+            foreach(string relative in files){
+                var text=Ui.Field(Path.GetExtension(relative).Equals(".png",StringComparison.OrdinalIgnoreCase)?relative:File.ReadAllText(PluginPackageReader.Reference(directory,relative)),true);
+                text.IsReadOnly=true;
+                text.MaxHeight=240;
+                contents.Children.Add(new Expander{Header=relative,Content=text,Margin=new Thickness(0,0,0,5)});
+            }
+            return new Expander{Header=T("files"),Content=contents,IsExpanded=expanded};
         }
+        static Border Footer(UIElement actions)
+        {return new Border{Child=actions,BorderBrush=ThemeManager.CardBorder,BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,12,0,0),Padding=new Thickness(0,10,0,0)};}
         static StackPanel Describe(PluginManifest manifest,string directory)
         {
             var body=new StackPanel();body.Children.Add(Ui.Text(manifest.DeskPet.displayName,18,Ui.PageInk));body.Children.Add(Ui.Text(manifest.description,13,Ui.Muted));
@@ -183,7 +230,11 @@ namespace Dafeiyu
                 }
                 if(settings.Count>0)body.Children.Add(Button("save",()=>Guard(()=>library.SaveSettings(id,settings.ToDictionary(p=>p.Key,p=>p.Value())))));
                 var buttons=new WrapPanel{Margin=new Thickness(0,0,12,0)};
-                buttons.Children.Add(Button("source",()=>Guard(delegate{using(var source=new PluginPackageReader().Prepare(plugin.DirectoryPath,CancellationToken.None))Open(T("source"),SourceFiles(source.DirectoryPath,source.Files));})));buttons.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=plugin.Id+".zip"};if(picker.ShowDialog()==true)library.Export(id,picker.FileName);})));buttons.Children.Add(Button("update",Local));if(plugin.Manifest!=null)buttons.Children.Add(Button("revise",()=>Guard(()=>Draft(plugin))));
+                buttons.Children.Add(Button("source",()=>Guard(delegate{
+                    using(var source=new PluginPackageReader().Prepare(plugin.DirectoryPath,CancellationToken.None))
+                        Open(T("source"),SourceFiles(source.DirectoryPath,source.Files,true),compactWidth:620);
+                })));
+                buttons.Children.Add(Button("export",()=>Guard(delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="ZIP|*.zip",FileName=plugin.Id+".zip"};if(picker.ShowDialog()==true)library.Export(id,picker.FileName);})));buttons.Children.Add(Button("update",Local));if(plugin.Manifest!=null)buttons.Children.Add(Button("revise",()=>Guard(()=>Draft(plugin))));
                 buttons.Children.Add(Button("remove",delegate{var confirmation=new StackPanel();confirmation.Children.Add(Ui.Text(T("removeHint"),14,Ui.PageInk));confirmation.Children.Add(Button("cancel",()=>Manage(id)));confirmation.Children.Add(Button("remove",()=>Guard(delegate{library.Remove(id);overlay.Close();})));Open(T("remove"),confirmation);}));
                 foreach(Button button in buttons.Children)button.Margin=new Thickness(0,0,6,6);
 
@@ -197,16 +248,37 @@ namespace Dafeiyu
                 done.VerticalAlignment=VerticalAlignment.Bottom;
                 Grid.SetColumn(done,1);
                 actions.Children.Add(done);
-                var footer=new Border{Child=actions,BorderBrush=ThemeManager.CardBorder,
-                    BorderThickness=new Thickness(0,1,0,0),Margin=new Thickness(0,12,0,0),Padding=new Thickness(0,10,0,0)};
-                Open(plugin.Name,body,footer);
+                Open(plugin.Name,body,Footer(actions));
             });
         }
         internal void Draft(InstalledPlugin selected)
         {
-            editing=selected;var body=new StackPanel();body.Children.Add(Ui.Text(T("request"),14,Ui.PageInk));var request=Ui.Field(draftRequest,true);request.MinHeight=120;request.Name="PluginDraftRequest";body.Children.Add(request);request.TextChanged+=delegate{draftRequest=request.Text;};if(selected!=null){body.Children.Add(Ui.Text(T("aiInput"),12,Ui.Muted));using(var source=new PluginPackageReader().Prepare(selected.DirectoryPath,CancellationToken.None))body.Children.Add(SourceFiles(source.DirectoryPath,source.Files.Where(f=>!f.EndsWith(".png",StringComparison.OrdinalIgnoreCase))));}body.Children.Add(Ui.Text(T("model"),12,Ui.Muted));
-            var choices=ScheduledTaskAi.Models(pet.Settings).ToArray();var model=new ComboBox{ItemsSource=choices,SelectedIndex=0,Margin=new Thickness(0,8,0,14)};body.Children.Add(model);var state=Ui.Text(T("draftHint"),12,Ui.Muted);body.Children.Add(state);
-            var generate=Button("generate",()=>{});generate.Name="GeneratePlugin";generate.Click+=async delegate{
+            editing=selected;
+            var body=new StackPanel();
+            body.Children.Add(Ui.Text(T("request"),14,Ui.PageInk));
+            var request=Ui.Field(draftRequest,true);
+            request.MinHeight=120;
+            request.Margin=new Thickness(0,6,0,12);
+            request.Name="PluginDraftRequest";
+            body.Children.Add(request);
+            request.TextChanged+=delegate{draftRequest=request.Text;};
+            if(selected!=null){
+                body.Children.Add(Ui.Text(T("aiInput"),12,Ui.Muted));
+                using(var source=new PluginPackageReader().Prepare(selected.DirectoryPath,CancellationToken.None)){
+                    var files=SourceFiles(source.DirectoryPath,source.Files.Where(f=>!f.EndsWith(".png",StringComparison.OrdinalIgnoreCase)));
+                    files.Margin=new Thickness(0,6,0,12);
+                    body.Children.Add(files);
+                }
+            }
+            body.Children.Add(Ui.Text(T("model"),12,Ui.Muted));
+            var choices=ScheduledTaskAi.Models(pet.Settings).ToArray();
+            var model=new ComboBox{ItemsSource=choices,SelectedIndex=0,Margin=new Thickness(0,6,0,12)};
+            body.Children.Add(model);
+            var state=Ui.Text(T("draftHint"),12,Ui.Muted);
+            body.Children.Add(state);
+            var generate=LocalizedUi.Button(()=>T("generate"),true);
+            generate.Name="GeneratePlugin";
+            generate.Click+=async delegate{
                 if(generation!=null)return;var cancellation=new CancellationTokenSource();generation=cancellation;generate.IsEnabled=false;state.Text=T("generating");
                 try{var choice=model.SelectedItem as ScheduledModelChoice;var connection=pet.Settings.Text.Copy();if(choice!=null&&!String.IsNullOrEmpty(choice.ProviderId)){var provider=pet.Settings.TextProviders.First(p=>p.Id==choice.ProviderId);connection=provider.Connection.Copy();connection.Model=choice.Model;provider.ApplyModelCapabilities(connection);}ApiClient.ValidateConnection(connection,ApiClient.ChatPath(connection));
                     var result=await new PluginDraftService(new ApiClient()).GenerateAsync(request.Text,connection,cancellation.Token,selected);if(disposed||cancellation.IsCancellationRequested){result.Dispose();return;}
@@ -216,7 +288,14 @@ namespace Dafeiyu
                     }
                     if(preview!=null)preview.Dispose();preview=result;Preview("ai");
                 }catch(OperationCanceledException){state.Text=T("draftHint");}catch(Exception e){state.Text=T("error")+e.Message;}finally{generate.IsEnabled=true;if(generation==cancellation){generation=null;cancellation.Dispose();}}
-            };body.Children.Add(generate);body.Children.Add(Button("cancel",()=>overlay.Close()));Open(T(selected==null?"create":"revise"),body);
+            };
+            var cancel=Button("cancel",()=>overlay.Close());
+            var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
+            cancel.Margin=new Thickness(0,0,8,6);
+            generate.Margin=new Thickness(0,0,0,6);
+            actions.Children.Add(cancel);
+            actions.Children.Add(generate);
+            Open(T(selected==null?"create":"revise"),body,Footer(actions),620);
         }
         public void Dispose(){disposed=true;library.Changed-=Refresh;overlay.Close();Closed();}
     }

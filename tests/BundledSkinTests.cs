@@ -2,6 +2,7 @@
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Threading;
 
 namespace Dafeiyu.Tests
 {
@@ -18,6 +19,10 @@ namespace Dafeiyu.Tests
                 string data=Path.Combine(root,"data");
                 var catalog=new SkinCatalog(data);var skin=catalog.Find("xiaobei");
                 var guga=catalog.Find("gugugaga");
+                Check(BundledSkinCache.IsCacheGeneration(guga.Source)&&!BundledSkinCache.IsCacheGeneration(guga.Source+"-extra"),
+                    "cleanup recognizes exact generated bundle directories only");
+                Check(!BundledSkinCache.CanRetireGeneration(data,guga.Source,CancellationToken.None),
+                    "the legacy fallback and embedded assets are protected from cache cleanup");
                 string package=Path.Combine(root,"guga.zip");
                 System.IO.Compression.ZipFile.CreateFromDirectory(guga.Source,package);
                 var installed=catalog.Import(package);
@@ -55,6 +60,8 @@ namespace Dafeiyu.Tests
                 string gugaPreview=Path.Combine(guga.Source,guga.Manifest.Preview);byte[] gugaHash=Hash(gugaPreview);
                 File.WriteAllText(gugaPreview,"damaged Guga cache");var gugaRepair=new SkinCatalog(data).Find("gugugaga");
                 Check(gugaRepair.Source!=guga.Source && Hash(Path.Combine(gugaRepair.Source,gugaRepair.Manifest.Preview)).SequenceEqual(gugaHash),"Guga cache repairs from its own embedded bytes");
+                Check(BundledSkinCache.IsCacheGeneration(gugaRepair.Source)&&!BundledSkinCache.CanRetireGeneration(data,gugaRepair.Source,CancellationToken.None),
+                    "a repaired fallback remains protected from cache cleanup");
                 Check(new SkinCatalog(data).Find("xiaobei").Source==skin.Source,"Guga repair leaves Xiaobei cache unchanged");
                 Check(skin.Id=="xiaobei" && skin.Illustrated && skin.Name=="小贝","fresh install offers bundled Xiaobei without import");
                 Check(catalog.Skins.Count(s=>s.Id=="xiaobei")==1 && catalog.Skins.Count(s=>s.Embedded)==3,"preset is unique and preserves original three partners");

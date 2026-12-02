@@ -65,8 +65,11 @@ namespace Dafeiyu
             search.Template=(ControlTemplate)ThemeManager.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'><Border Background='{TemplateBinding Background}' BorderBrush='#E0E3E8' BorderThickness='1' CornerRadius='18'><ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='Center'/></Border></ControlTemplate>");
             LocalizedUi.Automation(search,()=>(TextResources.Get("pluginsPage.pluginsPage.automationAutomationPropertiesSetName")));
             searchSurface.Children.Add(search);
-            var placeholder=LocalizedUi.With(new TextBlock{Name="PluginsSearchPlaceholder",Text=TextResources.Get("pluginsPage.pluginsPage.text.alternativeB"),FontSize=13,Foreground=Ui.Brush("#9299A3"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(26,0,13,0),IsHitTestVisible=false},"Text",()=>(TextResources.Get("pluginsPage.pluginsPage.text.alternativeB")));searchSurface.Children.Add(placeholder);
-            search.TextChanged+=delegate{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;RenderRows();};
+            var placeholder=LocalizedUi.Text(()=>TextResources.Get("pluginsPage.pluginsPage.text.alternativeB"),13,Ui.Brush("#9299A3"));
+            placeholder.Name="PluginsSearchPlaceholder";
+            searchSurface.Children.Add(placeholder);
+            Ui.AlignFieldPlaceholder(searchSurface,search,placeholder);
+            search.TextChanged+=delegate{RenderRows();};
             Grid.SetRow(controls,1);layout.Children.Add(controls);
             var installedTitle=LocalizedUi.Text(()=>(TextResources.Get("pluginsPage.pluginsPage.text.alternativeC")),15,Foreground);installedTitle.FontWeight=FontWeights.SemiBold;installedTitle.Margin=new Thickness(8,0,0,12);skills.Children.Add(installedTitle);skills.Children.Add(new Border{Height=1,Background=Ui.Brush("#ECEEF1"),Margin=new Thickness(0,0,0,14)});rows.SizeChanged+=delegate{LayoutSkillRows();};
             warning.Name="ManagedSkillsWarning";warning.Margin=new Thickness(0,0,0,14);warning.Visibility=Visibility.Collapsed;skills.Children.Add(warning);skills.Children.Add(rows);
@@ -111,6 +114,12 @@ namespace Dafeiyu
             LocalizedUi.Set(footer,"Text",()=>TextResources.Get("apps.footer"));
         }
         void HidePlugins(){onPlugins=false;if(pluginsPanel!=null)pluginsPanel.Visibility=Visibility.Collapsed;}
+        internal bool TryPreviewWorkDraft(PluginPreview draft)
+        {
+            if(disposed||skillOverlay.IsOpen||mcp.HasUnsavedChanges)return false;
+            SelectPlugins();
+            return pluginsPanel.TryPreviewWorkDraft(draft);
+        }
         internal void SelectPlugins(){skillOverlay.Close();onPlugins=true;onApps=false;onMcp=false;add.Visibility=skillScroll.Visibility=mcp.Visibility=appsScroll.Visibility=searchSurface.Visibility=status.Visibility=Visibility.Collapsed;if(pluginsPanel==null){pluginsPanel=new PluginListPanel(pet,(Grid)Content);content.Children.Add(pluginsPanel);}pluginsPanel.Visibility=Visibility.Visible;pluginsPanel.Refresh();StyleTabs();LocalizedUi.Set(footer,"Text",()=>TextResources.Get("plugins.footer"));}
         void StyleTabs(){foreach(var button in new[]{skillsTab,mcpTab,appsTab,pluginsTab}){bool selected=button==(onPlugins?pluginsTab:onApps?appsTab:onMcp?mcpTab:skillsTab);button.Background=selected?ThemeManager.SelectedSurface:Brushes.Transparent;button.BorderBrush=selected?ThemeManager.SelectedBorder:Brushes.Transparent;button.Foreground=selected?Ui.Brush("#282A2F"):Ui.Muted;button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;System.Windows.Automation.AutomationProperties.SetItemStatus(button,selected?TextResources.Get("pluginsPage.styleTabs.automationAutomationPropertiesSetItemStatus"):"");}}
         void Adapt(){layout.Margin=ActualWidth<480?new Thickness(16,20,16,20):new Thickness(30,40,30,24);double available=Math.Max(0,Math.Min(Ui.PageContentWidth,ActualWidth-layout.Margin.Left-layout.Margin.Right));bool narrow=available<680;Grid.SetRow(actions,narrow?1:0);Grid.SetColumn(actions,narrow?0:1);Grid.SetColumnSpan(actions,narrow?2:1);actions.HorizontalAlignment=narrow?HorizontalAlignment.Left:HorizontalAlignment.Right;actions.Width=narrow?available:Double.NaN;actions.Margin=narrow?new Thickness(0,14,0,0):new Thickness(0);searchSurface.Width=narrow?Math.Max(100,available-110):260;LayoutSkillRows();}

@@ -139,7 +139,10 @@ namespace Dafeiyu
             else if(IsGitHubAutomationTool(name))resource=GitHubAutomationResource(name,args);
             if(name=="git_status"||name=="git_diff"||name=="git_log")try{resource=AgentGitTools.FindRoot(Resolve(GetString(args,"path",".")),Root,RestrictToRoot,token);}catch(UnauthorizedAccessException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeC"));}catch(ArgumentException ex){return Task.FromResult(TextResources.Format("agentWorkspace.executeAsync.taskFromResult",ex.Message));}catch(IOException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeD"));}
             var invocation=new AgentToolInvocation(name,args,new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,ProjectId=kernelSessionModel==null?Root:kernelSessionModel.ProjectId,AgentId=kernelProfile==null?"":kernelProfile.Id,TaskId=kernelTaskId,CallId=callId},resource??dynamicTools.Where(t=>t.Name==name).Select(t=>t.ApprovalResource).FirstOrDefault());
-            return executionGuard.RunAsync(invocation,()=>ExecuteRecordedAsync(invocation,token,activeCodexTurn,codexProjectTool));
+            // Opening a disposable preview is a local UI action. Installation has its own confirmation.
+            return executionGuard.RunAsync(invocation,()=>name==AgentPluginDraftTool.Name
+                ?ExecuteWorkPluginDraftAsync(args,token,codexProjectTool)
+                :ExecuteRecordedAsync(invocation,token,activeCodexTurn,codexProjectTool));
         }
         async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect,bool codexProjectTool)
         {
@@ -671,7 +674,7 @@ namespace Dafeiyu
             var tools=ResolvePluginTools();
             return tools==null||tools.Contains(name);
         }
-        bool RuntimeToolAvailable(string name){if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
+        bool RuntimeToolAvailable(string name){if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
         public string AvailableToolNames
         {
             get{

@@ -69,6 +69,11 @@ namespace Dafeiyu.Tests
                     var providers=Find<ComboBox>(d,"CloudSyncProvider");
                     Check(d.Owner==host&&providers.Items.Count==5&&Find<PasswordBox>(d,"CloudSyncSecret")!=null,"Cloud Sync opens its owned dialog with five providers and a masked credential field");
                     Check(!Find<CheckBox>(d,"CloudSyncAutomatic").IsChecked.GetValueOrDefault()&&!Find<Button>(d,"ActivateCloudSync").IsEnabled,"Cloud Sync defaults off and requires a connection test");
+                    var scroll=Find<ScrollViewer>(d,"CloudSyncScroll");
+                    var chrome=Find<Button>(d,"CloseDialog");
+                    var bottomOfClose=chrome.TranslatePoint(new Point(0,chrome.ActualHeight),d).Y;
+                    Check(scroll.ScrollableHeight>0&&scroll.TranslatePoint(new Point(),d).Y>=bottomOfClose+4,
+                        "Cloud Sync scrollbar starts below the title bar close button");
                     providers.SelectedIndex=3;Pump();
                     Check(Find<PasswordBox>(d,"CloudSyncToken").IsVisible,"AWS S3 exposes its optional masked session token");
                     Capture(d,Path.Combine(root,"cloud-sync.png"));

@@ -5,7 +5,9 @@
 ## 1.0.10-dev.3 · Development preview
 
 - Added settings sync under General → Data management with WebDAV and S3-compatible connection tests, automatic sync, and conflict resolution. Credentials, chat history, and work permissions stay on each device.
-- Reorganized the plugin management footer. The sample companion leaves space for the settings button and keeps the work bar in place.
+- Clear Cache now covers rebuildable skill discovery indexes, leftover voice files, and verified obsolete built-in assets.
+- Reorganized plugin management, local installation, and AI draft actions. The source view opens with the package files visible. The sample companion leaves space for the settings button and keeps the work bar in place.
+- The Windows Work agent can create a plugin draft from a conversation and open it for review and installation confirmation.
 - Fixed opening a previously maximized full conversation from Quick Chat after restart.
 - Fixed starting Work conversations without a project after renaming the installation folder. Existing conversations can reconnect to their relocated dated workspace folders.
 - Projects can store multiple working folders and designate a primary folder. Work conversations can edit their own folder from the sidebar or composer.

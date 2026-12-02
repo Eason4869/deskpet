@@ -3,29 +3,38 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Dafeiyu.Maintenance;
 
 namespace Dafeiyu
 {
     // Bundled companions never enter data/skins, which belongs to user imports.
     internal static class BundledSkinCache
     {
+        static readonly Regex GenerationName=new Regex(@"\A(?<role>xiaobei|gugugaga)-(?<digest>[a-f0-9]{24})(?:-repair-[a-f0-9]{32})?\z",RegexOptions.CultureInvariant);
         [System.Runtime.Serialization.DataContract] sealed class Registration
         {
             [System.Runtime.Serialization.DataMember(Name="id")]public string Id {get;set;}
             [System.Runtime.Serialization.DataMember(Name="resource_prefix")]public string Prefix {get;set;}
         }
-        internal static IEnumerable<SkinDefinition> Registered(string dataDirectory)
+        static Registration[] ReadRegistrations()
         {
             Registration[] entries;
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Dafeiyu.Bundled.Catalog")) {
-                if(stream==null)yield break;
+                if(stream==null)return new Registration[0];
                 if(stream.Length>65536)throw new InvalidOperationException(TextResources.Get("bundledSkinCache.registered.text"));
                 entries=(Registration[])new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(Registration[])).ReadObject(stream);
             }
             if(entries==null || entries.Length>32)throw new InvalidOperationException(TextResources.Get("bundledSkinCache.registered.text.alternativeA"));
-            foreach(var entry in entries) {
+            return entries;
+        }
+        internal static IEnumerable<SkinDefinition> Registered(string dataDirectory)
+        {
+            foreach(var entry in ReadRegistrations()) {
                 SkinDefinition skin=null;
                 try {
                     if(entry==null || !CompanionPackStorage.ValidId(entry.Id) || entry.Prefix==null || !entry.Prefix.StartsWith("Dafeiyu.Bundled.",StringComparison.Ordinal) || !entry.Prefix.EndsWith(".",StringComparison.Ordinal))continue;
@@ -67,11 +76,7 @@ namespace Dafeiyu
                     using(var sha=SHA256.Create())entries.Add(new Entry{Relative=relative,Resource=resource,Length=stream.Length,Hash=sha.ComputeHash(stream)});
                 }
             }
-            string version;
-            using(var bytes=new MemoryStream()) {
-                using(var writer=new BinaryWriter(bytes,Encoding.UTF8,true))foreach(var entry in entries){writer.Write(entry.Relative);writer.Write(entry.Length);writer.Write(entry.Hash);}
-                bytes.Position=0;using(var sha=SHA256.Create())version=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
-            }
+            string version=VersionOf(entries);
             string root=Path.GetFullPath(Path.Combine(dataDirectory,"bundled-skins"));
             Directory.CreateDirectory(root);CheckDirectory(root);
             // Keep paths short for .NET Framework installations; full hashes still verify every file.
@@ -101,6 +106,79 @@ namespace Dafeiyu
             } finally {
                 // Only this invocation's new, contained staging directory can be removed.
                 if(Directory.Exists(staging))Directory.Delete(staging,true);
+            }
+        }
+        static string VersionOf(IEnumerable<Entry> entries)
+        {
+            using(var bytes=new MemoryStream()) {
+                using(var writer=new BinaryWriter(bytes,Encoding.UTF8,true))
+                    foreach(var entry in entries){writer.Write(entry.Relative);writer.Write(entry.Length);writer.Write(entry.Hash);}
+                bytes.Position=0;
+                using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+            }
+        }
+        internal static bool IsCacheGeneration(string path)
+        {
+            return !String.IsNullOrEmpty(path)&&
+                String.Equals(Path.GetFileName(Path.GetDirectoryName(path)),"bundled-skins",CachePaths.Comparison)&&
+                GenerationName.IsMatch(Path.GetFileName(path));
+        }
+        internal static bool CanRetireGeneration(string dataRoot,string path,CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            try {
+                path=CachePaths.Normalize(path);
+                string root=CachePaths.Normalize(Path.Combine(dataRoot,"bundled-skins"));
+                if(!String.Equals(Path.GetDirectoryName(path),root,CachePaths.Comparison)||!IsCacheGeneration(path))return false;
+                CachePaths.Check(path);
+                var match=GenerationName.Match(Path.GetFileName(path));
+                string role=match.Groups["role"].Value,digest=match.Groups["digest"].Value;
+                // Embedded catalogs and the offline fallback may keep these assets open.
+                if(ReadRegistrations().Any(entry=>entry!=null&&entry.Id==role)||
+                    OfficialCompanionLegacy.BundledCacheName(role)==role+"-"+digest)return false;
+
+                string manifestFile=Path.Combine(path,"pet.json");
+                CachePaths.Check(manifestFile);
+                SkinManifest manifest;
+                using(var stream=File.OpenRead(manifestFile))manifest=SkinCatalog.ReadManifest(stream);
+                if(manifest.Version!=2||manifest.Format!="illustrated-atlases-v1"||manifest.CellWidth!=480||manifest.CellHeight!=520||
+                    manifest.Gaze==null||manifest.Animations==null||!IllustratedPack.Actions.All(manifest.Animations.ContainsKey)||
+                    (!String.IsNullOrEmpty(manifest.PackageId)&&manifest.PackageId!=role))return false;
+                var relatives=IllustratedPack.Files(manifest);relatives.Add("pet.json");
+                var entries=new List<Entry>();
+                var files=new HashSet<string>(StringComparer.Ordinal);
+                var directories=new HashSet<string>(StringComparer.Ordinal){path};
+                long total=0;
+                foreach(string relative in relatives.OrderBy(value=>value,StringComparer.Ordinal)){
+                    cancel.ThrowIfCancellationRequested();
+                    CheckRelative(relative);
+                    string file=CompanionPackStorage.AssetPath(path,relative);
+                    CachePaths.Check(file);
+                    using(var stream=File.OpenRead(file))using(var sha=SHA256.Create()){
+                        long length=stream.Length;
+                        total+=length;
+                        if(length<1||length>(relative=="pet.json"?65536:25L*1024*1024)||total>256L*1024*1024)return false;
+                        entries.Add(new Entry{Relative=relative,Length=length,Hash=sha.ComputeHash(stream)});
+                    }
+                    files.Add(file);
+                    for(string parent=Path.GetDirectoryName(file);parent!=path;parent=Path.GetDirectoryName(parent))
+                        directories.Add(parent);
+                }
+                if(!VersionOf(entries).StartsWith(digest,StringComparison.Ordinal))return false;
+                // Every item must be part of the generated manifest inventory. Never
+                // sweep up a note or any unrelated file placed in this directory.
+                foreach(string directory in directories) {
+                    CachePaths.Check(directory);
+                    foreach(string item in Directory.EnumerateFileSystemEntries(directory)) {
+                        cancel.ThrowIfCancellationRequested();
+                        CachePaths.Check(item);
+                        if(!directories.Contains(item)&&!files.Remove(item))return false;
+                    }
+                }
+                return files.Count==0;
+            }catch(Exception error){
+                if(!CachePaths.StorageError(error)&&!(error is SerializationException||error is InvalidOperationException||error is ArgumentException||error is NotSupportedException))throw;
+                return false;
             }
         }
         static void CheckRelative(string relative)

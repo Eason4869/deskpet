@@ -67,8 +67,9 @@ namespace Dafeiyu
         }
         public InstalledPlugin Install(PluginPreview preview){return Commit(preview,false,"local");}
         public InstalledPlugin Install(PluginPreview preview,string origin){return Commit(preview,false,origin);}
+        internal InstalledPlugin InstallNewDraft(PluginPreview preview){return Commit(preview,false,"ai",true);}
         public void RegisterBundled(PluginPreview preview){Commit(preview,true,"bundled");}
-        InstalledPlugin Commit(PluginPreview preview,bool bundled,string origin)
+        InstalledPlugin Commit(PluginPreview preview,bool bundled,string origin,bool requireNew=false)
         {
             InstalledPlugin result;
             string previousFolder=null;
@@ -79,6 +80,7 @@ namespace Dafeiyu
                 var state=Read();string id=verified.Manifest.name;
                 if(bundled&&state.Bundled.Contains(id))return state.Plugins.Any(p=>p.Id==id)?Info(state.Plugins.First(p=>p.Id==id)):null;
                 var existing=state.Plugins.FirstOrDefault(p=>p.Id==id);
+                if(requireNew&&existing!=null)throw new InvalidOperationException("A plugin with this ID is already installed. Use a new plugin ID.");
                 if(existing!=null){int order=new Version(verified.Manifest.version).CompareTo(new Version(existing.Version));bool samePackage=order==0&&existing.Digest==verified.Digest;if(samePackage){var installed=Info(existing);if(installed.Error==null)return installed;}if(order<=0&&!samePackage)throw new InvalidOperationException("A newer version is required; conflicting package already installed.");}
                 if(existing==null&&state.Plugins.Count>=128)throw new InvalidOperationException("Plugin library is full.");
                 bool enabled=existing!=null?existing.Enabled:!bundled;

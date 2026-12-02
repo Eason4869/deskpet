@@ -135,7 +135,7 @@
     },
     {
       "key": "cache.result",
-      "expected": "已释放 {0:N0} 字节；移除 {1} 个目录；跳过 {2} 项；失败 {3} 项。",
+      "expected": "已释放 {0:N0} 字节，移除 {1} 项，跳过 {2} 项，失败 {3} 项。",
       "format": true,
       "argument_count": 4
     },
@@ -3376,6 +3376,18 @@
     {
       "key": "cache.ready",
       "expected": "扫描完成，可以清理。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cache.regenerableCategory",
+      "expected": "可重建缓存",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cache.regenerableNote",
+      "expected": "包括技能发现索引、遗留语音临时文件和旧内置素材。技能索引可重新扫描获取。",
       "format": false,
       "argument_count": 0
     },

@@ -54,7 +54,7 @@ internal sealed class DataManagementView:StackPanel
         var row=new DockPanel();
         DockPanel.SetDock(settings,Dock.Right);
         row.Children.Add(settings);
-        row.Children.Add(Ui.Column(SettingsVisual.Header("storage",()=>TextResources.Get("cloudSync.title")),status));
+        row.Children.Add(Ui.Column(SettingsVisual.Header("cloud",()=>TextResources.Get("cloudSync.title")),status));
         var card=SettingsVisual.Card(row);
         card.Name="CloudSyncCard";
         void Refresh()

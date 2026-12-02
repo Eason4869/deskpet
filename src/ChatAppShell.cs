@@ -103,7 +103,21 @@ namespace Dafeiyu
         internal void ShowAppsPage(){ShowPluginsPage();if(mcpPage!=null)mcpPage.SelectApps();}
         internal void ShowPluginsPage()
         {
-            if(!shellReady||closed)return;if(mcpPage==null){mcpPage=new PluginsPage(pet){Visibility=Visibility.Collapsed};appPages.Children.Add(mcpPage);}SetShellPage("mcp");RecordPage("mcp");
+            if(!shellReady||closed)return;EnsurePluginsPage();SetShellPage("mcp");RecordPage("mcp");
+        }
+        void EnsurePluginsPage()
+        {
+            if(mcpPage!=null)return;
+            mcpPage=new PluginsPage(pet){Visibility=Visibility.Collapsed};
+            appPages.Children.Add(mcpPage);
+        }
+        bool ShowWorkPluginDraft(PluginPreview draft)
+        {
+            if(!shellReady||closed||shellPage!="home")return false;
+            EnsurePluginsPage();
+            if(!mcpPage.TryPreviewWorkDraft(draft))return false;
+            SetShellPage("mcp");RecordPage("mcp");
+            return true;
         }
         internal void ShowImageTask(string id){ShowImagesPage();if(imagePage!=null)imagePage.ShowTasks(id);}
         internal void ShowImagesPage(GeneratedImage previous=null)
