@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "deskpet-composer-companion",
+  "version": "0.1.0",
+  "description": "让咕咕嘎嘎从工作输入框右上方探出半身。",
+  "extensions": {
+    "io.github.eason4869.deskpet": {
+      "apiVersion": 1,
+      "displayName": "探头小伙伴（内置示例插件）",
+      "composerCompanion": {
+        "position": "top-right",
+        "image": "gugugaga.png"
+      }
+    }
+  }
+}

@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.10-dev.1 · 开发预览
+
+- Windows 侧栏和页面标题改称「拓展」。其中「插件」标签集中管理从文件夹、ZIP 或 AI 草稿安装的插件，支持安装前预览、启停、更新和导出。
+- 随包提供「探头小伙伴（内置示例插件）」，初次登记时关闭。启用后，小伙伴从工作输入框右上方探出半身。
+- 插件可添加工作模式的斜杠命令和交付卡操作，声明设置表单，并在用户确认后由原生工作 Agent 执行只读预设。
+
 ## [1.0.9](https://github.com/Eason4869/deskpet/releases/tag/v1.0.9) · 正式版
 
 整合 1.0.9-dev.1 至 dev.3 的更新。以下新工作模式与订阅接入功能主要面向 Windows；macOS 继续提供 Apple Silicon 和 Intel 预览包。

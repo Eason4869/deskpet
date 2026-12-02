@@ -24,7 +24,9 @@ namespace Dafeiyu
         readonly Grid searchSurface=new Grid();
         readonly TextBox search=Ui.Field();
         readonly TextBlock status=Ui.Text("",12,Ui.Muted),warning=Ui.Text("",12,Ui.Brush("#91682E"));
-        readonly Button skillsTab,mcpTab,appsTab,add;
+        readonly Button skillsTab,mcpTab,appsTab,pluginsTab,add;
+        PluginListPanel pluginsPanel;
+        bool onPlugins;
         readonly ScrollViewer skillScroll,appsScroll;
         GmailConnectionRow gmailApp;
         GitHubAppPanel gitHubApp;
@@ -47,7 +49,7 @@ namespace Dafeiyu
             header.ColumnDefinitions.Add(new ColumnDefinition());header.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
             header.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});header.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             var titles=new StackPanel{Margin=new Thickness(0,0,18,0)};
-            var heading=LocalizedUi.PageHeading(()=> (TextResources.Get("pluginsPage.pluginsPage.pageHeading")));titles.Children.Add(heading);
+            var heading=LocalizedUi.PageHeading(()=> (TextResources.Get("extensions.title")));titles.Children.Add(heading);
             titles.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("pluginsPage.pluginsPage.text")),12,Ui.Muted));header.Children.Add(titles);
             add=ActionButton(()=>(TextResources.Get("pluginsPage.pluginsPage.actionButton")),"ImportManagedSkill",ChooseImport);add.Background=ThemeManager.ActionSurface;add.Foreground=Brushes.White;add.BorderBrush=add.Background;
             searchSurface.Width=260;searchSurface.Margin=new Thickness(0,0,12,5);searchSurface.VerticalAlignment=VerticalAlignment.Center;actions.Children.Add(searchSurface);actions.Children.Add(add);Grid.SetColumn(actions,1);actions.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(actions);layout.Children.Add(header);
@@ -56,7 +58,8 @@ namespace Dafeiyu
             skillsTab=LocalizedUi.Button(()=>(TextResources.Get("pluginsPage.pluginsPage.text.alternativeA")));skillsTab.Name="PluginsSkillsTab";skillsTab.Click+=delegate{SelectSkills();};
             mcpTab=Ui.Button("MCP  0");mcpTab.Name="PluginsMcpTab";mcpTab.Click+=delegate{SelectMcp();};
             appsTab=LocalizedUi.Button(()=>TextResources.Get("apps.tab"));appsTab.Name="PluginsAppsTab";appsTab.Click+=delegate{SelectApps();};
-            foreach(var tab in new[]{skillsTab,mcpTab,appsTab}){tab.Template=pillTemplate;tab.Padding=new Thickness(17,5,17,5);tabs.Children.Add(tab);}
+            pluginsTab=LocalizedUi.Button(()=>TextResources.Get("plugins.tab"));pluginsTab.Name="PluginsExtensionsTab";pluginsTab.Click+=delegate{SelectPlugins();};
+            foreach(var tab in new[]{skillsTab,mcpTab,appsTab,pluginsTab}){tab.Template=pillTemplate;tab.Padding=new Thickness(17,5,17,5);tabs.Children.Add(tab);}
             controls.Children.Add(tabs);
             search.Name="PluginsSearch";LocalizedUi.Set(search,"ToolTip",()=>(TextResources.Get("pluginsPage.pluginsPage.searchToolTip")));search.Height=search.MinHeight=36;search.FontSize=13;search.Padding=new Thickness(12,0,12,0);search.Foreground=Ui.PageInk;
             search.Template=(ControlTemplate)ThemeManager.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'><Border Background='{TemplateBinding Background}' BorderBrush='#E0E3E8' BorderThickness='1' CornerRadius='18'><ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}' VerticalAlignment='Center'/></Border></ControlTemplate>");
@@ -79,10 +82,11 @@ namespace Dafeiyu
 
         internal bool HasUnsavedEdits {get{return mcp.HasUnsavedChanges;}}
         internal void OpenMcpEditor(){SelectMcp();mcp.OpenEditor();}
-        internal void SelectMcp(){skillOverlay.Close();onMcp=true;onApps=false;appsScroll.Visibility=Visibility.Collapsed;add.Visibility=mcp.EditorVisible?Visibility.Collapsed:Visibility.Visible;skillScroll.Visibility=Visibility.Collapsed;mcp.Visibility=Visibility.Visible;search.Visibility=Visibility.Collapsed;((FrameworkElement)search.Parent).Visibility=Visibility.Collapsed;add.Name="AddMcpServer";LocalizedUi.Set(add,"Content",()=>(TextResources.Get("pluginsPage.selectMcp.addContent")));LocalizedUi.Automation(add,()=>(TextResources.Get("pluginsPage.selectMcp.automationAutomationPropertiesSetName")));StyleTabs();LocalizedUi.Set(footer,"Text",()=>(TextResources.Get("pluginsPage.selectMcp.footer")));}
-        internal void SelectSkills(){skillOverlay.Close();onMcp=false;onApps=false;appsScroll.Visibility=Visibility.Collapsed;add.Visibility=Visibility.Visible;skillScroll.Visibility=Visibility.Visible;mcp.Visibility=Visibility.Collapsed;search.Visibility=Visibility.Visible;((FrameworkElement)search.Parent).Visibility=Visibility.Visible;add.Name="ImportManagedSkill";LocalizedUi.Set(add,"Content",()=>(TextResources.Get("pluginsPage.selectSkills.addContent")));LocalizedUi.Automation(add,()=>(TextResources.Get("pluginsPage.selectSkills.automationAutomationPropertiesSetName")));StyleTabs();LocalizedUi.Set(footer,"Text",()=>(TextResources.Get("pluginsPage.selectSkills.footer")));}
+        internal void SelectMcp(){HidePlugins();skillOverlay.Close();onMcp=true;onApps=false;appsScroll.Visibility=Visibility.Collapsed;add.Visibility=mcp.EditorVisible?Visibility.Collapsed:Visibility.Visible;skillScroll.Visibility=Visibility.Collapsed;mcp.Visibility=Visibility.Visible;search.Visibility=Visibility.Collapsed;((FrameworkElement)search.Parent).Visibility=Visibility.Collapsed;add.Name="AddMcpServer";LocalizedUi.Set(add,"Content",()=>(TextResources.Get("pluginsPage.selectMcp.addContent")));LocalizedUi.Automation(add,()=>(TextResources.Get("pluginsPage.selectMcp.automationAutomationPropertiesSetName")));StyleTabs();LocalizedUi.Set(footer,"Text",()=>(TextResources.Get("pluginsPage.selectMcp.footer")));}
+        internal void SelectSkills(){HidePlugins();skillOverlay.Close();onMcp=false;onApps=false;appsScroll.Visibility=Visibility.Collapsed;add.Visibility=Visibility.Visible;skillScroll.Visibility=Visibility.Visible;mcp.Visibility=Visibility.Collapsed;search.Visibility=Visibility.Visible;((FrameworkElement)search.Parent).Visibility=Visibility.Visible;add.Name="ImportManagedSkill";LocalizedUi.Set(add,"Content",()=>(TextResources.Get("pluginsPage.selectSkills.addContent")));LocalizedUi.Automation(add,()=>(TextResources.Get("pluginsPage.selectSkills.automationAutomationPropertiesSetName")));StyleTabs();LocalizedUi.Set(footer,"Text",()=>(TextResources.Get("extensions.skillsFooter")));}
         internal void SelectApps()
         {
+            HidePlugins();
             skillOverlay.Close();
             onApps=true;onMcp=false;
             add.Visibility=skillScroll.Visibility=mcp.Visibility=searchSurface.Visibility=status.Visibility=Visibility.Collapsed;
@@ -106,7 +110,9 @@ namespace Dafeiyu
             StyleTabs();
             LocalizedUi.Set(footer,"Text",()=>TextResources.Get("apps.footer"));
         }
-        void StyleTabs(){foreach(var button in new[]{skillsTab,mcpTab,appsTab}){bool selected=button==(onApps?appsTab:onMcp?mcpTab:skillsTab);button.Background=selected?ThemeManager.SelectedSurface:Brushes.Transparent;button.BorderBrush=selected?ThemeManager.SelectedBorder:Brushes.Transparent;button.Foreground=selected?Ui.Brush("#282A2F"):Ui.Muted;button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;System.Windows.Automation.AutomationProperties.SetItemStatus(button,selected?TextResources.Get("pluginsPage.styleTabs.automationAutomationPropertiesSetItemStatus"):"");}}
+        void HidePlugins(){onPlugins=false;if(pluginsPanel!=null)pluginsPanel.Visibility=Visibility.Collapsed;}
+        internal void SelectPlugins(){skillOverlay.Close();onPlugins=true;onApps=false;onMcp=false;add.Visibility=skillScroll.Visibility=mcp.Visibility=appsScroll.Visibility=searchSurface.Visibility=status.Visibility=Visibility.Collapsed;if(pluginsPanel==null){pluginsPanel=new PluginListPanel(pet,(Grid)Content);content.Children.Add(pluginsPanel);}pluginsPanel.Visibility=Visibility.Visible;pluginsPanel.Refresh();StyleTabs();LocalizedUi.Set(footer,"Text",()=>TextResources.Get("plugins.footer"));}
+        void StyleTabs(){foreach(var button in new[]{skillsTab,mcpTab,appsTab,pluginsTab}){bool selected=button==(onPlugins?pluginsTab:onApps?appsTab:onMcp?mcpTab:skillsTab);button.Background=selected?ThemeManager.SelectedSurface:Brushes.Transparent;button.BorderBrush=selected?ThemeManager.SelectedBorder:Brushes.Transparent;button.Foreground=selected?Ui.Brush("#282A2F"):Ui.Muted;button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;System.Windows.Automation.AutomationProperties.SetItemStatus(button,selected?TextResources.Get("pluginsPage.styleTabs.automationAutomationPropertiesSetItemStatus"):"");}}
         void Adapt(){layout.Margin=ActualWidth<480?new Thickness(16,20,16,20):new Thickness(30,40,30,24);double available=Math.Max(0,Math.Min(Ui.PageContentWidth,ActualWidth-layout.Margin.Left-layout.Margin.Right));bool narrow=available<680;Grid.SetRow(actions,narrow?1:0);Grid.SetColumn(actions,narrow?0:1);Grid.SetColumnSpan(actions,narrow?2:1);actions.HorizontalAlignment=narrow?HorizontalAlignment.Left:HorizontalAlignment.Right;actions.Width=narrow?available:Double.NaN;actions.Margin=narrow?new Thickness(0,14,0,0):new Thickness(0);searchSurface.Width=narrow?Math.Max(100,available-110):260;LayoutSkillRows();}
         void LayoutSkillRows(){double width=rows.ActualWidth;if(width<=0)return;bool paired=width>=700;int index=0;foreach(FrameworkElement child in rows.Children){bool tile=child.Name=="ManagedSkillRow";child.Width=tile&&paired?Math.Floor((width-16)/2):width;child.Margin=tile?new Thickness(0,0,paired&&index++%2==0?16:0,12):new Thickness(0);}}
         static Button ActionButton(string title,string name,Action action){var button=Ui.Button(title);button.Name=name;button.FontSize=12;button.Foreground=Ui.PageInk;button.Margin=new Thickness(0,0,8,5);button.Padding=new Thickness(12,5,12,5);button.Click+=delegate{action();};System.Windows.Automation.AutomationProperties.SetName(button,title);return button;}
@@ -150,6 +156,6 @@ namespace Dafeiyu
         void McpEditorVisibilityChanged(){if(onMcp)add.Visibility=mcp.EditorVisible?Visibility.Collapsed:Visibility.Visible;}
         void McpSaved(){McpCount();}
         void McpChanged(){if(disposed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(McpChanged));return;}McpCount();}
-        public void Dispose(){if(disposed)return;disposed=true;library.Changed-=LibraryChanged;pet.McpConnections.Changed-=McpChanged;mcp.Saved-=McpSaved;mcp.EditorVisibilityChanged-=McpEditorVisibilityChanged;skillOverlay.Closed-=CloseSkillOverlay;skillOverlay.Close();if(folderImport!=null){folderImport.Finished-=LocalImportFinished;folderImport.Dispose();}discovery.Dispose();mcp.Dispose();if(gmailApp!=null)gmailApp.Dispose();if(gitHubApp!=null)gitHubApp.Dispose();if(qqMailApp!=null)qqMailApp.Dispose();if(netEaseMailApp!=null)netEaseMailApp.Dispose();}
+        public void Dispose(){if(disposed)return;if(pluginsPanel!=null)pluginsPanel.Dispose();disposed=true;library.Changed-=LibraryChanged;pet.McpConnections.Changed-=McpChanged;mcp.Saved-=McpSaved;mcp.EditorVisibilityChanged-=McpEditorVisibilityChanged;skillOverlay.Closed-=CloseSkillOverlay;skillOverlay.Close();if(folderImport!=null){folderImport.Finished-=LocalImportFinished;folderImport.Dispose();}discovery.Dispose();mcp.Dispose();if(gmailApp!=null)gmailApp.Dispose();if(gitHubApp!=null)gitHubApp.Dispose();if(qqMailApp!=null)qqMailApp.Dispose();if(netEaseMailApp!=null)netEaseMailApp.Dispose();}
 static Button ActionButton(System.Func<string> title,string name,Action action){return LocalizedUi.With(ActionButton(title(),name,action),"Content",title);}    }
 }

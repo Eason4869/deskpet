@@ -19,6 +19,8 @@ namespace Dafeiyu
         readonly QueueReorderController reorder;
         internal Func<ApplicationSnapshotTarget> SnapshotTargetProvider=ApplicationSnapshots.Topmost;
         readonly bool conversationOnly;
+        ComposerCompanionSlot pluginCompanionSlot;
+        InstalledPlugin renderedCompanion;int companionRevision;
         readonly Button addAttachment;readonly WrapPanel attachmentChips=new WrapPanel();readonly ScrollViewer attachmentArea;
         readonly System.Collections.Generic.Dictionary<string,System.Collections.Generic.List<ChatAttachment>> attachmentDrafts=new System.Collections.Generic.Dictionary<string,System.Collections.Generic.List<ChatAttachment>>();
         string attachmentPersona;bool loadingAttachments;
@@ -118,13 +120,13 @@ namespace Dafeiyu
             modelPicker.HorizontalAlignment=HorizontalAlignment.Right;modelPicker.VerticalAlignment=VerticalAlignment.Center;modelPicker.Margin=new Thickness(0,0,2,0);modelPicker.RenderTransform=new TranslateTransform(0,4);
             record.Padding=new Thickness(5);primary.Padding=new Thickness(0);options.Padding=new Thickness(1);
             normalSurface=ChatUi.Composer(input,leading,controls,new TextBlock{Visibility=Visibility.Collapsed},compact,attachmentArea);
-            inputSurface.Children.Add(normalSurface);Children.Add(BuildPlanExecutionOffer());Children.Add(inputSurface);
+            inputSurface.Children.Add(normalSurface);if(!compact&&!conversationOnly){pluginCompanionSlot=new ComposerCompanionSlot(inputSurface,normalSurface);pet.Plugins.Changed+=ReloadPluginCompanion;ReloadPluginCompanion();}Children.Add(BuildPlanExecutionOffer());Children.Add(inputSurface);
             var recordingBody=new StackPanel();var recordingLabel=LocalizedUi.Text(()=>(TextResources.Get("conversationComposer.conversationComposer.text")),12,Ui.Muted);recordingLabel.MinHeight=48;recordingLabel.Padding=new Thickness(4,6,4,6);recordingBody.Children.Add(recordingLabel);var recordingControls=new DockPanel{Margin=new Thickness(2,8,2,0)};
             stopDictation=UiIcons.Button("stop-solid",()=>(TextResources.Get("conversationComposer.conversationComposer.uiIcons.alternativeB")));stopDictation.Name="StopDictation";stopDictation.Width=32;stopDictation.Height=32;stopDictation.MinHeight=32;stopDictation.Content=UiIcons.Image("stop-solid",Ui.Brush("#202329"));stopDictation.Margin=new Thickness(0,0,5,0);stopDictation.Click+=async delegate{await FinishDictation(false);};
             finishDictation=ChatUi.Action("send",()=>(TextResources.Get("conversationComposer.conversationComposer.chatUiAction.alternativeA")));finishDictation.Name="FinishDictation";finishDictation.Width=finishDictation.Height=finishDictation.MinHeight=32;finishDictation.Background=ThemeManager.ActionSurface;finishDictation.BorderBrush=finishDictation.Background;finishDictation.Content=UiIcons.Image("send",Brushes.White);finishDictation.Click+=async delegate{await FinishDictation(true);};DockPanel.SetDock(finishDictation,Dock.Right);recordingControls.Children.Add(finishDictation);
             DockPanel.SetDock(stopDictation,Dock.Right);recordingControls.Children.Add(stopDictation);
             waveform=new DictationWaveform{Height=32};recordingControls.Children.Add(waveform);recordingBody.Children.Add(recordingControls);
-            recordingSurface=new Border{Child=recordingBody,Background=ThemeManager.Surface,BorderBrush=Ui.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(22),Padding=new Thickness(8),Visibility=Visibility.Collapsed};inputSurface.Children.Add(recordingSurface);
+            recordingSurface=new Border{Child=recordingBody,Background=ThemeManager.Surface,BorderBrush=Ui.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(22),Padding=new Thickness(8),Visibility=Visibility.Collapsed};inputSurface.Children.Add(recordingSurface);if(pluginCompanionSlot!=null)Grid.SetRow(recordingSurface,1);
             var footer=new Grid{Name="ComposerFooter",Margin=new Thickness(3,3,3,0)};footer.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});footer.ColumnDefinitions.Add(new ColumnDefinition());
             status.Margin=new Thickness(0);status.MinHeight=0;status.MaxHeight=28;status.TextWrapping=TextWrapping.NoWrap;status.TextTrimming=TextTrimming.CharacterEllipsis;status.VerticalAlignment=VerticalAlignment.Center;footer.Children.Add(status);
             status.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=status});
@@ -640,6 +642,7 @@ namespace Dafeiyu
         }
         void BuildSlashItems()
         {
+            if(!conversationOnly&&WorkSettings.AgentEnabled&&session.SubscriptionBinding(true)==null)foreach(var plugin in pet.Plugins.List().Where(p=>p.Enabled&&p.Manifest!=null))foreach(var action in plugin.Manifest.DeskPet.actions??new PluginAction[0])if(!String.IsNullOrEmpty(action.command)){string pluginId=plugin.Id,actionId=action.id;triggerItems.Add(new TriggerItem{Title=action.command,Hint=action.title,Icon="mcp",Action=()=>PluginActionView.Show(pet,host,session,queue,pluginId,actionId)});}
             var chat=host as ChatWindow;
             if(CanOpenWorkGmail())triggerItems.Add(new TriggerItem{Title="Gmail",Hint=TextResources.Get("apps.gmail.search"),Icon="file",Action=()=>OpenWorkGmail("")});
             if(chat!=null)triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=TextResources.Get("chatFilePreview.openSideChat.filePreviewAddPage"),Hint=TextResources.Get("sideChatPane.contextHint"),Icon="chat",Action=chat.OpenSideChat},"Title",()=>TextResources.Get("chatFilePreview.openSideChat.filePreviewAddPage")));
@@ -667,6 +670,7 @@ namespace Dafeiyu
         }
         internal void Detach()
         {
+            if(pluginCompanionSlot!=null)pet.Plugins.Changed-=ReloadPluginCompanion;
             if(closed)return;closed=true;if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
             if(questionSurface!=null)host.SizeChanged-=UpdateQuestionHeight;
             if(predictionSuggestions!=null)predictionSuggestions.Dispose();
@@ -727,6 +731,7 @@ namespace Dafeiyu
         void EndEdit(){editingId=null;editor=null;signature="";if(resumeAfterEdit && editRevision==queue.PauseRevision)Try(()=>queue.Resume());Refresh();}
         void RefreshAction()
         {
+            RefreshPluginCompanion();
             if(attachmentPersona!=AttachmentKey)RefreshAttachments();
             input.PlainTextMode=pet.Settings.PlainTextEditor;RefreshMode();RefreshContextUsage();RefreshComposerWorkMode();RefreshPlanExecutionOffer();
             bool text=!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0,busy=session.IsBusy || queue.IsRunning;string action=text?"send":busy?"stop":"live";
@@ -739,8 +744,23 @@ namespace Dafeiyu
             Hint(addAttachment,()=> (TextResources.Get("conversationComposer.refreshAction.hint")+(conversationOnly || !WorkSettings.AgentPlanMode?"":TextResources.Get("conversationComposer.refreshAction.hint.alternativeA"))));
             record.IsEnabled=!pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy && session.Stage!=ConversationStage.Recording;
         }
+        async void ReloadPluginCompanion()
+        {
+            if(closed)return;if(!Dispatcher.CheckAccess()){await Dispatcher.InvokeAsync(new Action(ReloadPluginCompanion));return;}
+            int revision=++companionRevision;renderedCompanion=null;RefreshPluginCompanion();var library=pet.Plugins;
+            try{var installed=await System.Threading.Tasks.Task.Run(()=>library.GetComposerCompanion());if(closed||revision!=companionRevision)return;renderedCompanion=installed;RefreshPluginCompanion();}
+            catch(Exception e){if(!(e is System.IO.IOException||e is UnauthorizedAccessException||e is InvalidOperationException||e is ArgumentException))throw;status.Text=e.Message;}
+        }
+        void RefreshPluginCompanion()
+        {
+            if(pluginCompanionSlot==null)return;
+            if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshPluginCompanion));return;}
+            var plugin=renderedCompanion;
+            pluginCompanionSlot.Show(plugin!=null&&WorkSettings.AgentEnabled&&!dictation.Owns(this)?PluginPackageReader.Reference(plugin.DirectoryPath,plugin.Manifest.DeskPet.composerCompanion.image):null);
+        }
         void RefreshDictation()
         {
+            RefreshPluginCompanion();
             bool own=dictation.Owns(this);normalSurface.Visibility=own?Visibility.Collapsed:Visibility.Visible;recordingSurface.Visibility=own?Visibility.Visible:Visibility.Collapsed;
             finishDictation.IsEnabled=stopDictation.IsEnabled=own && dictation.Stage==DictationStage.Recording && !finishing;
             if(own){LocalizedUi.Set(status,"Text",()=>(dictation.Stage==DictationStage.Recognizing?TextResources.Get("conversationComposer.refreshDictation.stageDictationStageRecognizing"):""));if(!meter.IsEnabled)meter.Start();}else{meter.Stop();}
