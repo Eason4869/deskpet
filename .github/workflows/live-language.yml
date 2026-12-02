@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -26,12 +26,20 @@ jobs:
         run: dotnet build desktop/DeskPet.Tests/DeskPet.Tests.csproj -c Release -m:1 -nr:false
       - name: Catalogs, durable saves and request language snapshots
         run: dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --live-language-core-only
+      - name: macOS live language UI, onboarding and feedback
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dotnet build desktop/DeskPet.Desktop.Tests/DeskPet.Desktop.Tests.csproj -c Release -m:1 -nr:false
+          test_dll=desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll
+          dotnet "$test_dll" --live-language-ui-only
+          dotnet "$test_dll" --onboarding-preparation-ui=en_US
+          dotnet "$test_dll" --relationship-feedback-motion
   ui:
     strategy:
       fail-fast: false
       matrix:
-        # Use the same macOS image as the native ARM preview UI checks.
-        os: [windows-latest, macos-15]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
