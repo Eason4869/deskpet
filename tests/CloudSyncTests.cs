@@ -24,6 +24,8 @@ namespace Dafeiyu.Tests
             S3Signature();
             CoordinateDevices().GetAwaiter().GetResult();
             DeferredUpdateDoesNotOverrideConflict().GetAwaiter().GetResult();
+            CancelledRoundCannotPublishCompanion().GetAwaiter().GetResult();
+            RecoverConfirmedCloudChoice().GetAwaiter().GetResult();
             return 0;
         }
 
@@ -200,9 +202,12 @@ namespace Dafeiyu.Tests
                         firstStore.Save(firstSettings);
                     };
                     await first.ActivateAsync(confirmed,false,true,NoCancellation);
-                    Check(first.Status=="changed"&&firstSettings.ChatArtworkOpacity==72&&
+                    Check(first.Status=="changed"&&first.Active.Label=="First"&&firstSettings.ChatArtworkOpacity==72&&
                         cloud.Document.Fields["ChatArtworkOpacity"]=="61",
-                        "an edit during the confirmed round must preserve both versions and require a fresh preview");
+                        "a stale confirmation must preserve the prior connection and both settings versions");
+                    await first.SyncNowAsync(NoCancellation);
+                    Check(first.Status=="conflict"&&first.Conflicts.Any(item=>item.Key=="ChatArtworkOpacity"),
+                        "a stale confirmation must not block normal sync on the prior connection");
 
                     cloud.Remove();
                     await second.SyncNowAsync(NoCancellation);
@@ -257,9 +262,92 @@ namespace Dafeiyu.Tests
             Console.WriteLine("PASS: Deferred cloud preference preserves newer local and cloud edits");
         }
 
+        static async Task CancelledRoundCannotPublishCompanion()
+        {
+            string directory=Path.Combine(Path.GetTempPath(),"DeskPet-CloudSync-"+Guid.NewGuid().ToString("N"));
+            var cloud=new SharedCloud();
+            var entered=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var prepared=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var settings=new PetSettings{SelectedCompanionKey="official:e-bao"};
+            var store=new SettingsStore(Path.Combine(directory,"settings.json"));
+            store.Save(settings);
+            try {
+                using(var cancel=new CancellationTokenSource())
+                using(var sync=new CloudSyncService(store,settings,()=>true,_=>true,async (changes,token)=>{
+                    entered.TrySetResult(true);
+                    await prepared.Task;
+                    token.ThrowIfCancellationRequested();
+                    settings.SelectedCompanionKey=changes["SelectedCompanionKey"];
+                },_=>cloud.Open())){
+                    await sync.ActivateAsync(await sync.PrepareAsync(DavProfile("Device"),NoCancellation),false,false,NoCancellation);
+                    cloud.Update("SelectedCompanionKey","official:dafeiyu");
+                    var round=sync.SyncNowAsync(cancel.Token);
+                    Check(await Task.WhenAny(entered.Task,round)==entered.Task,"the sync round must reach companion preparation");
+                    cancel.Cancel();
+                    prepared.SetResult(true);
+                    await round;
+                    Check(settings.SelectedCompanionKey=="official:e-bao","a cancelled round must not publish its prepared companion");
+                    await sync.SyncNowAsync(NoCancellation);
+                    Check(sync.HasDeferred&&cloud.Document.Fields["SelectedCompanionKey"]=="official:dafeiyu",
+                        "a companion changed in the UI can remain pending until its selection is saved");
+                    store.Save(settings);
+                    await sync.SyncNowAsync(NoCancellation);
+                    Check(!sync.HasDeferred&&settings.SelectedCompanionKey=="official:dafeiyu","a durably applied companion must settle the pending change");
+                }
+            } finally {
+                if(Directory.Exists(directory))Directory.Delete(directory,true);
+            }
+            Console.WriteLine("PASS: Cancelled cloud round keeps the prior companion");
+        }
+
+        static async Task RecoverConfirmedCloudChoice()
+        {
+            string directory=Path.Combine(Path.GetTempPath(),"DeskPet-CloudSync-"+Guid.NewGuid().ToString("N"));
+            var cloud=new SharedCloud();
+            try {
+                var hostSettings=new PetSettings{ThemeMode="dark"};
+                var hostStore=new SettingsStore(Path.Combine(directory,"host","settings.json"));
+                hostStore.Save(hostSettings);
+                using(var host=Client(hostStore,hostSettings,cloud))
+                    await host.ActivateAsync(await host.PrepareAsync(DavProfile("Host"),NoCancellation),false,false,NoCancellation);
+
+                foreach(bool changedAfterWrite in new[]{false,true}){
+                    string device=changedAfterWrite?"edited":"unchanged";
+                    var settings=new PetSettings{ThemeMode="light"};
+                    settings.PersonaOverrides[device]="An independently edited persona.";
+                    var store=new SettingsStore(Path.Combine(directory,device,"settings.json"));
+                    store.Save(settings);
+                    using(var joining=Client(store,settings,cloud)){
+                        var preview=await joining.PrepareAsync(DavProfile(device),NoCancellation);
+                        cloud.LoseNextWriteResponse=true;
+                        await joining.ActivateAsync(preview,false,true,NoCancellation);
+                        Check(joining.Status=="offline"&&settings.ThemeMode=="light"&&cloud.Document.Fields["persona/"+device]==settings.PersonaOverrides[device],
+                            "the remote write must succeed before the local client loses its response");
+                    }
+                    if(changedAfterWrite){
+                        settings.ThemeMode="system";
+                        store.Save(settings);
+                    }
+                    var reopened=store.Load();
+                    using(var recovered=Client(store,reopened,cloud)){
+                        await recovered.SyncNowAsync(NoCancellation);
+                        if(changedAfterWrite)
+                            Check(recovered.Conflicts.Any(item=>item.Key=="ThemeMode"&&item.Local=="system"&&item.Remote=="dark")&&reopened.ThemeMode=="system",
+                                "recovery must retain a later local edit even if it equals the initial default");
+                        else
+                            Check(recovered.Conflicts.All(item=>item.Key!="ThemeMode")&&reopened.ThemeMode=="dark",
+                                "recovery must finish applying the confirmed cloud choice after a lost response");
+                    }
+                }
+            } finally {
+                if(Directory.Exists(directory))Directory.Delete(directory,true);
+            }
+            Console.WriteLine("PASS: Recovery applies confirmed cloud settings and protects subsequent local edits");
+        }
+
         static CloudSyncService Client(SettingsStore store,PetSettings settings,SharedCloud cloud,Func<bool> canApply=null)
         {
-            return new CloudSyncService(store,settings,canApply??(()=>true),_=>true,_=>Task.FromResult(0),_=>cloud.Open());
+            return new CloudSyncService(store,settings,canApply??(()=>true),_=>true,(_,token)=>Task.FromResult(0),_=>cloud.Open());
         }
 
         sealed class ConditionalDav : HttpMessageHandler
@@ -324,6 +412,7 @@ namespace Dafeiyu.Tests
             internal int RejectedWrites {get;private set;}
             internal Action OnNextConditionalWrite;
             internal Action OnRead;
+            internal bool LoseNextWriteResponse;
             internal CloudSettingsDocument Document {get{return current==null?null:CloudSettingsDocument.Read(current.Bytes);}}
             internal ICloudSettingsTransport Open() {return new ClientTransport(this);}
             internal void Remove(){current=null;}
@@ -360,6 +449,10 @@ namespace Dafeiyu.Tests
                         return Task.FromResult(false);
                     }
                     cloud.current=new CloudRemote(ETag(++cloud.revision),content);
+                    if(cloud.LoseNextWriteResponse){
+                        cloud.LoseNextWriteResponse=false;
+                        throw new CloudSyncException("offline");
+                    }
                     return Task.FromResult(true);
                 }
                 public void Dispose(){}

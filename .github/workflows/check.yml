@@ -53,13 +53,15 @@ jobs:
       - name: Attachment format compatibility (Framework)
         shell: powershell
         run: .\Build.ps1 -Target FileCompatibilityTests
-      - name: Verify Codex subscription authorization and stdio protocol
+      - name: Verify Work directories and Codex subscription protocol
         shell: powershell
         run: |
           .\Build.ps1 -Target CodexOAuthTests
           if ($LASTEXITCODE) { throw 'Codex subscription authorization failed' }
           .\Build.ps1 -Target CodexWorkProtocolTests
           if ($LASTEXITCODE) { throw 'Codex stdio protocol failed' }
+          .\Build.ps1 -Target ConversationWorkspaceTests
+          if ($LASTEXITCODE) { throw 'Conversation work directory tests failed' }
       - name: Verify structured Windows development and scoped playtest
         shell: powershell
         run: .\Build.ps1 -Target AgentDevelopmentToolsTests
@@ -278,8 +280,9 @@ jobs:
             dotnet build desktop/DeskPet.Tests/DeskPet.Tests.csproj -c Release -m:1
             if ($LASTEXITCODE) { throw 'Shared business build failed' }
             dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --image-model-resolver-only
-            dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --cloud-sync-only
             if ($LASTEXITCODE) { throw 'Shared image model resolver tests failed' }
+            dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --cloud-sync-only
+            if ($LASTEXITCODE) { throw 'Shared cloud sync tests failed' }
             dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --image-input-router-only
             if ($LASTEXITCODE) { throw 'Shared image input router tests failed' }
             dotnet desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll --file-compatibility-only

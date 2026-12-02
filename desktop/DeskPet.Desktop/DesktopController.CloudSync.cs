@@ -27,12 +27,13 @@ internal sealed partial class DesktopController
         cloudSync?.Dispose();
     }
 
-    private async Task PublishCloudSettingsAsync(Dictionary<string,string> fields)
+    private async Task PublishCloudSettingsAsync(Dictionary<string,string> fields,CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         if(fields.ContainsKey("UiLanguage"))TextResources.ApplyLanguage(TextResources.PrepareLanguage(Settings.UiLanguage));
         if(fields.ContainsKey("ThemeMode"))DesktopTheme.Apply(Settings.ThemeMode);
         if(fields.TryGetValue("SelectedCompanionKey",out var companion)&&Skins.FirstOrDefault(item=>item.PickerKey==companion&&!item.IsPlaceholder) is { } skin)
-            await SelectSkinAsync(skin,CompanionSelectionOrigin.Settings);
+            await SelectSkinAsync(skin,CompanionSelectionOrigin.Settings,cancellation);
         Notify();
     }
 }

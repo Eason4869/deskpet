@@ -196,6 +196,12 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
                 Check(restarted.Settings.ChatWindowMaximized,"the restarted desktop did not load the saved placement");
                 restarted.ShowQuickChat();Pump();
                 var quick=Application.Current.Windows.OfType<QuickChatWindow>().Single();
+                var destination=restarted.EnsureAppWindow();
+                bool stagedWithActivation=false;
+                destination.IsVisibleChanged+=delegate
+                {
+                    if(destination.IsVisible&&destination.ShowActivated&&quick.IsVisible)stagedWithActivation=true;
+                };
                 All<MarkdownEditor>(quick).Single(t=>t.Name=="QuickMessageInput").Text="after restarting";
                 var expand=All<Button>(quick).Single(b=>b.Name=="ExpandChat");
                 Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Normal,new Action(delegate
@@ -207,6 +213,7 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
                 }
                 Check(dispatcherError==null,"opening the saved maximized window failed: "+dispatcherError);
                 var full=Chat();
+                Check(!stagedWithActivation,"the maximized window was shown with activation while quick chat was still visible");
                 Check(full.IsVisible&&full.Opacity==1&&full.WindowState==WindowState.Maximized&&!quick.IsVisible,
                     "quick expansion did not finish with the saved maximized window fully revealed");
                 Check(All<MarkdownEditor>(full).Single(t=>t.Name=="MessageInput").Text=="after restarting",

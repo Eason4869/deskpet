@@ -86,7 +86,7 @@ internal static class DataManagementUiChecks
             var syncStore=new SettingsStore(Path.Combine(directory,"sync-fixture","settings.json"));
             var syncSettings=new PetSettings{ThemeMode="light"};syncStore.Save(syncSettings);
             var backend=new CloudUiTarget();
-            using(var fixture=new CloudSyncService(syncStore,syncSettings,()=>true,_=>true,_=>Task.CompletedTask,backend.Open))
+            using(var fixture=new CloudSyncService(syncStore,syncSettings,()=>true,_=>true,(_,_)=>Task.CompletedTask,backend.Open))
             {
                 var editor=new CloudSyncSettingsWindow(fixture);
                 _=editor.ShowDialog(host);Dispatcher.UIThread.RunJobs();

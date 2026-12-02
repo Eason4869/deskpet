@@ -150,9 +150,9 @@ internal sealed partial class DesktopController
         Holidays.ReplaceCatalog(merged);
     }
     public Task SelectSkinAsync(PetSkin skin) => SelectSkinAsync(skin, CompanionSelectionOrigin.Settings);
-    internal async Task SelectSkinAsync(PetSkin requested, CompanionSelectionOrigin origin)
+    internal async Task SelectSkinAsync(PetSkin requested, CompanionSelectionOrigin origin, CancellationToken cancellationToken=default)
     {
-        if((origin!=CompanionSelectionOrigin.Onboarding&&ExplainGuideCompanions())||exiting)return;
+        if(cancellationToken.IsCancellationRequested||(origin!=CompanionSelectionOrigin.Onboarding&&ExplainGuideCompanions())||exiting)return;
         if(!CanSelectCompanion()){
             CompanionSelectionNotice=settingsWindow?.HasUnsavedChanges==true?TextResources.Get("petOfficialCompanions.canRequestCompanion.notice"):TextResources.Get("petOfficialCompanions.canRequestCompanion.notice.alternativeA");
             SelectionStage(latestCompanionToken,requested,origin,"refused");Notify();return;
@@ -160,7 +160,7 @@ internal sealed partial class DesktopController
         if(!Skins.Any(s=>s.PickerKey==requested.PickerKey))return;
         Observation.Invalidate();long token=officialCompanions.BeginSelection();latestCompanionToken=token;companionSelectionGeneration++;
         companionSelection?.Cancel();awaitingCompanionFrame=null;companionClocks.Clear();companionClocks[token]=System.Diagnostics.Stopwatch.StartNew();
-        using var cancellation=CancellationTokenSource.CreateLinkedTokenSource(companionLifetime.Token);companionSelection=cancellation;companionRequestKey=requested.PickerKey;
+        using var cancellation=CancellationTokenSource.CreateLinkedTokenSource(companionLifetime.Token,cancellationToken);companionSelection=cancellation;companionRequestKey=requested.PickerKey;
         Settings.PendingOfficialCompanionId="";CompanionSelectionNotice="";
         bool Owns()=>!exiting&&!cancellation.IsCancellationRequested&&officialCompanions.OwnsSelection(token);
         SelectionStage(token,requested,origin,"requested");

@@ -63,12 +63,12 @@ namespace Dafeiyu
         readonly PetSettings settings;
         readonly Func<bool> canApply;
         readonly Func<string,bool> available;
-        readonly Func<Dictionary<string,string>,Task> publish;
+        readonly Func<Dictionary<string,string>,CancellationToken,Task> publish;
         readonly Action<PetSettings> prepare;
         readonly Func<CloudConnection,ICloudSettingsTransport> transport;
         readonly string directory;
         readonly string connectionsPath;
-        readonly CloudSyncConnections connections;
+        CloudSyncConnections connections;
         readonly SemaphoreSlim roundGate=new SemaphoreSlim(1,1);
         CancellationTokenSource lifetime=new CancellationTokenSource();
         CloudSyncState current;
@@ -90,7 +90,7 @@ namespace Dafeiyu
         internal bool HasDeferred {get{return current!=null&&current.Deferred!=null&&current.Deferred.Any(item=>item.Value!=null);}}
 
         internal CloudSyncService(SettingsStore store,PetSettings settings,Func<bool> canApply,Func<string,bool> available,
-            Func<Dictionary<string,string>,Task> publish,Func<CloudConnection,ICloudSettingsTransport> transport=null,Action<PetSettings> prepare=null)
+            Func<Dictionary<string,string>,CancellationToken,Task> publish,Func<CloudConnection,ICloudSettingsTransport> transport=null,Action<PetSettings> prepare=null)
         {
             this.store=store;this.settings=settings;this.canApply=canApply;this.available=available;this.publish=publish;this.prepare=prepare;
             this.transport=transport??(config=>new CloudSettingsTransport(config));
@@ -118,6 +118,8 @@ namespace Dafeiyu
             if(state.Conflicts==null)state.Conflicts=new List<CloudSyncConflict>();
             if(state.Deferred==null)state.Deferred=new Dictionary<string,string>();
             if(state.Fallback==null)state.Fallback=new Dictionary<string,string>();
+            if(state.Intent!=null&&(state.Intent.Outgoing==null||state.Intent.Incoming==null||state.Intent.ExpectedLocal==null))
+                throw new CloudSyncException("format");
             return state;
         }
         string StatePath(CloudConnection profile){return Path.Combine(directory,profile.TargetKey()+".json");}
@@ -159,27 +161,34 @@ namespace Dafeiyu
         internal async Task ActivateAsync(CloudSyncPreview preview,bool automatic,bool useCloud,CancellationToken token)
         {
             if(preview==null||disposed)throw new CloudSyncException("configuration");
+            int previousGeneration=generation;
             using(var backend=transport(preview.Profile)){
                 var latest=await backend.ReadAsync(token);
                 if((latest==null?null:latest.ETag)!=preview.ETag || !Same(preview.Local,ReadLocal()))throw new CloudSyncException("changed");
             }
             token.ThrowIfCancellationRequested();
-            var state=LoadState(preview.Profile);
-            if(!String.IsNullOrEmpty(state.Workspace)&&preview.Remote!=null&&state.Workspace!=preview.Remote.Workspace)
-                throw new CloudSyncException("workspace");
-            if(preview.Remote==null&&!String.IsNullOrEmpty(state.Workspace))state=new CloudSyncState();
-            state.NeedsConfirmation=true;
-            CloudSyncJson.Save(StatePath(preview.Profile),state);
+            if(disposed||generation!=previousGeneration)throw new CloudSyncException("changed");
             ResetRound();
-            if(String.IsNullOrEmpty(preview.Profile.Id))preview.Profile.Id=Guid.NewGuid().ToString("N");
-            preview.Profile.Tested=true;
-            int previous=connections.Profiles.FindIndex(item=>item.Id==preview.Profile.Id);
-            if(previous>=0)connections.Profiles[previous]=preview.Profile;else connections.Profiles.Add(preview.Profile);
-            connections.ActiveId=preview.Profile.Id;
-            connections.Automatic=automatic;
+            await RunAsync(preview,useCloud,automatic,null,token);
+        }
+
+        void ConfirmConnection(CloudConnection profile,CloudSyncState state,bool automatic)
+        {
+            if(String.IsNullOrEmpty(state.Workspace)){
+                state.NeedsConfirmation=true;
+                CloudSyncJson.Save(StatePath(profile),state);
+            }
+            if(String.IsNullOrEmpty(profile.Id))profile.Id=Guid.NewGuid().ToString("N");
+            profile.Tested=true;
+            var next=new CloudSyncConnections{
+                Device=connections.Device, Profiles=new List<CloudConnection>(connections.Profiles),
+                ActiveId=profile.Id, Automatic=automatic
+            };
+            int index=next.Profiles.FindIndex(item=>item.Id==profile.Id);
+            if(index>=0)next.Profiles[index]=profile;else next.Profiles.Add(profile);
+            CloudSyncJson.Save(connectionsPath,next);
+            connections=next;
             current=state;
-            CloudSyncJson.Save(connectionsPath,connections);
-            await RunAsync(preview.ETag,true,useCloud,null,token,preview.Local);
         }
 
         internal void SetAutomatic(bool value)
@@ -215,9 +224,9 @@ namespace Dafeiyu
         Dictionary<string,string> ReadLocal()
         {return CloudSettingsProjection.Capture(store.ReadCloudSnapshot(settings));}
 
-        async Task RunAsync(string previewTag,bool confirmPreview,bool useCloud,Dictionary<string,bool> resolution,CancellationToken external,Dictionary<string,string> previewLocal=null)
+        async Task RunAsync(CloudSyncPreview preview,bool useCloud,bool automatic,Dictionary<string,bool> resolution,CancellationToken external)
         {
-            var profile=Active;
+            var profile=preview==null?Active:preview.Profile;
             if(profile==null||disposed||syncing)return;
             int round=generation;
             syncing=true;
@@ -234,13 +243,13 @@ namespace Dafeiyu
                     using(var backend=transport(profile)){
                         for(int attempt=0;attempt<3;attempt++){
                             linked.Token.ThrowIfCancellationRequested();
-                            if(await SyncRoundAsync(profile,backend,previewTag,confirmPreview,useCloud,resolution,linked.Token,previewLocal)){
+                            if(await SyncRoundAsync(profile,backend,preview,useCloud,automatic,resolution,linked.Token)){
                                 nextPoll=DateTime.UtcNow.AddSeconds(180+new Random().Next(-10,11));
                                 failures=0;backoffUntil=DateTime.MinValue;
                                 if(round==generation)SetStatus(Conflicts.Count>0?"conflict":HasDeferred?"pending":"synced");
                                 return;
                             }
-                            if(confirmPreview||resolution!=null)throw new CloudSyncException("changed");
+                            if(preview!=null||resolution!=null)throw new CloudSyncException("changed");
                         }
                         throw new CloudSyncException("retry");
                     }
@@ -263,28 +272,34 @@ namespace Dafeiyu
             }
         }
 
-        async Task<bool> SyncRoundAsync(CloudConnection profile,ICloudSettingsTransport backend,string previewTag,bool confirmPreview,
-            bool useCloud,Dictionary<string,bool> resolution,CancellationToken token,Dictionary<string,string> previewLocal)
+        async Task<bool> SyncRoundAsync(CloudConnection profile,ICloudSettingsTransport backend,CloudSyncPreview preview,
+            bool useCloud,bool automatic,Dictionary<string,bool> resolution,CancellationToken token)
         {
             var target=await backend.ReadAsync(token);
             token.ThrowIfCancellationRequested();
             string tag=target==null?null:target.ETag;
-            if(confirmPreview&&tag!=previewTag)throw new CloudSyncException("changed");
+            if(preview!=null&&tag!=preview.ETag)throw new CloudSyncException("changed");
             var state=LoadState(profile);
             var remote=target==null?null:CloudSettingsDocument.Read(target.Bytes);
+            if(preview!=null&&remote==null&&!String.IsNullOrEmpty(state.Workspace))state=new CloudSyncState();
             bool committedIntent=state.Intent!=null&&remote!=null&&state.Intent.Workspace==remote.Workspace&&state.Intent.Digest==Digest(target.Bytes);
-            if(state.NeedsConfirmation&&!confirmPreview&&!committedIntent)throw new CloudSyncException("changed");
+            if(state.NeedsConfirmation&&preview==null&&!committedIntent)throw new CloudSyncException("changed");
             if(remote==null && !String.IsNullOrEmpty(state.Workspace))throw new CloudSyncException("missing");
-            if(remote==null && !confirmPreview && state.Intent==null)throw new CloudSyncException("missing");
+            if(remote==null && preview==null && state.Intent==null)throw new CloudSyncException("missing");
             if(remote!=null&&!String.IsNullOrEmpty(state.Workspace)&&remote.Workspace!=state.Workspace)throw new CloudSyncException("workspace");
             var actual=ReadLocal();
-            if(confirmPreview&&!Same(previewLocal,actual))throw new CloudSyncException("changed");
+            if(preview!=null&&!Same(preview.Local,actual))throw new CloudSyncException("changed");
             var local=new Dictionary<string,string>(actual,StringComparer.Ordinal);
             var baseline=state.Baseline??CloudSettingsProjection.Capture(new PetSettings());
             var remoteFields=remote==null?new Dictionary<string,string>():remote.Fields;
             if(committedIntent){
                 foreach(var item in state.Intent.Outgoing){
                     if(item.Value==null)baseline.Remove(item.Key);else baseline[item.Key]=item.Value;
+                }
+                // The confirmed incoming value is still pending. Reconcile it against the local value that the user confirmed.
+                foreach(string key in state.Intent.Incoming.Keys){
+                    string expected=CloudSettingsProjection.Get(state.Intent.ExpectedLocal,key);
+                    if(expected==null)baseline.Remove(key);else baseline[key]=expected;
                 }
                 state.Workspace=remote.Workspace;
             }
@@ -323,9 +338,13 @@ namespace Dafeiyu
                     merged.LocalChanges[item.Key]=item.Value;
             }
             var submitted=new CloudSettingsDocument{Workspace=remote==null?(state.Intent==null?Guid.NewGuid().ToString("N"):state.Intent.Workspace):remote.Workspace,Fields=merged.Remote,Device=connections.Device};
+            byte[] payload=null;
             if(remote==null||!Same(merged.Remote,remoteFields)){
-                byte[] payload=CloudSyncJson.Write(submitted);
+                payload=CloudSyncJson.Write(submitted);
                 if(payload.Length>CloudSettingsDocument.MaximumBytes||submitted.Fields.Count>CloudSettingsDocument.MaximumFields)throw new CloudSyncException("format");
+            }
+            if(preview!=null)ConfirmConnection(profile,state,automatic);
+            if(payload!=null){
                 state.Intent=new CloudSyncIntent{Workspace=submitted.Workspace,Digest=Digest(payload),ExpectedETag=tag,ExpectedLocal=actual,
                     Incoming=merged.LocalChanges,Outgoing=merged.Remote.Where(item=>!merged.LocalChanges.ContainsKey(item.Key)&&CloudSettingsProjection.Get(remoteFields,item.Key)!=item.Value)
                         .ToDictionary(item=>item.Key,item=>item.Value,StringComparer.Ordinal)};
@@ -349,8 +368,11 @@ namespace Dafeiyu
                     CloudSettingsProjection.Get(CloudSettingsProjection.Capture(settings),"SelectedCompanionKey")==CloudSettingsProjection.Get(actual,"SelectedCompanionKey"))
                     updates["SelectedCompanionKey"]=companion;
                 if(updates.Count>0){
-                    await publish(updates);
-                    if(companion!=null&&settings.SelectedCompanionKey==companion&&updates.ContainsKey("SelectedCompanionKey"))applied["SelectedCompanionKey"]=companion;
+                    await publish(updates,token);
+                    token.ThrowIfCancellationRequested();
+                    if(companion!=null&&settings.SelectedCompanionKey==companion&&updates.ContainsKey("SelectedCompanionKey")&&
+                        CloudSettingsProjection.Get(ReadLocal(),"SelectedCompanionKey")==companion)
+                        applied["SelectedCompanionKey"]=companion;
                 }
             }
             token.ThrowIfCancellationRequested();

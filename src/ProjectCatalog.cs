@@ -152,7 +152,8 @@ namespace Dafeiyu
         {
             if(project==null)throw new ArgumentNullException("project");
             if(directories==null)throw new ArgumentNullException("directories");
-            var roots=directories.Select(ValidateSelectedWorkDirectory).Distinct(WorkDirectoryComparer).ToArray();
+            var roots=directories.Select(directory=>ValidateSelectedWorkDirectory(directory,!project.FullAccess))
+                .Distinct(WorkDirectoryComparer).ToArray();
             if(roots.Length==0)throw new ArgumentException(TextResources.Get("projectCatalog.createProject.text.alternativeA"));
             PublishWorkDirectories(project,roots);
         }
@@ -169,18 +170,18 @@ namespace Dafeiyu
             if(conversation==null)throw new ArgumentNullException("conversation");
             if(project.Id==QuickProjectId||(!String.IsNullOrEmpty(conversation.Mode)&&conversation.Mode!="work"))
                 throw new InvalidOperationException(TextResources.Get("agent.work.notAvailable"));
-            conversation.WorkDirectory=String.IsNullOrWhiteSpace(directory)?null:ValidateSelectedWorkDirectory(directory);
+            conversation.WorkDirectory=String.IsNullOrWhiteSpace(directory)?null:ValidateSelectedWorkDirectory(directory,!project.FullAccess);
             if(project.Id==UnassignedProjectId)conversation.UnassignedWorkspace=null;
         }
 
-        static string ValidateSelectedWorkDirectory(string directory)
+        static string ValidateSelectedWorkDirectory(string directory,bool restrictToRoot)
         {
             string full=NormalizeWorkDirectory(directory);
-            if(!Directory.Exists(full)||WorkDirectoryComparer.Equals(full,Path.GetPathRoot(full)))
+            if(!Directory.Exists(full)||(restrictToRoot&&WorkDirectoryComparer.Equals(full,Path.GetPathRoot(full))))
                 throw new ArgumentException(TextResources.Get("projectCatalog.createProject.text.alternativeA"));
             AgentInstructions.RejectLinks(full);
             if(Environment.OSVersion.Platform==PlatformID.Win32NT)
-                using(var workspace=new AgentWorkspace(full)){return workspace.Root;}
+                using(var workspace=new AgentWorkspace(full,restrictToRoot)){return workspace.Root;}
             return full;
         }
 
@@ -227,11 +228,15 @@ namespace Dafeiyu
             var assignedPaths=catalog.UnassignedConversations.Select(c=>c.UnassignedWorkspace)
                 .Concat(catalog.Projects.SelectMany(WorkDirectories)).Concat(AllConversations(catalog).Select(c=>c.WorkDirectory));
             var assigned=new HashSet<string>(assignedPaths.Where(p=>!String.IsNullOrEmpty(p)).Select(p=>p.TrimEnd('\\','/')),WorkDirectoryComparer);
-            foreach(var conversation in catalog.UnassignedConversations.Where(c=>c.Mode=="work"&&String.IsNullOrEmpty(c.WorkDirectory)&&!String.IsNullOrEmpty(c.UnassignedWorkspace)))
-            {
-                string path=ConversationWorkspace.RelocatedDefaultWorkspace(conversation.UnassignedWorkspace,allocatedConversation:true);
-                if(path!=conversation.UnassignedWorkspace&&assigned.Add(path))conversation.UnassignedWorkspace=path;
-            }
+            var candidates=catalog.UnassignedConversations
+                .Where(c=>c.Mode=="work"&&String.IsNullOrEmpty(c.WorkDirectory)&&!String.IsNullOrEmpty(c.UnassignedWorkspace))
+                .Select(c=>new{Conversation=c,Path=ConversationWorkspace.RelocatedDefaultWorkspace(c.UnassignedWorkspace,allocatedConversation:true)})
+                .Where(item=>item.Path!=item.Conversation.UnassignedWorkspace&&!assigned.Contains(item.Path))
+                .GroupBy(item=>item.Path,WorkDirectoryComparer);
+            // Multiple previous bindings can lead to the same directory after a move.
+            // Recover only when the directory belongs to one eligible conversation.
+            foreach(var group in candidates)
+                if(group.Count()==1)group.Single().Conversation.UnassignedWorkspace=group.Key;
         }
         internal Action<ProjectCatalog> BeforeSave,AfterSave;
         internal static string WorkBindingSignature(ProjectCatalog catalog)

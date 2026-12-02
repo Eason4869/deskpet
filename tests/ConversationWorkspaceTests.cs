@@ -43,6 +43,7 @@ namespace Dafeiyu.Tests
                 string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"workspaces-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
                 CheckRelocatedUnassignedWorkspace(root);
                 CheckMultipleWorkDirectories(root);
+                CheckFullAccessWorkDirectories(root);
                 var project=new ProjectDefinition{Id="p",Name="project",Workspace=root};var chatA=new ConversationDefinition{Id="a",Name="A"};var chatB=new ConversationDefinition{Id="b",Name="B"};
                 using(var a=ConversationWorkspace.Create(project,chatA,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
                 using(var b=ConversationWorkspace.Create(project,chatB,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
@@ -110,15 +111,19 @@ namespace Dafeiyu.Tests
             var settings=new SettingsStore(settingsPath).Load();
             Check(settings.AgentWorkspace==current,"settings load rebases the missing stock default to this installation");
 
-            string restoredName="2091-06-10-17",missingName="2091-06-11",claimedName="2091-06-12";
+            string restoredName="2091-06-10-17",missingName="2091-06-11",claimedName="2091-06-12",ambiguousName="2091-06-13";
             string existing=Directory.CreateDirectory(Path.Combine(current,restoredName)).FullName;
             string claimed=Directory.CreateDirectory(Path.Combine(current,claimedName)).FullName;
+            Directory.CreateDirectory(Path.Combine(current,ambiguousName));
             string original=Path.Combine(existing,"original-output.txt");
             File.WriteAllText(original,"retained workspace result");
             var catalog=new ProjectCatalog();
             catalog.UnassignedConversations.Add(new ConversationDefinition{Id="restored-work",Name="Restored",UnassignedWorkspace=Path.Combine(previous,restoredName)});
             catalog.UnassignedConversations.Add(new ConversationDefinition{Id="missing-work",Name="Missing",UnassignedWorkspace=Path.Combine(previous,missingName)});
             catalog.UnassignedConversations.Add(new ConversationDefinition{Id="claimed-work",Name="Claimed",UnassignedWorkspace=Path.Combine(previous,claimedName)});
+            string ambiguousPath=Path.Combine(previous,ambiguousName);
+            catalog.UnassignedConversations.Add(new ConversationDefinition{Id="ambiguous-work-a",UnassignedWorkspace=ambiguousPath});
+            catalog.UnassignedConversations.Add(new ConversationDefinition{Id="ambiguous-work-b",UnassignedWorkspace=ambiguousPath});
             var named=new ProjectDefinition{Id="explicit-project",Name="Custom",Workspace=Path.Combine(previous,restoredName)};
             catalog.Projects.Add(named);
             catalog.Projects.Add(new ProjectDefinition{Id="claimed-project",Name="Existing",Workspace=claimed});
@@ -133,6 +138,8 @@ namespace Dafeiyu.Tests
                 reopened.Projects.Single(item=>item.Id==named.Id).Workspace==named.Workspace,"absent conversation data and explicit project paths remain bound to their original location");
             Check(reopened.UnassignedConversations.Single(item=>item.Id=="claimed-work").UnassignedWorkspace==Path.Combine(previous,claimedName),
                 "relocation preserves a folder already bound to a named project");
+            Check(reopened.UnassignedConversations.Count(item=>item.UnassignedWorkspace==ambiguousPath)==2,
+                "automatically recovering a folder requires a unique eligible conversation");
             var unassigned=ProjectCatalogStore.UnassignedProject(reopened,settings);
             using(var workspace=ConversationWorkspace.Create(unassigned,restored,root,"pet",()=>new Api(),()=>new Speech(),()=>null,()=>settings,()=>true))
             using(var agentWorkspace=ConversationSession.OpenAgentWorkspace(workspace.EffectiveSettings()))
@@ -208,6 +215,25 @@ namespace Dafeiyu.Tests
                 Check(Path.GetDirectoryName(workspace.EffectiveSettings().AgentWorkspace)==primary,
                     "a reset no-project conversation can allocate under its configured default again");
             }
+        }
+
+        static void CheckFullAccessWorkDirectories(string root)
+        {
+            if(Environment.OSVersion.Platform!=PlatformID.Win32NT)return;
+            string volume=Path.GetPathRoot(root);
+            var project=new ProjectDefinition{Id="full-access-volume",Workspace=volume,FullAccess=true};
+            var conversation=new ConversationDefinition{Id="full-access-conversation"};
+            ProjectCatalogStore.SetWorkDirectories(project,new[]{volume,root});
+            ProjectCatalogStore.SetConversationWorkDirectory(project,conversation,volume);
+            Check(project.Workspace==volume&&conversation.WorkDirectory==volume,
+                "project and conversation editors retain a volume root available under existing full access");
+
+            project.FullAccess=false;
+            bool rejected=false;
+            try{ProjectCatalogStore.SetWorkDirectories(project,new[]{volume});}
+            catch(ArgumentException){rejected=true;}
+            Check(rejected&&ProjectCatalogStore.WorkDirectories(project).Count==2,
+                "a restricted project cannot select a volume root or lose its previous directory list");
         }
 
         static void CheckDraftOptions(string root,ProjectDefinition project)

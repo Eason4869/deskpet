@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 
@@ -34,8 +35,9 @@ namespace Dafeiyu
             if(cloudSync!=null)cloudSync.Dispose();
         }
 
-        Task PublishCloudSettingsAsync(Dictionary<string,string> fields)
+        Task PublishCloudSettingsAsync(Dictionary<string,string> fields,CancellationToken cancellation)
         {
+            cancellation.ThrowIfCancellationRequested();
             if(fields.ContainsKey("UiLanguage"))TextResources.ApplyLanguage(TextResources.PrepareLanguage(Settings.UiLanguage));
             if(fields.ContainsKey("ThemeMode"))ThemeManager.Apply(Settings.ThemeMode);
             string companion;

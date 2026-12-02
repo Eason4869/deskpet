@@ -118,7 +118,10 @@ namespace Dafeiyu
 
         internal void ShowExpanded(QuickChatExpansion source)
         {
-            if(source==null||!SystemParameters.ClientAreaAnimation)
+            // WPF requires activation when a hidden maximized window is shown.
+            // Switch directly so the hidden destination never takes focus during staging.
+            bool requiresActivation=!window.IsVisible&&window.WindowState==WindowState.Maximized;
+            if(source==null||!SystemParameters.ClientAreaAnimation||requiresActivation)
             {
                 if(source!=null)source.HideSource();
                 Show();return;
@@ -147,8 +150,8 @@ namespace Dafeiyu
                         return;
                     }
 
-                    // Keep the real client invisible while WPF creates its
-                    // first layout and snapshot.
+                    // Keep the real client invisible and out of the foreground
+                    // while WPF creates its first layout and snapshot.
                     window.Opacity=0;
                     Show(false);
                 }
@@ -196,19 +199,16 @@ namespace Dafeiyu
         void Show(bool activate=true)
         {
             // A handle can already exist on a hidden or minimized main window.
-            // WPF rejects showing a maximized window with ShowActivated=false.
-            // The expansion still cloaks that window until the overlay is ready.
-            bool stageWithoutActivation=!activate&&window.WindowState!=WindowState.Maximized;
             bool showActivated=window.ShowActivated;
             try
             {
-                if(stageWithoutActivation)window.ShowActivated=false;
+                if(!activate)window.ShowActivated=false;
                 if(!window.IsVisible)window.Show();
                 if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
             }
             finally
             {
-                if(stageWithoutActivation)window.ShowActivated=showActivated;
+                if(!activate)window.ShowActivated=showActivated;
             }
             if(activate)window.Activate();
         }
