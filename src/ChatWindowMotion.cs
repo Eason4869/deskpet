@@ -127,11 +127,32 @@ namespace Dafeiyu
             expanding=true;
             var handle=new WindowInteropHelper(window).EnsureHandle();
             bool alreadyVisible=window.IsVisible&&window.WindowState!=WindowState.Minimized;
-            bool cloaked=!alreadyVisible&&DesktopInterop.SetWindowCloaked(handle,true);
-            bool playing=false;
+            bool cloaked=false,playing=false;
+            double destinationOpacity=window.Opacity;
+            Action reveal=delegate{
+                if(!cloaked)return;
+                window.Opacity=destinationOpacity;
+                DesktopInterop.SetWindowCloaked(handle,false);
+                cloaked=false;
+            };
             try
             {
-                Show();
+                if(!alreadyVisible)
+                {
+                    cloaked=DesktopInterop.SetWindowCloaked(handle,true);
+                    if(!cloaked)
+                    {
+                        source.HideSource();
+                        Show();
+                        return;
+                    }
+
+                    // Keep the real client invisible and out of the foreground
+                    // while WPF creates its first layout and snapshot.
+                    window.Opacity=0;
+                    Show(false);
+                }
+
                 Rect target=DesktopInterop.Bounds(handle);
                 var destination=window.Content as FrameworkElement;
                 BitmapSource final=null;
@@ -142,39 +163,57 @@ namespace Dafeiyu
                 }
                 Rect cover=Rect.Union(source.Bounds,target);
                 var zoom=new ExpansionVisual(source.Image,final);
-                var overlay=ShowOverlay(zoom,cover,1,"QuickChatExpansionOverlay");
-                if(overlay==null){source.HideSource();return;}
+                var overlay=ShowOverlay(zoom,cover,1,"QuickChatExpansionOverlay",surface=>
+                    zoom.Draw(RelativeBounds(source.Bounds,cover,VisualTreeHelper.GetDpi(surface)),0));
+                if(overlay==null)
+                {
+                    source.HideSource();
+                    reveal();
+                    window.Activate();
+                    return;
+                }
+
                 var dpi=VisualTreeHelper.GetDpi(overlay);
                 Rect first=RelativeBounds(source.Bounds,cover,dpi),last=RelativeBounds(target,cover,dpi);
-                zoom.Draw(first,0);
+                bool finished=false;
                 Start(290,t=>{
                     zoom.Draw(QuickChatExpansion.Interpolate(first,last,t),t);
-                    if(t<1)return;
-                    if(cloaked){DesktopInterop.SetWindowCloaked(handle,false);cloaked=false;}
+                    if(t<1||finished)return;
+                    finished=true;
+                    reveal();
+                    window.Activate();
                     if(final==null)overlay.Opacity=0;
-                },()=>{if(cloaked)DesktopInterop.SetWindowCloaked(handle,false);overlay.Close();},
-                    source.HideSource,holdAtEnd:2);
+                },()=>{reveal();overlay.Close();},source.HideSource,holdAtEnd:2);
                 playing=true;
             }
             finally
             {
                 expanding=false;
-                if(!playing&&cloaked)DesktopInterop.SetWindowCloaked(handle,false);
+                if(!playing)reveal();
             }
         }
 
-        void Show()
+        void Show(bool activate=true)
         {
             // A handle can already exist on a hidden or minimized main window.
-            if(!window.IsVisible)window.Show();
-            if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
-            window.Activate();
+            bool showActivated=window.ShowActivated;
+            try
+            {
+                if(!activate)window.ShowActivated=false;
+                if(!window.IsVisible)window.Show();
+                if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
+            }
+            finally
+            {
+                if(!activate)window.ShowActivated=showActivated;
+            }
+            if(activate)window.Activate();
         }
 
         static Window ShowOverlay(BitmapSource bitmap,Rect bounds,double opacity,string name)
         {return ShowOverlay(new Image{Source=bitmap,Stretch=Stretch.Fill,IsHitTestVisible=false},bounds,opacity,name);}
 
-        static Window ShowOverlay(FrameworkElement content,Rect bounds,double opacity,string name)
+        static Window ShowOverlay(FrameworkElement content,Rect bounds,double opacity,string name,Action<Window> prepare=null)
         {
             var overlay=new Window{Name=name,AllowsTransparency=true,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
                 ShowActivated=false,ShowInTaskbar=false,Topmost=true,Background=Brushes.Transparent,Focusable=false,Opacity=opacity,
@@ -185,6 +224,7 @@ namespace Dafeiyu
                 DesktopInterop.MakeToolWindow(handle);
                 DesktopInterop.SetClickThrough(handle,true);
                 DesktopInterop.MoveAndResize(handle,bounds);
+                if(prepare!=null)prepare(overlay);
                 overlay.Show();
                 DesktopInterop.MoveAndResize(handle,bounds);
                 return overlay;

@@ -7,6 +7,7 @@
 - On Windows, open Extensions → Plugins to preview and manage plugins from local folders, ZIP files, or AI drafts.
 - The bundled peeking companion starts disabled. Enable it to show the companion behind the upper-right corner of the Work composer.
 - Plugins can add slash commands, delivery card actions, and settings. Confirm an action to run its preset with the native Work agent and the declared read-only tools.
+- Fixed a flash of the full conversation window before the Quick Chat expansion animation.
 
 ## [1.0.9](https://github.com/Eason4869/deskpet/releases/tag/v1.0.9) · Production release
 

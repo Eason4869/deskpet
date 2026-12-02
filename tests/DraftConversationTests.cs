@@ -27,7 +27,7 @@ namespace Dafeiyu.Tests
         static int Count(PetWindow p){return p.Projects.Projects.Sum(x=>x.Conversations.Count)+p.Projects.UnassignedConversations.Count+p.Projects.QuickConversations.Count;}
         static ChatWindow Chat(){return Application.Current.Windows.OfType<ChatWindow>().Single();}
         static void Send(ChatWindow chat){All<MarkdownEditor>(chat).Single(t=>t.Name=="MessageInput").Text="draft input";All<Button>(chat).Single(b=>b.Name=="SendMessage").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));for(int i=0;i<15;i++)Pump();}
-        [STAThread]public static int Main(){root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"drafts-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};Run("new draft survives window close and application recreation",DurableDraft);Run("project selection saves and restores the matching persistent draft scope",ProjectDraftScope);Run("quick opening stays unlisted until accepted submission",QuickSubmission);Run("failed quick submission retains input without creating a list entry",QuickFailure);Run("saved conversation drafts and pending new draft survive switching",SwitchingDrafts);Run("expanding quick chat shares its unsent draft without listing it",QuickExpansion);Run("new conversation stays unlisted until first successful send",PendingDraft);Run("failed submission retains draft without adding a catalog entry",FailedSubmission);Run("project choice is pending until send and then persists under that project",ProjectChoice);Run("unassigned conversation appears in recent and can move into a project",Unassigned);Run("recent project visibility toggle persists without hiding unassigned chats",RecentFilter);app.Shutdown();Console.WriteLine("Draft conversation tests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;}
+        [STAThread]public static int Main(string[] args){root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"drafts-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};if(args.Contains("--quick-expansion-only")){Run("expanding quick chat does not activate its destination early",QuickExpansion);app.Shutdown();return failed==0?0:1;}Run("new draft survives window close and application recreation",DurableDraft);Run("project selection saves and restores the matching persistent draft scope",ProjectDraftScope);Run("quick opening stays unlisted until accepted submission",QuickSubmission);Run("failed quick submission retains input without creating a list entry",QuickFailure);Run("saved conversation drafts and pending new draft survive switching",SwitchingDrafts);Run("expanding quick chat shares its unsent draft without listing it",QuickExpansion);Run("new conversation stays unlisted until first successful send",PendingDraft);Run("failed submission retains draft without adding a catalog entry",FailedSubmission);Run("project choice is pending until send and then persists under that project",ProjectChoice);Run("unassigned conversation appears in recent and can move into a project",Unassigned);Run("recent project visibility toggle persists without hiding unassigned chats",RecentFilter);app.Shutdown();Console.WriteLine("Draft conversation tests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;}
         static void ProjectDraftScope(){var p=Pet();string data=p.Store.DirectoryPath;string projectId;try{p.Settings.AgentEnabled=true;var project=ProjectCatalogStore.CreateProject(p.Projects,"draft target",root);projectId=project.Id;p.ProjectStore.Save(p.Projects);p.NewActiveConversation();Pump();var input=All<MarkdownEditor>(Chat()).Single(x=>x.Name=="MessageInput");input.Text="unassigned text";var workspace=p.Workspaces.OpenWorkspaces.Single(x=>x.IsDraft);workspace.FollowProject(project);Pump();Check(input.Text=="","project picker must restore the target scope rather than retain unassigned text");input.Text="project text";Chat().Close();for(int i=0;i<100&&p.Workspaces.OpenCount>0;i++)Pump();}finally{foreach(var w in Application.Current.Windows.OfType<ChatWindow>().ToArray())w.Close();p.Close();Pump();}
 var restored=Pet(data);try{restored.Settings.AgentEnabled=true;restored.NewProjectConversation(restored.Projects.Projects.Single(x=>x.Id==projectId));Pump();Check(All<MarkdownEditor>(Chat()).Single(x=>x.Name=="MessageInput").Text=="project text","project draft restored under the wrong project");restored.NewActiveConversation();Pump();Check(All<MarkdownEditor>(Chat()).Single(x=>x.Name=="MessageInput").Text=="unassigned text","project selection overwrote the prior unassigned draft");}finally{foreach(var w in Application.Current.Windows.OfType<ChatWindow>().ToArray())w.Close();restored.Close();Pump();}}
         static void DurableDraft(){var p=Pet();string directory=p.Store.DirectoryPath;string value="重启后保留\nunsent draft";try{int before=Count(p);p.NewActiveConversation();Pump();All<MarkdownEditor>(Chat()).Single(x=>x.Name=="MessageInput").Text=value;Chat().Close();for(int i=0;i<100&&p.Workspaces.OpenCount>0;i++)Pump();p.NewActiveConversation();Pump();Check(All<MarkdownEditor>(Chat()).Single(x=>x.Name=="MessageInput").Text==value,"window close lost draft");Check(Count(p)==before,"unsent draft created history row");Chat().Close();for(int i=0;i<100&&p.Workspaces.OpenCount>0;i++)Pump();}finally{p.Close();Pump();}
@@ -47,6 +47,13 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
                 quickInput.Text="expand unsent 中文 /";int before=Count(p);
                 var quickHandle=new System.Windows.Interop.WindowInteropHelper(quick).Handle;
                 var start=DesktopInterop.Bounds(quickHandle);
+                var destinationWindow=p.EnsureAppWindow();
+                bool showedWithActivation=false,showedOpaque=false;
+                destinationWindow.IsVisibleChanged+=delegate{
+                    if(!destinationWindow.IsVisible)return;
+                    showedWithActivation=destinationWindow.ShowActivated;
+                    showedOpaque=destinationWindow.Opacity>0;
+                };
                 p.ShowChat();
                 if(SystemParameters.ClientAreaAnimation)
                 {
@@ -59,6 +66,10 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
                         Pump();
                     }
                     Check(overlay!=null,"expansion begins after the asynchronous workspace opens");
+                    Check(!showedWithActivation&&!showedOpaque,
+                        "the full window is staged transparent and does not activate before the expansion");
+                    var initialFrame=((Canvas)overlay.Content).Children.OfType<FrameworkElement>().Single();
+                    Check(initialFrame.Width>0&&initialFrame.Height>0,"the overlay has a prepared frame as soon as it is visible");
                     var destination=DesktopInterop.Bounds(new System.Windows.Interop.WindowInteropHelper(Chat()).Handle);
                     var frame=DesktopInterop.Bounds(new System.Windows.Interop.WindowInteropHelper(overlay).Handle);
                     Check(frame.Contains(start)&&frame.Contains(destination),
@@ -75,7 +86,8 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
                 input.Text="full window draft";p.ShowQuickChat();Pump();
                 Check(quickInput.Text=="full window draft","quick and full views do not share the same conversation draft");
                 for(int i=0;i<10&&Application.Current.Windows.OfType<Window>().Any(w=>w.Name=="QuickChatExpansionOverlay");i++)Pump();
-                Check(!Application.Current.Windows.OfType<Window>().Any(w=>w.Name=="QuickChatExpansionOverlay"),"the expansion releases its visual overlay");
+                Check(!Application.Current.Windows.OfType<Window>().Any(w=>w.Name=="QuickChatExpansionOverlay")&&chat.Opacity==1,
+                    "the expansion restores the complete window and releases its overlay");
                 p.ShowChat();Pump();
                 var chatHandle=new System.Windows.Interop.WindowInteropHelper(chat).Handle;
                 int cloakFlags;
