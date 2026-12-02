@@ -107,6 +107,7 @@ namespace Dafeiyu.Tests
             var auth=new CodexOAuth(store,c=>new HttpClient(server,false));
             var token=CancellationToken.None;
             try {
+                await DefaultProxyRoutingAsync();
                 await ProxyAsync(store);
                 var shortLogin=new CodexOAuth(store,c=>new HttpClient(server,false),TimeSpan.FromMilliseconds(100));
                 await Reject(()=>shortLogin.LoginAsync(provider,true,uri=>{},token),CodexOAuthError.Timeout);
@@ -205,6 +206,56 @@ namespace Dafeiyu.Tests
                     "the subscription chat publishes its own reported input usage and model capacity");
                 session.SetCodexChatBinding(null,null);
                 Check(session.SubscriptionBinding(false)==null,"ordinary providers can be selected again in an existing chat");
+            }
+        }
+        sealed class FixedProxy : IWebProxy
+        {
+            readonly Uri address;
+            internal FixedProxy(Uri address) { this.address=address; }
+            public ICredentials Credentials { get; set; }
+            public Uri GetProxy(Uri destination) { return address; }
+            public bool IsBypassed(Uri host) { return false; }
+        }
+        static async Task ReplyRouteAsync(System.Net.Sockets.TcpListener listener,string body,CancellationToken cancel)
+        {
+            try {
+                using(var socket=await listener.AcceptTcpClientAsync())
+                using(cancel.Register(socket.Close))
+                using(var stream=socket.GetStream())
+                using(var reader=new StreamReader(stream,Encoding.ASCII)) {
+                    string line;int length=0;
+                    while((line=await reader.ReadLineAsync())!=null && line.Length!=0) {
+                        length+=line.Length;if(length>16384)throw new IOException("Fixture request too large");
+                    }
+                    byte[] response=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "+body.Length+"\r\n\r\n"+body);
+                    await stream.WriteAsync(response,0,response.Length,cancel);
+                }
+            } catch(System.Net.Sockets.SocketException) { if(!cancel.IsCancellationRequested)throw; }
+            catch(ObjectDisposedException) { if(!cancel.IsCancellationRequested)throw; }
+        }
+        static async Task DefaultProxyRoutingAsync()
+        {
+            var origin=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
+            var proxy=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);
+            var previous=WebRequest.DefaultWebProxy;
+            origin.Start();proxy.Start();
+            using(var stop=new CancellationTokenSource(TimeSpan.FromSeconds(10))) {
+                var originReply=ReplyRouteAsync(origin,"origin",stop.Token);
+                var proxyReply=ReplyRouteAsync(proxy,"default-proxy",stop.Token);
+                try {
+                    WebRequest.DefaultWebProxy=new FixedProxy(new Uri("http://127.0.0.1:"+((IPEndPoint)proxy.LocalEndpoint).Port));
+                    string target="http://127.0.0.1:"+((IPEndPoint)origin.LocalEndpoint).Port+"/routing";
+                    using(var client=CodexOAuth.CreateClient(new ConnectionSettings{OAuthProxyMode="system"}))
+                    using(var response=await client.GetAsync("http://deskpet-proxy-fixture.invalid/routing",stop.Token))
+                        Check(await response.Content.ReadAsStringAsync()=="default-proxy","system mode honors the framework default proxy route");
+                    using(var client=CodexOAuth.CreateClient(new ConnectionSettings{OAuthProxyMode="direct"}))
+                    using(var response=await client.GetAsync(target,stop.Token))
+                        Check(await response.Content.ReadAsStringAsync()=="origin","direct mode bypasses the framework default proxy");
+                } finally {
+                    WebRequest.DefaultWebProxy=previous;
+                    stop.Cancel();origin.Stop();proxy.Stop();
+                    if(!Task.WaitAll(new[]{originReply,proxyReply},5000))throw new TimeoutException("Proxy fixture cleanup timed out");
+                }
             }
         }
         static async Task ProxyAsync(CodexOAuthStore store)
