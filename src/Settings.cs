@@ -589,6 +589,7 @@ namespace Dafeiyu
                     var settings = (PetSettings)new DataContractJsonSerializer(typeof(PetSettings)).ReadObject(stream);
                     if (settings == null) throw new SerializationException("Empty settings.");
                     settings.Normalize();
+                    settings.AgentWorkspace=ConversationWorkspace.RelocatedDefaultWorkspace(settings.AgentWorkspace,allocatedConversation:false);
                     if ((!String.IsNullOrEmpty(settings.Text.EncryptedKey) && settings.Text.ApiKey.Length == 0) ||
                         (!String.IsNullOrEmpty(settings.Transcription.EncryptedKey) && settings.Transcription.ApiKey.Length == 0) ||
                         (!String.IsNullOrEmpty(settings.Speech.EncryptedKey) && settings.Speech.ApiKey.Length == 0) ||

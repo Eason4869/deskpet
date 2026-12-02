@@ -49,6 +49,11 @@ SolidCompression=yes
 DisableWelcomePage=yes
 DisableReadyPage=yes
 Uninstallable=yes
+#ifdef DeskPetSignedBuild
+SignTool=DeskPetPublisher
+SignedUninstaller=yes
+SignedUninstallerDir={#SignedUninstallersDir}
+#endif
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"

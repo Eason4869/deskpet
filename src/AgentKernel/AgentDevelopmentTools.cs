@@ -112,6 +112,7 @@ namespace Dafeiyu
                 (!AgentDevelopmentTools.RequiresNativeWindowSupport(tool.Name)||AgentApplicationTarget.Supported)&&
                 (!AgentDevelopmentTools.RequiresApproval(tool.Name)||developmentApproval!=null)))
                 .Concat(dynamicTools.Where(tool=>AgentMailTools.Contains(tool.Name)&&HasWorkMailTools))
+                .Concat(dynamicTools.Where(tool=>tool.Name==AgentPluginDraftTool.Name&&HasWorkPluginDraftTool))
                 .Select(tool=>(object)new {name=AgentDevelopmentTools.CodexPrefix+tool.Name,description=tool.Description,
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
         }
@@ -136,7 +137,7 @@ namespace Dafeiyu
         {
             if(AgentDevelopmentTools.IsCodexWorkspaceTool(name))
                 args["path"]=DevelopmentPath(GetString(args,"path","."));
-            else if(!AgentDevelopmentTools.Contains(name)&&!AgentMailTools.Contains(name))
+            else if(!AgentDevelopmentTools.Contains(name)&&!AgentMailTools.Contains(name)&&name!=AgentPluginDraftTool.Name)
                 return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
             return ExecuteWithParentAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel,activeCodexTurn,true);
         }

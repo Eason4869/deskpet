@@ -48,6 +48,7 @@ namespace Dafeiyu
                 new SettingsFeatureDestination(3,2,"GeneralHistoryTab",TextResources.Get("dataManagement.title")),
                 new SettingsFeatureDestination(3,2,"ClearAllHistory",TextResources.Get("dataManagement.clearHistory"),TextResources.Get("settingsSearch.clearHistoryAlias")),
                 new SettingsFeatureDestination(3,2,"RestoreDefaultPreferences",TextResources.Get("dataManagement.restorePreferences"),TextResources.Get("settingsSearch.resetAlias")),
+                new SettingsFeatureDestination(3,2,"CloudSyncSettingsButton",TextResources.Get("cloudSync.title"),"WebDAV","Nextcloud",TextResources.Get("cloudSync.nutstore")),
                 new SettingsFeatureDestination(0,-1,"CompanionRelationshipSettings",TextResources.Get("relationship.home.settings")),
                 new SettingsFeatureDestination(0,0,"CompanionTransitionEffect",CompanionTransitionMotion.Caption()),
                 new SettingsFeatureDestination(0,-1,"CompanionHomePage",TextResources.Get("relationship.home.title"),TextResources.Get("relationship.home.open"))

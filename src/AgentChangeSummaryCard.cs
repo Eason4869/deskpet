@@ -34,8 +34,10 @@ namespace Dafeiyu
     // Only the matching reply receives the latest task's actual change record.
     internal sealed partial class AgentChangeSummaryCard : Border
     {
+        readonly ContentControl pluginActions=new ContentControl();
+        internal void SetPluginActions(UIElement actions){pluginActions.Content=actions;}
         readonly StackPanel body=new StackPanel();readonly Action<string> preview;readonly Action<AgentChange> restore;AgentTaskState task;bool expanded,allowRunning;
-        internal AgentChangeSummaryCard(Action<string> show,Action<AgentChange> restore=null){preview=show;this.restore=restore;Name="AgentChangeSummary";var sections=new StackPanel();sections.Children.Add(body);sections.Children.Add(artifactHost);Child=sections;Background=ThemeManager.Surface;BorderBrush=AgentUi.Line;BorderThickness=new Thickness(1);CornerRadius=new CornerRadius(13);Padding=new Thickness(15);Margin=new Thickness(0,12,0,0);Visibility=Visibility.Collapsed;}
+        internal AgentChangeSummaryCard(Action<string> show,Action<AgentChange> restore=null){preview=show;this.restore=restore;Name="AgentChangeSummary";var sections=new StackPanel();sections.Children.Add(body);sections.Children.Add(artifactHost);sections.Children.Add(pluginActions);Child=sections;Background=ThemeManager.Surface;BorderBrush=AgentUi.Line;BorderThickness=new Thickness(1);CornerRadius=new CornerRadius(13);Padding=new Thickness(15);Margin=new Thickness(0,12,0,0);Visibility=Visibility.Collapsed;}
         internal void Refresh(AgentTaskState snapshot,bool includeRunning=false)
         {
             if(task==null || snapshot==null || task.Id!=snapshot.Id)expanded=false;task=AgentChangeSummaryData.CopyTask(snapshot);allowRunning=includeRunning;body.Children.Clear();var summary=AgentChangeSummaryData.FromTask(task);

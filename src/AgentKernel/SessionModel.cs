@@ -8,6 +8,7 @@ namespace Dafeiyu
     {
         [DataMember] public string ProviderId, RegistrationId, Model, ThreadId, ProjectId;
         [DataMember(EmitDefaultValue=false)] public int ToolsetVersion;
+        [DataMember(EmitDefaultValue=false)] public string WorkDirectory;
         internal CodexWorkBinding Copy() { return (CodexWorkBinding)MemberwiseClone(); }
     }
     [DataContract] public sealed class AgentSessionInput

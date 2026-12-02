@@ -246,6 +246,28 @@ namespace Dafeiyu
             if(fieldStyle==null)fieldStyle=(Style)ThemeManager.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'><Border x:Name='surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='9'><ScrollViewer x:Name='PART_ContentHost' Margin='{TemplateBinding Padding}'/></Border><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='surface' Property='Background' Value='#F3F3F3'/><Setter TargetName='surface' Property='BorderBrush' Value='#DADDE1'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
             return new TextBox { Style=fieldStyle,CaretBrush=ThemeManager.Caret,Text = value ?? "", MinHeight = 38, Padding = new Thickness(10, 7, 10, 7), BorderBrush = Line, BorderThickness = new Thickness(1), Background=ThemeManager.FieldSurface,Foreground=Ink,VerticalContentAlignment=multiline?VerticalAlignment.Top:VerticalAlignment.Center,
             TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, AcceptsReturn = multiline, VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden }; }
+        internal static void AlignFieldPlaceholder(Grid frame,TextBox field,TextBlock hint)
+        {
+            hint.IsHitTestVisible=false;
+            hint.VerticalAlignment=VerticalAlignment.Top;
+            hint.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+            hint.TextWrapping=TextWrapping.NoWrap;
+            hint.TextTrimming=TextTrimming.CharacterEllipsis;
+            hint.SetBinding(TextBlock.FontFamilyProperty,new System.Windows.Data.Binding("FontFamily"){Source=field});
+            hint.SetBinding(TextBlock.FontSizeProperty,new System.Windows.Data.Binding("FontSize"){Source=field});
+            Action refreshVisibility=()=>hint.Visibility=field.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+            field.TextChanged+=delegate{refreshVisibility();};
+            refreshVisibility();
+            field.LayoutUpdated+=delegate{
+                if(!field.IsVisible||hint.Visibility!=Visibility.Visible)return;
+                var caret=field.GetRectFromCharacterIndex(0);
+                if(caret.IsEmpty||caret.Height<=0)return;
+                var origin=field.TranslatePoint(caret.TopLeft,frame);
+                var inset=new Thickness(origin.X,origin.Y,field.Margin.Right+field.Padding.Right,0);
+                if(hint.Margin!=inset)hint.Margin=inset;
+                if(Double.IsNaN(hint.LineHeight)||Math.Abs(hint.LineHeight-caret.Height)>0.01)hint.LineHeight=caret.Height;
+            };
+        }
         public static Border Card(UIElement child)
         { return new Border { Child = child, Background=ThemeManager.CardSurface, CornerRadius = new CornerRadius(14), BorderBrush = ThemeManager.CardBorder, BorderThickness = new Thickness(1), Padding = new Thickness(18), Margin = new Thickness(0, 0, 0, 16) }; }
         public static void Label(Panel panel, string caption, UIElement field)

@@ -45,7 +45,7 @@ namespace Dafeiyu.Tests
                 menu.IsOpen=false;((MenuItem)menu.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();var panel=Control<SkillDiscoveryPanel>(page,"SkillDiscoveryPanel");
                 Check(Application.Current.Windows.OfType<Window>().Count(w=>w.IsVisible)==1,"adding skills creates no independent window");
                 Check(Control<Grid>(page,"SkillAddOverlay").IsVisible&&Control<ScrollViewer>(page,"ManagedSkillsScroll").IsVisible,"in-app overlay keeps the original installed page underneath");
-                Check(Control<TextBlock>(page,"PluginsScope").Text=="支持导入含 SKILL.md 的本地技能，启用变更从下一次工作请求生效。应用与插件包暂未开放。","the main page retains its original scope copy");
+                Check(Control<TextBlock>(page,"PluginsScope").Text=="支持导入含 SKILL.md 的本地技能，启用变更从下一次工作请求生效。","the skills page explains when a managed skill takes effect");
                 Check(Control<Border>(page,"SkillAddCard").CornerRadius.TopLeft==18,"in-app modal uses the shared rounded visual style");
                 var sourcePicker=Control<ComboBox>(panel,"SkillRepositorySource");
                 var refresh=Control<Button>(panel,"RefreshSkillRepositories");

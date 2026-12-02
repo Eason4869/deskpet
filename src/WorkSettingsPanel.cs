@@ -182,7 +182,7 @@ namespace Dafeiyu
             to.AgentBackupFiles=from.AgentBackupFiles;to.AgentContextTokenLimit=from.AgentContextTokenLimit;
         }
         static bool ValidationError(Exception e){return e is ArgumentException || e is InvalidOperationException || e is System.Runtime.Serialization.SerializationException || e is IOException || e is UnauthorizedAccessException || e is NotSupportedException || e is System.Security.SecurityException;}
-        static string ValidateDirectory(string text,bool restricted)
+        internal static string ValidateDirectory(string text,bool restricted)
         {
             text=(text??"").Trim();if(text.Length==0 || !Path.IsPathRooted(text))throw new InvalidOperationException(TextResources.Get("workSettingsPanel.validateDirectory.text"));
             string path=Path.GetFullPath(text);

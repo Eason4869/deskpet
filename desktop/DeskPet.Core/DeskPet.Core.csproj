@@ -11,6 +11,10 @@
     <EmbeddedResource Include="../../work/bundled-ebao/e-bao.inventory.json" LogicalName="Dafeiyu.BundledEbao.inventory.json" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/Extensions/*.cs" Link="Shared/Extensions/%(Filename)%(Extension)" />
+    <Compile Include="../../src/CloudSync/*.cs" Link="Shared/CloudSync/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../examples/plugins/composer-companion/plugin.json" LogicalName="Dafeiyu.PluginSample.plugin.json" />
+    <EmbeddedResource Include="../../examples/plugins/composer-companion/gugugaga.png" LogicalName="Dafeiyu.PluginSample.gugugaga.png" />
     <Compile Include="../../src/NotificationSounds.cs" Link="Shared/NotificationSounds.cs" />
     <EmbeddedResource Include="../../assets/sounds/*.wav" LogicalName="Dafeiyu.Sounds.%(Filename)%(Extension)" />
     <Compile Include="../../src/ProjectCatalog.Ordinary.cs" Link="Shared/ProjectCatalog.Ordinary.cs" />

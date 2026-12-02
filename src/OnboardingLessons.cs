@@ -213,7 +213,7 @@ namespace Dafeiyu
             add(15, "work.plan", TextResources.Get("onboardingLessons.build.add.alternativeGP"), TextResources.Get("onboardingLessons.build.add.alternativeGQ"), "AgentPlanMode", "read", "");
             add(15, "work.terminal", TextResources.Get("onboardingLessons.build.add.alternativeGR"), TextResources.Get("onboardingLessons.build.add.alternativeGS"), "AgentTerminalPolicy", "read", "");
             add(15, "work.approval", TextResources.Get("onboardingLessons.build.add.alternativeGT"), TextResources.Get("onboardingLessons.build.add.alternativeGU"), "AgentTerminalPolicy", "approval-demo", "");
-            add(15, "work.instructions", TextResources.Get("onboardingLessons.build.add.alternativeGV"), TextResources.Get("onboardingLessons.build.add.alternativeGW"), "AgentTrustProjectInstructions", "read", "");
+            add(15, "work.instructions", TextResources.Get("onboardingLessons.build.add.alternativeGV"), TextResources.Get("extensions.projectSkillsHelp"), "AgentTrustProjectInstructions", "read", "");
             add(15, "work.skills", TextResources.Get("onboardingLessons.build.add.alternativeGX"), TextResources.Get("onboardingLessons.build.add.alternativeGY"), "AgentSkillsDirectory", "read", "");
             add(15, "work.backup", TextResources.Get("onboardingLessons.build.add.alternativeGZ"), TextResources.Get("onboardingLessons.build.add.alternativeHA"), "AgentBackupFiles", "read", "");
             add(15, "work.context", TextResources.Get("onboardingLessons.build.add.alternativeHD"), TextResources.Get("onboardingLessons.build.add.alternativeHE"), "WorkContextSummary", "read", "");
@@ -232,7 +232,7 @@ namespace Dafeiyu
             add(15, "work.prompt", TextResources.Get("onboardingLessons.build.add.alternativeID"), TextResources.Get("onboardingLessons.build.add.alternativeIE"), "AgentSystemPrompt", "read", "");
             add(15, "work.prompt-save", TextResources.Get("onboardingLessons.build.add.alternativeIF"), TextResources.Get("onboardingLessons.build.add.alternativeIG"), "AgentSystemPrompt", "prompt-save", "");
             add(15, "search.overview", TextResources.Get("onboarding.search.title"), TextResources.Get("onboarding.search.detail"), "WebSearchEnabled", "read", "");
-            add(15, "mcp.intro", TextResources.Get("onboardingLessons.build.add.alternativeIH"), TextResources.Get("onboarding.mcp.overview"), "AddMcpServer", "read", "");
+            add(15, "mcp.intro", TextResources.Get("onboardingLessons.build.add.alternativeIH"), TextResources.Get("extensions.mcpOverview"), "AddMcpServer", "read", "");
             add(15, "mcp.transport", TextResources.Get("onboardingLessons.build.add.alternativeIJ"), TextResources.Get("onboardingLessons.build.add.alternativeIK"), "McpServerTransport", "read", "");
             add(15, "mcp.credentials", TextResources.Get("onboardingLessons.build.add.alternativeIL"), TextResources.Get("onboarding.externalTools.credentialsHelp"), "McpServerKey", "read", "");
             add(15, "mcp.connect", TextResources.Get("onboardingLessons.build.add.alternativeIN"), TextResources.Get("onboardingLessons.build.add.alternativeIO"), "ConnectMcpServer", "read", "");

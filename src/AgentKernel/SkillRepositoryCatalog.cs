@@ -75,6 +75,8 @@ namespace Dafeiyu
             public string Address {get;set;}
         }
         public sealed class State {public int Version {get;set;} public List<SkillRepositorySource> Sources {get;set;} public ProxySettings Proxy {get;set;}}
+        internal const int MaximumSnapshotBytes=16*1024*1024;
+        internal static readonly object SnapshotFilesGate=new object();
         readonly object gate=new object();
         public string DirectoryPath {get;private set;}
         public SkillRepositoryCatalog(string directory){DirectoryPath=System.IO.Path.GetFullPath(directory);AgentInstructions.RejectLinks(DirectoryPath);}
@@ -133,15 +135,15 @@ namespace Dafeiyu
         static SkillRepositorySource Find(State state,string id){var s=state.Sources.SingleOrDefault(r=>r.Id==id);if(s==null)throw new InvalidOperationException(TextResources.Get("skillRepositoryCatalog.find.text"));return s;}
         public SkillRepositorySnapshot ReadSnapshot(string id)
         {
-            lock(gate){var source=Find(Read(),id);string file=CachePath(id);if(!File.Exists(file))return null;
-                var snapshot=SkillStorage.ReadJson<SkillRepositorySnapshot>(file,16*1024*1024);SkillRepositoryClient.ValidateSnapshot(snapshot);
+            lock(gate)lock(SnapshotFilesGate){var source=Find(Read(),id);string file=CachePath(id);if(!File.Exists(file))return null;
+                var snapshot=SkillStorage.ReadJson<SkillRepositorySnapshot>(file,MaximumSnapshotBytes);SkillRepositoryClient.ValidateSnapshot(snapshot);
                 return snapshot.Repository==source.Repository&&(snapshot.RequestedBranch??"")==source.Branch?snapshot:null;}
         }
         public void SaveSnapshot(string id,SkillRepositorySnapshot snapshot)
         {
             lock(gate){var source=Find(Read(),id);SkillRepositoryClient.ValidateSnapshot(snapshot);
                 if(snapshot.Repository!=source.Repository||(snapshot.RequestedBranch??"")!=source.Branch)throw new InvalidOperationException(TextResources.Get("skillRepositoryCatalog.saveSnapshot.text"));
-                SkillStorage.WriteJson(CachePath(id),snapshot,16*1024*1024);}
+                lock(SnapshotFilesGate)SkillStorage.WriteJson(CachePath(id),snapshot,MaximumSnapshotBytes);}
         }
     }
 

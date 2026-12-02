@@ -73,15 +73,26 @@ namespace Dafeiyu
             output.ContextMenu=ChatUi.EditorMenu(output,true);
             OpenDetailTab(()=>TextResources.Format("agentTaskPanel.refresh.navigate.alternativeA",record.Id),output);
         }
+        void RefreshPluginEntries()
+        {
+            if(closed)return;
+            if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshPluginEntries));return;}
+            if(session!=null)RefreshChangeSummaries(session.CurrentAgentTask);
+        }
         void RefreshChangeSummaries(AgentTaskState currentTask)
         {
             var sourceSession=session;
+            InstalledPlugin[] activePlugins=null;
+            bool supportsPlugins=pet.ConversationSettings(sourceSession).AgentEnabled&&sourceSession.SubscriptionBinding(true)==null;
             foreach(var message in session.History.Messages.Where(m=>m.Role=="assistant"))
             {
                 ChatMessageView view;if(!rendered.TryGetValue(message.Id,out view))continue;
                 var task=message.ChangeSummary!=null&&message.ChangeSummary.TaskId==message.AgentTaskId?message.ChangeSummary.ToTask():currentTask!=null&&currentTask.Id==message.AgentTaskId?currentTask:null;
                 bool undo=task!=null&&currentTask!=null&&task.Id==currentTask.Id&&!session.IsBusy&&currentTask.Status!="running";
                 view.RefreshChangeSummary(message.Status=="pending"?null:task,(snapshot,path)=>{var ignored=ShowRecordedChangeAsync(snapshot,path);},undo?(Action<AgentTaskState,AgentChange>)((snapshot,change)=>{var ignored=RestoreSummaryChangeAsync(sourceSession,snapshot,change);}):null);
+                if(supportsPlugins&&activePlugins==null&&task!=null&&task.Status=="complete")
+                    activePlugins=pet.Plugins.List().Where(plugin=>plugin.Enabled&&plugin.Manifest!=null).ToArray();
+                view.RefreshPluginActions(pet,sourceSession,queue,activePlugins);
             }
         }
         void OpenTaskChanges(AgentTaskState task)

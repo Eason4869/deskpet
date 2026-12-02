@@ -35,7 +35,7 @@ namespace Dafeiyu.Tests
             Check(mailboxes.Select(item => item["provider"]).SequenceEqual(new[] { "gmail", "qq", "netease" }) &&
                 (bool)mailboxes[0]["connected"] && (bool)mailboxes[1]["connected"] && !(bool)mailboxes[2]["connected"] &&
                 !status.Contains("@") && fixture.Lists == 0, "listing only exposes provider and permission states without email or content");
-            await Failure(host.ExecuteAsync("list_mail", Args("provider", "netease"), null, Token), "workMail.error.notConnected");
+            await Failure(host.ExecuteAsync("list_mail", Args("provider", "netease"), null, Token), "extensions.mailNotConnected");
             await Failure(host.ExecuteAsync("list_mail", Args("provider", "external"), null, Token), "workMail.tool.invalidArguments");
             await Failure(host.ExecuteAsync("list_mail", Args("provider", "gmail", "max_results", 26), null, Token), "workMail.tool.invalidArguments");
             Check(fixture.Lists == 0, "invalid and disconnected calls never contact a mailbox");

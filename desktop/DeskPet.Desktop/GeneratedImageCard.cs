@@ -70,7 +70,11 @@ internal sealed class GeneratedImageCard : Border, IDisposable
         var open = Ui.Button("", () => OpenPreview(true)); open.Name = "GalleryImagePreview"; open.Padding = new Thickness(0); open.BorderThickness = new Thickness(0); open.CornerRadius = CornerRadius; open.Background = Brushes.Transparent; open.HorizontalAlignment = HorizontalAlignment.Stretch; open.VerticalAlignment = VerticalAlignment.Stretch; open.HorizontalContentAlignment = HorizontalAlignment.Stretch; open.VerticalContentAlignment = VerticalAlignment.Stretch;
         LocalizedUi.Automation(open,()=>(TextResources.Format("generatedImageCard.buildTile.automationPropertiesSetName",metadata.Prompt)));
         tileImage = new Image { Name = "GalleryTileImage" }; SetGalleryLayout(layout); open.Content = tileImage; _ = LoadGalleryThumbnailAsync();
-        ToolTip.SetTip(this, metadata.Prompt + "\n" + metadata.Model + " · " + metadata.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")); surface.Children.Add(open);
+        ToolTip.SetTip(this,new TextBlock{
+            Text=metadata.Prompt+"\n"+metadata.Model+" · "+metadata.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+            TextWrapping=TextWrapping.Wrap,TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=350,MaxHeight=108,ClipToBounds=true
+        });
+        surface.Children.Add(open);
         var menu = new ContextMenu();
         MenuItem Action(System.Func<string> title, Action callback) { var item = LocalizedUi.With(new MenuItem { Header = title() },"Header",()=> (title())); item.Click += (_, _) => callback(); return item; }
         menu.ItemsSource = new object[] { Action(()=> (TextResources.Get("generatedImageCard.buildTile.action")), () => OpenPreview(true)), Action(()=> (TextResources.Get("generatedImageCard.buildTile.action.alternativeA")), () => owner.Run(SaveAsync)), Action(()=> (TextResources.Get("generatedImageCard.buildTile.action.alternativeB")), () => owner.Run(CopyAsync)), Action(()=> (TextResources.Get("generatedImageCard.buildTile.action.alternativeC")), () => owner.Run(OpenDirectoryAsync)), Action(()=> (TextResources.Get("generatedImageCard.buildTile.action.alternativeD")), Details), Action(()=> (TextResources.Get("generatedImageCard.buildTile.action.alternativeE")), Regenerate) };

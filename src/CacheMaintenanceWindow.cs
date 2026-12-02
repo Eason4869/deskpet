@@ -10,7 +10,7 @@ namespace Dafeiyu
 {
     public sealed class CacheMaintenanceWindow:Window
     {
-        readonly CacheMaintenanceService service;readonly TextBlock summary,status,updates,downloads,versions,protectedCount;readonly Button clean,rescan;
+        readonly CacheMaintenanceService service;readonly TextBlock summary,status,updates,downloads,versions,regenerable,protectedCount;readonly Button clean,rescan;
         bool busy,closed;
         internal CacheScan Scan {get;private set;}
         internal CacheCleanResult LastResult {get;private set;}
@@ -25,9 +25,13 @@ namespace Dafeiyu
             summary=Ui.Text("",30);summary.LineHeight=36;summary.FontWeight=FontWeights.SemiBold;summary.Name="CacheSummary";summary.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(summary,1);total.Children.Add(summary);body.Children.Add(total);
             updates=Ui.Text("",13);updates.Name="CacheUpdates";downloads=Ui.Text("",13);downloads.Name="CacheDownloads";versions=Ui.Text("",13);versions.Name="CachePackVersions";
             var categories=new StackPanel();categories.Children.Add(Category("file",()=>TextResources.Get("cache.updateCategory"),updates,false));categories.Children.Add(Category("download",()=>TextResources.Get("cache.downloadCategory"),downloads,true));categories.Children.Add(Category("folder",()=>TextResources.Get("cache.packVersionCategory"),versions,true));
+            regenerable=Ui.Text("",13);regenerable.Name="CacheRegenerable";
+            categories.Children.Add(Category("file",()=>TextResources.Get("cache.regenerableCategory"),regenerable,true));
             body.Children.Add(new Border{Child=categories,Padding=new Thickness(14,4,14,4),CornerRadius=new CornerRadius(12),Background=ThemeManager.CardSurface,BorderBrush=ThemeManager.CardBorder,BorderThickness=new Thickness(1)});
             protectedCount=Ui.Text("",12,Ui.Muted);protectedCount.Name="CacheProtectedCount";protectedCount.LineHeight=18;var protection=new DockPanel{Margin=new Thickness(0,8,0,0)};var shield=DataManagementVisual.Icon("shield",14);shield.Margin=new Thickness(0,0,6,0);DockPanel.SetDock(shield,Dock.Left);protection.Children.Add(shield);protection.Children.Add(protectedCount);body.Children.Add(protection);
             var preserved=LocalizedUi.Text(()=>TextResources.Get("cache.preservedLatest"),12,Ui.Muted);preserved.Name="CachePreservedData";preserved.LineHeight=19;preserved.Margin=new Thickness(0,13,0,0);body.Children.Add(preserved);
+            var regenerableNote=LocalizedUi.Text(()=>TextResources.Get("cache.regenerableNote"),12,Ui.Muted);
+            regenerableNote.LineHeight=19;regenerableNote.Margin=new Thickness(0,4,0,0);body.Children.Add(regenerableNote);
             status=Ui.Text("",12);status.Name="CacheStatus";status.LineHeight=18;status.MinHeight=18;status.Margin=new Thickness(0,9,0,0);body.Children.Add(status);grid.Children.Add(Ui.Scroll(body));
             var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,10,0,0)};clean=LocalizedUi.Button(()=>TextResources.Get("cache.clean"),true);clean.Name="CleanCache";clean.Click+=delegate{PendingOperation=Start(CleanAsync);};
             rescan=LocalizedUi.Button(()=>(TextResources.Get("cache.rescan")));rescan.Name="RescanCache";rescan.Click+=delegate{PendingOperation=Start(RefreshAsync);};
@@ -44,6 +48,7 @@ namespace Dafeiyu
         {
             summary.Text=CachePresentation.FormatBytes(scan.TotalBytes);LocalizedUi.Automation(summary,()=>(TextResources.Format("cache.total",scan.TotalBytes)));
             updates.Text=CachePresentation.FormatBytes(CachePresentation.CategoryBytes(scan,"updates"));downloads.Text=CachePresentation.FormatBytes(CachePresentation.CategoryBytes(scan,"downloads"));versions.Text=CachePresentation.FormatBytes(CachePresentation.CategoryBytes(scan,"pack-versions"));LocalizedUi.Set(protectedCount,"Text",()=>(TextResources.Format("cache.protected",scan.ProtectedItems,scan.FailedItems)));
+            regenerable.Text=CachePresentation.FormatBytes(CachePresentation.CategoryBytes(scan,CacheMaintenanceService.RegenerableCategory));
         }
         Task Start(Func<Task> action){return Dispatcher.InvokeAsync(action).Task.Unwrap();}
         void Busy(bool value){busy=value;clean.IsEnabled=!value&&Scan!=null&&Scan.TotalBytes>0;rescan.IsEnabled=!value;}

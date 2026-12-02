@@ -60,21 +60,20 @@ namespace Dafeiyu
             {
                 if (active != null || disposed || kernelSession == null || kernelReadFailed)
                     throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
-                var previous = kernelSession.Codex;
-                bool hasTurn = History.Messages.Any(message => message.Role == "user" && !message.SyntheticInput && message.Source != "guide");
-                bool changingConnection = previous == null ? provider != null :
-                    provider == null || provider.Id != previous.ProviderId || provider.Connection.OAuthRegistrationId != previous.RegistrationId;
-                if (changingConnection && (hasTurn || previous != null && !String.IsNullOrEmpty(previous.ThreadId)) ||
-                    previous != null && !String.IsNullOrEmpty(previous.ThreadId) && !String.Equals(previous.ProjectId, kernelSession.ProjectId, StringComparison.Ordinal))
-                    throw new ApiException(TextResources.Get("codexWork.newConversation"));
-                if (provider != null && (provider.Connection.Protocol != "codex-oauth" ||
-                    String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) || !provider.Models.Contains(model)))
+                if (provider != null && (!CodexOAuth.IsCodex(provider.Connection) ||
+                    String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) || provider.Models == null || !provider.Models.Contains(model)))
                     throw new ApiException(TextResources.Get("codexWork.connect"));
+                var previous = kernelSession.Codex;
+                bool hasThread = previous != null && !String.IsNullOrEmpty(previous.ThreadId);
+                if (hasThread && (provider == null || provider.Id != previous.ProviderId ||
+                    provider.Connection.OAuthRegistrationId != previous.RegistrationId || previous.ProjectId != kernelSession.ProjectId))
+                    throw new ApiException(TextResources.Get("codexWork.newConversation"));
                 var binding = provider == null ? null : new CodexWorkBinding
                 {
                     ProviderId = provider.Id, RegistrationId = provider.Connection.OAuthRegistrationId, Model = model,
                     ThreadId = previous == null ? null : previous.ThreadId, ProjectId = kernelSession.ProjectId,
-                    ToolsetVersion = previous == null ? 0 : previous.ToolsetVersion
+                    ToolsetVersion = previous == null ? 0 : previous.ToolsetVersion,
+                    WorkDirectory = previous == null ? null : previous.WorkDirectory
                 };
                 PersistCodexBinding(binding);
                 codexIssue = "";
@@ -121,7 +120,7 @@ namespace Dafeiyu
                 var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, approvals, QuestionProvider,
                     op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item),
                     (tokens, capacity) => PublishReportedContext(op, tokens, capacity));
-                return await run.RunAsync(binding, input, messages, AttachmentDataRoot, threadId =>
+                return await run.RunAsync(binding, input, messages, selected.ContextCapacity(binding.Model), AttachmentDataRoot, threadId =>
                 {
                     lock (gate)
                     {
@@ -131,6 +130,7 @@ namespace Dafeiyu
                         var updated = binding.Copy();
                         updated.ThreadId = threadId;
                         updated.ToolsetVersion = CodexWorkRun.ToolsetVersionFor(op.Workspace);
+                        updated.WorkDirectory = op.Workspace.Root;
                         PersistCodexBinding(updated);
                     }
                 }, SetCodexIssue, cancel).ConfigureAwait(false);

@@ -89,7 +89,8 @@ namespace Dafeiyu
                     var limits=new JobLimits();limits.Basic.LimitFlags=0x2000;Check(SetInformationJobObject(job,9,ref limits,(uint)Marshal.SizeOf(typeof(JobLimits))));
                     var start=new StartupInfo{Size=Marshal.SizeOf(typeof(StartupInfo)),Flags=0x100,Input=input,Output=writeOut.DangerousGetHandle(),Error=writeError.DangerousGetHandle()};
                     string shell=AgentCommandExecutor.PowerShellPath();var line=new StringBuilder(Quote(shell));
-                    foreach(var argument in new[]{"-NoLogo","-NoProfile","-NonInteractive","-OutputFormat","Text","-ExecutionPolicy","Bypass","-File",scriptPath})line.Append(' ').Append(Quote(argument));
+                    // The staged script is local; downloaded scripts it invokes still require signatures.
+                    foreach(var argument in new[]{"-NoLogo","-NoProfile","-NonInteractive","-OutputFormat","Text","-ExecutionPolicy","RemoteSigned","-File",scriptPath})line.Append(' ').Append(Quote(argument));
                     environment=BuildEnvironment(sandbox);ProcessInfo created;
                     if(sandbox==null)WindowsSandboxLease.CreateWithHandles(shell,line,environment,spec.WorkingDirectory,ref start,out created,IntPtr.Zero);
                     else sandbox.CreateProcess(shell,line,environment,spec.WorkingDirectory,ref start,out created);

@@ -304,7 +304,7 @@ namespace Dafeiyu
                 if(Settings.X.HasValue && Settings.Y.HasValue) DesktopInterop.Move(handle,new Point(Settings.X.Value,Settings.Y.Value));
                 else ReturnHome();
                 DesktopInterop.ClampWindow(handle); lastCursor=DesktopInterop.Cursor(); previousTick=watch.Elapsed.TotalSeconds;
-                UpdateFrame(); timer.Start();RestoreImChannels();
+                UpdateFrame(); timer.Start();RestoreImChannels();StartCloudSync();
             };
             using(Stream stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Dafeiyu.Icon")) trayIcon=(System.Drawing.Icon)new System.Drawing.Icon(stream).Clone();
             trayMenu=new TrayContextMenu();
@@ -872,12 +872,15 @@ namespace Dafeiyu
             if(project==null)return;var dialog=new NewProjectDialog(project);bool accepted=dialog.ShowDialog()==true;if(dialog.RemoveRequested){DeleteProject(project);return;}if(dialog.WorkSettingsRequested){if(preferences!=null&&!preferences.CanChangeWorkSettingsProject(project)){ShowSettings();preferences.SelectWorkSettings();return;}editingProject=project;ShowWorkSettingsCore();return;}if(!accepted)return;
             if(Workspaces.OpenWorkspaces.Any(w=>w.ProjectId==project.Id&&(w.Session.IsBusy||w.Queue.HasPending))){DialogUi.Alert(TextResources.Get("petWindow.editProject.messageBoxShow"),()=>TextResources.Get("petWindow.editProject.messageBoxShow.alternativeA"));return;}
             string name=project.Name,path=project.Workspace;
+            var previousDirectories=project.AdditionalWorkDirectories==null?null:project.AdditionalWorkDirectories.ToList();
             try
             {
-                if(!TryChangeWorkBindings(new[]{project.Id},null,delegate{project.Name=dialog.ProjectName;project.Workspace=dialog.Workspace;ProjectStore.Save(Projects);}))
-                {Notice=TextResources.Get("petWindow.moveConversation.notice");return;}
+                using(Workspaces.BeginProjectConfigurationAsync(project.Id).GetAwaiter().GetResult()){
+                    if(!TryChangeWorkBindings(new[]{project.Id},null,delegate{project.Name=dialog.ProjectName;ProjectCatalogStore.SetWorkDirectories(project,dialog.WorkDirectories);ProjectStore.Save(Projects);}))
+                    {Notice=TextResources.Get("petWindow.moveConversation.notice");return;}
+                }
             }
-            catch(Exception error){project.Name=name;project.Workspace=path;ShowProjectSaveError(error);return;}
+            catch(Exception error){project.Name=name;project.Workspace=path;project.AdditionalWorkDirectories=previousDirectories;ShowProjectSaveError(error);return;}
             foreach(var workspace in Workspaces.OpenWorkspaces.Where(w=>w.ProjectId==project.Id))workspace.FollowProject(project);NotifyProjectsChanged();RefreshChatAppearance();
         }
         public void ArchiveProject(ProjectDefinition project)
@@ -1078,7 +1081,7 @@ namespace Dafeiyu
         internal void FinishConversationSubmission(ConversationWorkspace workspace){if(workspace!=null&&workspace.IsDraft){workspace.Session.FinishDraft();workspace.FinishDraftWorkOptions();workspace.IsDraft=false;NotifyProjectsChanged();}}
         internal ProjectDefinition CreateProjectForConversation()
         {
-            var dialog=new NewProjectDialog();if(dialog.ShowDialog()!=true)return null;var previous=Projects.Copy();try{var project=ProjectCatalogStore.CreateProject(Projects,dialog.ProjectName,dialog.Workspace);project.Conversations.Clear();ProjectStore.Save(Projects);NotifyProjectsChanged();return project;}catch{RestoreProjectCatalog(previous);throw;}
+            var dialog=new NewProjectDialog();if(dialog.ShowDialog()!=true)return null;var previous=Projects.Copy();try{var project=ProjectCatalogStore.CreateProject(Projects,dialog.ProjectName,dialog.Workspace);ProjectCatalogStore.SetWorkDirectories(project,dialog.WorkDirectories);project.Conversations.Clear();ProjectStore.Save(Projects);NotifyProjectsChanged();return project;}catch{RestoreProjectCatalog(previous);throw;}
         }
         public void ActivateProject(ProjectDefinition project)
         {
@@ -1108,7 +1111,7 @@ namespace Dafeiyu
         }
         public void ShowNewProjectDialog()
         {
-            var dialog=new NewProjectDialog();if(dialog.ShowDialog()!=true)return;var previous=Projects.Copy();ProjectDefinition project;try{project=ProjectCatalogStore.CreateProject(Projects,dialog.ProjectName,dialog.Workspace);ProjectStore.Save(Projects);}catch(Exception error){RestoreProjectCatalog(previous);ShowProjectSaveError(error);return;}ActivateProject(project);
+            var dialog=new NewProjectDialog();if(dialog.ShowDialog()!=true)return;var previous=Projects.Copy();ProjectDefinition project;try{project=ProjectCatalogStore.CreateProject(Projects,dialog.ProjectName,dialog.Workspace);ProjectCatalogStore.SetWorkDirectories(project,dialog.WorkDirectories);ProjectStore.Save(Projects);}catch(Exception error){RestoreProjectCatalog(previous);ShowProjectSaveError(error);return;}ActivateProject(project);
         }
         internal void OpenChatBrowserLink(Uri uri){ShowChat();if(chat!=null&&chat.IsVisible)chat.OpenBrowserLink(uri);}
         internal void OpenChatProjectFacts(AgentTaskState task){ShowChat();if(chat!=null&&chat.IsVisible)chat.OpenProjectFacts(task);}
@@ -1398,6 +1401,7 @@ namespace Dafeiyu
         }
         void CleanupClosedWindow()
         {
+            StopCloudSync();
             if(handle!=IntPtr.Zero)DesktopInterop.UnmarkInstallerMainWindow(handle);
             if(preferenceSaves!=null)preferenceSaves.Dispose();if(preferenceMaintenance!=null)preferenceMaintenance.Dispose();if(explicitSettingsMaintenance!=null)explicitSettingsMaintenance.Dispose();exitWindowEnabled.Clear();
             if(imChannels!=null)imChannels.Dispose();

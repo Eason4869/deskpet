@@ -11,7 +11,9 @@ namespace Dafeiyu
     {
         internal static FrameworkElement Icon(string kind,double size=22)
         {
-            string data=kind=="chat"?"M3,4 L21,4 L21,17 L9,17 L3,22 Z M7,9 L17,9 M7,13 L14,13":kind=="settings"?"M5,3 L5,21 M12,3 L12,21 M19,3 L19,21 M2,8 L8,8 M9,16 L15,16 M16,10 L22,10":kind=="folder"?"M3,6 L10,6 L13,9 L21,9 L21,20 L3,20 Z":kind=="warning"?"M12,2 L23,22 L1,22 Z M12,8 L12,14 M12,17 L12,19":kind=="shield"?"M12,2 L21,6 L20,15 Q18,20 12,23 Q6,20 4,15 L3,6 Z M8,12 L11,15 L17,9":kind=="download"?"M12,2 L12,16 M7,11 L12,16 L17,11 M3,17 L3,22 L21,22 L21,17":"M4,3 L16,3 L21,8 L21,22 L4,22 Z M16,3 L16,9 L21,9 M8,13 L17,13 M8,17 L17,17";
+            string data=kind=="cloud"
+                ?"M6.5,18.5 C4,18.5 2,16.5 2,14 C2,11.7 3.8,9.7 6.2,9.5 C7.1,6.6 9.3,5 12,5 C15.2,5 17.8,7.3 18.2,10.4 C20.3,10.6 22,12.3 22,14.5 C22,16.7 20.2,18.5 18,18.5 Z"
+                :kind=="chat"?"M3,4 L21,4 L21,17 L9,17 L3,22 Z M7,9 L17,9 M7,13 L14,13":kind=="settings"?"M5,3 L5,21 M12,3 L12,21 M19,3 L19,21 M2,8 L8,8 M9,16 L15,16 M16,10 L22,10":kind=="folder"?"M3,6 L10,6 L13,9 L21,9 L21,20 L3,20 Z":kind=="warning"?"M12,2 L23,22 L1,22 Z M12,8 L12,14 M12,17 L12,19":kind=="shield"?"M12,2 L21,6 L20,15 Q18,20 12,23 Q6,20 4,15 L3,6 Z M8,12 L11,15 L17,9":kind=="download"?"M12,2 L12,16 M7,11 L12,16 L17,11 M3,17 L3,22 L21,22 L21,17":"M4,3 L16,3 L21,8 L21,22 L4,22 Z M16,3 L16,9 L21,9 M8,13 L17,13 M8,17 L17,17";
             return new Viewbox{Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center,Child=new Path{Data=Geometry.Parse(data),Stroke=ThemeManager.Brush("#456DE6"),StrokeThickness=1.6,StrokeLineJoin=PenLineJoin.Round,Width=24,Height=24,Stretch=Stretch.Uniform},Focusable=false};
         }
         internal static FrameworkElement Header(string icon,System.Func<string> title,double size=15)

@@ -59,7 +59,7 @@ namespace Dafeiyu
                 string providerName = Text(args, "provider", 7, true);
                 if (!Providers.Contains(providerName, StringComparer.Ordinal)) return Error(TextResources.Get("workMail.tool.invalidArguments"));
                 var selected = mailboxFor(providerName);
-                if (selected == null) return Error(TextResources.Get("workMail.error.notConnected"));
+                if (selected == null) return Error(TextResources.Get("extensions.mailNotConnected"));
                 if (tool == "list_mail")
                     return await ListAsync(providerName, selected, Text(args, "query", 512).Trim(), ResultLimit(args), cancel).ConfigureAwait(false);
                 if (tool == "read_mail")

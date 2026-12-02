@@ -98,7 +98,7 @@ namespace Dafeiyu
             string mode=Mode(config);
             var handler=new HttpClientHandler {AllowAutoRedirect=false,UseCookies=false,UseProxy=mode!="direct"};
             if(mode=="manual")handler.Proxy=new WebProxy(ProxyConfiguration.Endpoint(config.ProxyAddress),false);
-            if(mode=="system")handler.Proxy=WebRequest.GetSystemWebProxy();
+            // With Proxy unset, HttpClientHandler honors the framework's default/system proxy.
             return new HttpClient(handler) { Timeout=TimeSpan.FromSeconds(45),MaxResponseContentBufferSize=2*1024*1024 };
         }
         internal static long Now { get { return DateTimeOffset.UtcNow.ToUnixTimeSeconds(); } }

@@ -2,7 +2,7 @@
 
 # DeskPet · 桌面伙伴
 
-A desktop companion for everyday interactions, conversations, and project work. The current stable release is **1.0.9**, bringing ChatGPT subscription models, work task navigation and delivery, task-scoped app snapshots, and GitHub and mailbox tools.
+A desktop companion for everyday interactions, conversations, and project work. **1.0.10** adds cloud settings sync across devices, Windows plugin management, and projects with multiple working folders. It also improves switching existing Work conversations to ChatGPT subscription models.
 
 [Download the stable release](https://github.com/Eason4869/deskpet/releases/latest) · [Quick start](#quick-start) · [Changelog](CHANGELOG.en.md) · [Report an issue](https://github.com/Eason4869/deskpet/issues)
 
@@ -17,6 +17,7 @@ A desktop companion for everyday interactions, conversations, and project work. 
 | **Companion Home** | Cards rise into view, the relationship ring draws clockwise, and journey entries appear from oldest to newest. Reduced motion shows the final state immediately. |
 | **Scheduled tasks** | Start from one of six illustrated templates, describe what to do and when in chat, or fill out a form. |
 | **Windows workspace** | Jump to a task from the markers on the left. Reopen a side chat or review file changes, verification results, and deliverables in the work summary. |
+| **Cloud settings sync** | Open **Settings → General → Data management → Cloud sync** to test a connection and automatically sync appearance, companion settings, and model choices across devices. |
 
 ## Download and install
 
@@ -53,22 +54,27 @@ Volume and companion-size sliders show their values as you drag and adapt to the
 - **Chat and drafts.** Find, pin, archive, or move conversations between projects. The composer supports Markdown and image or file attachments. By default, **Enter** sends and **Shift + Enter** adds a line.
 - **Work summary.** Windows shows Git changes, plans, goals, subagents, and sources. Closing a side-chat tab stops its pending requests. Reopen it from the owning conversation to recover the title, messages, and draft.
 - **Workspace goals.** Pause, resume, edit, or delete a goal in the Windows Workspace pane. Its state is saved per conversation.
+- **Working folders.** Windows projects can have multiple folders and a designated primary folder. Use **Working folder** in a conversation's menu to change its folder. In the project picker, use **Edit** to update a project's folders or the **No project** default.
 - **Workspace tools.** The Windows workspace supports file previews, a browser, a PowerShell terminal, and change inspection. Each conversation keeps its own tool layout in the current window. [Workflows, permissions, and sandboxing](docs/agent-workflows.md)
 - **Local scheduled tasks.** Create tasks on Windows and macOS. Both drafts and saved tasks can return to the template gallery.
 
 Quick Chat on Windows expands into Full Chat, which remembers its size and maximized state and has a minimum size of 520 × 560 logical pixels. Dark Quick Chat has a clearer, continuous border.
 
+### Plugins
+
+On Windows, open **Extensions → Plugins** to install from a folder or ZIP or create a draft with AI. You can also describe the feature in a Work conversation and have the agent prepare a draft for review and installation. Try the bundled Peeking Companion plugin for an example of a composer decoration.
+
 ### GitHub access for the work agent
 
-On Windows, open **Plugins → Apps → GitHub → Manage** and choose a connection method. Use Git Credential Manager for browser authorization, reuse a GitHub CLI login, or enter a fine-grained access token. You can start installing missing components from the connection dialog.
+On Windows, open **Extensions → Apps → GitHub → Manage** and choose a connection method. Use Git Credential Manager for browser authorization, reuse a GitHub CLI login, or enter a fine-grained access token. You can start installing missing components from the connection dialog.
 
 With workspace approval, the agent can create repositories, link a remote, commit selected files, push the current branch with `git_push`, and open a pull request. Repositories start private. A selected-file commit preserves other staged changes.
 
 ### Discover Skills and mailboxes
 
-On Windows, open **Plugins → Skills → Add Skill → Browse in Discover**. Select a preset or custom GitHub repository, then refresh to search and preview skills. The optional HTTP proxy defaults to off and starts with `http://127.0.0.1:7890`.
+On Windows, open **Extensions → Skills → Add Skill → Browse in Discover**. Select a preset or custom GitHub repository, then refresh to search and preview skills. The optional HTTP proxy defaults to off and starts with `http://127.0.0.1:7890`.
 
-Connect Gmail, QQ Mail, or NetEase Mail from **Plugins → Apps**. Gmail needs a Google desktop OAuth configuration with the Gmail API enabled. QQ Mail and NetEase Mail use client authorization codes. Work mode can search and read connected mailboxes. Enable sending for a mailbox to request an email, then review its recipients, message, and attachments before it goes out.
+Connect Gmail, QQ Mail, or NetEase Mail from **Extensions → Apps**. Gmail needs a Google desktop OAuth configuration with the Gmail API enabled. QQ Mail and NetEase Mail use client authorization codes. Work mode can search and read connected mailboxes. Enable sending for a mailbox to request an email, then review its recipients, message, and attachments before it goes out.
 
 ## Other features
 
@@ -81,6 +87,8 @@ Connect Gmail, QQ Mail, or NetEase Mail from **Plugins → Apps**. Gmail needs a
 | Skills, MCP, web search, and usage statistics | [Agent workflows](docs/agent-workflows.md) |
 
 DeskPet supports 13 interface languages. Change the language from the avatar menu or from Appearance in General settings.
+
+Cloud sync offers connection options for Nextcloud, Nutstore, generic WebDAV, AWS S3, and Cloudflare R2. After the connection passes its test, connect each device to the same account and storage location for manual or automatic two-way sync. If settings conflict, choose the local or cloud value for each item. Chat history, files, credentials, and device permissions stay on each device.
 
 ## Build and develop
 

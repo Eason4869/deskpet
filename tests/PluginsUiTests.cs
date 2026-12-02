@@ -69,6 +69,237 @@ namespace Dafeiyu.Tests
             Check(visited,"management dialog completed without changing the app tab");
         }
 
+        static void CheckPluginLocalFlows(PluginsPage page,PetWindow pet,string fixture)
+        {
+            var panel=All<PluginListPanel>(page).Single();
+            var search=Control<TextBox>(page,"SearchPlugins");
+            var source=Path.Combine(fixture,"local-extension");
+            Directory.CreateDirectory(source);
+            string manifest=LocalPluginManifest();
+            File.WriteAllText(Path.Combine(source,"plugin.json"),manifest);
+            File.WriteAllText(Path.Combine(source,"preset.md"),"Summarize the selected input.");
+            search.Focus();
+            panel.Prepare(source);Pump();
+            Check(Control<Button>(page,"ConfirmPluginInstall").IsVisible&&pet.Plugins.List().Count==1,
+                "folder opens the shared preview without installing");
+            Click(page,"ConfirmPluginInstall");
+            var installNotice=All<TextBlock>(page).FirstOrDefault(item=>item.Text.StartsWith(PluginListPanel.T("error"),StringComparison.Ordinal));
+            Check(pet.Plugins.List().Any(item=>item.Id=="fixture-local"&&item.Enabled),"folder confirmation adds the local plugin to the unified list"+(installNotice==null?"":" · "+installNotice.Text));
+            search.Text="unique local description";Pump();
+            Check(All<Border>(page).Count(row=>row.Name=="InstalledPluginRow")==1,"plugin search matches the description");
+            search.Text="";Pump();
+            string archive=Path.Combine(fixture,"plugin-update.zip");
+            File.WriteAllText(Path.Combine(source,"plugin.json"),manifest.Replace("1.0.0","1.1.0"));
+            System.IO.Compression.ZipFile.CreateFromDirectory(source,archive);
+            search.Focus();
+            panel.Prepare(archive);Pump();
+            Check(All<TextBlock>(page).Any(text=>text.Text=="~ plugin.json"),"ZIP update preview identifies the changed file");
+            All<SkillAddOverlay>(page).Single(item=>item.IsOpen).Close();Pump();
+            Check(pet.Plugins.Find("fixture-local").Version=="1.0.0"&&search.IsKeyboardFocusWithin,
+                "cancelling the ZIP update keeps the installed version and restores focus");
+            panel.Prepare(archive);Pump();Click(page,"ConfirmPluginInstall");
+            Check(pet.Plugins.Find("fixture-local").Version=="1.1.0","ZIP confirms an update through the shared preview");
+            pet.Plugins.Remove("fixture-local");
+        }
+        static string LocalPluginManifest()
+        {
+            var action=new PluginAction{id="local",title="Local action",input="request",type="runAgentPreset",preset="preset.md"};
+            return PluginPackageReader.Json.Serialize(new{
+                name="fixture-local",version="1.0.0",description="unique local description",
+                extensions=new Dictionary<string,PluginExtension>{{PluginPackageReader.ExtensionKey,
+                    new PluginExtension{apiVersion=1,displayName="Local fixture",actions=new[]{action}}}}
+            });
+        }
+
+        static Rect Bounds(FrameworkElement child,Visual relativeTo)
+        {
+            return child.TransformToAncestor(relativeTo).TransformBounds(new Rect(child.RenderSize));
+        }
+
+        static void CheckCompanionLayout(PetWindow pet,string fixture)
+        {
+            var project=new ProjectDefinition{Id="companion-fixture",Name="Companion layout",Workspace=fixture};
+            var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="Companion layout",Mode="work"};
+            var workspace=pet.Workspaces.CreateWorkspace(project,definition);
+            var chat=new ChatWindow(pet,workspace){Width=950,Height=720};
+            chat.Show();
+            Pump();
+            try
+            {
+                var header=Control<Border>(chat,"ConversationProjectHeader");
+                var settings=Control<Button>(chat,"ConversationProjectSettings");
+                var mascot=Control<Image>(chat,"ComposerPluginCompanion");
+                var before=Bounds(header,chat);
+                pet.Plugins.SetEnabled("deskpet-composer-companion",true);
+                var timeout=DateTime.UtcNow.AddSeconds(10);
+                while(!mascot.IsVisible&&DateTime.UtcNow<timeout){Pump();System.Threading.Thread.Sleep(5);}
+                chat.UpdateLayout();
+                Check(mascot.IsVisible,"the bundled companion appears on the full work composer");
+                var after=Bounds(header,chat);
+                Check(Math.Abs(before.Top-after.Top)<1&&Math.Abs(before.Bottom-after.Bottom)<1,
+                    "enabling the companion leaves the workspace header in place");
+                Check(Bounds(mascot,chat).Right<=Bounds(settings,chat).Left-4&&!mascot.IsHitTestVisible,
+                    "the companion leaves room for the workspace settings button");
+                Save((FrameworkElement)chat.Content,"plugins-companion-work.png");
+            }
+            finally
+            {
+                pet.Plugins.SetEnabled("deskpet-composer-companion",false);
+                chat.Close();
+            }
+        }
+
+        static string WaitTool(System.Threading.Tasks.Task<string> task)
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(10);
+            while(!task.IsCompleted&&DateTime.UtcNow<deadline){Pump();System.Threading.Thread.Sleep(5);}
+            Check(task.IsCompleted,"the draft tool completes its dispatcher handoff");
+            return task.GetAwaiter().GetResult();
+        }
+
+        static void CheckConversationPluginDraft(PetWindow pet,string fixture)
+        {
+            var project=new ProjectDefinition{Id="plugin-tool-fixture",Name="Plugin from Work",Workspace=fixture};
+            var conversation=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="Plugin from Work",Mode="work"};
+            var workspace=pet.Workspaces.CreateWorkspace(project,conversation);
+            var chat=new ChatWindow(pet,workspace){Width=950,Height=720};
+            chat.Show();Pump();
+            try{
+                var token=System.Threading.CancellationToken.None;
+                string manifest=LocalPluginManifest().Replace("fixture-local","plugin-from-work");
+                string package=PluginPackageReader.Json.Serialize(new{files=new Dictionary<string,string>{
+                    {"plugin.json",manifest},{"preset.md","Summarize the selected input."}
+                }});
+                using(var agent=new AgentWorkspace(fixture)){
+                    agent.ConfigureDesktopSession();
+                    agent.ConfigureWorkPluginDraft(workspace.Session.InteractiveWorkPluginDraft);
+                    string first=WaitTool(agent.ExecuteAsync(AgentPluginDraftTool.Name,package,token));
+                    Pump();
+                    Check(first.Contains("awaiting_install_confirmation")&&chat.CurrentPage=="mcp"&&
+                        Control<Button>(chat,"ConfirmPluginInstall").IsVisible&&pet.Plugins.Find("plugin-from-work")==null,
+                        "the full Work conversation shows the real plugin preview before installation");
+                    Click(chat,"AppBack");
+                    Check(chat.CurrentPage=="home","the extension preview can return to the original conversation");
+                    string rejected=WaitTool(agent.ExecuteAsync(AgentPluginDraftTool.Name,package.Replace("plugin-from-work","another-plugin"),token));
+                    Check(TextResources.IsToolError(rejected)&&chat.CurrentPage=="home","a second call respects the preview already awaiting a decision");
+                    Click(chat,"AppForward");
+                    Check(Control<Button>(chat,"ConfirmPluginInstall").IsVisible&&pet.Plugins.Find("another-plugin")==null,
+                        "the original preview survives navigation and the rejected call");
+                    Save((FrameworkElement)chat.Content,"plugins-from-work-preview.png");
+                    Click(chat,"ConfirmPluginInstall");
+                    Check(pet.Plugins.Find("plugin-from-work").Origin=="ai","the user's confirm action installs the validated work draft");
+                }
+            }finally{
+                if(pet.Plugins.Find("plugin-from-work")!=null)pet.Plugins.Remove("plugin-from-work");
+                chat.Close();
+            }
+        }
+
+        static void CheckPluginManagementActions(PluginsPage page,Window host)
+        {
+            var card=All<Border>(page).Single(border=>border.Name=="SkillAddCard"&&border.IsVisible);
+            var buttons=All<Button>(card).Where(button=>button.Content is string).ToArray();
+            var done=buttons.Single(button=>(string)button.Content==PluginListPanel.T("done"));
+            Check(ReferenceEquals(done.Background,Ui.Blue)&&ReferenceEquals(done.Foreground,Brushes.White),
+                "Done uses the blue primary button style");
+            var remove=buttons.Single(button=>(string)button.Content==PluginListPanel.T("remove"));
+            Check(Math.Abs(Bounds(done,card).Bottom-Bounds(remove,card).Bottom)<1&&Bounds(done,card).Left>Bounds(remove,card).Right,
+                "wide management aligns Done to the right of the five actions");
+            var width=host.Width;
+            try
+            {
+                host.Width=460;
+                Pump();
+                Check(buttons.All(button=>Bounds(button,card).Left>=0&&Bounds(button,card).Right<=card.ActualWidth),
+                    "all six management actions fit inside the narrow overlay");
+                Save(page,"plugins-companion-manage-narrow.png");
+            }
+            finally{host.Width=width;Pump();}
+        }
+
+        static void CheckSearchPlaceholder(PluginsPage page,string name,string label)
+        {
+            var search=Control<TextBox>(page,name);
+            var placeholder=((Grid)search.Parent).Children.OfType<TextBlock>().Single();
+            search.Focus();Pump();page.UpdateLayout();
+            var caret=search.GetRectFromCharacterIndex(0);
+            var origin=placeholder.TranslatePoint(new Point(),search);
+            Check(!caret.IsEmpty&&Math.Abs(origin.X-caret.X)<=.5&&Math.Abs(origin.Y-caret.Y)<=.5&&
+                placeholder.FontSize==search.FontSize,label+" search hint and caret share the text origin ("+origin+" vs "+caret.TopLeft+")");
+            search.Text="fixture search";Pump();
+            Check(!placeholder.IsVisible,label+" search hides its hint while typing");
+            search.Clear();Pump();
+            Check(placeholder.IsVisible,label+" search restores its hint when cleared");
+        }
+
+        static Border PluginDialog(PluginsPage page)
+        {return All<Border>(page).Single(border=>border.Name=="SkillAddCard"&&border.IsVisible);}
+
+        static Button PluginDialogAction(DependencyObject scope,string key)
+        {return All<Button>(scope).Single(button=>button.IsVisible&&button.Content as string==PluginListPanel.T(key));}
+
+        static void UsePluginAction(PluginsPage page,string key)
+        {PluginDialogAction(PluginDialog(page),key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();}
+
+        static void VerifyPluginDraft(PluginsPage page,Window host,string image)
+        {
+            var card=PluginDialog(page);
+            var cancel=PluginDialogAction(card,"cancel");
+            var generate=Control<Button>(card,"GeneratePlugin");
+            var cancelBounds=Bounds(cancel,card);
+            var generateBounds=Bounds(generate,card);
+            Check(ReferenceEquals(generate.Background,Ui.Blue)&&ReferenceEquals(generate.Foreground,Brushes.White)&&
+                Math.Abs(cancelBounds.Top-generateBounds.Top)<1&&cancelBounds.Right<generateBounds.Left,
+                "AI draft puts Cancel beside the blue Generate action");
+            Check(generateBounds.Right<=card.ActualWidth&&card.ActualHeight<host.ActualHeight-60,
+                "AI draft actions fit in a content-sized overlay");
+            Save(page,image);
+        }
+
+        static void CheckPluginDialogs(PluginsPage page,Window host)
+        {
+            var panel=All<PluginListPanel>(page).Single();
+            double width=host.Width,height=host.Height;
+            try
+            {
+                Click(page,"ManagePlugin");
+                UsePluginAction(page,"update");
+                var card=PluginDialog(page);
+                var folder=Bounds(PluginDialogAction(card,"folder"),card);
+                var zip=Bounds(PluginDialogAction(card,"zip"),card);
+                Check(Math.Abs(folder.Top-zip.Top)<1&&folder.Right<zip.Left&&card.ActualHeight<260,
+                    "local plugin picker shows two compact choices in one row");
+                Save(page,"plugins-local-picker.png");
+                Click(card,"CloseSkillAddOverlay");
+
+                panel.Draft(null);Pump();
+                VerifyPluginDraft(page,host,"plugins-ai-create.png");
+                Control<TextBox>(PluginDialog(page),"PluginDraftRequest").Text="Keep this draft";
+                UsePluginAction(page,"cancel");
+                panel.Draft(null);Pump();
+                Check(Control<TextBox>(PluginDialog(page),"PluginDraftRequest").Text=="Keep this draft",
+                    "closing the AI form preserves its draft text");
+                UsePluginAction(page,"cancel");
+
+                Click(page,"ManagePlugin");
+                UsePluginAction(page,"revise");
+                host.Width=460;host.Height=530;Pump();
+                VerifyPluginDraft(page,host,"plugins-ai-revise-narrow.png");
+                UsePluginAction(page,"cancel");
+
+                Click(page,"ManagePlugin");
+                UsePluginAction(page,"source");
+                card=PluginDialog(page);
+                var manifest=All<Expander>(card).Single(item=>item.IsVisible&&item.Header as string=="plugin.json");
+                manifest.IsExpanded=true;Pump();
+                Check(All<TextBox>(manifest).Any(text=>text.IsReadOnly&&text.IsVisible&&text.Text.Contains("deskpet-composer-companion")),
+                    "source opens with the package file names visible and shows read-only contents");
+                Save(page,"plugins-source-files.png");
+                Click(card,"CloseSkillAddOverlay");
+            }
+            finally{host.Width=width;host.Height=height;Pump();}
+        }
+
         [STAThread] public static int Main(string[] args)
         {
             if(args.Contains("--compile-only")){Console.WriteLine("Plugins UI tests compiled; GUI execution intentionally deferred.");return 0;}
@@ -79,7 +310,25 @@ namespace Dafeiyu.Tests
                 var settings=new PetSettings{AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,AgentEnabled=true,OnboardingState="completed"};foreach(var key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
                 settings.GitHub=new ConnectionSettings { BaseUrl=GitHubClient.PublicApi, Protocol="github", ApiKey="github_pat_plugins_fixture" };
                 pet=new PetWindow(null,settings,new SettingsStore(Path.Combine(fixture,"data","settings.json")),null);
-                page=new PluginsPage(pet);host=new Window{Content=page};Ui.Window(host,"插件 · 本地样本验收",1050,840);host.MinWidth=0;host.MinHeight=0;host.Show();Pump();
+                page=new PluginsPage(pet);host=new Window{Content=page};Ui.Window(host,"拓展 · 本地样本验收",1050,840);host.MinWidth=0;host.MinHeight=0;host.Show();Pump();
+                Check(TextResources.Get("extensions.title")=="拓展"&&TextResources.Get("extensions.navigation")=="拓展"&&TextResources.Get("plugins.tab")=="插件","Extensions parent differs from Plugins child and sidebar label");
+                CheckSearchPlaceholder(page,"PluginsSearch","Installed skill");
+                Click(page,"PluginsExtensionsTab");
+                CheckSearchPlaceholder(page,"SearchPlugins","Plugin");
+                Check(pet.Plugins.List().Count==1&&!pet.Plugins.List()[0].Enabled,"bundled example is initially disabled in unified list");
+                Check(Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"list exposes disabled enable switch before Manage");
+                Save(page,"plugins-unified-light.png");
+                CheckCompanionLayout(pet,fixture);
+                CheckConversationPluginDraft(pet,fixture);
+                Control<CheckBox>(page,"PluginEnabled").IsChecked=true;Pump();Check(pet.Plugins.List()[0].Enabled,"list switch enables actual installed plugin");
+                Click(page,"ManagePlugin");Check(Control<CheckBox>(page,"PluginDetailEnabled").IsChecked==true,"management reflects list switch");
+                CheckPluginManagementActions(page,host);
+                Save(page,"plugins-companion-manage.png");
+                Control<CheckBox>(page,"PluginDetailEnabled").IsChecked=false;Pump();Check(!pet.Plugins.List()[0].Enabled&&Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"management disable synchronizes list and persistence");
+                All<SkillAddOverlay>(page).Single(o=>o.IsOpen).Close();Pump();
+                host.Width=520;host.Height=560;ThemeManager.Apply("dark");Pump();Save(page,"plugins-unified-dark-narrow.png");
+                Inside(page,Control<FrameworkElement>(page,"PluginEnabled"));Inside(page,Control<FrameworkElement>(page,"ManagePlugin"));
+                host.Width=1050;host.Height=840;ThemeManager.Apply("light");CheckPluginDialogs(page,host);CheckPluginLocalFlows(page,pet,fixture);Click(page,"PluginsSkillsTab");
                 ThemeManager.Apply("dark");Pump();var selectedTab=Control<Button>(page,"PluginsSkillsTab");Check(((SolidColorBrush)selectedTab.Background).Color!=((SolidColorBrush)page.Background).Color,"dark selected plugin tab visibly separates from the page");ThemeManager.Apply("light");Pump();
                 Check(Control<TextBlock>(page,"ManagedSkillsEmpty").IsVisible,"a fresh library has an actionable empty state");
                 Check((string)Control<Button>(page,"PluginsSkillsTab").Content=="技能  0"&&(string)Control<Button>(page,"PluginsMcpTab").Content=="MCP  0","tab counts come from the local library and saved MCP configurations");

@@ -65,6 +65,7 @@ internal static class SettingsVisual
         string data=kind switch {
             "chat" => "M3,4 L21,4 L21,17 L9,17 L3,22 Z M7,9 L17,9 M7,13 L14,13",
             "folder" or "storage" => "M3,6 L10,6 L13,9 L21,9 L21,20 L3,20 Z",
+            "cloud" => "M6.5,18.5 C4,18.5 2,16.5 2,14 C2,11.7 3.8,9.7 6.2,9.5 C7.1,6.6 9.3,5 12,5 C15.2,5 17.8,7.3 18.2,10.4 C20.3,10.6 22,12.3 22,14.5 C22,16.7 20.2,18.5 18,18.5 Z",
             "settings" => "M5,3 L5,21 M12,3 L12,21 M19,3 L19,21 M2,8 L8,8 M9,16 L15,16 M16,10 L22,10",
             "work" => "M3,7 L21,7 L21,21 L3,21 Z M8,7 L8,3 L16,3 L16,7 M3,12 L21,12",
             "model" => "M3,3 L21,3 L21,21 L3,21 Z M7,8 L17,8 M7,12 L17,12 M7,16 L13,16",
@@ -77,9 +78,9 @@ internal static class SettingsVisual
             _ => "M4,3 L16,3 L21,8 L21,22 L4,22 Z M16,3 L16,9 L21,9 M8,13 L17,13 M8,17 L17,17"};
         return new Viewbox{Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center,Child=new Path{Data=Geometry.Parse(data),Stroke=Accent,StrokeThickness=1.6,StrokeJoin=PenLineJoin.Round,Width=24,Height=24,Stretch=Stretch.Uniform},Focusable=false};
     }
-    internal static Control Header(string icon,System.Func<string> title)
+    internal static Control Header(string icon,System.Func<string> title,double size=14)
     {
-        var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("24,*")};grid.Children.Add(Icon(icon,19));var text=Text(()=> (title()),14);text.FontWeight=FontWeight.SemiBold;text.Margin=new Thickness(10,0,0,0);Grid.SetColumn(text,1);grid.Children.Add(text);return grid;
+        var grid=new Grid{ColumnDefinitions=new ColumnDefinitions("24,*")};grid.Children.Add(Icon(icon,19));var text=Text(()=> (title()),size);text.FontWeight=FontWeight.SemiBold;text.Margin=new Thickness(10,0,0,0);Grid.SetColumn(text,1);grid.Children.Add(text);return grid;
     }
     internal static Control Note(string icon,System.Func<string> text)
     {

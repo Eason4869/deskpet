@@ -39,6 +39,10 @@ namespace Dafeiyu.Tests
                 // Exercise the actual General Data click, owned modal, and close path.
                 var close=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};bool owned=false;close.Tick+=delegate{var dialog=app.Windows.OfType<CacheMaintenanceWindow>().FirstOrDefault();if(dialog!=null){owned=dialog.Owner==window;close.Stop();dialog.Close();}};close.Start();Click(clean);Check(owned&&pet.IsVisible,"general data opens owned dialog; close leaves pet alive");
                 string path=Path.Combine(root,"updates",new string('a',32));using(CacheResourceLease.Acquire(root,path))File.WriteAllBytes(Path.Combine(path,"package.zip"),new byte[123]);File.SetLastWriteTimeUtc(Path.Combine(path,"package.zip"),DateTime.UtcNow.AddDays(-8));Directory.SetLastWriteTimeUtc(path,DateTime.UtcNow.AddDays(-8));
+                string audio=Directory.CreateDirectory(Path.Combine(root,"audio-cache")).FullName;
+                string reply=Path.Combine(audio,"reply-"+new string('b',32)+".wav");
+                byte[] wave=new byte[44];System.Text.Encoding.ASCII.GetBytes("RIFF0000WAVE").CopyTo(wave,0);
+                File.WriteAllBytes(reply,wave);File.SetLastWriteTimeUtc(reply,DateTime.UtcNow.AddDays(-2));
                 var cache=new CacheMaintenanceWindow(root){Owner=window};cache.Show();Wait(cache.PendingOperation);
                 var monitorProbe=new Window{Width=900,Height=800,MinWidth=800,MinHeight=600};DialogUi.FitToWorkArea(monitorProbe,new Rect(1920,0,1200,900),1.5);
                 Check(monitorProbe.Width<=776&&monitorProbe.Height<=576&&monitorProbe.MinWidth<=776&&monitorProbe.MinHeight<=576,"dialog constraints convert secondary monitor pixels using target DPI");monitorProbe.Close();
@@ -52,10 +56,14 @@ namespace Dafeiyu.Tests
                 cache.SizeToContent=SizeToContent.Manual;cache.Height=340;Pump();var scroll=Find<ScrollViewer>(cache, "");var bar=scroll==null?null:scroll.Template.FindName("PART_VerticalScrollBar",scroll) as ScrollBar;
                 Check(cancelCache.TransformToAncestor(cache).TransformBounds(new Rect(cancelCache.RenderSize)).Bottom<=cache.ActualHeight-12,"cache actions remain reachable at constrained height");
                 Check(bar!=null&&cache.Resources.Contains(typeof(ScrollBar))&&ReferenceEquals(bar.Style,cache.Resources[typeof(ScrollBar)]),"cache dialog uses the shared slim scrollbar style");
-                Check(cache.Scan.TotalBytes==123&&Find<Button>(cache,"CleanCache").IsEnabled,"async scan renders actual cleanable bytes");
-                Check(Find<TextBlock>(cache,"CacheSummary").Text==CachePresentation.FormatBytes(123)&&Find<TextBlock>(cache,"CacheUpdates").Text==CachePresentation.FormatBytes(123)&&Find<TextBlock>(cache,"CacheDownloads").Text==CachePresentation.FormatBytes(0),"visible cache total and categories reflect actual scan fields");
+                Check(cache.Scan.TotalBytes==167&&Find<Button>(cache,"CleanCache").IsEnabled,"async scan renders actual cleanable bytes");
+                Check(Find<TextBlock>(cache,"CacheSummary").Text==CachePresentation.FormatBytes(167)&&Find<TextBlock>(cache,"CacheUpdates").Text==CachePresentation.FormatBytes(123)&&Find<TextBlock>(cache,"CacheDownloads").Text==CachePresentation.FormatBytes(0)&&Find<TextBlock>(cache,"CacheRegenerable").Text==CachePresentation.FormatBytes(44),"visible cache total and categories reflect actual scan fields");
                 CaptureStates(cache,root,"nonzero");
-                Click(Find<Button>(cache,"CleanCache"));Wait(cache.PendingOperation);Check(cache.LastResult.FreedBytes==123&&cache.Scan.TotalBytes==0&&!Find<Button>(cache,"CleanCache").IsEnabled,"clean reports actual bytes then rescans and disables zero");
+                var cleanButton=Find<Button>(cache,"CleanCache");
+                Click(cleanButton);Wait(cache.PendingOperation);
+                Check(cache.LastResult.FreedBytes==167&&cache.Scan.TotalBytes==0&&!File.Exists(reply)&&!cleanButton.IsEnabled,
+                    "clean reports actual bytes then rescans and disables zero: freed="+cache.LastResult.FreedBytes+
+                    " remaining="+cache.Scan.TotalBytes+" replyExists="+File.Exists(reply)+" enabled="+cleanButton.IsEnabled);
                 CaptureStates(cache,root,"result");Click(Find<Button>(cache,"CancelCache"));Check(!cache.IsVisible&&pet.IsVisible,"cancel keeps pet alive");
                 var escape=new CacheMaintenanceWindow(root){Owner=window};escape.Show();Wait(escape.PendingOperation);escape.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(escape),0,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent});Check(!escape.IsVisible&&pet.IsVisible,"Esc keeps pet alive");
                 foreach(string theme in new[]{"light","dark"})foreach(int width in new[]{460,760}){

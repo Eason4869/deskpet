@@ -55,7 +55,8 @@ internal static class GalleryLayoutUiChecks
         Check(!toolbar.Children.OfType<Button>().Single(b => b.Name == "GalleryTrashSelected").IsEnabled, "trash starts disabled with no selection");
         filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Render(); Check(filterButton.ContextMenu!.IsOpen && filterButton.ContextMenu.Items.OfType<MenuItem>().Any(m => m.Header as string == "模型") && filterButton.ContextMenu.Items.OfType<MenuItem>().Any(m => m.Header as string == "来源"), "filter opens actual model/source submenus"); filterButton.ContextMenu.Close();
         var shapes = new[] { (320, 560), (600, 320), (400, 400), (400, 610), (640, 360), (420, 520), (460, 340) };
-        for (int i = 0; i < shapes.Length; i++) owner.ImageStore.Save(Png(shapes[i].Item1, shapes[i].Item2, i), new GeneratedImage { Prompt = "layout fixture " + i, Model = "layout-model" }, true);
+        string longPrompt = "layout fixture " + new string('W', 1200);
+        for (int i = 0; i < shapes.Length; i++) owner.ImageStore.Save(Png(shapes[i].Item1, shapes[i].Item2, i), new GeneratedImage { Prompt = i == 0 ? longPrompt : "layout fixture " + i, Model = "layout-model" }, true);
         Render(); page.RefreshGallery(); AwaitTiles(shapes.Length);
         var taskCountBeforeMenus = owner.ImageTasks.List().Count;
         filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Render();
@@ -72,6 +73,12 @@ internal static class GalleryLayoutUiChecks
         Click("GalleryMasonryLayout"); window.Width = 960; Render();
         Check(owner.Settings.ImageGalleryLayout == "masonry" && page.GalleryCount == shapes.Length, "masonry is selected and includes every filtered thumbnail");
         var tiles = page.GalleryPanel.Children.OfType<GeneratedImageCard>().ToArray();
+        var longTile = tiles.Single(tile => owner.ImageStore.Get(tile.GalleryAssetId).Prompt == longPrompt);
+        var excerpt = (TextBlock)ToolTip.GetTip(longTile)!;
+        excerpt.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Check(excerpt.DesiredSize.Width <= 350 && excerpt.DesiredSize.Height <= 108 &&
+            excerpt.TextWrapping == TextWrapping.Wrap && excerpt.TextTrimming == TextTrimming.CharacterEllipsis,
+            "gallery tooltip wraps and fits within its size limit for long prompts");
         var sortChoice = toolbar.Children.OfType<ComboBox>().Single(c => c.Name == "GallerySort");
         var normalSortWidth = sortChoice.Width; sortChoice.Width = 60; Render();
         var clippedLabel = sortChoice.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == sortChoice.SelectedItem as string);

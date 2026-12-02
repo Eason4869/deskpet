@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Threading;
 
@@ -16,7 +17,7 @@ namespace Dafeiyu.Maintenance
         public string Category {get;private set;}
         public long Bytes {get;private set;}
         internal readonly string Fingerprint;
-        internal string Retirement;
+        internal string Retirement, LooseFile;
         internal bool KeepRoot,AfterUpdate;
         internal readonly List<CacheFile> Files;
         internal readonly List<string> Directories;
@@ -44,6 +45,9 @@ namespace Dafeiyu.Maintenance
     }
     public sealed class CacheMaintenanceService
     {
+        internal const string RegenerableCategory="regenerable";
+        static readonly Regex SkillSnapshotName=new Regex(@"\A[a-f0-9]{32}\.json\z",RegexOptions.CultureInvariant);
+        static readonly Regex TemporaryReplyName=new Regex(@"\Areply-[a-f0-9]{32}\.wav\z",RegexOptions.CultureInvariant);
         readonly string root;
         readonly Func<string,string,CancellationToken,bool> verifyReplacement;
         public CacheMaintenanceService(string dataRoot):this(dataRoot,null){}
@@ -59,8 +63,11 @@ namespace Dafeiyu.Maintenance
         CacheScan Scan(DateTime utcNow,bool historyOnly,CancellationToken cancel,bool afterUpdate=false)
         {
             var items=new List<CacheCandidate>();var result=new CacheScan(root,items);
+            cancel.ThrowIfCancellationRequested();
+            try{CachePaths.Check(root);}
+            catch(Exception error){if(!CachePaths.StorageError(error))throw;result.FailedItems++;return result;}
             try{
-                cancel.ThrowIfCancellationRequested();CachePaths.Check(root);string retained=historyOnly?null:CacheUpdateRetirement.LatestPackage(root,cancel);
+                string retained=historyOnly?null:CacheUpdateRetirement.LatestPackage(root,cancel);
                 foreach(string path in Resources(historyOnly))try{
                     cancel.ThrowIfCancellationRequested();if(historyOnly&&CachePaths.Category(root,path)!="pack-versions")continue;
                     if(!CacheResourceLease.Registered(root,path)){result.ProtectedItems++;continue;}
@@ -69,7 +76,116 @@ namespace Dafeiyu.Maintenance
                     }
                 }catch(Exception e){if(!CachePaths.StorageError(e))throw;result.ProtectedItems++;}
             }catch(Exception e){if(!CachePaths.StorageError(e))throw;result.FailedItems++;}
+            if(!historyOnly&&!afterUpdate)ScanRegenerable(utcNow,items,result,cancel);
             return result;
+        }
+
+        void ScanRegenerable(DateTime now,List<CacheCandidate> items,CacheScan result,CancellationToken cancel)
+        {
+            foreach(string folder in new[]{"skill-discovery","audio-cache","bundled-skins"}){
+                string directory=Path.Combine(root,folder);
+                try{
+                    CachePaths.Check(directory);
+                    if(!Directory.Exists(directory))continue;
+                    if(folder=="bundled-skins"){
+#if !PORTABLE
+                        foreach(string path in Directory.EnumerateDirectories(directory).Where(BundledSkinCache.IsCacheGeneration)){
+                            cancel.ThrowIfCancellationRequested();AddRegenerable(()=>ReadBundledGeneration(path,now,cancel),items,result);
+                        }
+#endif
+                        continue;
+                    }
+                    var pattern=folder=="skill-discovery"?SkillSnapshotName:TemporaryReplyName;
+                    foreach(string file in Directory.EnumerateFiles(directory).Where(path=>pattern.IsMatch(Path.GetFileName(path)))){
+                        cancel.ThrowIfCancellationRequested();AddRegenerable(()=>ReadRegenerableFile(file,now),items,result);
+                    }
+                }catch(Exception error){if(!CachePaths.StorageError(error))throw;result.FailedItems++;}
+            }
+        }
+
+        static void AddRegenerable(Func<CacheCandidate> read,List<CacheCandidate> items,CacheScan result)
+        {
+            try{
+                var candidate=read();
+                if(candidate==null)result.ProtectedItems++;else items.Add(candidate);
+            }catch(Exception error){
+                if(!CachePaths.StorageError(error))throw;
+                result.ProtectedItems++;
+            }
+        }
+
+        CacheCandidate ReadRegenerableFile(string path,DateTime now)
+        {
+            string directory=Path.GetDirectoryName(path),name=Path.GetFileName(path);
+            bool snapshot=String.Equals(directory,Path.Combine(root,"skill-discovery"),CachePaths.Comparison)&&SkillSnapshotName.IsMatch(name);
+            bool audio=String.Equals(directory,Path.Combine(root,"audio-cache"),CachePaths.Comparison)&&TemporaryReplyName.IsMatch(name);
+            if(!snapshot&&!audio)return null;
+            CachePaths.Check(path);
+            var info=new FileInfo(path);
+            if(!info.Exists||info.Length==0)return null;
+            if(snapshot&&info.Length>SkillRepositoryCatalog.MaximumSnapshotBytes)return null;
+            if(audio&&(info.Length>32*1024*1024||info.LastWriteTimeUtc>now.AddDays(-1)))return null;
+            string identity=CachePaths.Identity(path);
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var sha=SHA256.Create()){
+                if(stream.Length!=info.Length||CachePaths.Identity(path)!=identity)return null;
+                if(snapshot){
+                    try{SkillRepositoryClient.ValidateSnapshot(SkillStorage.ReadJson<SkillRepositorySnapshot>(path,SkillRepositoryCatalog.MaximumSnapshotBytes));}
+                    catch(InvalidOperationException){return null;}
+                    catch(ArgumentException){return null;}
+#if PORTABLE
+                    catch(System.Text.Json.JsonException){return null;}
+#endif
+                }else{
+                    using(var reader=new BinaryReader(stream,Encoding.UTF8,true))
+                        if(!WaveData.IsWave(reader.ReadBytes(44)))return null;
+                    stream.Position=0;
+                }
+                var file=new CacheFile{Path=path,Bytes=stream.Length,Hash=Convert.ToBase64String(sha.ComputeHash(stream))};
+                string fingerprint=identity+"|"+info.LastWriteTimeUtc.Ticks+"|"+file.Bytes+"|"+file.Hash;
+                return new CacheCandidate(directory,RegenerableCategory,file.Bytes,fingerprint,new List<CacheFile>{file},new List<string>()){LooseFile=path,KeepRoot=true};
+            }
+        }
+
+#if !PORTABLE
+        CacheCandidate ReadBundledGeneration(string path,DateTime now,CancellationToken cancel)
+        {
+            if(Directory.GetLastWriteTimeUtc(path)>now.AddDays(-7))return null;
+            if(!BundledSkinCache.CanRetireGeneration(root,path,cancel))return null;
+            long bytes=0;var signature=new StringBuilder();var files=new List<CacheFile>();var directories=new List<string>();
+            if(!Inventory(path,path,now.AddDays(-7),signature,ref bytes,files,directories,cancel)||bytes==0)return null;
+            using(var sha=SHA256.Create()){
+                var fingerprint=Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(signature.ToString())));
+                return new CacheCandidate(path,RegenerableCategory,bytes,fingerprint,files,directories);
+            }
+        }
+#endif
+
+        bool CleanRegenerable(CacheCandidate candidate,DateTime now,CancellationToken cancel,CacheCleanResult result)
+        {
+            if(candidate.LooseFile!=null){
+                lock(SkillRepositoryCatalog.SnapshotFilesGate){
+                    using(var pins=CacheDirectoryPins.OpenDirectory(candidate.DirectoryPath)){
+                        var current=ReadRegenerableFile(candidate.LooseFile,now);
+                        if(current==null||current.Fingerprint!=candidate.Fingerprint)return false;
+                        pins.DeleteFile(current.Files[0]);
+                        result.FreedBytes+=current.Bytes;
+                        return true;
+                    }
+                }
+            }
+#if !PORTABLE
+            using(var pins=CacheDirectoryPins.Open(candidate.DirectoryPath)){
+                var current=ReadBundledGeneration(candidate.DirectoryPath,now,cancel);
+                if(current==null||current.Fingerprint!=candidate.Fingerprint)return false;
+                foreach(var file in current.Files){cancel.ThrowIfCancellationRequested();pins.DeleteFile(file);result.FreedBytes+=file.Bytes;}
+                foreach(string directory in current.Directories.OrderByDescending(path=>path.Length))pins.DeleteDirectory(directory);
+                pins.DeleteDirectory(current.DirectoryPath);
+                return true;
+            }
+#else
+            return false;
+#endif
         }
         IEnumerable<string> Resources(bool historyOnly)
         {
@@ -87,11 +203,16 @@ namespace Dafeiyu.Maintenance
         {
             if(scan==null||!String.Equals(root,scan.Root,CachePaths.Comparison))throw new ArgumentException("Cache scan belongs to another data directory.");
             var result=new CacheCleanResult();
-            int remaining=scan.Candidates.Count;string retained=CacheUpdateRetirement.LatestPackage(root,cancel);
+            int remaining=scan.Candidates.Count;
+            string retained=scan.Candidates.Any(candidate=>candidate.Category=="updates")?CacheUpdateRetirement.LatestPackage(root,cancel):null;
             foreach(var candidate in scan.Candidates){
                 if(cancel.IsCancellationRequested){result.SkippedItems+=remaining;break;}remaining--;
                 try{
                     CachePaths.Check(candidate.DirectoryPath);
+                    if(candidate.Category==RegenerableCategory){
+                        if(CleanRegenerable(candidate,utcNow,cancel,result))result.DeletedItems++;else result.SkippedItems++;
+                        continue;
+                    }
                     using(AcquireCandidate(candidate.DirectoryPath)){
                         var current=Read(candidate.DirectoryPath,utcNow,cancel,retained,candidate.AfterUpdate);
                         if(current==null||current.Fingerprint!=candidate.Fingerprint){result.SkippedItems++;continue;}

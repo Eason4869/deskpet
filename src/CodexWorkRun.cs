@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 
 namespace Dafeiyu
 {
@@ -14,7 +15,11 @@ namespace Dafeiyu
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
         internal const int ToolsetVersion = 5;
-        internal static int ToolsetVersionFor(AgentWorkspace workspace) { return workspace.HasWorkMailTools ? ToolsetVersion : 4; }
+        internal static int ToolsetVersionFor(AgentWorkspace workspace)
+        {
+            int version=workspace.HasWorkMailTools?ToolsetVersion:4;
+            return workspace.HasWorkPluginDraftTool?version+2:version;
+        }
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
             "If the user asks for a runnable EXE, create the actual source and build entry in the workspace. Use deskpet_build_project, inspect its exit code and verify the produced EXE. " +
@@ -56,10 +61,24 @@ namespace Dafeiyu
             this.contextUsage = contextUsage;
         }
 
+        internal static bool ThreadMatchesDirectory(CodexWorkBinding binding, string directory)
+        {
+            return binding != null && ProjectCatalogStore.SameWorkDirectory(binding.WorkDirectory, directory);
+        }
+
         internal async Task<string> RunAsync(CodexWorkBinding binding, string input, IList<ChatMessage> messages,
-            string applicationData, Action<string> saveThread, Action<string> setIssue, CancellationToken cancel)
+            int modelCapacity, string applicationData, Action<string> saveThread, Action<string> setIssue, CancellationToken cancel)
         {
             taskId = workspace.TaskState.Id;
+            // Starting a new thread copies local conversation context while
+            // binding the remote process and tools to the newly selected root.
+            bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) ||
+                binding.ToolsetVersion != ToolsetVersionFor(workspace) || !ThreadMatchesDirectory(binding, workspace.Root);
+            var dynamicTools = firstTurn ? workspace.DevelopmentToolsForCodex() : new object[0];
+            string instructions = firstTurn ? ProjectExecutionInstructions + workspace.DevelopmentExecutionGuidance(true) + workspace.PluginDraftGuidance(true) + "\n\n" +
+                String.Join("\n\n", messages.Where(message => message.Role == "system").Select(message => message.Content)) : "";
+            int overheadTokens = firstTurn ? AgentContextBudget.EstimateTokens(dynamicTools.Concat(new object[] { instructions })) : 0;
+            var data = BuildInput(input, messages, firstTurn, modelCapacity, overheadTokens);
             bool allowShell = settings.AgentTerminalPolicy == AgentTerminalPolicy.Sandboxed;
             object approvalPolicy = settings.AgentPlanMode ? (object)"never" :
                 new { granular = new { sandbox_approval = false, rules = true, mcp_elicitations = false, request_permissions = false, skill_approval = false } };
@@ -72,20 +91,17 @@ namespace Dafeiyu
             using (var peer = launched)
             using (var turnCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
-                bool refreshToolset = settings.SaveChatHistory && !String.IsNullOrEmpty(binding.ThreadId) && binding.ToolsetVersion != ToolsetVersionFor(workspace);
                 using (var startup = CancellationTokenSource.CreateLinkedTokenSource(cancel))
                 {
                     startup.CancelAfter(TimeSpan.FromSeconds(35));
                     await InitializeAsync(peer, startup.Token).ConfigureAwait(false);
-                    bool firstTurn = !settings.SaveChatHistory || String.IsNullOrEmpty(binding.ThreadId) || refreshToolset;
                     object arguments = firstTurn ? (object)new
                     {
                         model = binding.Model, cwd = workspace.Root,
-                        developerInstructions = ProjectExecutionInstructions + workspace.DevelopmentExecutionGuidance(true) + "\n\n" +
-                            String.Join("\n\n", messages.Where(message => message.Role == "system").Select(message => message.Content)),
+                        developerInstructions = instructions,
                         sandbox = settings.AgentPlanMode ? "read-only" : "workspace-write",
                         approvalPolicy,
-                        dynamicTools = workspace.DevelopmentToolsForCodex(),
+                        dynamicTools,
                         ephemeral = !settings.SaveChatHistory
                     } : new { threadId = binding.ThreadId, cwd = workspace.Root, model = binding.Model, excludeTurns = true };
                     var loaded = await peer.CallAsync(firstTurn ? "thread/start" : "thread/resume", arguments, startup.Token).ConfigureAwait(false);
@@ -96,7 +112,6 @@ namespace Dafeiyu
 
                 string runId = "turn-" + Guid.NewGuid().ToString("N");
                 activeRunId = runId;
-                var data = BuildInput(input, messages, refreshToolset);
                 peer.Notification = ReadNotification;
                 peer.ServerRequest = async (method, parameters, requestCancel) =>
                 {
@@ -188,18 +203,11 @@ namespace Dafeiyu
             peer.Notify("initialized");
         }
 
-        IList<object> BuildInput(string input, IList<ChatMessage> messages, bool transferContext = false)
+        internal IList<object> BuildInput(string input, IList<ChatMessage> messages, bool includePriorMessages = false,
+            int modelCapacity = 0, int overheadTokens = 0)
         {
             var entries = new List<object>();
             var builder = new StringBuilder(input ?? "");
-            if (!settings.SaveChatHistory || transferContext)
-            {
-                var earlier = messages.Where(item => item.Role == "user" || item.Role == "assistant").ToArray();
-                var context = earlier.Take(Math.Max(0, earlier.Length - 1)).Reverse().Take(12).Reverse()
-                    .Select(item => item.Role + ": " + Redact(item.Content ?? "", 1200));
-                string retained = String.Join("\n", context);
-                if (retained.Length > 0) builder.Insert(0, "Prior messages in this work session:\n" + retained + "\n\nCurrent request:\n");
-            }
             var facts = new AgentTaskMemory(workspace.Root).ForPrompt();
             if (facts.Length > 0) builder.Append("\n\n").Append(facts);
             var user = messages.LastOrDefault(item => item.Role == "user");
@@ -213,7 +221,72 @@ namespace Dafeiyu
                     else throw new ApiException(TextResources.Get("codexWork.attachment"));
                 }
             entries.Insert(0, new { type = "text", text = builder.ToString() });
+            if (includePriorMessages) IncludePriorContext(entries, builder.ToString(), messages, user, modelCapacity, overheadTokens);
             return entries;
+        }
+
+        void IncludePriorContext(List<object> entries, string current, IList<ChatMessage> messages, ChatMessage user,
+            int modelCapacity, int overheadTokens)
+        {
+            var lines = new List<KeyValuePair<string, string>>();
+            foreach (var message in messages)
+            {
+                if (ReferenceEquals(message, user)) break;
+                if (message.Role != "user" && message.Role != "assistant") continue;
+                lines.Add(new KeyValuePair<string, string>(message.Role + ": ", Redact(message.Content ?? "", Int32.MaxValue)));
+                if (message.Attachments == null) continue;
+                foreach (var file in message.Attachments)
+                    lines.Add(new KeyValuePair<string, string>("  Attachment " + Redact(file.Name ?? "", Int32.MaxValue) + ": ",
+                        String.IsNullOrEmpty(file.Text) ? "[original file not included]" : Redact(file.Text, Int32.MaxValue)));
+            }
+            if (lines.Count == 0) return;
+
+            int capacity = modelCapacity > 0 ? modelCapacity : settings.AgentContextTokenLimit;
+            int remainingTokens = AgentContextPolicy.Resolve(capacity, overheadTokens).InputBudget - AgentContextBudget.EstimateTokens(entries);
+            if (remainingTokens <= 0) return;
+            var json = new JavaScriptSerializer { MaxJsonLength = CodexRpcPeer.MaximumJsonLength };
+            int remainingWire;
+            try { remainingWire = CodexRpcPeer.MaximumJsonLength - json.Serialize(entries).Length - 4096; }
+            catch (InvalidOperationException) { return; }
+            if (remainingWire <= 0) return;
+
+            Func<string, bool> fits = context =>
+            {
+                if (Encoding.UTF8.GetByteCount(context) > remainingTokens * 3) return false;
+                try { return json.Serialize(context).Length - 2 <= remainingWire; }
+                catch (InvalidOperationException) { return false; }
+            };
+            Func<int, bool, string> format = (limit, compacted) =>
+                "Prior messages in this work session:\n" + (compacted ? "[History shortened to fit the model context.]\n" : "") +
+                String.Join("\n", lines.Select(line => line.Key + PreviewHistoryLine(line.Value, limit))) + "\n\nCurrent request:\n";
+
+            string history = format(Int32.MaxValue, false);
+            if (!fits(history))
+            {
+                const int minimumExcerpt = 16;
+                while (lines.Count > 0 && !fits(format(minimumExcerpt, true))) lines.RemoveAt(0);
+                if (lines.Count == 0) return;
+                int low = minimumExcerpt, high = lines.Max(line => line.Value.Length);
+                while (low < high)
+                {
+                    int middle = low + (high - low + 1) / 2;
+                    if (fits(format(middle, true))) low = middle;
+                    else high = middle - 1;
+                }
+                history = format(low, true);
+            }
+            entries[0] = new { type = "text", text = history + current };
+        }
+
+        static string PreviewHistoryLine(string value, int limit)
+        {
+            if (value.Length <= limit) return value;
+            const string gap = " […] ";
+            int head = (limit - gap.Length) / 2;
+            int tail = value.Length - (limit - gap.Length - head);
+            if (Char.IsHighSurrogate(value[head - 1])) head--;
+            if (Char.IsLowSurrogate(value[tail])) tail++;
+            return value.Substring(0, head) + gap + value.Substring(tail);
         }
 
         void ReadNotification(string method, IDictionary<string, object> data)
@@ -367,9 +440,9 @@ namespace Dafeiyu
                 args==null||id.Length==0||id.Length>160)
                 return DevelopmentReply(TextResources.Get("workDevice.development.invalidArguments"),false,null);
             string name=toolName.Substring(prefix.Length),callId="codex-dev-"+id;
-            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name)&&!AgentMailTools.Contains(name))
+            if(!AgentDevelopmentTools.Contains(name)&&!AgentDevelopmentTools.IsCodexWorkspaceTool(name)&&!AgentMailTools.Contains(name)&&name!=AgentPluginDraftTool.Name)
                 return DevelopmentReply(TextResources.Get("workDevice.development.unavailable"),false,null);
-            var item=new AgentToolEvent{Id=callId,Name=name,Summary=name,Status="running"};
+            var item=new AgentToolEvent{Id=callId,Name=name,Summary=name==AgentPluginDraftTool.Name?AgentPluginDraftTool.Caption:name,Status="running"};
             workspace.RecordTool(item);
             tool(item.Copy());
             string result;

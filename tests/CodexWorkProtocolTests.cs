@@ -31,6 +31,11 @@ namespace Dafeiyu.Tests
                 CodexWorkRun.TryReadContextUsage(new Dictionary<string,object>(), out used, out capacity))
                 throw new Exception("Missing capacity preserves measured usage, and missing usage does not become zero.");
             string scratch = Path.Combine(Directory.GetCurrentDirectory(), "work", "codex-protocol-" + Guid.NewGuid().ToString("N"));
+            var savedDirectory=new CodexWorkBinding{ThreadId="remembered-thread",WorkDirectory=scratch};
+            if(!CodexWorkRun.ThreadMatchesDirectory(savedDirectory,scratch+Path.DirectorySeparatorChar)||
+                CodexWorkRun.ThreadMatchesDirectory(savedDirectory,Path.Combine(scratch,"other"))||
+                CodexWorkRun.ThreadMatchesDirectory(new CodexWorkBinding{ThreadId="legacy-thread"},scratch))
+                throw new Exception("Codex resume requires a verified matching work directory and must start fresh after explicit rebinding.");
             var credentials = new CodexAccessLease { AccessToken = "fixture-token-not-secret", ProxyMode = "manual", ProxyAddress = "127.0.0.1:3210" };
             var manual = CodexWorkRun.StartInfo("codex.exe", scratch, scratch, "fixture", credentials, false);
             if (manual.EnvironmentVariables["HTTPS_PROXY"] != "http://127.0.0.1:3210/" ||
@@ -48,15 +53,64 @@ namespace Dafeiyu.Tests
                 CodexRuntimeLocator.SupportsVersionBanner("codex-cli 0.170.0"))
                 throw new Exception("The runtime compatibility floor must reject unsupported releases.");
             var provider = new TextProviderSettings { Id = "fixture", Connection = new ConnectionSettings { Protocol = "codex-oauth", OAuthRegistrationId = "trial" }, Models = new List<string> { "fixture-model" } };
+            var store = new AgentSessionStore(Path.Combine(scratch, "sessions"));
+            var existingModel = new AgentSessionModel("existing", "project", "conversation");
             using (var existing = new ConversationSession(new ApiClient(), new Silent(), () => null))
             {
-                existing.ConfigureKernelSession(new AgentSessionModel("existing", "project", "conversation"), null);
+                existing.ConfigureKernelSession(existingModel, store);
                 ChatMessage user;
-                existing.History.BeginTurn("a previously sent native request", "text", out user);
-                bool refused = false;
-                try { existing.SetCodexBinding(provider, "fixture-model"); }
-                catch (ApiException) { refused = true; }
-                if (!refused || existing.SubscriptionBinding(true) != null) throw new Exception("An existing native conversation must not be rebound to Codex.");
+                var reply = existing.History.BeginTurn("a previously sent native request", "text", out user);
+                existing.History.Update(reply.Id, "the native reply", "complete");
+                existing.SetCodexBinding(provider, "fixture-model");
+                var binding = store.Load("project", "conversation").Codex;
+                if (binding.ProviderId != provider.Id || binding.RegistrationId != "trial" || binding.Model != "fixture-model" ||
+                    binding.ProjectId != "project" || !String.IsNullOrEmpty(binding.ThreadId) ||
+                    existing.History.Messages[0].Id != user.Id)
+                    throw new Exception("Switching an existing native conversation must persist Codex selection without replacing its history or inheriting a thread.");
+
+                const string followUp = "continue from the native reply";
+                var messages = existing.History.ForRequest("system instructions", followUp);
+                using (var workspace = new AgentWorkspace(scratch))
+                {
+                    var settings = new PetSettings { SaveChatHistory = true };
+                    var run = new CodexWorkRun(workspace, existingModel, credentials, null, null,
+                        settings, null, null, null);
+                    var serializer = new JavaScriptSerializer();
+                    for (int i = 0; i < 8; i++)
+                    {
+                        var pastUser = new ChatMessage("user", "begin-" + i + " " + new string('x', 1350) + " end-" + i);
+                        if (i == 0) pastUser.SetAttachments(new[] { ChatAttachment.FromText("decision.txt", "approved scope") });
+                        messages.Insert(messages.Count - 1, pastUser);
+                        messages.Insert(messages.Count - 1, new ChatMessage("assistant", "reply-" + i));
+                    }
+                    messages[messages.Count - 1].SetAttachments(new[] { ChatAttachment.FromText("current.txt", "current attachment") });
+                    string firstInput = serializer.Serialize(run.BuildInput(followUp, messages, includePriorMessages: true));
+                    string resumedInput = serializer.Serialize(run.BuildInput(followUp, messages));
+                    if (!firstInput.Contains("user: a previously sent native request") || !firstInput.Contains("assistant: the native reply") ||
+                        !firstInput.Contains(new string('x', 1350)) || !firstInput.Contains("decision.txt") || !firstInput.Contains("approved scope") ||
+                        !firstInput.Contains(followUp) || resumedInput.Contains("Prior messages") || !resumedInput.Contains(followUp))
+                        throw new Exception("A new Codex thread must receive the entire fitting history, while a resumed thread gets only the new request.");
+
+                    string compacted = serializer.Serialize(run.BuildInput(followUp, messages, includePriorMessages: true, modelCapacity: 1024));
+                    if (compacted.Contains(new string('x', 1350)) || !compacted.Contains("begin-0") || !compacted.Contains("end-0") ||
+                        !compacted.Contains("begin-7") || !compacted.Contains("end-7") || !compacted.Contains(followUp) ||
+                        !compacted.Contains("current attachment") || compacted.Length >= 3000)
+                        throw new Exception("An oversized transfer must compact old and new history within the budget without clipping the follow-up.");
+                }
+
+                existing.SetCodexBinding(null, null);
+                if (existing.SubscriptionBinding(true) != null || store.Load("project", "conversation").Codex != null)
+                    throw new Exception("The native route must remain selectable until a Codex thread has been created.");
+                existing.SetCodexBinding(provider, "fixture-model");
+
+                existingModel.Codex.ThreadId = "original-thread";
+                var otherAccount = provider.Copy();
+                otherAccount.Connection.OAuthRegistrationId = "other-account";
+                bool otherAccountRejected = false;
+                try { existing.SetCodexBinding(otherAccount, "fixture-model"); }
+                catch (ApiException) { otherAccountRejected = true; }
+                if (!otherAccountRejected || existing.SubscriptionBinding(true).ThreadId != "original-thread")
+                    throw new Exception("Switching models must not transfer an existing Codex thread across accounts.");
             }
             using (var subscribed = new ConversationSession(new ApiClient(), new Silent(), () => null))
             {

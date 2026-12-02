@@ -45,7 +45,8 @@ namespace Dafeiyu
             if(progress!=null)progress.Report(new AgentProcessEvent{ExecutionId=executionId,State="started"});
             // Explicit UTF-8 affects this process only and avoids console codepage dependence.
             string script=PowerShellBootstrap(sandbox,directory)+command+"\r\n$deskpetCommandSucceeded = $?\r\nif ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\r\nif (-not $deskpetCommandSucceeded) { exit 1 }";
-            var process=new AgentCommand{Id=executionId,Executable=shell,Workspace=directory,Arguments=new[]{"-NoLogo","-NoProfile","-NonInteractive","-OutputFormat","Text","-ExecutionPolicy","Bypass","-EncodedCommand",Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}};
+            // Keep downloaded-script signature checks enabled in the command session.
+            var process=new AgentCommand{Id=executionId,Executable=shell,Workspace=directory,Arguments=new[]{"-NoLogo","-NoProfile","-NonInteractive","-OutputFormat","Text","-ExecutionPolicy","RemoteSigned","-EncodedCommand",Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}};
             var result=await Task.Run(()=>sandbox?WindowsCommandRunner.RunSandboxedWithTools(process,timeout,cancel,sandboxRoot??directory,readDirectories):WindowsCommandRunner.Run(process,timeout,cancel,true),CancellationToken.None).ConfigureAwait(false);
             return new AgentCommandResult{ExecutionId=executionId,OutputId=executionId,ExitCode=result.ExitCode,Output=result.Output,Truncated=result.Truncated,TimedOut=result.TimedOut,Cancelled=result.Cancelled,StartedUtc=started,FinishedUtc=DateTime.UtcNow,IsolationDescription=sandbox?result.IsolationDescription:AgentExecutionIsolation.Resolve(AgentTerminalPolicy.ConfirmEach).Description};
         }

@@ -20,9 +20,9 @@ namespace Dafeiyu.Tests
         static void Wait(Task task){var deadline=DateTime.UtcNow.AddSeconds(20);while(!task.IsCompleted){if(DateTime.UtcNow>deadline)throw new TimeoutException("Data UI");Pump();}task.GetAwaiter().GetResult();Pump();}
         static T Find<T>(DependencyObject root,string name)where T:FrameworkElement{var found=root as T;if(found!=null&&found.Name==name)return found;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){var child=Find<T>(VisualTreeHelper.GetChild(root,i),name);if(child!=null)return child;}return null;}
         static void Click(Button button){if(button==null)throw new Exception("Missing data management action");Wait(button.Dispatcher.InvokeAsync(delegate{button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}).Task);}
-        static void Dialog(Button action,Action<Window> run)
+        static void Dialog(Button action,Action<Window> run,string dialogName="DataActionConfirmation")
         {
-            Exception failure=null;var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};timer.Tick+=delegate{var dialog=app.Windows.OfType<Window>().FirstOrDefault(w=>w.Name=="DataActionConfirmation");if(dialog==null)return;timer.Stop();try{run(dialog);}catch(Exception error){failure=error;}finally{dialog.Close();}};timer.Start();Click(action);if(failure!=null)throw failure;
+            Exception failure=null;var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};timer.Tick+=delegate{var dialog=app.Windows.OfType<Window>().FirstOrDefault(w=>w.Name==dialogName);if(dialog==null)return;timer.Stop();try{run(dialog);}catch(Exception error){failure=error;}finally{dialog.Close();}};timer.Start();Click(action);if(failure!=null)throw failure;
         }
         static Task Operation(Window dialog){return (Task)dialog.GetType().GetProperty("PendingOperation",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Public).GetValue(dialog,null);}
         static void SaveNativePosition(PetWindow pet,double x)
@@ -61,6 +61,23 @@ namespace Dafeiyu.Tests
                 page.RestoreNavigation(6,1,null);Pump();var plainText=(CheckBox)page.FindControl("PlainTextEditor");Check(plainText!=null&&plainText.IsChecked==true,"retained conversation input editor starts with nondefault preference");page.SelectGeneralSection(2);Pump();
                 var clear=Find<Button>(page,"ClearAllHistory");var reset=Find<Button>(page,"RestoreDefaultPreferences");var attachments=Find<Button>(page,"OpenPreservedAttachments");
                 Check(clear!=null&&reset!=null&&attachments!=null&&Find<CheckBox>(page,"SaveChatHistory")!=null,"real General Data management exposes independent actions and SaveChatHistory");
+                var cloudCard=Find<Border>(page,"CloudSyncCard");
+                var dataPanel=(DataManagementPanel)cloudCard.Parent;
+                int cloudIndex=dataPanel.Children.IndexOf(cloudCard);
+                Check(Find<Button>(dataPanel.Children[cloudIndex-1],"ClearAllHistory")!=null&&Find<Button>(dataPanel.Children[cloudIndex+1],"RestoreDefaultPreferences")!=null,"Cloud Sync follows history and precedes reset");
+                Dialog(Find<Button>(page,"CloudSyncSettingsButton"),d=>{
+                    var providers=Find<ComboBox>(d,"CloudSyncProvider");
+                    Check(d.Owner==host&&providers.Items.Count==5&&Find<PasswordBox>(d,"CloudSyncSecret")!=null,"Cloud Sync opens its owned dialog with five providers and a masked credential field");
+                    Check(!Find<CheckBox>(d,"CloudSyncAutomatic").IsChecked.GetValueOrDefault()&&!Find<Button>(d,"ActivateCloudSync").IsEnabled,"Cloud Sync defaults off and requires a connection test");
+                    var scroll=Find<ScrollViewer>(d,"CloudSyncScroll");
+                    var chrome=Find<Button>(d,"CloseDialog");
+                    var bottomOfClose=chrome.TranslatePoint(new Point(0,chrome.ActualHeight),d).Y;
+                    Check(scroll.ScrollableHeight>0&&scroll.TranslatePoint(new Point(),d).Y>=bottomOfClose+4,
+                        "Cloud Sync scrollbar starts below the title bar close button");
+                    providers.SelectedIndex=3;Pump();
+                    Check(Find<PasswordBox>(d,"CloudSyncToken").IsVisible,"AWS S3 exposes its optional masked session token");
+                    Capture(d,Path.Combine(root,"cloud-sync.png"));
+                },"CloudSyncSettings");
                 var clearCaption=clear.Content;TextResources.ApplyLanguage(TextResources.PrepareLanguage("en_US"));Pump();Check(ReferenceEquals(clearCaption,clear.Content)&&((TextBlock)clear.Content).Text==TextResources.Get("dataManagement.clearHistory")&&instructions.Text=="unsaved work instructions","retained styled data action switches language without replacing its label or work draft");TextResources.ApplyLanguage(TextResources.PrepareLanguage(args.Length==0?"zh_CN":args[0]));Pump();
                 Dialog(clear,d=>{Check(d.Owner==host,"confirmation owned by settings host");Check(d.ResizeMode==ResizeMode.CanMinimize||d.ResizeMode==ResizeMode.NoResize,"data confirmation disallows maximize");Click(Find<Button>(d,"CancelDataAction"));});Check(pet.IsVisible,"cancel leaves pet alive");
                 Dialog(reset,d=>d.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(d),0,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent}));Check(pet.IsVisible,"reset Esc leaves pet alive");

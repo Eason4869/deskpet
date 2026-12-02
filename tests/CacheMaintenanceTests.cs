@@ -157,6 +157,40 @@ namespace Dafeiyu.Tests
                     Check(rejected,"non-cache registration permitted");
                 }
             });
+            Run("manual cleanup recognizes regenerable files and preserves configuration and changes after scan",()=>{
+                using(var f=new Fixture()){
+                    string index=Directory.CreateDirectory(Path.Combine(f.Root,"skill-discovery")).FullName;
+                    string audio=Directory.CreateDirectory(Path.Combine(f.Root,"audio-cache")).FullName;
+                    string snapshot=Path.Combine(index,new string('a',32)+".json");
+                    string current=Path.Combine(index,new string('b',32)+".json");
+                    string settings=Path.Combine(index,"sources.json");
+                    string stale=Path.Combine(audio,"reply-"+new string('c',32)+".wav");
+                    string recent=Path.Combine(audio,"reply-"+new string('d',32)+".wav");
+                    string foreign=Path.Combine(audio,"recording.wav");
+                    string unknown=Path.Combine(index,new string('e',32)+".json");
+                    var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+                    Func<char,string> snapshotJson=revision=>json.Serialize(new{Repository="deskpet/fixture",Branch="main",Commit=new string(revision,40),Skills=new object[0],Files=new object[0]});
+                    foreach(string file in new[]{snapshot,current})File.WriteAllText(file,snapshotJson('a'));
+                    foreach(string file in new[]{settings,unknown})File.WriteAllText(file,"unknown data");
+                    byte[] wave=new byte[44];
+                    System.Text.Encoding.ASCII.GetBytes("RIFF0000WAVE").CopyTo(wave,0);
+                    foreach(string file in new[]{stale,recent,foreign})File.WriteAllBytes(file,wave);
+                    File.SetLastWriteTimeUtc(recent,f.Now.AddHours(-4));
+                    var service=new CacheMaintenanceService(f.Root);
+                    var scan=service.Scan(f.Now);
+                    long snapshotBytes=new FileInfo(snapshot).Length;
+                    Check(scan.TotalBytes==2*snapshotBytes+wave.Length&&scan.Candidates.All(item=>item.Category=="regenerable"),"expected two discovery snapshots and an idle reply file");
+                    Check(service.ScanAfterUpdate(f.Now,CancellationToken.None).TotalBytes==0,"automatic retirement includes manually cleanable files");
+                    File.WriteAllText(current,snapshotJson('b'));
+                    using(File.OpenRead(snapshot)){
+                        var partial=service.Clean(scan,f.Now);
+                        Check(partial.FreedBytes==wave.Length&&partial.SkippedItems==2&&!File.Exists(stale),"cleanup removed an in-use or refreshed snapshot");
+                    }
+                    Check(File.Exists(current)&&File.Exists(settings)&&File.Exists(recent)&&File.Exists(foreign)&&File.Exists(unknown),"cleanup touched protected data");
+                    var clean=service.Clean(service.Scan(f.Now),f.Now);
+                    Check(clean.FreedBytes==2*snapshotBytes&&!File.Exists(snapshot)&&!File.Exists(current)&&Directory.Exists(index),"expected only snapshots to be removed after rescan");
+                }
+            });
             Run("proven completed update is reclaimable while changed result or installation is protected",()=>{
                 using(var f=new Fixture()){
                     string path=f.Candidate("updates/"+new string('a',32));string install=Path.GetDirectoryName(f.Root);

@@ -20,6 +20,52 @@ namespace Dafeiyu.Tests
         static AgentJobPolicySnapshot Policy(string root,bool sandbox)
         {return new AgentJobPolicySnapshot(root,"fixture",1,1800,true,false,sandbox,AgentApprovalMode.Full,new string[0]);}
         static string Quote(string value){return "'"+value.Replace("'","''")+"'";}
+        sealed class AllowCommand : IAgentAuthorizationService
+        {
+            public Task<AgentPermissionDecision> AuthorizeAsync(AgentToolInvocation invocation,CancellationToken cancel)
+            {return Task.FromResult(new AgentPermissionDecision{Effect=AgentPermissionEffect.Allow});}
+        }
+        static void CommandsRetainDownloadedScriptProtection()
+        {
+            using(var temporary=new AgentJobTestSupport.TemporaryDirectory())
+            {
+                string remote=Path.Combine(temporary.Path,"downloaded.ps1");
+                string marker=Path.Combine(temporary.Path,"downloaded-ran.txt");
+                File.WriteAllText(remote,"[IO.File]::WriteAllText("+Quote(marker)+",'ran')",new UTF8Encoding(true));
+                string mark="Set-Content -LiteralPath "+Quote(remote)+" -Stream Zone.Identifier -Value '[ZoneTransfer]\r\nZoneId=3'";
+                using(var writer=Process.Start(new ProcessStartInfo(AgentCommandExecutor.PowerShellPath(),
+                    "-NoProfile -NonInteractive -Command \""+mark+"\""){UseShellExecute=false,CreateNoWindow=true}))
+                {
+                    if(!writer.WaitForExit(10000)){writer.Kill();throw new TimeoutException("Zone fixture creation timed out");}
+                    Check(writer.ExitCode==0,"downloaded script fixture has an Internet zone marker");
+                }
+                string command="[Console]::WriteLine('本地命令正常'); [Console]::WriteLine('POLICY:'+(Get-ExecutionPolicy -Scope Process)); "+
+                    "try { & "+Quote(remote)+"; throw 'Downloaded script was allowed' } "+
+                    "catch [System.Management.Automation.PSSecurityException] { [Console]::WriteLine('REMOTE_BLOCKED') }; exit 7";
+                var invocation=new AgentToolInvocation("exec_command",new Dictionary<string,object>{
+                    {"command",command},{"working_directory",temporary.Path},{"timeout_seconds",30}},
+                    new AgentToolExecutionContext{CallId="script-policy",TaskId="fixture"});
+                var foreground=new AgentCommandExecutor(new AllowCommand()).ExecuteAsync(
+                    new AgentCommandRequest{Invocation=invocation,TimeoutSeconds=30},null,CancellationToken.None).GetAwaiter().GetResult();
+                Check(foreground.ExitCode==7&&foreground.Output.Contains("本地命令正常")&&
+                    foreground.Output.Contains("POLICY:RemoteSigned")&&foreground.Output.Contains("REMOTE_BLOCKED")&&!File.Exists(marker),
+                    "foreground commands preserve Unicode and exit status while blocking unsigned downloaded scripts");
+                var output=new List<byte>();
+                using(var process=Factory(new AgentJobTestSupport.Clock()).PrepareAsync(
+                    new AgentJobSpec(command,null,temporary.Path,1800),Policy(temporary.Path,false),
+                    chunk=>{lock(output)output.AddRange(chunk.Bytes);},CancellationToken.None).GetAwaiter().GetResult())
+                {
+                    process.Resume();
+                    AgentJobProcessExit result;
+                    using(var timeout=new CancellationTokenSource(30000))
+                        result=AgentAuthorizationService.AwaitCancellation(process.Completion,timeout.Token).GetAwaiter().GetResult();
+                    string text;lock(output)text=Encoding.UTF8.GetString(output.ToArray());
+                    Check(result.RootExitCode==7&&text.Contains("本地命令正常")&&text.Contains("POLICY:RemoteSigned")&&
+                        text.Contains("REMOTE_BLOCKED")&&!File.Exists(marker),
+                        "background local scripts run while unsigned downloaded scripts remain blocked");
+                }
+            }
+        }
         sealed class UnrelatedFixture : IDisposable
         {
             internal readonly Process Process;
@@ -234,7 +280,7 @@ namespace Dafeiyu.Tests
         public static int RunAll()
         {
             if(Environment.OSVersion.Platform!=PlatformID.Win32NT){Console.Error.WriteLine("Windows native background jobs are unsupported on this platform");return 2;}
-            checks=0;int failures=0;foreach(var test in new Action[]{SuspendedLaunchPreservesRawStreamsAndExitCode,SuspendedStopNeverExecutesCommand,RootExitRetainsLiveDescendant,MaximumCommandDoesNotHitWindowsArgumentLimit,KillingIndependentHostClosesOwnedJobAndRecoveryDoesNotRun,ConcurrentLargeOutputDoesNotDeadlockEitherPipe,EofDrainDeadlineReportsWithoutWaitingForBlockedConsumer,AssignmentFailureNeverExecutesMarker})try{test();}catch(Exception error){failures++;Console.WriteLine("FAIL "+test.Method.Name+": "+error);}
+            checks=0;int failures=0;foreach(var test in new Action[]{CommandsRetainDownloadedScriptProtection,SuspendedLaunchPreservesRawStreamsAndExitCode,SuspendedStopNeverExecutesCommand,RootExitRetainsLiveDescendant,MaximumCommandDoesNotHitWindowsArgumentLimit,KillingIndependentHostClosesOwnedJobAndRecoveryDoesNotRun,ConcurrentLargeOutputDoesNotDeadlockEitherPipe,EofDrainDeadlineReportsWithoutWaitingForBlockedConsumer,AssignmentFailureNeverExecutesMarker})try{test();}catch(Exception error){failures++;Console.WriteLine("FAIL "+test.Method.Name+": "+error);}
             Console.WriteLine("AgentJobProcessTests: "+checks+" passed");return failures==0?0:1;
         }
     }

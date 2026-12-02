@@ -16,6 +16,8 @@ namespace Dafeiyu.Tests
             string root=Path.GetFullPath(Path.Combine("work","project-config-"+Guid.NewGuid().ToString("N")));Directory.CreateDirectory(root);string path=Path.Combine(root,"projects.json");
             var store=new ProjectCatalogStore(path);var catalog=new ProjectCatalog();var project=ProjectCatalogStore.CreateProject(catalog,"original",root);store.Save(catalog);
             var staleHost=catalog.Copy();var changed=project.Copy();changed.Goal="saved-goal";changed.Name="saved-name";
+            string additional=Directory.CreateDirectory(Path.Combine(root,"additional")).FullName;
+            ProjectCatalogStore.SetWorkDirectories(changed,new[]{root,additional});
             var entered=new ManualResetEventSlim();var release=new ManualResetEventSlim();
             store.BeforeConfigurationWrite=()=>{entered.Set();if(!release.Wait(10000))throw new IOException("fixture release timeout");};
             var saving=store.SaveProjectConfigurationAsync(project,changed);Check(entered.Wait(5000)&&!saving.IsCompleted,"project configuration I/O runs on a held worker");
@@ -24,10 +26,16 @@ namespace Dafeiyu.Tests
                 Check(project.Goal!="saved-goal"&&store.Load().Projects.Single().Goal=="saved-goal","project configuration commits before UI publication");
                 Check(store.Load().QuickConversations.Count==1,"scoped configuration commit preserves metadata written before it");
                 ProjectCatalogStore.CreateConversation(staleHost,ProjectCatalogStore.UnassignedProjectId,"later ordinary chat");new ProjectCatalogStore(path).Save(staleHost);
-                var persisted=store.Load();Check(persisted.Projects.Single().Goal=="saved-goal"&&persisted.Projects.Single().Name=="saved-name","stale synchronous host cannot undo an unpublished configuration");
+                var persisted=store.Load();
+                Check(persisted.Projects.Single().Goal=="saved-goal"&&persisted.Projects.Single().Name=="saved-name"&&
+                    ProjectCatalogStore.WorkDirectories(persisted.Projects.Single()).SequenceEqual(new[]{root,additional}),
+                    "stale synchronous host cannot undo unpublished project configuration or directory order");
                 staleHost.Projects.Single().Name="newer-user-name";new ProjectCatalogStore(path).Save(staleHost);
                 Check(store.Load().Projects.Single().Name=="newer-user-name","newer explicit metadata edit wins its changed field");
-                publication.Publish(project);Check(project.Goal=="saved-goal"&&project.Name=="newer-user-name","publication resolves concurrent field edits without replacing project identity");
+                publication.Publish(project);
+                Check(project.Goal=="saved-goal"&&project.Name=="newer-user-name"&&
+                    ProjectCatalogStore.WorkDirectories(project).SequenceEqual(new[]{root,additional}),
+                    "publication resolves concurrent field edits without replacing project identity or directory order");
             }
             store.BeforeConfigurationWrite=null;var before=File.ReadAllBytes(path);changed=project.Copy();changed.Goal="failed-goal";
             store.BeforeConfigurationCommit=()=>{throw new IOException("fixture disk failure");};bool failed=false;
