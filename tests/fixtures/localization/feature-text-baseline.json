@@ -7878,6 +7878,564 @@
       "expected": "此引用在当前模式下不可用，请从菜单重新选择。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "modelSettings.accountAuthorization",
+      "expected": "账号授权",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.addProvider",
+      "expected": "添加服务商",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.apiKey",
+      "expected": "API 密钥",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.apiProviders",
+      "expected": "API 密钥",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.applied",
+      "expected": "当前生效",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.applyEdits",
+      "expected": "应用更改",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.audioSupport",
+      "expected": "音频输入",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.capabilities",
+      "expected": "模型能力",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.contextTokens",
+      "expected": "上下文 {0} Token",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.count",
+      "expected": "{0} 个",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.displayName",
+      "expected": "显示名称",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.doubaoRealtime",
+      "expected": "豆包实时语音",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.emptyModels",
+      "expected": "添加服务商后，可在这里获取或添加模型。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.guideFetchModels",
+      "expected": "保存连接后，点击「获取模型」，用结果右侧的加号添加模型；也可手动添加。点击「设为当前」选择模型。列表可用性与实际调用权限分别验证。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.guideSpeechEngine",
+      "expected": "选择「系统语音」可使用 Windows 声音。使用云端语音时，添加服务商、填写连接信息，再将其语音模型设为当前。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.guideSpeechIntro",
+      "expected": "选择本机或云端服务商，将语音模型设为当前。在模型行的「…」中选择音色并试听。自动朗读和音量位于「伙伴 → 主动问候」。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.guideSystemSpeech",
+      "expected": "当前使用本机语音。保存后，在模型行的「…」中试听。更多本机音色可在 Windows 语言和语音设置中安装。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.inUse",
+      "expected": "使用中",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.localServices",
+      "expected": "本机服务",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.localVoice",
+      "expected": "Windows 本机语音",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.login",
+      "expected": "登录账户",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.manualAdd",
+      "expected": "按模型 ID 手动添加",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.accountSettings",
+      "expected": "订阅连接设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.authFailed",
+      "expected": "OpenAI Realtime 授权失败（HTTP {0}）。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.media.auto",
+      "expected": "自动",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.cliMic",
+      "expected": "此订阅 CLI 的 ACP 会话未提供实时麦克风音频流接口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.customModel",
+      "expected": "添加自定义模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.defaultQuality",
+      "expected": "服务默认质量",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.defaultSize",
+      "expected": "服务默认尺寸",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.fetched",
+      "expected": "已获取 {0} 个模型。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.media.generationDefaults",
+      "expected": "生成默认值",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.imageSuccess",
+      "expected": "图像生成成功。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.invalidCliImage",
+      "expected": "CLI 未返回可读取的图像。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.invalidRefCount",
+      "expected": "参考图数量超出范围。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.liveRejected",
+      "expected": "Live 服务拒绝请求。{0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.media.maxRefs",
+      "expected": "参考图最多 {0} 张",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.media.missingFirst",
+      "expected": "缺少首张参考图。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.missingSecret",
+      "expected": "OpenAI 未返回实时会话凭据。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.noRefs",
+      "expected": "不支持参考图",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.noSubscriptionImage",
+      "expected": "此客户端尚未提供订阅图像连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.oneRef",
+      "expected": "当前图像协议仅支持一张参考图。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.pendingConnection",
+      "expected": "待连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.refInfoMissing",
+      "expected": "服务未提供此模型的参考图能力信息。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.refLimit",
+      "expected": "参考图上限（张）",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.refSupport",
+      "expected": "是否支持参考图",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.refs",
+      "expected": "参考图",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.refsDetected",
+      "expected": "自动识别支持参考图。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.refsDetectedLimit",
+      "expected": "自动识别支持参考图，最多 {0} 张。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.media.removeAccount",
+      "expected": "移除订阅账号",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.removeOnSave",
+      "expected": "保存配置后将移除此模型。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.tooManyRefs",
+      "expected": "参考图数量超过模型设置的上限。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.uniqueModel",
+      "expected": "请输入同一服务中唯一的模型 ID。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.media.unknownRefs",
+      "expected": "参考图能力未识别",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.modelOptions",
+      "expected": "模型选项",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.models",
+      "expected": "已添加的模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.noProviders",
+      "expected": "未找到匹配的服务商",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.officialCli",
+      "expected": "官方 CLI",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.pending",
+      "expected": "待保存",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.protocol",
+      "expected": "接口协议",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.providers",
+      "expected": "服务商",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.qwenRealtime",
+      "expected": "千问 Realtime",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.removeModel",
+      "expected": "移除模型",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.restoreAuto",
+      "expected": "恢复自动",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.searchProviders",
+      "expected": "搜索服务商或接口协议",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.cancelled",
+      "expected": "CLI 已取消此轮请求。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.cliMissing",
+      "expected": "找不到官方 CLI，请安装并登录后重试 ({0})。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.subscription.invalidAccount",
+      "expected": "Grok 账号连接标识无效。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.invalidStop",
+      "expected": "CLI 未返回有效的终止原因。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.missingContent",
+      "expected": "CLI 未返回请求的 {0} 内容。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.subscription.noAudio",
+      "expected": "此 CLI 的 ACP 握手未声明音频输入能力。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.noSession",
+      "expected": "CLI 没有返回会话 ID。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.officialEndpoint",
+      "expected": "订阅授权仅支持服务的官方地址。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.refusal",
+      "expected": "CLI 拒绝了此轮请求。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.replyTooLarge",
+      "expected": "CLI 回复超过大小限制。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.requestLimit",
+      "expected": "CLI 已达到此轮请求数上限。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.requestRejected",
+      "expected": "官方 CLI 拒绝了请求。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.signIn",
+      "expected": "CLI 要求重新登录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.timeout",
+      "expected": "CLI 请求超时。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.tokenLimit",
+      "expected": "CLI 已达到输出 token 上限。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.toolPermission",
+      "expected": "官方 CLI 请求单次工具操作权限",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.unsupportedAttachment",
+      "expected": "CLI 连接无法发送此附件格式。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.unsupportedHttp",
+      "expected": "订阅连接不支持此 HTTP 操作。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.unsupportedOperation",
+      "expected": "CLI 不支持请求的操作。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscriptions",
+      "expected": "订阅登录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subtitle",
+      "expected": "为伙伴配置对话、识别、朗读、实时语音和图片生成。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.systemDefaultVoice",
+      "expected": "跟随系统默认音色",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.systemVoice",
+      "expected": "系统语音",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.test",
+      "expected": "测试连接",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.textSupport",
+      "expected": "文本输入",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.unset",
+      "expected": "未设置",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.use",
+      "expected": "设为当前",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.voice",
+      "expected": "模型音色（留空跟随角色设置）",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.voiceCaption",
+      "expected": "音色 · {0}",
+      "format": true,
+      "argument_count": 1
     }
   ]
 }
