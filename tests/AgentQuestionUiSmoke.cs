@@ -46,11 +46,21 @@ namespace Dafeiyu.Tests
                 origin.Session.History.Commit("我想做一个贪吃蛇的 Windows exe。请先确认玩法，再开始开发。","第一版的玩法会影响开发范围。我先确认你想做哪一种。");
                 other.Session.History.Commit("帮我整理项目说明。","已确认说明页的结构，下一步补上运行方法。");
                 var task=new AgentTaskState{Id="question-fixture-task",PersonaId=origin.Session.PersonaId,Workspace=root,Goal="确认贪吃蛇开发方向",Status="complete"};
+                string firstReply=origin.Session.History.Messages.Last().Id;
+                origin.Session.History.LinkAgentTask(firstReply,task.Id);
                 var store=(AgentTaskStore)typeof(ConversationSession).GetField("taskStore",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(origin.Session);
                 store.SaveAsync(task).GetAwaiter().GetResult();
                 chat=new ChatWindow(pet,origin){MinWidth=1180,Width=1180,Height=790};
                 chat.Show();
                 Until(()=>chat.IsVisible&&origin.Session.CurrentAgentTask!=null);
+                var editor=All<MarkdownEditor>(chat).Single(item=>item.Name=="MessageInput");
+                editor.Text="这段工作草稿必须保留";
+                editor.CaretIndex=4;
+                chat.ReplacePendingAttachments(new[]{ChatAttachment.FromText("draft-context.txt","草稿补充说明")});
+                Func<bool> editorRestored=()=>editor.IsVisible&&All<FrameworkElement>(chat).Any(item=>item.Name=="ComposerFooter"&&item.IsVisible)&&
+                    All<Button>(chat).Any(button=>button.Name=="SendMessage"&&button.IsVisible);
+                Func<int,bool> draftUnchanged=caret=>editor.Text=="这段工作草稿必须保留"&&editor.CaretIndex==caret&&
+                    chat.SnapshotPendingAttachments(origin.Session).Single().Name=="draft-context.txt";
 
                 var pending=pet.QuestionController.AskAsync(new AgentQuestionRequest{
                     SessionId=origin.Session.KernelSession.SessionId,TaskId=task.Id,CallId="choose-mode",
@@ -59,8 +69,51 @@ namespace Dafeiyu.Tests
                     RecommendedOptionIndex=0,AllowFreeInput=true
                 },CancellationToken.None);
                 Until(()=>All<AgentQuestionCard>(chat).Any(card=>card.IsVisible));
-                Capture(chat,"question-work-chat.png");
+                chat.UpdateLayout();
+                Check(!editor.IsVisible&&!All<FrameworkElement>(chat).Any(item=>(item.Name=="ComposerFooter"||
+                    item.Name=="TextModelPicker"||item.Name=="AddAttachment"||item.Name=="SendMessage")&&item.IsVisible),
+                    "expanded question takes over the composer without the ordinary toolbar and footer");
+                Check(All<FrameworkElement>(chat).Any(item=>item.Name=="ConversationProjectHeader"&&item.IsVisible)&&
+                    !All<Button>(chat).Any(button=>button.Name=="StopQuestionTask"),
+                    "expanded question keeps the project without a duplicate stop action");
+                Capture(chat,"question-composer-takeover-no-stop.png");
 
+                using(var cancel=new CancellationTokenSource())
+                {
+                    var head=All<AgentQuestionCard>(chat).Single(card=>Equals(card.Tag,"choose-mode"));
+                    All<TextBox>(head).Single(box=>box.Name=="AgentQuestionAnswer").Text="希望用关卡模式";
+                    var queued=pet.QuestionController.AskAsync(new AgentQuestionRequest{
+                        SessionId=origin.Session.KernelSession.SessionId,TaskId=task.Id,CallId="queued",
+                        Question="还需要加入计时器吗？",Options=new[]{"需要","暂时不加"}
+                    },cancel.Token);
+                    chat.UpdateLayout();
+                    Func<string,Button> reopen=id=>All<Button>(chat).SingleOrDefault(button=>button.Name=="ReopenInlineAgentQuestion"&&Equals(button.Tag,id)&&button.IsVisible);
+                    Check(All<AgentQuestionCard>(chat).Count(card=>card.IsVisible)==1&&reopen("queued")!=null&&!queued.IsCompleted,
+                        "another question remains available at the assistant reply while the composer is occupied");
+                    All<Button>(head).Single(button=>button.Name=="CollapseAgentQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Until(editorRestored);
+                    Check(!All<AgentQuestionSurface>(chat).Single().IsVisible&&
+                        All<ChatMessageView>(chat).Where(reply=>Equals(reply.Tag,firstReply))
+                            .SelectMany(reply=>All<Button>(reply)).Count(button=>button.Name=="ReopenInlineAgentQuestion"&&button.IsVisible)==2,
+                        "folded questions leave the composer entirely and stay attached to their assistant reply");
+                    Check(draftUnchanged(4)&&!pending.IsCompleted&&!queued.IsCompleted,
+                        "folding the card restores the same editor, caret and attachment without answering either question");
+                    Capture(chat,"question-composer-restored-inline.png");
+                    origin.Session.History.Commit("继续整理实现步骤。","我会按当前范围整理实现步骤。");
+                    string laterReply=origin.Session.History.Messages.Last().Id;
+                    origin.Session.History.LinkAgentTask(laterReply,task.Id);
+                    chat.ReloadHistory();
+                    Check(!All<ChatMessageView>(chat).Where(reply=>Equals(reply.Tag,laterReply))
+                            .SelectMany(reply=>All<Button>(reply)).Any(button=>button.Name=="ReopenInlineAgentQuestion"),
+                        "a newer reply for the same task does not take existing questions");
+                    reopen("choose-mode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Until(()=>!editor.IsVisible);
+                    Check(All<TextBox>(chat).Single(box=>box.Name=="AgentQuestionAnswer"&&box.IsVisible).Text=="希望用关卡模式"&&
+                        All<AgentQuestionCard>(chat).Single(card=>card.IsVisible).Tag as string=="choose-mode",
+                        "the inline anchor opens the original question and retains the typed answer");
+                    cancel.Cancel();
+                    Until(()=>queued.IsCanceled);
+                }
                 chat.SwitchWorkspace(other);
                 Until(()=>All<Button>(chat).Any(button=>button.Name=="ConversationNeedsInput_"+first.Id&&button.IsVisible));
                 var sidebar=All<ProjectSidebar>(chat).Single();
@@ -88,6 +141,9 @@ namespace Dafeiyu.Tests
                     .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Until(()=>pending.IsCompleted);
                 Check(pending.Result.Skipped&&pending.Result.Text==null,"skipping a required question does not submit a recommended answer");
+                Until(editorRestored);
+                Check(editor.Text=="这段工作草稿必须保留"&&chat.SnapshotPendingAttachments(origin.Session).Single().Name=="draft-context.txt",
+                    "answering or skipping restores the original conversation's draft and attachment");
             }
             finally
             {
@@ -119,7 +175,7 @@ namespace Dafeiyu.Tests
                 All<Button>(other).Single(b=>b.Name=="CollapseAgentQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var unrelated=controller.AskAsync(Request("first","unrelated"),CancellationToken.None);
                 Check(!pendingOther.IsCompleted,"collapsing a question leaves the original call waiting");
-                All<Button>(other).Single(b=>b.Name=="ExpandAgentQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                other.FocusQuestion(Request("other","free"));
                 Check(All<TextBox>(other).Single(t=>t.Name=="AgentQuestionAnswer").Text=="指定自定义目录","question draft survives background changes and collapse");
                 controller.CancelSession("first");Until(()=>unrelated.IsCanceled);
                 All<Button>(other).Single(b=>b.Name=="SubmitAgentQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Until(()=>pendingOther.IsCompleted);Check(pendingOther.Result.Text=="指定自定义目录","free answer resumes matching session");

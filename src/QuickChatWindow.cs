@@ -43,6 +43,7 @@ namespace Dafeiyu
             input=new MarkdownEditor();input.Name="QuickMessageInput";input.MaxLength=8000;input.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape){if(composer!=null && composer.DismissPrediction()){e.Handled=true;return;}e.Handled=true;motion.Close();}};
             record=UiIcons.Button("mic",()=>(TextResources.Get("quickChatWindow.quickChatWindow.uiIcons.alternativeB")));record.Name="VoiceRecord";
             composer=new ConversationComposer(pet,this,input,record,status,true,true,session,queue);composer.MountQuestionSurface(questionSurface);Grid.SetRow(composer,2);panel.Children.Add(composer);
+            questionSurface.ExpansionChanged+=delegate{questionSurface.RefreshReplyAnchors(session,rendered);};
             if(workspace!=null){composer.PrepareSubmission=delegate{return pet.PrepareConversationSubmission(workspace);};composer.Submitted=delegate{pet.FinishConversationSubmission(workspace);};}
             root.Children.Add(new Border{Child=panel,Padding=new Thickness(1)});Content=root;
             messagePump=new MessageUpdatePump(session,Message);session.MessageAdded+=Message;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;session.AgentTaskChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;pet.Live.PartialTranscript+=Partial;Loaded+=delegate {FollowPet();FocusInput();};IsVisibleChanged+=delegate {if(IsVisible)RefreshState();};Closed+=delegate {closed=true;questionSurface.Dispose();pet.CancelQuestionsWithoutHost(this);composer.Detach();messagePump.Dispose();session.MessageAdded-=Message;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;session.AgentTaskChanged-=RefreshState;pet.Live.StateChanged-=RefreshState;pet.Live.PartialTranscript-=Partial;};RefreshPersona();RefreshState();
@@ -118,6 +119,7 @@ namespace Dafeiyu
                 if(message.Role=="assistant"){reply.Name="";reply=view.Body;reply.Name="QuickReply";}
                 while(messages.Children.Count>20){var old=(ChatMessageView)messages.Children[0];rendered.Remove((string)old.Tag);messages.Children.RemoveAt(0);}
             }
+            questionSurface.RefreshReplyAnchors(session,rendered);
             if(follow)Dispatcher.BeginInvoke(new Action(delegate{if(!closed)scroll.ScrollToEnd();}));
         }
         void HistoryChanged(){if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(HistoryChanged));return;}renderedPersona=null;RefreshPersona();}

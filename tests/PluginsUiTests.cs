@@ -231,7 +231,7 @@ namespace Dafeiyu.Tests
             Check(input.Text==TextResources.Get("plugins.work.create")&&existing.Session.InputDraft=="已有草稿",
                 "create opens independent unsent work input with the original draft intact");
             var chip=Control<Border>(chat,"PluginAuthoringTool");
-            Check(chip.IsVisible&&((TextBlock)chip.Child).Text=="Plugin Creator"&&
+            Check(chip.IsVisible&&All<TextBlock>(chip).Single().Text=="Plugin Creator"&&
                 All<Border>(input).Contains(chip),"Plugin Creator appears inline inside the editing control");
             Save((FrameworkElement)chat.Content,"plugins-work-create.png");
 

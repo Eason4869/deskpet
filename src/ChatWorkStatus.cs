@@ -26,13 +26,19 @@ namespace Dafeiyu
             Deactivated+=delegate{RefreshQuestionNavigation();};
             StateChanged+=delegate{RefreshQuestionNavigation();};
             questionSurface.IsVisibleChanged+=delegate{RefreshQuestionNavigation();};
+            questionSurface.ExpansionChanged+=delegate{
+                questionSurface.RefreshReplyAnchors(session,rendered);
+                RefreshQuestionNavigation();
+            };
+            questionSurface.RefreshReplyAnchors(session,rendered);
         }
 
         void RefreshQuestionNavigation(){if(navigation!=null)navigation.Refresh();}
 
         internal bool IsShowingQuestion(AgentQuestionRequest request)
         {
-            return IsActive&&WindowState!=WindowState.Minimized&&questionSurface!=null&&questionSurface.IsVisible&&CanAnswerQuestion(request);
+            return IsActive&&WindowState!=WindowState.Minimized&&questionSurface!=null&&
+                CanAnswerQuestion(request)&&questionSurface.IsShowing(request);
         }
 
         internal void FocusQuestion(AgentQuestionRequest request)

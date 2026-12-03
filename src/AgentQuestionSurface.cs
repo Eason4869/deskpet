@@ -14,16 +14,26 @@ namespace Dafeiyu
     {
         readonly AgentQuestionController controller;
         readonly Func<AgentQuestionRequest, bool> accepts;
-        readonly StackPanel cards = new StackPanel();
+        readonly ContentControl composerCard = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         readonly Dictionary<Tuple<string, string, string>, AgentQuestionCard> rendered = new Dictionary<Tuple<string, string, string>, AgentQuestionCard>();
+        readonly List<AgentQuestionCard> currentCards = new List<AgentQuestionCard>();
+        readonly HashSet<ChatMessageView> replyViews = new HashSet<ChatMessageView>();
         bool disposed;
+        internal event Action<bool> ExpansionChanged;
+        internal bool HasExpandedQuestion { get { return composerCard.Content != null; } }
+        internal bool IsShowing(AgentQuestionRequest request)
+        {
+            var expanded=composerCard.Content as AgentQuestionCard;
+            return expanded!=null&&IsVisible&&Key(expanded.Request).Equals(Key(request))||
+                replyViews.Any(view=>view.HasVisiblePendingQuestion(request));
+        }
 
         internal AgentQuestionSurface(AgentQuestionController controller, Func<AgentQuestionRequest, bool> accepts)
         {
             this.controller = controller;
             this.accepts = accepts;
             Name = "AgentQuestionSurface";
-            var scroll = Ui.Scroll(cards);
+            var scroll = Ui.Scroll(composerCard);
             scroll.MaxHeight = 340;
             Child = scroll;
             Margin = new Thickness(0, 0, 0, 10);
@@ -52,42 +62,100 @@ namespace Dafeiyu
                 Dispatcher.BeginInvoke(new Action(Refresh));
                 return;
             }
+            bool restoreFocus = composerCard.IsKeyboardFocusWithin;
             var requests = controller == null ? new AgentQuestionRequest[0] : controller.Requests.ToArray();
             var available = new HashSet<Tuple<string, string, string>>(requests.Select(Key));
             var visible = requests.Where(accepts).ToArray();
-            var shown = new HashSet<Tuple<string, string, string>>(visible.Select(Key));
+            bool openNew = !visible.Any(request => rendered.ContainsKey(Key(request)));
             foreach (var key in rendered.Keys.ToArray())
-            {
-                if (!shown.Contains(key)) cards.Children.Remove(rendered[key]);
                 if (!available.Contains(key)) rendered.Remove(key);
-            }
+            currentCards.Clear();
             foreach (var request in visible)
             {
                 var key = Key(request);
                 AgentQuestionCard card;
                 if (!rendered.TryGetValue(key, out card))
                 {
-                    card = new AgentQuestionCard(controller, request);
+                    card = new AgentQuestionCard(controller, request, ToggleCard, Refresh);
+                    card.IsExpanded = openNew && currentCards.Count == 0;
                     rendered.Add(key, card);
                 }
-                if (!cards.Children.Contains(card)) cards.Children.Add(card);
+                currentCards.Add(card);
             }
-            Visibility = cards.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            Present(restoreFocus);
         }
 
         internal void FocusQuestion(AgentQuestionRequest request)
         {
             Refresh();
             AgentQuestionCard card;
-            if (request != null && rendered.TryGetValue(Key(request), out card) && cards.Children.Contains(card))
-                card.OpenAndFocus();
+            if (request != null && rendered.TryGetValue(Key(request), out card) && currentCards.Contains(card))
+                ToggleCard(card, true);
+        }
+
+        void ToggleCard(AgentQuestionCard card, bool expanded)
+        {
+            bool restoreFocus = card.IsKeyboardFocusWithin;
+            if (expanded)
+            {
+                foreach (var pending in currentCards) pending.IsExpanded = ReferenceEquals(pending, card);
+            }
+            else card.IsExpanded = false;
+            Present(restoreFocus);
+            if (expanded) card.OpenAndFocus();
+        }
+
+        void Present(bool restoreFocus)
+        {
+            var expanded = currentCards.FirstOrDefault(card => card.IsExpanded);
+            composerCard.Content = expanded;
+            Visibility = expanded == null ? Visibility.Collapsed : Visibility.Visible;
+            if (ExpansionChanged != null) ExpansionChanged(restoreFocus);
+        }
+
+        internal void RefreshReplyAnchors(ConversationSession owner, IDictionary<string, ChatMessageView> availableViews)
+        {
+            if (disposed || currentCards.Count == 0 && replyViews.Count == 0) return;
+            var pendingByReply = new Dictionary<ChatMessageView, List<AgentQuestionRequest>>();
+            IList<ChatMessage> history = null;
+            foreach (var card in currentCards)
+            {
+                var request = card.Request;
+                if (!Matches(owner, request)) continue;
+                if (String.IsNullOrEmpty(card.ReplyId) || !availableViews.ContainsKey(card.ReplyId))
+                {
+                    if (history == null) history = owner.History.Messages;
+                    if (String.IsNullOrEmpty(card.ReplyId) || !history.Any(message => message.Id == card.ReplyId))
+                    {
+                        var reply = history.LastOrDefault(message => message.Role == "assistant" && message.AgentTaskId == request.TaskId);
+                        card.ReplyId = reply == null ? null : reply.Id;
+                    }
+                }
+                ChatMessageView view;
+                if (card.IsExpanded || card.ReplyId == null || !availableViews.TryGetValue(card.ReplyId, out view)) continue;
+                List<AgentQuestionRequest> questions;
+                if (!pendingByReply.TryGetValue(view, out questions))
+                    pendingByReply.Add(view, questions = new List<AgentQuestionRequest>());
+                questions.Add(request);
+            }
+            foreach (var view in replyViews)
+                if (!pendingByReply.ContainsKey(view)) view.SetPendingQuestions(new AgentQuestionRequest[0], FocusQuestion);
+            replyViews.Clear();
+            foreach (var pending in pendingByReply)
+            {
+                pending.Key.SetPendingQuestions(pending.Value, FocusQuestion);
+                replyViews.Add(pending.Key);
+            }
         }
 
         public void Dispose()
         {
             disposed = true;
             if (controller != null) controller.Changed -= Refresh;
-            cards.Children.Clear();
+            foreach (var view in replyViews) view.SetPendingQuestions(new AgentQuestionRequest[0], FocusQuestion);
+            replyViews.Clear();
+            composerCard.Content = null;
+            currentCards.Clear();
             rendered.Clear();
         }
     }
@@ -98,15 +166,20 @@ namespace Dafeiyu
         readonly AgentQuestionRequest request;
         readonly StackPanel body = new StackPanel();
         readonly StackPanel options = new StackPanel();
-        readonly Button expand, send;
+        readonly Button send;
         readonly TextBox input;
         readonly TextBlock placeholder;
         int? selected;
+        internal AgentQuestionRequest Request { get { return request; } }
+        internal string ReplyId;
+        internal bool IsExpanded { get; set; }
 
-        internal AgentQuestionCard(AgentQuestionController controller, AgentQuestionRequest request)
+        internal AgentQuestionCard(AgentQuestionController controller, AgentQuestionRequest request,
+            Action<AgentQuestionCard,bool> toggle,Action submitted)
         {
             this.controller = controller;
             this.request = request;
+            this.submitted = submitted;
             Name = "AgentQuestionCard";
             Tag = request.CallId;
             CornerRadius = new CornerRadius(15);
@@ -116,14 +189,7 @@ namespace Dafeiyu
             Background = ThemeManager.CardSurface;
             Margin = new Thickness(0, 0, 0, 7);
 
-            var layout = new StackPanel();
-            Child = layout;
-            expand = LocalizedUi.Button(() => TextResources.Get("agentQuestion.reopen"));
-            expand.Name = "ExpandAgentQuestion";
-            expand.HorizontalAlignment = HorizontalAlignment.Left;
-            expand.Visibility = Visibility.Collapsed;
-            expand.Click += delegate { OpenAndFocus(); };
-            layout.Children.Add(expand);
+            Child = body;
 
             var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
             var collapse = Ui.Button("×");
@@ -133,12 +199,7 @@ namespace Dafeiyu
             collapse.BorderBrush = collapse.Background = Brushes.Transparent;
             LocalizedUi.Set(collapse, "ToolTip", () => TextResources.Get("common.close"));
             LocalizedUi.Automation(collapse, () => TextResources.Get("common.close"));
-            collapse.Click += delegate
-            {
-                body.Visibility = Visibility.Collapsed;
-                expand.Visibility = Visibility.Visible;
-                expand.Focus();
-            };
+            collapse.Click += delegate { toggle(this, false); };
             DockPanel.SetDock(collapse, Dock.Right);
             header.Children.Add(collapse);
             var heading = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -210,7 +271,6 @@ namespace Dafeiyu
                 footer.Children.Add(response);
             }
             body.Children.Add(footer);
-            layout.Children.Add(body);
         }
 
         Button Option(int index)
@@ -290,13 +350,14 @@ namespace Dafeiyu
 
         void Submit(AgentQuestionAnswer answer)
         {
-            if (controller.Submit(request.SessionId, request.TaskId, request.CallId, answer)) IsEnabled = false;
+            if (!controller.Submit(request.SessionId, request.TaskId, request.CallId, answer)) return;
+            submitted();
+            IsEnabled = false;
         }
 
+        readonly Action submitted;
         internal void OpenAndFocus()
         {
-            expand.Visibility = Visibility.Collapsed;
-            body.Visibility = Visibility.Visible;
             BringIntoView();
             if (input != null && input.Text.Length > 0) input.Focus();
             else if (options.Children.Count > 0) ((Button)options.Children[0]).Focus();

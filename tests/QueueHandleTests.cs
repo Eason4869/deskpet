@@ -41,10 +41,46 @@ namespace Dafeiyu.Tests
                 host=new Window{Width=850,Height=340,ShowInTaskbar=false};var composer=new ConversationComposer(pet,host,new MarkdownEditor(),new Button(),new TextBlock(),false);host.Content=composer;host.Show();
                 var queue=pet.InputQueue;queue.Enqueue("running");queue.Enqueue("first pending");Inspect(host,1);
                 queue.Enqueue("second pending");Inspect(host,2);queue.Remove(queue.Items.Last().Id);Inspect(host,1);
+                CheckTypedReferences(pet,queue);
                 composer.Detach();Console.WriteLine("Queue handle tests: "+passed+" passed");return 0;
             }
             catch(Exception e){Console.Error.WriteLine(e);return 1;}
             finally{if(host!=null)host.Close();if(pet!=null)pet.Close();app.Shutdown();}
+        }
+        static void CheckTypedReferences(PetWindow pet,ConversationQueue queue)
+        {
+            queue.EnqueueWithToolReference("Clarify the work",null,false,null,WorkToolReference.AskUser,null);
+            var tool=queue.Items.Last();
+            bool rejected=false;
+            try{queue.SteerAsync(tool.Text,tool.Id).GetAwaiter().GetResult();}
+            catch(InvalidOperationException){rejected=true;}
+            var retained=queue.Items.Single(item=>item.Id==tool.Id);
+            Check(rejected&&!retained.IsGuidance&&retained.ToolReference==WorkToolReference.AskUser,
+                "live steering leaves a queued tool request and its reference intact");
+            queue.Remove(tool.Id);
+
+            string source=Path.Combine(pet.Store.DirectoryPath,"palette-plugin-source");Directory.CreateDirectory(source);
+            File.WriteAllText(Path.Combine(source,"fixture.md"),"Handle the selected request.");
+            var manifest=new PluginManifest{
+                name="queue-reference",version="1.0.0",description="Queue reference",extensions=new Dictionary<string,PluginExtension>{
+                    {PluginPackageReader.ExtensionKey,new PluginExtension{apiVersion=1,displayName="Queue reference",actions=new[]{
+                        new PluginAction{id="request",title="Queue request",type="runAgentPreset",input="request",preset="fixture.md"}}}}
+                }
+            };
+            File.WriteAllText(Path.Combine(source,"plugin.json"),PluginPackageReader.Json.Serialize(manifest));
+            using(var preview=new PluginPackageReader().Prepare(source,CancellationToken.None))pet.Plugins.Install(preview);
+            var request=PluginActionRuntime.Prepare(pet.Plugins,"queue-reference","request",pet.Conversation.ImageConversationId,
+                pet.Settings.AgentWorkspace,"Original input");
+            queue.EnqueueWithToolReference("Original input",null,false,request,WorkToolReference.None,null);
+            var plugin=queue.Items.Last();queue.Edit(plugin.Id,"Edited input");
+            Check(queue.Items.Last().PluginRequest.Input=="Edited input",
+                "queued @ plugin edits update the selected preset input");
+            queue.Remove(plugin.Id);
+            queue.Enqueue("Legacy plugin command",null,false,request);
+            var legacy=queue.Items.Last();queue.Edit(legacy.Id,"Custom title");
+            Check(queue.Items.Last().PluginRequest.Input=="Original input",
+                "commands with separately supplied preset input retain that input when the title changes");
+            queue.Remove(legacy.Id);
         }
         sealed class Api:IConversationApi
         {public Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken t){var pending=new TaskCompletionSource<string>();t.Register(()=>pending.TrySetCanceled());return pending.Task;}public Task<string> TranscribeAsync(ConnectionSettings s,byte[] b,CancellationToken t){throw new NotSupportedException();}public Task<byte[]> SpeechAsync(ConnectionSettings s,string v,string x,CancellationToken t){throw new NotSupportedException();}public void Dispose(){}}

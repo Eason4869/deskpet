@@ -194,6 +194,13 @@ namespace Dafeiyu.Tests
             {
                 workspace.ConfigureDesktopSession();
                 workspace.ConfigureWorkCompletion();
+                string skills=Path.Combine(scratch,"skills"),fixtureSkill=Path.Combine(skills,"fixture-ref");
+                Directory.CreateDirectory(fixtureSkill);
+                File.WriteAllText(Path.Combine(fixtureSkill,"SKILL.md"),
+                    "---\nname: fixture-ref\ndescription: Trusted fixture skill\n---\nVerifiable fixture skill body.");
+                workspace.ConfigureInstructions(true,"",skills);
+                if(!new JavaScriptSerializer().Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_load_skill"))
+                    throw new Exception("Codex must expose the registered trusted skill loader.");
                 var task=new AgentTaskState{Workspace=scratch,Goal="Keep the same work goal"};
                 workspace.BeginTask(task);
                 int skipped=0;
@@ -202,7 +209,7 @@ namespace Dafeiyu.Tests
                         if(controller.Submit(question.SessionId,question.TaskId,question.CallId,new AgentQuestionAnswer{Skipped=true}))
                             Interlocked.Increment(ref skipped);
                 };
-                var run=new CodexWorkRun(workspace,model,null,null,controller,new PetSettings(),_=>{},_=>{},null);
+                var run=new CodexWorkRun(workspace,model,new CodexAccessLease(),null,controller,new PetSettings(),_=>{},_=>{},null);
                 var inputs=new object[]{new{type="text",text=task.Goal}};
                 string text;
                 try
@@ -255,6 +262,10 @@ namespace Dafeiyu.Tests
                     string skipped=input.ReadLine();
                     File.AppendAllText(trace,"Question reply: "+skipped+"\n");
                     if(String.IsNullOrWhiteSpace(skipped)||!skipped.Contains("\"decision\":{\"answers\":[]}"))return 22;
+                    output.WriteLine(codec.Serialize(new{id="skill",method="item/tool/call",@params=new{
+                        threadId=thread,turnId=turn,callId="skill",tool="deskpet_load_skill",arguments=new{name="fixture-ref"}}}));
+                    string skill=input.ReadLine();
+                    if(String.IsNullOrWhiteSpace(skill)||!skill.Contains("Verifiable fixture skill body."))return 24;
                     output.WriteLine(codec.Serialize(new{id="result",method="item/tool/call",@params=new{
                         threadId=thread,turnId=turn,callId="result",tool="deskpet_report_work_result",
                         arguments=new{status="complete",kind="answer",summary="Answered"}}}));

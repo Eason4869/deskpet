@@ -24,6 +24,8 @@ namespace Dafeiyu
     {
         [DataMember]public int Version=1;
         [DataMember(EmitDefaultValue=false)] public PluginActionRequest PluginRequest;
+        [DataMember(EmitDefaultValue=false)] internal WorkToolReference ToolReference;
+        [DataMember(EmitDefaultValue=false)] internal string ToolSkill;
         [DataMember(EmitDefaultValue=false)] public string PluginSource;
         [DataMember(EmitDefaultValue=false)]public string RelationshipCompanionId,RelationshipEventId;
         [DataMember(EmitDefaultValue=false)]internal string ConversationGoal,ConversationGoalRevision;

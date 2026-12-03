@@ -64,6 +64,7 @@ namespace Dafeiyu
             Body=new MarkdownView{Text=message.Content,FitContentWidth=user};
             if(user){var bubble=ChatUi.UserBubble(Body,personal);bubble.Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible;panel.Children.Add(bubble);}
             else panel.Children.Add(Body);
+            if(!user)panel.Children.Add(pendingQuestionLinks);
             state=Ui.Text("",11,Ui.Muted);state.Margin=new Thickness(0,6,0,0);if(!user)panel.Children.Add(state);
             if(!user){panel.Children.Add(agentJobsHost);panel.Children.Add(generatedImagesHost);panel.Children.Add(changeSummaryHost);panel.Children.Add(outputFiles);panel.Children.Add(workPluginPreviewHost);}
             actions=new StackPanel{Name="ReplyActions",Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,7,0,0)};

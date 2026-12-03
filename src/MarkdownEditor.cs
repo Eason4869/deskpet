@@ -15,16 +15,17 @@ namespace Dafeiyu
     {
         string source="";bool updating,plain,composing,undoing,pasting;
         MarkdownEditorSource map;
-        string inlinePrefix="";
+        string inlinePrefix="",inlinePrefixIcon;
         InlineUIContainer prefixContainer;
         internal event Action InlinePrefixRemoved;
 
-        internal void SetInlinePrefix(string label)
+        internal void SetInlinePrefix(string label,string icon=null)
         {
             label=label??"";
-            if(inlinePrefix==label)return;
+            if(inlinePrefix==label&&inlinePrefixIcon==icon)return;
             int caret=CaretIndex;
             inlinePrefix=label;
+            inlinePrefixIcon=icon;
             Render(source,caret);
         }
 
@@ -47,7 +48,19 @@ namespace Dafeiyu
             if(first==null)return;
             var text=Ui.Text(inlinePrefix,12,Ui.Blue);
             text.FontWeight=FontWeights.SemiBold;
-            var badge=new Border{Name="PluginAuthoringTool",Child=text,Background=ThemeManager.SelectedSurface,
+            text.RenderTransform=new TranslateTransform(0,1.5);
+            var content=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            if(!String.IsNullOrEmpty(inlinePrefixIcon))
+            {
+                var icon=inlinePrefixIcon=="mcp"||inlinePrefixIcon=="book"||inlinePrefixIcon=="help"||inlinePrefixIcon=="image"?
+                    ShellIcons.Image(inlinePrefixIcon,Ui.Blue,12):UiIcons.Image(inlinePrefixIcon,Ui.Blue);
+                icon.Width=icon.Height=12;
+                icon.VerticalAlignment=VerticalAlignment.Center;
+                icon.Margin=new Thickness(0,0,4,0);
+                content.Children.Add(icon);
+            }
+            content.Children.Add(text);
+            var badge=new Border{Name="PluginAuthoringTool",Child=content,Background=ThemeManager.SelectedSurface,
                 BorderBrush=ThemeManager.SelectedBorder,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
                 Padding=new Thickness(5,1,5,1),Margin=new Thickness(0,0,6,0),Focusable=false};
             prefixContainer=new InlineUIContainer(badge){BaselineAlignment=BaselineAlignment.Center};

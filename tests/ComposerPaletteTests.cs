@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -7,6 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Threading;
 using System.Windows.Threading;
 namespace Dafeiyu.Tests
 {
@@ -17,7 +19,103 @@ namespace Dafeiyu.Tests
         static void Run(string name,Action action){try{action();passed++;Console.WriteLine("PASS "+name);}catch(Exception e){failed++;Console.WriteLine("FAIL "+name+": "+e.Message);}}
         static System.Collections.Generic.IEnumerable<T> All<T>(DependencyObject root)where T:DependencyObject{if(root is T)yield return(T)root;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var x in All<T>(VisualTreeHelper.GetChild(root,i)))yield return x;}
         static void Pump(){Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background,new Action(delegate{}));}
-        [STAThread] public static int Main(){var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var cfg=new PetSettings{AgentEnabled=false,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false};foreach(var key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";var pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"palette-"+Guid.NewGuid().ToString("N"),"settings.json")),null);var chat=new ChatWindow(pet);chat.Show();Pump();var input=All<MarkdownEditor>(chat).Single(t=>t.Name=="MessageInput");var composer=typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);var type=composer.GetType();var popup=(Popup)type.GetField("triggerPopup",hidden).GetValue(composer);
+        static void SaveWorkReference(FrameworkElement content, FrameworkElement overlay, string file)
+        {
+            content.UpdateLayout();
+            var surface=new DrawingVisual();
+            using(var draw=surface.RenderOpen())
+            {
+                var sizes=new Rect(0,0,content.ActualWidth,content.ActualHeight);
+                draw.DrawRectangle(new VisualBrush(content),null,sizes);
+                if(overlay!=null)
+                {
+                    var origin=content.PointToScreen(new Point());
+                    var point=overlay.PointToScreen(new Point())-origin;
+                    var within=PresentationSource.FromVisual(content).CompositionTarget.TransformFromDevice.Transform(point);
+                    draw.DrawRectangle(new VisualBrush(overlay),null,new Rect((Point)within,new Size(overlay.ActualWidth,overlay.ActualHeight)));
+                }
+            }
+            var bitmap=new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),(int)Math.Ceiling(content.ActualHeight),96,96,PixelFormats.Pbgra32);
+            bitmap.Render(surface);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using(var output=File.Create(file))encoder.Save(output);
+        }
+
+        static int WorkReferenceFixture()
+        {
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var fixture=Path.Combine(Directory.GetCurrentDirectory(),"work","curated-reference-fixture-"+Guid.NewGuid().ToString("N"));
+            var evidence=Path.Combine(Directory.GetCurrentDirectory(),"work","curated-reference-evidence");
+            Directory.CreateDirectory(fixture);Directory.CreateDirectory(evidence);
+            var cfg=new PetSettings{AgentEnabled=true,AgentPlanMode=false,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,
+                OnboardingState="completed",AgentWorkspace=fixture,ThemeMode="light"};
+            cfg.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1",ApiKey="fixture",Model="fixture",Protocol="openai",ToolSupport=CapabilitySupport.Supported};
+            cfg.ImageProviders.Add(new ImageGenerationProvider{Id="fixture-image",
+                Connection=new ConnectionSettings{BaseUrl="http://127.0.0.1:1",ApiKey="fixture",Model="fixture-image",Protocol="openai"}});
+            foreach(var key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";
+            var pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(fixture,"data","settings.json")),null);
+            ChatWindow chat=null;
+            try
+            {
+                string pluginPath=Path.Combine(fixture,"plugin");Directory.CreateDirectory(pluginPath);
+                File.WriteAllText(Path.Combine(pluginPath,"review.md"),"Return a concise record of the requested review.");
+                var manifest=new PluginManifest{
+                    name="palette-review",version="1.0.0",description="检查交付内容和后续步骤",
+                    extensions=new System.Collections.Generic.Dictionary<string,PluginExtension>{
+                        {PluginPackageReader.ExtensionKey,new PluginExtension{apiVersion=1,displayName="工作交付",actions=new[]{
+                            new PluginAction{id="review",title="整理交付说明",description="整理工作成果和交接要点",
+                                type="runAgentPreset",input="request",preset="review.md"}
+                        }}}
+                    }
+                };
+                File.WriteAllText(Path.Combine(pluginPath,"plugin.json"),PluginPackageReader.Json.Serialize(manifest));
+                using(var package=new PluginPackageReader().Prepare(pluginPath,CancellationToken.None))pet.Plugins.Install(package);
+                string skillPath=Path.Combine(fixture,"skill");Directory.CreateDirectory(skillPath);
+                File.WriteAllText(Path.Combine(skillPath,"SKILL.md"),"---\\nname: release-review\\ndescription: 检查发布说明和验证记录\\n---\\nReview the user's release scope.".Replace("\\n","\n"));
+                new ManagedSkillLibrary(ManagedSkillLibrary.ActiveDirectory).Import(skillPath);
+                var project=new ProjectDefinition{Id="curated-reference-fixture",Name="DeskPet",Workspace=fixture};
+                var conversation=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="工作工具引用",Mode="work"};
+                var workspace=pet.Workspaces.CreateWorkspace(project,conversation);
+                chat=new ChatWindow(pet,workspace){Width=1150,Height=780};chat.Show();chat.Activate();Pump();
+                var input=All<MarkdownEditor>(chat).Single(t=>t.Name=="MessageInput");
+                var composer=(ConversationComposer)typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);
+                var popup=(Popup)typeof(ConversationComposer).GetField("triggerPopup",hidden).GetValue(composer);
+                var content=(FrameworkElement)chat.Content;
+                input.Focus();input.Text="请帮我准备发布说明 @";input.CaretIndex=input.Text.Length;Pump();
+                Check(popup.IsOpen,"the Work @ palette opened above the composer");
+                var groups=All<TextBlock>(popup.Child).Where(x=>x.Name=="ComposerCommandGroup").Select(x=>x.Text).ToArray();
+                Check(groups.Contains("工具")&&groups.Contains("插件")&&groups.Contains("技能"),"all three curated groups are present");
+                var titles=All<TextBlock>(popup.Child).Select(x=>x.Text).ToArray();
+                foreach(string name in new[]{"Plugin Creator","先提问","查找项目文件","读取 GitHub 仓库","构建项目","测试项目","生成图片","整理交付说明","release-review"})
+                    Check(titles.Contains(name),"expected curated item is absent: "+name);
+                SaveWorkReference(content,(FrameworkElement)popup.Child,Path.Combine(evidence,"work-at-curated-menu.png"));
+
+                input.Text="请帮我准备发布说明 @先提问";input.CaretIndex=input.Text.Length;Pump();
+                var row=All<Grid>(popup.Child).Single(item=>item.Name=="ComposerCommand");
+                row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonUpEvent});Pump();
+                Check(!popup.IsOpen&&workspace.Session.DraftWorkReference.Tool==WorkToolReference.AskUser&&
+                    input.Text=="请帮我准备发布说明 "&&workspace.Session.History.Messages.Count==0&&!workspace.Queue.IsRunning,
+                    "selecting references preserves prompt and never sends it");
+                SaveWorkReference(content,null,Path.Combine(evidence,"work-at-selected-reference.png"));
+                input.Select(0,0);var backspace=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(input),Environment.TickCount,Key.Back){RoutedEvent=Keyboard.PreviewKeyDownEvent};
+                input.RaiseEvent(backspace);Pump();
+                Check(backspace.Handled&&workspace.Session.DraftWorkReference==null&&input.Text=="请帮我准备发布说明 ","Backspace removes only the structured reference");
+                Check(WorkToolReferences.Instruction(WorkToolReference.AskUser,null,false,false).Contains("ask_user")&&
+                    WorkToolReferences.Instruction(WorkToolReference.Skill,"release-review",true,false).Contains("deskpet_load_skill")&&
+                    WorkToolReferences.Instruction(WorkToolReference.GenerateImage,null,true,false)=="",
+                    "trusted adapter references select actual enabled tool names");
+                cfg.AgentPlanMode=true;project.PlanMode=true;input.Text="@";input.CaretIndex=1;Pump();
+                var planTitles=All<TextBlock>(popup.Child).Select(x=>x.Text).ToArray();
+                Check(planTitles.Contains("先提问")&&planTitles.Contains("读取 GitHub 仓库")&&
+                    !planTitles.Contains("构建项目")&&!planTitles.Contains("测试项目")&&!planTitles.Contains("生成图片")&&!planTitles.Contains("整理交付说明"),
+                    "read-only plan mode excludes write-capable references");
+                Console.WriteLine("Curated Work @ palette and two real WPF captures passed: "+evidence);
+                return 0;
+            }
+            catch(Exception error){Console.Error.WriteLine(error);return 1;}
+            finally{if(chat!=null)chat.Close();pet.Close();app.Shutdown();}
+        }
+        [STAThread] public static int Main(string[] args){if(args.Contains("--work-tool-screenshots"))return WorkReferenceFixture();var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var cfg=new PetSettings{AgentEnabled=false,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false};foreach(var key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";var pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"palette-"+Guid.NewGuid().ToString("N"),"settings.json")),null);var chat=new ChatWindow(pet);chat.Show();Pump();var input=All<MarkdownEditor>(chat).Single(t=>t.Name=="MessageInput");var composer=typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);var type=composer.GetType();var popup=(Popup)type.GetField("triggerPopup",hidden).GetValue(composer);
             try{
                 Run("hidden quick chat never opens a palette when the shared full-chat draft changes",delegate{
                     var quick=new QuickChatWindow(pet);try{
