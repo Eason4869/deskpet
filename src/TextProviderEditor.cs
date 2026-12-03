@@ -99,7 +99,7 @@ namespace Dafeiyu
             var appliedLabels=new StackPanel();appliedCaption=Ui.InlineText("",11.5,Ui.Muted);appliedCaption.Margin=new Thickness(0,0,0,3);appliedLabels.Children.Add(appliedCaption);appliedLabels.Children.Add(applied);appliedRow.Children.Add(appliedLabels);
             var banner=Glass(appliedRow,0);banner.Padding=new Thickness(16,13,16,13);banner.CornerRadius=new CornerRadius(10);banner.Background=ThemeManager.Brush("#F3F6FF","#222E48");banner.Margin=new Thickness(0,0,0,15);Grid.SetColumnSpan(banner,2);Children.Add(banner);
             var rail=new StackPanel();
-            var heading=LocalizedUi.Text(()=>TextResources.Get("textProviderEditor.textProviderEditor.text"),15);
+            var heading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.providers"),15);
             heading.FontWeight=FontWeights.Bold;var railHeading=new DockPanel();providerCount=Ui.Text("",11,Ui.Muted);
             DockPanel.SetDock(providerCount,Dock.Right);railHeading.Children.Add(providerCount);railHeading.Children.Add(heading);rail.Children.Add(railHeading);
             providers=new ListBox{Name=N("TextProviderList"),BorderThickness=new Thickness(0),Background=Brushes.Transparent,Margin=new Thickness(0,9,0,10),MaxHeight=480,HorizontalContentAlignment=HorizontalAlignment.Stretch};

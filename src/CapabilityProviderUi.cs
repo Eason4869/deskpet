@@ -113,7 +113,10 @@ namespace Dafeiyu
                 DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);
                 var name=Ui.Text(provider.Name,13);name.FontWeight=FontWeights.Bold;name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
                 var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(name);
-                if(provider.Id==activeId)labels.Children.Add(LocalizedUi.Text(()=>TextResources.Get("modelSettings.inUse"),10,Ui.Muted));
+                labels.Children.Add(LocalizedUi.Text(()=>provider.Id==activeId?TextResources.Get("modelSettings.inUse"):
+                    unsavedProviders.Contains(provider.Id)?TextResources.Get("modelSettings.pending"):
+                    CodexOAuth.IsCodex(provider.Connection)?(String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId)?TextResources.Get("apps.disconnected"):TextResources.Get("modelSettings.accountAuthorization")):
+                    IsSubscription(provider)?TextResources.Get("modelSettings.officialCli"):TextResources.Get("modelSettings.media.pendingConnection"),10,Ui.Muted));
                 row.Children.Add(labels);
                 var item=new ListBoxItem{Tag=provider,Style=ProviderItemStyle,Content=row,ToolTip=provider.Name,MinHeight=51,Padding=new Thickness(3,6,3,6),Margin=new Thickness(0,0,0,6)};
                 providers.Items.Add(item);if(provider==selected)item.IsSelected=true;
