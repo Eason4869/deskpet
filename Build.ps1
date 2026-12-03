@@ -35,7 +35,7 @@ if ($Target -eq 'App') {
         $sources += @('TabularCompatibilityChecks.cs','DocumentCompatibilityChecks.cs','ContainerCompatibilityChecks.cs','MediaCompatibilityChecks.cs','MediaHeaderCompatibilityChecks.cs','WindowsFileOcrChecks.cs') | ForEach-Object { Join-Path $projectRoot ('tests/' + $_) }
     }
     if ($Target -eq 'ProviderProtocolTests' -or $Target -eq 'UsageTrackingTests') { $sources += Join-Path $projectRoot 'tests/ApiTests.cs' }
-    if ($Target -in @('ExplicitSettingsSaveTests','ProviderMemoryTests','SettingsPerformanceTests','SettingsFeatureNavigationTests')) { $sources += Join-Path $projectRoot 'tests/ProviderDraftModal.cs' }
+    if ($Target -in @('ExplicitSettingsSaveTests','ProviderMemoryTests','SettingsPerformanceTests','SettingsFeatureNavigationTests','AutoUpdateSmoke')) { $sources += Join-Path $projectRoot 'tests/ProviderDraftModal.cs' }
     if ($Target -eq 'WebSearchTests') { $sources += Join-Path $projectRoot 'tests/ApiTests.cs' }
     if ($Target -eq 'WebSearchUiTests') { $sources += Join-Path $projectRoot 'tests/SecretFieldChecks.cs' }
     if ($Target -eq 'DesktopObservationServiceTests') { $sources += Join-Path $projectRoot 'tests/DesktopObservationPolicyTests.cs' }

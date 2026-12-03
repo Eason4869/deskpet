@@ -2,14 +2,22 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
-## 1.0.11-dev.2 · Development preview
+## [1.0.11-dev.2](https://github.com/Eason4869/deskpet/releases/tag/v1.0.11-dev.2) · Development preview
 
-- Unify the five model categories with applied-model banners, independent providers, subscription groups, and a stacked layout for narrow windows.
-- Configure keys, protocols and proxies while adding providers. Add searchable presets, embedded brand marks, duplicate naming, and icon removal. Custom services support OpenAI and Anthropic protocols.
-- Edit context and capability metadata, save per-model speech/Live voices, and move playback volume to proactive greeting settings.
-- Configure image size, quality and reference limits. Preserve multiple reference images across requests, tasks and history.
-- Add Windows connections through official Copilot, Antigravity and Grok Build CLIs. Discover and test models, route chat/work calls, and use existing approvals for tool permissions. Shared accounts appear across model categories, with service responses determining media access.
-- Support OpenAI Responses and native Gemini requests, model catalogs and work tools. Correct shared-account synchronization and abnormal stream completion handling.
+- **Rebuilt Windows model settings.** Chat, recognition, speech, Live, and images share a layout with an active-model banner. Wide windows place providers beside models; narrow windows place providers above them. Light/dark themes, category icons, removal buttons, and subscription sections follow the same design.
+- **Provider management.** Enter keys, protocols, and proxies when adding a service. The proxy address hides when disabled and defaults to port 7890. Search presets with brand icons, add duplicate connections with numeric name suffixes, and use OpenAI or Anthropic protocols for custom services.
+- **Context and capabilities.** Read service metadata for context, text, images, audio, and tools, with editable overrides and an option to restore automatic detection. Missing metadata does not automatically mark a model unavailable.
+- **Speech and voices.** Manage Windows system speech as a local provider and save a voice for each speech or Live model. Playback volume moves under Companion → Proactive greetings → Automatic reading. Add OpenAI, Qwen, Grok, and Doubao Live presets and connection protocols.
+- **Image defaults and multiple references.** Edit size, quality, reference support, and reference limits, using available metadata where possible. Preserve multiple references across requests, tasks, history, gallery links, and cleanup checks. Single-reference protocols reject excess input explicitly.
+- **Shared subscription connections.** Keep Codex OAuth and add official GitHub Copilot, Google Antigravity, and Grok Build CLI connections. Accounts appear in all five categories and support Chat and Work; other categories can try discovery or manually added model IDs, with access determined by real service responses. Install and authorize each CLI separately. Tool calls retain the existing approval flow.
+- **Protocols and reliability.** Add OpenAI Responses and native Gemini chat, catalogs, and work tools. Fix shared-account additions/removals and proxy sync, asynchronous saves overwriting newer drafts, abnormal stream completion being treated as success, and stopped previews starting playback after a delayed save.
+- **Setup and languages.** Adapt first-run setup to provider and model dialogs, including cancellation, retesting, and saving. Update interface and error resources in all 13 languages.
+
+## 1.0.11-dev.1 · Development notes
+
+- Add categorized @ references and inline clarification questions to Windows Work conversations while retaining input focus and unsent drafts.
+- Read GitHub repository directories and files at a pinned commit, and show verification results and follow-up actions in work completion cards.
+- Refine Extensions headings and the Work prompt entry, correct cloud-sync write-failure feedback, and update localization and regression checks.
 
 ## [1.0.10](https://github.com/Eason4869/deskpet/releases/tag/v1.0.10) · Production release
 

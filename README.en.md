@@ -2,9 +2,9 @@
 
 # DeskPet · 桌面伙伴
 
-A desktop companion for everyday interactions, conversations, and project work. **1.0.10** adds cloud settings sync across devices, Windows plugin management, and projects with multiple working folders. It also improves switching existing Work conversations to ChatGPT subscription models.
+A desktop companion for everyday interactions, conversations, and project work. The **1.0.11-dev.2** development preview rebuilds Windows model settings with five model categories, API services, shared subscription connections, and editable capabilities, voices, and image defaults. Stable **1.0.10** continues to offer cloud settings sync, Windows plugins, and projects with multiple working folders.
 
-[Download the stable release](https://github.com/Eason4869/deskpet/releases/latest) · [Quick start](#quick-start) · [Changelog](CHANGELOG.en.md) · [Report an issue](https://github.com/Eason4869/deskpet/issues)
+[Download the development preview](https://github.com/Eason4869/deskpet/releases/tag/v1.0.11-dev.2) · [Download the stable release](https://github.com/Eason4869/deskpet/releases/latest) · [Quick start](#quick-start) · [Changelog](CHANGELOG.en.md) · [Report an issue](https://github.com/Eason4869/deskpet/issues)
 
 ## Highlights
 
@@ -12,6 +12,8 @@ A desktop companion for everyday interactions, conversations, and project work. 
 
 | Feature | Where to use it |
 | --- | --- |
+| **Windows model settings** | Choose an active model for each of five categories. Manage API services and shared subscription accounts, enter keys and proxies when adding a provider, add duplicate connections, and remove individual models or providers. |
+| **Voices and image defaults** | Open a model row's “…” menu to edit context and capabilities, speech or Live voices, and image size, quality, and reference limits. |
 | **Companion transitions** | Pick a companion from the main chat window's avatar menu. Once ready, an avatar ripple or a zipper reveal opens the new chat view. The partner settings offer Off, Avatar ripple, Zipper reveal, and Random. |
 | **Light and dark themes** | Select the sun or moon for a direct switch, or the monitor to follow the system. Appearance offers Flow, Ripple, Refraction, Zipper, and Random. Switch back mid-animation to reverse it, or keep working while it plays. Theme sounds have their own switch and volume. |
 | **Companion Home** | Cards rise into view, the relationship ring draws clockwise, and journey entries appear from oldest to newest. Reduced motion shows the final state immediately. |
@@ -32,10 +34,12 @@ The release includes source, companion packs, an authoring template, and SHA256 
 
 1. **Meet your companion.** Drag it into position, click its head to pet it, or middle-click for the interaction wheel. These interactions run locally.
 2. **Choose a companion.** E Bao's everyday animations ship with the app. Other official companions download on first selection and work offline once installed and verified. Seasonal outfits appear in the wardrobe.
-3. **Configure a model and start chatting.** Open the setup guide or text-model settings. Enter your provider URL, protocol, API key, and model. Save and explicitly test the connection. Double-click your companion for quick chat or open the main window from its context menu.
+3. **Configure a model and start chatting.** Open the setup guide. On Windows, you can also open **Model settings → Conversation models → Add provider**, enter the URL, protocol, and API key, fetch or manually add a model, make it current, and save. Double-click your companion for quick chat or open the main window from its context menu.
 4. **Work with project files on Windows.** Switch to Work, bind a project folder, choose a model with tool calling, and review permissions. Plan mode lets you review the work before execution.
 
-Text models support OpenAI and Anthropic-compatible services. On Windows, add Codex in the text model settings and authorize in your browser to select ChatGPT subscription models in Chat, Quick Chat, and Work. Dictation, spoken replies, image generation, web search, and Gemini Live have separate settings. [Setup guide](docs/configuration-guide.md) · [Models and voice](docs/dialogue-setup.md)
+Chat supports OpenAI Chat Completions, Responses, Anthropic-compatible services, and native Gemini. On Windows, add Codex and authorize in your browser. GitHub Copilot, Google Antigravity, and Grok Build use their respective official CLIs, which must be installed and authorized first. Subscription connections appear in all five model categories, where you can try discovery or add model IDs manually. Actual access depends on the service and account permissions.
+
+Dictation, spoken replies, image generation, and web search have separate settings. Live presets include Gemini, OpenAI, Qwen, Grok, and Doubao; check the actual model, voice, and account access after selecting a preset. Automatic reading volume is under **Companion → Proactive greetings**. [Setup guide](docs/configuration-guide.md) · [Models and voice](docs/dialogue-setup.md)
 
 ## Companions
 
@@ -81,7 +85,7 @@ Connect Gmail, QQ Mail, or NetEase Mail from **Extensions → Apps**. Gmail need
 | Feature | Guide |
 | --- | --- |
 | Image generation, gallery, favorites, filters, and trash | [Image generation](docs/image-generation.md) |
-| Dictation, spoken replies, and Gemini Live | [Voice setup](docs/dialogue-setup.md) |
+| Dictation, spoken replies, and Live voice | [Voice setup](docs/dialogue-setup.md) |
 | Proactive greetings, desktop observation, and image descriptions | [Desktop awareness](docs/proactive-desktop.md) |
 | Text chats on QQ, WeChat, Feishu, DingTalk, and WeCom | [Messaging channels](docs/im-channels.md) |
 | Skills, MCP, web search, and usage statistics | [Agent workflows](docs/agent-workflows.md) |
