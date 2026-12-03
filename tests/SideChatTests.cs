@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Dafeiyu.Tests
 {
@@ -76,6 +77,10 @@ namespace Dafeiyu.Tests
                 Check(apiA.TitleRequests[0].Any(m=>m.Content=="side-alpha")&&!apiA.TitleRequests[0].Any(m=>m.Content.Contains("main-private-input")||m.Content.Contains("side-beta")),"title requests omit inherited main and sibling chat history");
                 preview.Measure(new Size(600,800));preview.Arrange(new Rect(0,0,600,800));preview.UpdateLayout();
                 Check(All<Border>(preview).Any(item=>item.Name=="PreviewTab"&&Object.Equals(item.ToolTip,"摘要 side-alpha")),"LLM title refreshes the existing side-chat tab");
+                Check(All<Border>(preview).Any(item=>item.Name=="SentUserBubble"&&item.HorizontalAlignment==HorizontalAlignment.Right),
+                    "side chat uses the main conversation's right-aligned user bubble");
+                Check(All<Panel>(preview).Any(item=>item.Name=="SideChatComposer"),"side chat uses an integrated composer");
+                CapturePreview(preview);
                 Check(apiA.AgentCalls==2&&apiB.AgentCalls==1,"project-bound side chat uses tools to read its project");
                 Check(apiA.Requests[0].Any(m=>m.Content=="main-private-input")&&apiA.Requests[0].Any(m=>m.Content=="main-private-reply"),"first request inherits the owning main conversation history");
                 Check(!apiA.Requests[0].Any(m=>m.Content=="latest-main-input")&&apiA.Requests[1].Any(m=>m.Content=="latest-main-input")&&apiA.Requests[1].All(m=>String.IsNullOrEmpty(m.Reasoning)&&!m.Content.Contains("PRIVATE_REASONING")),"each send refreshes parent context without copying reasoning");
@@ -127,6 +132,19 @@ namespace Dafeiyu.Tests
                 Console.WriteLine("Side chat tests: "+checks+" passed");
             }
             finally{foreach(var pane in new[]{first,second,blocked})if(pane!=null)((IDisposable)pane).Dispose();host.Close();pet.Close();}
+        }
+
+        static void CapturePreview(FrameworkElement preview)
+        {
+            string path=Environment.GetEnvironmentVariable("DESKPET_SIDE_CHAT_CAPTURE");
+            if(String.IsNullOrWhiteSpace(path))return;
+            var size=new Size(960,760);
+            preview.Measure(size);preview.Arrange(new Rect(size));preview.UpdateLayout();
+            var image=new RenderTargetBitmap((int)size.Width,(int)size.Height,96,96,PixelFormats.Pbgra32);
+            image.Render(preview);
+            var png=new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(image));
+            using(var output=File.Create(path))png.Save(output);
         }
         [STAThread]public static int Main()
         {

@@ -42,6 +42,6 @@ namespace Dafeiyu
             return outcome;
         }
         internal static async Task<string> RunConversationAsync(IAgentConversationApi api,AgentRunRequest request,CancellationToken cancel)
-        {var result=await new AgentTaskRunner(api).RunAsync(request,cancel,false).ConfigureAwait(false);if(result.Status=="cancelled")throw new OperationCanceledException(cancel);if(result.Status!="completed")throw new ApiException(result.Error);return result.Text;}
+        {var result=await new AgentTaskRunner(api).RunAsync(request,cancel,false).ConfigureAwait(false);if(result.Status=="cancelled")throw new OperationCanceledException(cancel);if(result.Status!="completed"){var error=result.Exception as ApiException;throw new ApiException(result.Error,error==null?null:error.Code);}return result.Text;}
     }
 }

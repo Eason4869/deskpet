@@ -24,7 +24,8 @@ namespace Dafeiyu
                 button.ToolTip=folder;
                 button.IsEnabled=true;
             }
-            var content=new StackPanel{Orientation=Orientation.Horizontal};var icon=UiIcons.Image("folder",AgentUi.Muted);icon.Width=icon.Height=15;icon.Margin=new Thickness(0,0,7,0);icon.VerticalAlignment=VerticalAlignment.Center;content.Children.Add(icon);content.Children.Add(LocalizedUi.InlineText(()=>(current.ProjectId==ProjectCatalogStore.UnassignedProjectId?(current.IsDraft?TextResources.Get("conversationProjectPicker.refreshProjectPicker.inlineText"):TextResources.Get("conversationProjectPicker.refreshProjectPicker.inlineText.alternativeA")):current.Project.Name),12,AgentUi.Muted));button.Content=content;row.Children.Add(button);
+            Brush projectInk=current.ProjectId==ProjectCatalogStore.UnassignedProjectId?AgentUi.Muted:AgentUi.Ink;
+            var content=new StackPanel{Orientation=Orientation.Horizontal};var icon=UiIcons.Image("folder",projectInk);icon.Width=icon.Height=15;icon.Margin=new Thickness(0,0,7,0);icon.VerticalAlignment=VerticalAlignment.Center;content.Children.Add(icon);content.Children.Add(LocalizedUi.InlineText(()=>(current.ProjectId==ProjectCatalogStore.UnassignedProjectId?(current.IsDraft?TextResources.Get("conversationProjectPicker.refreshProjectPicker.inlineText"):TextResources.Get("conversationProjectPicker.refreshProjectPicker.inlineText.alternativeA")):current.Project.Name),12,projectInk));button.Content=content;row.Children.Add(button);
             var panel=new Border{Name="ConversationProjectHeader",Child=row,Background=Ui.Brush("#F2F3F5"),CornerRadius=new CornerRadius(14,14,0,0),Padding=new Thickness(10,5,10,13),Margin=new Thickness(2,6,2,-9)};
             button.Click+=delegate
             {

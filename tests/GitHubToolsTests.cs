@@ -26,7 +26,8 @@ namespace Dafeiyu.Tests
                 if(path=="/user/repos")json="{\"full_name\":\"fixture-user/new-repo\",\"default_branch\":\"main\",\"private\":true,\"html_url\":\"https://example.test/untrusted\"}";
                 if(path=="/repos/fixture-user/new-repo")json="{\"full_name\":\"fixture-user/new-repo\",\"default_branch\":\"main\"}";
                 if(path=="/repos/fixture-user/new-repo/pulls")json="{\"number\":18}";
-                if(path=="/repos/fixture/sample")json="{\"default_branch\":\"trunk\"}";
+                if(path=="/repos/fixture/sample")json="{\"full_name\":\"fixture/sample\",\"default_branch\":\"trunk\",\"private\":false}";
+                if(path=="/repos/fixture/sample/commits/trunk")json="{\"sha\":\""+PinnedCommit+"\"}";
                 if(path=="/repos/fixture/sample/pulls")json="{\"number\":17,\"html_url\":\"https://example.test/untrusted\"}";
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json)});
             }
@@ -66,6 +67,8 @@ namespace Dafeiyu.Tests
                 var web=client.ExecuteAsync("fetch_url",new Dictionary<string,object>{{"url","https://example.test/page"}},CancellationToken.None).GetAwaiter().GetResult();
                 Check(web.Length>0 && handler.Requests.Count>=3,"FetchUrl returns bounded readable web text");
                 GitHubAppApi();
+                RecoverRepositoryFromTask();
+                RepositoryToolsInPlanMode();
                 CreateRepositoryWithoutAnExistingBinding();
                 AuthenticatedTransportChecksAccountBeforeWriting();
                 CredentialManagerChecksAccountBeforeUsingCredential();
@@ -93,6 +96,87 @@ namespace Dafeiyu.Tests
                 }
                 Console.WriteLine("GitHub tools tests: "+checks+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
+        }
+
+        const string PinnedCommit="0123456789abcdef0123456789abcdef01234567";
+
+        static void RecoverRepositoryFromTask()
+        {
+            const string repo="fixture/sample";
+            Check(AgentRepositoryTools.SelectRepository("global/unrelated",new[]{"Review https://github.com/fixture/sample/tree/trunk", "Review this branch"})==repo,
+                "repository selection keeps the user-confirmed repository across later messages");
+            Check(AgentRepositoryTools.SelectRepository(repo,new[]{"Compare https://github.com/fixture/sample and https://github.com/fixture/other"})==null,
+                "ambiguous user sources cannot silently fall back to the project repository");
+            Check(AgentRepositoryTools.SelectRepository("",new[]{"https://github.com/fixture/sample@malicious.test"})=="",
+                "user-info or appended host syntax cannot select a repository");
+            var handler=new Handler();
+            using(var client=new GitHubClient(new Uri(GitHubClient.PublicApi),handler,"global/unrelated","secret"))
+            {
+                var pin=client.ResolveSourceAsync(repo,"",CancellationToken.None).GetAwaiter().GetResult();
+                Check(pin.Repository==repo&&pin.Reference=="trunk"&&pin.Commit==PinnedCommit,"missing ref resolves the authorized repository default branch to an immutable SHA");
+                string result=client.ReadPinnedSourceAsync(pin,"README.md",0,20,CancellationToken.None).GetAwaiter().GetResult();
+                Check(result.Contains("hello github")&&handler.Requests.Last().Contains("?ref="+PinnedCommit),"source review reads the pinned commit even if the branch advances");
+                var commands=new List<string>();
+                GitHubAppGit.RunCommand pinned=(directory,arguments,isolated,token)=>{
+                    if(!isolated)throw new Exception("Source operation ran with ambient Git configuration.");
+                    commands.Add(String.Join(" ",arguments));
+                    return new CommandResult{ExitCode=0,Output=arguments[0]=="config"?"https://github.com/fixture/sample.git":PinnedCommit};
+                };
+                new GitHubAppGit(pinned).CheckoutPinnedSource("fixture",pin,CancellationToken.None);
+                Check(commands.Contains("fetch --depth=1 --no-tags --no-recurse-submodules -- https://github.com/fixture/sample.git "+PinnedCommit) &&
+                    commands.Contains("checkout --detach "+PinnedCommit),"isolated fetch and checkout both use the authorized remote and exact SHA");
+                commands.Clear();
+                bool changed=false;
+                try
+                {
+                    new GitHubAppGit((directory,arguments,isolated,token)=>{
+                        commands.Add(arguments[0]);
+                        return new CommandResult{ExitCode=0,Output=new String('a',40)};
+                    }).CheckoutPinnedSource("fixture",pin,CancellationToken.None);
+                }
+                catch(GitHubAppGitException){changed=true;}
+                Check(changed&&!commands.Contains("checkout"),"a remote response with a different SHA is rejected before checkout");
+            }
+        }
+
+        static void RepositoryToolsInPlanMode()
+        {
+            if(!WindowsCommandRunner.IsWindowsHost)return;
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"source-plan-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var handler=new Handler();
+                using(var workspace=new AgentWorkspace(root,true))
+                {
+                    workspace.ConfigureGitHubAutomation(new PetSettings());
+                    workspace.ConfigureGitHub(new GitHubClient(new Uri(GitHubClient.PublicApi),handler,"global/unrelated",""));
+                    workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,null,null,"source-plan");
+                    workspace.ConfigureDesktopSession();
+                    workspace.ReadOnly=true;
+                    workspace.ConfigureRepositoryTask(new[]{"Review https://github.com/fixture/sample"});
+                    Check(workspace.AvailableToolNames.Contains(AgentRepositoryTools.Read)&&
+                        !workspace.AvailableToolNames.Contains(AgentRepositoryTools.Clone),"plan advertises pinned repository reads while withholding clone");
+                    string unrelated=workspace.ExecuteAsync("github_read_file","{\"path\":\"README.md\"}",CancellationToken.None).GetAwaiter().GetResult();
+                    Check(!workspace.AvailableToolNames.Contains("github_read_file")&&TextResources.IsToolError(unrelated)&&handler.Requests.Count==0,
+                        "the legacy reader cannot fall back to an unrelated configured repository");
+                    string pin=workspace.ExecuteAsync(AgentRepositoryTools.Resolve,"{}",CancellationToken.None).GetAwaiter().GetResult();
+                    Check(pin.Contains(PinnedCommit),"a read-only work session resolves its repository through native tool dispatch");
+                    var checkpoint=workspace.TaskState;
+                    int requestsAtCheckpoint=handler.Requests.Count;
+                    workspace.ConfigureRepositoryTask(new[]{"Review https://github.com/fixture/other"},checkpoint);
+                    string resumed=workspace.ExecuteAsync(AgentRepositoryTools.Resolve,"{}",CancellationToken.None).GetAwaiter().GetResult();
+                    Check(checkpoint.SourceRepository=="fixture/sample"&&checkpoint.SourceCommit==PinnedCommit&&
+                        resumed.Contains(PinnedCommit)&&handler.Requests.Count==requestsAtCheckpoint,
+                        "resuming a task keeps its verified repository and old commit without resolving a mutable ref again");
+                    string read=workspace.ExecuteAsync(AgentRepositoryTools.Read,"{\"commit\":\""+PinnedCommit+
+                        "\",\"repo_path\":\"README.md\"}",CancellationToken.None).GetAwaiter().GetResult();
+                    Check(read.Contains("hello github"),"the plan session can continue from a pinned read when the local workspace is empty");
+                    string refused=workspace.ExecuteAsync(AgentRepositoryTools.Clone,"{\"commit\":\""+PinnedCommit+"\"}",CancellationToken.None).GetAwaiter().GetResult();
+                    Check(TextResources.IsToolError(refused)&&!Directory.Exists(Path.Combine(root,"deskpet-sources")),"a direct clone request cannot write in plan mode");
+                }
+            }
+            finally{Directory.Delete(root);}
         }
 
         static void CredentialManagerChecksAccountBeforeUsingCredential()

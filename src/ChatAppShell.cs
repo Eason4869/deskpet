@@ -111,14 +111,6 @@ namespace Dafeiyu
             mcpPage=new PluginsPage(pet){Visibility=Visibility.Collapsed};
             appPages.Children.Add(mcpPage);
         }
-        bool ShowWorkPluginDraft(PluginPreview draft)
-        {
-            if(!shellReady||closed||shellPage!="home")return false;
-            EnsurePluginsPage();
-            if(!mcpPage.TryPreviewWorkDraft(draft))return false;
-            SetShellPage("mcp");RecordPage("mcp");
-            return true;
-        }
         internal void ShowImageTask(string id){ShowImagesPage();if(imagePage!=null)imagePage.ShowTasks(id);}
         internal void ShowImagesPage(GeneratedImage previous=null)
         {

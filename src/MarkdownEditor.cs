@@ -15,6 +15,55 @@ namespace Dafeiyu
     {
         string source="";bool updating,plain,composing,undoing,pasting;
         MarkdownEditorSource map;
+        string inlinePrefix="";
+        InlineUIContainer prefixContainer;
+        internal event Action InlinePrefixRemoved;
+
+        internal void SetInlinePrefix(string label)
+        {
+            label=label??"";
+            if(inlinePrefix==label)return;
+            int caret=CaretIndex;
+            inlinePrefix=label;
+            Render(source,caret);
+        }
+
+        internal bool RemoveInlinePrefixAtCaret()
+        {
+            if(prefixContainer==null||!Selection.IsEmpty||CaretIndex!=0||
+                CaretPosition.CompareTo(prefixContainer.ElementEnd)<0)return false;
+            SetInlinePrefix(null);
+            var removed=InlinePrefixRemoved;
+            if(removed!=null)removed();
+            return true;
+        }
+
+        void AddInlinePrefix(FlowDocument document)
+        {
+            prefixContainer=null;
+            if(String.IsNullOrEmpty(inlinePrefix))return;
+            var start=document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
+            var first=start==null?null:start.Paragraph;
+            if(first==null)return;
+            var text=Ui.Text(inlinePrefix,12,Ui.Blue);
+            text.FontWeight=FontWeights.SemiBold;
+            var badge=new Border{Name="PluginAuthoringTool",Child=text,Background=ThemeManager.SelectedSurface,
+                BorderBrush=ThemeManager.SelectedBorder,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
+                Padding=new Thickness(5,1,5,1),Margin=new Thickness(0,0,6,0),Focusable=false};
+            prefixContainer=new InlineUIContainer(badge){BaselineAlignment=BaselineAlignment.Center};
+            if(first.Inlines.FirstInline==null)first.Inlines.Add(prefixContainer);
+            else first.Inlines.InsertBefore(first.Inlines.FirstInline,prefixContainer);
+        }
+
+        protected override void OnPreviewKeyDown(KeyEventArgs e)
+        {
+            if(e.Key==Key.Back&&Keyboard.Modifiers==ModifierKeys.None&&!composing&&RemoveInlinePrefixAtCaret())
+            {
+                e.Handled=true;
+                return;
+            }
+            base.OnPreviewKeyDown(e);
+        }
         internal bool IsComposing {get{return composing;}}
         public int MaxLength {get;set;}
         public bool PlainTextMode {get{return plain;}set{if(plain==value)return;int caret=CaretIndex;plain=value;Render(source,caret);}}
@@ -43,7 +92,7 @@ namespace Dafeiyu
             {
                 bool formatted;var doc=plain?new FlowDocument(new Paragraph(new Run(text)){Margin=new Thickness(0)}):MarkdownDocument.Create(text,FontFamily,Foreground,true,out formatted);
                 doc.PagePadding=new Thickness(0);doc.FontFamily=FontFamily;doc.FontSize=14;doc.Foreground=Foreground;doc.ColumnWidth=Double.PositiveInfinity;
-                Document=doc;map=new MarkdownEditorSource(doc,plain);CaretIndex=caret;
+                AddInlinePrefix(doc);Document=doc;map=new MarkdownEditorSource(doc,plain);CaretIndex=caret;
             }
             finally{updating=false;}
         }
@@ -62,7 +111,7 @@ namespace Dafeiyu
                 if(formatted)
                 {
                     updating=true;BeginChange();
-                    try{Document.Blocks.Clear();while(parsed.Blocks.FirstBlock!=null){var block=parsed.Blocks.FirstBlock;parsed.Blocks.Remove(block);Document.Blocks.Add(block);}map=new MarkdownEditorSource(Document,false);source=map.Text;CaretIndex=caret;}
+                    try{Document.Blocks.Clear();while(parsed.Blocks.FirstBlock!=null){var block=parsed.Blocks.FirstBlock;parsed.Blocks.Remove(block);Document.Blocks.Add(block);}AddInlinePrefix(Document);map=new MarkdownEditorSource(Document,false);source=map.Text;CaretIndex=caret;}
                     finally{EndChange();updating=false;}
                 }
             }

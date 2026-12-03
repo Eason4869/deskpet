@@ -69,13 +69,19 @@ namespace Dafeiyu
         internal void CancelQuestionsWithoutHost(System.Windows.Window closingHost)
         {
             if(questionController==null)return;
+            var windows=System.Windows.Application.Current==null?new System.Windows.Window[0]:
+                System.Windows.Application.Current.Windows.Cast<System.Windows.Window>()
+                    .Where(window=>!ReferenceEquals(window,closingHost)&&window.IsVisible).ToArray();
+            // The main conversation can reopen its background questions even
+            // when a separate quick-chat window has just been closed.
+            if(windows.OfType<ChatWindow>().Any())return;
             foreach(var request in questionController.Requests)
             {
                 bool visible=false;
-                if(System.Windows.Application.Current!=null)foreach(System.Windows.Window window in System.Windows.Application.Current.Windows)
+                foreach(var window in windows)
                 {
-                    if(ReferenceEquals(window,closingHost)||!window.IsVisible)continue;var main=window as ChatWindow;var small=window as QuickChatWindow;
-                    if((main!=null&&main.CanAnswerQuestion(request))||(small!=null&&small.CanAnswerQuestion(request))){visible=true;break;}
+                    var small=window as QuickChatWindow;
+                    if(small!=null&&small.CanAnswerQuestion(request)){visible=true;break;}
                 }
                 if(!visible)questionController.CancelSession(request.SessionId);
             }

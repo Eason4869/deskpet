@@ -14,6 +14,7 @@ namespace Dafeiyu.Tests
         public static int Main(string[] args)
         {
             if (args.Length > 0 && args[0] == "--codex-fixture") return Fixture();
+            if (args.Length > 0 && args[0] == "--codex-continuation-fixture") return ContinuationFixture();
             try { Run().GetAwaiter().GetResult(); Console.WriteLine("Codex work protocol: passed"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
@@ -31,6 +32,7 @@ namespace Dafeiyu.Tests
                 CodexWorkRun.TryReadContextUsage(new Dictionary<string,object>(), out used, out capacity))
                 throw new Exception("Missing capacity preserves measured usage, and missing usage does not become zero.");
             string scratch = Path.Combine(Directory.GetCurrentDirectory(), "work", "codex-protocol-" + Guid.NewGuid().ToString("N"));
+            await ResumePreparedWork(scratch);
             var savedDirectory=new CodexWorkBinding{ThreadId="remembered-thread",WorkDirectory=scratch};
             if(!CodexWorkRun.ThreadMatchesDirectory(savedDirectory,scratch+Path.DirectorySeparatorChar)||
                 CodexWorkRun.ThreadMatchesDirectory(savedDirectory,Path.Combine(scratch,"other"))||
@@ -176,6 +178,96 @@ namespace Dafeiyu.Tests
                     await Task.WhenAll(known.Task, cleared.Task);
                 if (String.Join(",", notifications) != "item/started,serverRequest/resolved,turn/completed") throw new Exception("Notifications must be received in wire order.");
             }
+        }
+
+        static async Task ResumePreparedWork(string scratch)
+        {
+            Directory.CreateDirectory(scratch);
+            var model=new AgentSessionModel("continue-session","continue-project","continue-conversation");
+            var start=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,"--codex-continuation-fixture") {
+                WorkingDirectory=scratch,UseShellExecute=false
+            };
+            using(var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(25)))
+            using(var controller=new AgentQuestionController())
+            using(var workspace=new AgentWorkspace(scratch))
+            using(var peer=new CodexRpcPeer(start))
+            {
+                workspace.ConfigureDesktopSession();
+                workspace.ConfigureWorkCompletion();
+                var task=new AgentTaskState{Workspace=scratch,Goal="Keep the same work goal"};
+                workspace.BeginTask(task);
+                int skipped=0;
+                controller.Changed+=delegate {
+                    foreach(var question in controller.Requests)
+                        if(controller.Submit(question.SessionId,question.TaskId,question.CallId,new AgentQuestionAnswer{Skipped=true}))
+                            Interlocked.Increment(ref skipped);
+                };
+                var run=new CodexWorkRun(workspace,model,null,null,controller,new PetSettings(),_=>{},_=>{},null);
+                var inputs=new object[]{new{type="text",text=task.Goal}};
+                string text;
+                try
+                {
+                    text=await run.RunPreparedTurnsAsync(peer,"resume-fixture",new CodexWorkBinding{Model="fixture"},
+                        inputs,"never",_=>{},cancel.Token);
+                }
+                catch(Exception error)
+                {
+                    string trace=Path.Combine(scratch,"continuation-fixture.log");
+                    throw new InvalidOperationException(File.Exists(trace)?File.ReadAllText(trace):"Continuation fixture produced no trace.",error);
+                }
+                if(!text.Trim().EndsWith("DONE",StringComparison.Ordinal)||skipped!=1||
+                    workspace.TaskState.Id!=task.Id||workspace.TaskState.ModelRequests!=3||workspace.TaskState.WorkResultStatus!="complete")
+                    throw new Exception("Codex should continue twice in the original task and complete after a skipped native question.");
+            }
+            Console.WriteLine("PASS Codex continued twice and returned a skipped question to the original work turn");
+        }
+
+        static int ContinuationFixture()
+        {
+            var encoding=new System.Text.UTF8Encoding(false,true);
+            using(var input=new StreamReader(Console.OpenStandardInput(),encoding,false))
+            using(var output=new StreamWriter(Console.OpenStandardOutput(),encoding){AutoFlush=true})
+                return ExchangeContinuations(input,output);
+        }
+
+        static int ExchangeContinuations(TextReader input,TextWriter output)
+        {
+            var codec=new JavaScriptSerializer();
+            const string thread="resume-fixture";
+            const string trace="continuation-fixture.log";
+            File.AppendAllText(trace,"Started the continuation fixture.\n");
+            for(int index=1;index<=3;index++)
+            {
+                string turn="fixture-turn-"+index;
+                string line=input.ReadLine();
+                var request=codec.DeserializeObject(line) as IDictionary<string,object>;
+                File.AppendAllText(trace,"Turn "+index+" "+CodexRpcPeer.String(request,"method")+" "+line+"\n");
+                if(CodexRpcPeer.String(request,"method")!="turn/start"||!codec.Serialize(request).Contains("Keep the same work goal"))return 21;
+                if(index==3)output.WriteLine(codec.Serialize(new {method="turn/completed",@params=new{threadId=thread,
+                    turn=new{id="fixture-turn-1",status="failed"}}}));
+                output.WriteLine(codec.Serialize(new {method="turn/started",@params=new{threadId=thread,turn=new{id=turn}}}));
+                output.WriteLine(codec.Serialize(new {id=request["id"],result=new{turn=new{id=turn}}}));
+                if(index==3)
+                {
+                    output.WriteLine(codec.Serialize(new{id="question",method="item/tool/requestUserInput",@params=new{
+                        threadId=thread,turnId=turn,itemId="question-item",questions=new[]{new{id="decision",question="Which option?",
+                            options=new[]{new{label="A"},new{label="B"}}}}}}));
+                    string skipped=input.ReadLine();
+                    File.AppendAllText(trace,"Question reply: "+skipped+"\n");
+                    if(String.IsNullOrWhiteSpace(skipped)||!skipped.Contains("\"decision\":{\"answers\":[]}"))return 22;
+                    output.WriteLine(codec.Serialize(new{id="result",method="item/tool/call",@params=new{
+                        threadId=thread,turnId=turn,callId="result",tool="deskpet_report_work_result",
+                        arguments=new{status="complete",kind="answer",summary="Answered"}}}));
+                    string result=input.ReadLine();
+                    File.AppendAllText(trace,"Result reply: "+result+"\n");
+                    if(String.IsNullOrWhiteSpace(result)||!result.Contains("\"success\":true"))return 23;
+                }
+                output.WriteLine(codec.Serialize(new {method="item/agentMessage/delta",@params=new{threadId=thread,turnId=turn,
+                    itemId="answer-"+index,delta=index==3?"DONE":"checking"}}));
+                output.WriteLine(codec.Serialize(new {method="turn/completed",@params=new{threadId=thread,turn=new{id=turn,status="completed"}}}));
+                File.AppendAllText(trace,"Completed fixture turn "+index+"\n");
+            }
+            return 0;
         }
 
         static int Fixture()

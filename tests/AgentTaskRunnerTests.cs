@@ -33,6 +33,27 @@ namespace Dafeiyu.Tests
                 Check(model.Events.FindAll(e=>e.Type=="task.completed").Count==1,
                     "a failed claim write preserves one terminal event");
             }
+            using(var workspace=new AgentWorkspace(root))
+            {
+                workspace.ConfigureWorkCompletion();
+                workspace.BeginTask(new AgentTaskState{Workspace=root,Goal="Build and verify the project"});
+                string continuation=workspace.WorkContinuation();
+                Check(continuation.Contains("Build and verify the project"),"an unreported outcome continues the same work goal");
+                workspace.RecordWorkResult(new Dictionary<string,object>{{"status","complete"},{"kind","delivery"},{"summary","Built"}});
+                Check(workspace.WorkContinuation().Contains("evidence"),"delivery without host evidence requires another attempt");
+                workspace.RecordTool(new AgentToolEvent{Id="build",Name="build_project",Status="error"});
+                bool interrupted=false;
+                try { workspace.WorkContinuation(); }
+                catch(ApiException error) { interrupted=error.Code==AgentWorkCompletion.InterruptedCode; }
+                Check(interrupted,"two automatic continuations are followed by a resumable incomplete outcome");
+            }
+            using(var workspace=new AgentWorkspace(root))
+            {
+                workspace.ConfigureWorkCompletion();
+                workspace.BeginTask(new AgentTaskState{Workspace=root,Goal="Explain this concept"});
+                workspace.RecordWorkResult(new Dictionary<string,object>{{"status","complete"},{"kind","answer"},{"summary","Answered"}});
+                Check(workspace.WorkContinuation()==null,"an explanatory answer does not need file or command evidence");
+            }
         }
     }
 }

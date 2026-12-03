@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -25,7 +27,8 @@ namespace Dafeiyu
 
             taskButton=AgentUi.Nav("","WorkspaceTaskDetails");taskButton.Height=36;taskButton.Padding=new Thickness(12,7,12,7);taskButton.Margin=new Thickness(12,2,12,0);taskButton.Background=Ui.Brush("#EBEDEF");
             var taskRow=new DockPanel{LastChildFill=true};DockPanel.SetDock(taskDot,Dock.Right);taskRow.Children.Add(taskDot);task.Margin=new Thickness(0,0,9,0);taskRow.Children.Add(task);taskButton.Content=taskRow;taskButton.HorizontalContentAlignment=HorizontalAlignment.Stretch;taskButton.Click+=delegate{focusTask();};projectNav.SetCurrentTaskShortcut(taskButton,false);
-            session.AgentTaskChanged+=Refresh;session.StateChanged+=Refresh;session.HistoryChanged+=Refresh;pet.ProjectsChanged+=Refresh;Refresh();
+            projectNav.PendingQuestionRequested=pet.OpenPendingQuestion;
+            session.AgentTaskChanged+=Refresh;session.StateChanged+=Refresh;session.HistoryChanged+=Refresh;pet.ProjectsChanged+=Refresh;pet.QuestionController.Changed+=Refresh;Refresh();
         }
         static TextBlock Label(){return new TextBlock{FontSize=14,Foreground=AgentUi.Ink,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};}
         static Button Row(string icon,string text,string name){var label=Label();label.Text=text;return Row(icon,label,name);}
@@ -40,9 +43,25 @@ namespace Dafeiyu
             entries.Refresh(workEntry,pet.WorkIsRunning);var current=session.CurrentAgentTask;
             taskButton.Visibility=current==null?Visibility.Collapsed:Visibility.Visible;task.Text=current==null?"":current.Goal;taskButton.ToolTip=null;
             taskDot.Visibility=current!=null && current.Status=="running"?Visibility.Visible:Visibility.Collapsed;
+            projectNav.SetPendingQuestions(BackgroundQuestions());
             LocalizedUi.Set(identity,"Text",()=>(pet.Skin.DisplayName));if(!ReferenceEquals(avatarSkin,pet.Skin)){avatarSkin=pet.Skin;avatar.Source=SkinCatalog.GetAvatar(avatarSkin);}if(projectNav!=null){projectNav.BackgroundJobsRequested=project=>pet.ShowAgentJobs(project.Id);projectNav.EditConversationDirectoryRequested=(project,entry)=>pet.EditConversationWorkDirectory(project,entry);projectNav.SetPersona(pet.Skin.Id);projectNav.SetActiveConversation(conversationId);projectNav.RefreshIfNeeded();projectNav.SetCurrentTaskShortcut(taskButton,workEntry&&current!=null);}
         }
-        public void Dispose(){if(disposed)return;disposed=true;if(projectNav!=null)projectNav.Dispose();session.AgentTaskChanged-=Refresh;session.StateChanged-=Refresh;session.HistoryChanged-=Refresh;pet.ProjectsChanged-=Refresh;}
+        Dictionary<string,AgentQuestionRequest> BackgroundQuestions()
+        {
+            var result=new Dictionary<string,AgentQuestionRequest>(StringComparer.Ordinal);
+            var requests=pet.QuestionController.Requests;
+            if(!workEntry||requests.Count==0)return result;
+            var owners=pet.Workspaces.OpenWorkspaces;
+            var host=Window.GetWindow(this) as ChatWindow;
+            foreach(var request in requests)
+            {
+                if(host!=null&&host.IsShowingQuestion(request))continue;
+                var owner=owners.FirstOrDefault(item=>AgentQuestionSurface.Matches(item.Session,request));
+                if(owner!=null&&!result.ContainsKey(owner.Id))result.Add(owner.Id,request);
+            }
+            return result;
+        }
+        public void Dispose(){if(disposed)return;disposed=true;if(projectNav!=null)projectNav.Dispose();session.AgentTaskChanged-=Refresh;session.StateChanged-=Refresh;session.HistoryChanged-=Refresh;pet.ProjectsChanged-=Refresh;pet.QuestionController.Changed-=Refresh;}
         internal void AnimateActiveConversation(){if(!disposed&&projectNav!=null)projectNav.AnimateActiveConversation();}
         static Button Row(string icon,System.Func<string> text,string name){var label=Label();LocalizedUi.Set(label,"Text",text);return Row(icon,label,name);}
 }

@@ -23,9 +23,31 @@ namespace Dafeiyu
             string question=GetString(args,"question","");if(String.IsNullOrWhiteSpace(question)||question.Length>4000)return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeA");
             object raw;var options=new List<string>();if(args.TryGetValue("options",out raw)){var list=raw as IEnumerable;if(list==null||raw is string)return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeB");foreach(object value in list){if(!(value is string)||String.IsNullOrWhiteSpace((string)value)||((string)value).Length>500)return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeC");options.Add((string)value);if(options.Count>6)return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeD");}if(options.Count<2||options.Distinct(StringComparer.Ordinal).Count()!=options.Count)return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeE");}
             bool free=true;if(args.TryGetValue("allow_free_input",out raw)){if(!(raw is bool))return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeF");free=(bool)raw;}if(options.Count==0&&!free)return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeG");
+            int? recommended=null;
+            if(args.TryGetValue("recommended_option_index",out raw)){
+                if(!(raw is int)||(int)raw<0||(int)raw>=options.Count)
+                    return TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("agentQuestion.invalidRecommendation"));
+                recommended=(int)raw;
+            }
+            bool optional=false;
+            if(args.TryGetValue("allow_skip",out raw)){
+                if(!(raw is bool))
+                    return TextResources.Format("agentWorkspace.executeAsync.taskFromResult",TextResources.Get("agentQuestion.invalidSkip"));
+                optional=(bool)raw;
+            }
             string session=kernelSessionModel==null?"":kernelSessionModel.SessionId;string task=kernelTaskId??(TaskState==null?null:TaskState.Id);
             if(String.IsNullOrWhiteSpace(session)||String.IsNullOrWhiteSpace(task))return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeH");
-            using(var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel,projectToolsLifetime.Token)){var answer=await AgentAuthorizationService.AwaitCancellation(QuestionProvider.AskAsync(new AgentQuestionRequest{SessionId=session,TaskId=task,CallId=callId,Question=question,Options=options.ToArray(),AllowFreeInput=free},lifetime.Token),lifetime.Token).ConfigureAwait(false);lifetime.Token.ThrowIfCancellationRequested();if(answer==null||String.IsNullOrWhiteSpace(answer.Text))return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeI");return new JavaScriptSerializer().Serialize(new{answer=answer.Text,option_index=answer.OptionIndex});}
+            using(var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel,projectToolsLifetime.Token)){
+                var request=new AgentQuestionRequest{SessionId=session,TaskId=task,CallId=callId,Question=question,
+                    Options=options.ToArray(),AllowFreeInput=free,RecommendedOptionIndex=recommended};
+                var answer=await AgentAuthorizationService.AwaitCancellation(QuestionProvider.AskAsync(request,lifetime.Token),lifetime.Token).ConfigureAwait(false);
+                lifetime.Token.ThrowIfCancellationRequested();
+                if(answer!=null&&answer.Skipped)
+                    return new JavaScriptSerializer().Serialize(new{skipped=true,answer=(string)null,option_index=(int?)null,can_continue_without_answer=optional});
+                if(answer==null||String.IsNullOrWhiteSpace(answer.Text))return TextResources.Get("agentProjectTools.askUserAsync.text.alternativeI");
+                ConfirmRepositoryUserAnswer(answer.Text,question);
+                return new JavaScriptSerializer().Serialize(new{answer=answer.Text,option_index=answer.OptionIndex});
+            }
         }
         string InspectImage(string path,Dictionary<string,object> args,string callId,CancellationToken cancel)
         {

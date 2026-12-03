@@ -11,6 +11,16 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 namespace Dafeiyu
 {
+    internal sealed class GitHubSourcePin
+    {
+        internal readonly string Repository, Reference, Commit;
+        internal readonly bool Private;
+        internal GitHubSourcePin(string repository, string reference, string commit, bool isPrivate)
+        {
+            Repository=repository; Reference=reference; Commit=commit; Private=isPrivate;
+        }
+    }
+
     internal sealed class GitHubClient : IDisposable
     {
         internal const string PublicApi = "https://api.github.com/";
@@ -173,6 +183,68 @@ namespace Dafeiyu
             string branch = GetString(ParseObject(json), "default_branch", "");
             if (String.IsNullOrWhiteSpace(branch) || branch.Length > 240 || branch.Any(Char.IsControl)) throw new FormatException();
             return branch;
+        }
+
+        internal async Task<GitHubSourcePin> ResolveSourceAsync(string repository, string reference, CancellationToken token)
+        {
+            RequirePublicSourceEndpoint();
+            var repo=ParseRepository(ApplicationRepository(repository));
+            string prefix="/repos/"+repo.Owner+"/"+repo.Name;
+            var metadata=ParseObject(await SendJsonAsync(HttpMethod.Get,prefix,null,token).ConfigureAwait(false));
+            object privacy;
+            if(!String.Equals(GetString(metadata,"full_name",""),repository,StringComparison.OrdinalIgnoreCase) ||
+                !metadata.TryGetValue("private",out privacy) || !(privacy is bool))throw new FormatException();
+            if(String.IsNullOrWhiteSpace(reference))reference=GetString(metadata,"default_branch","");
+            if(!AgentRepositoryTools.ValidReference(reference))throw new ArgumentException("Invalid Git reference.");
+            var revision=ParseObject(await SendJsonAsync(HttpMethod.Get,prefix+"/commits/"+Uri.EscapeDataString(reference),null,token).ConfigureAwait(false));
+            string commit=GetString(revision,"sha","");
+            if(!AgentRepositoryTools.ValidCommit(commit))throw new FormatException();
+            return new GitHubSourcePin(repository,reference,commit.ToLowerInvariant(),(bool)privacy);
+        }
+
+        internal async Task<string> ListPinnedSourceAsync(GitHubSourcePin pin, string path, int offset, int limit, CancellationToken token)
+        {
+            RequirePublicSourceEndpoint();
+            var repo=ParseRepository(pin.Repository);
+            string response=await ListFilesAsync(repo,path,pin.Commit,token).ConfigureAwait(false);
+            var entries=new JavaScriptSerializer{MaxJsonLength=MaximumResponseBytes}.DeserializeObject(response) as System.Collections.IList;
+            if(entries==null)throw new FormatException();
+            var selected=entries.Cast<Dictionary<string,object>>().Skip(offset).Take(limit)
+                .Select(item=>new{path=GetString(item,"path",""),kind=GetString(item,"type","")}).ToArray();
+            // Contents API returns at most 1,000 entries for one directory.
+            return new JavaScriptSerializer().Serialize(new{repository=pin.Repository,commit=pin.Commit,path,entries=selected,
+                next_offset=entries.Count-offset>selected.Length?(int?)(offset+selected.Length):null,server_directory_limit=entries.Count==1000});
+        }
+
+        internal async Task<string> ReadPinnedSourceAsync(GitHubSourcePin pin, string path, int offset, int limit, CancellationToken token)
+        {
+            RequirePublicSourceEndpoint();
+            var repo=ParseRepository(pin.Repository);
+            string endpoint="/repos/"+repo.Owner+"/"+repo.Name+"/contents/"+EscapePath(path)+"?ref="+pin.Commit;
+            var value=ParseObject(await SendJsonAsync(HttpMethod.Get,endpoint,null,token).ConfigureAwait(false));
+            if(GetString(value,"type","")!="file" || GetString(value,"encoding","")!="base64")
+                throw new FormatException("The selected entry is not an available text file.");
+            string source=new UTF8Encoding(false,true).GetString(Convert.FromBase64String(GetString(value,"content","")));
+            if(source.IndexOf('\0')>=0)throw new FormatException("The selected entry is not a UTF-8 text file.");
+            var lines=source.Replace("\r\n","\n").Split('\n');
+            var excerpt=new List<string>();
+            int remaining=MaximumTextChars/4;
+            foreach(string line in lines.Skip(offset).Take(limit))
+            {
+                if(excerpt.Count>0 && line.Length>remaining)break;
+                string text=line.Length>remaining?line.Substring(0,remaining):line;
+                excerpt.Add(text);
+                remaining-=text.Length+1;
+                if(remaining<=0)break;
+            }
+            return new JavaScriptSerializer().Serialize(new{repository=pin.Repository,commit=pin.Commit,path,first_line=offset+1,lines=excerpt,
+                next_offset=lines.Length-offset>excerpt.Count?(int?)(offset+excerpt.Count):null,
+                line_truncated=excerpt.Count>0&&lines[offset+excerpt.Count-1].Length>excerpt[excerpt.Count-1].Length});
+        }
+
+        void RequirePublicSourceEndpoint()
+        {
+            if(!IsPublicEndpoint(apiRoot.AbsoluteUri))throw new ApiException(TextResources.Get("gitHubApp.failed"));
         }
 
         internal async Task<Uri> CreateAppPullRequestAsync(string title, string body, string head, string baseBranch, CancellationToken token)

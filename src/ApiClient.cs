@@ -238,7 +238,7 @@ namespace Dafeiyu
                 code == 404 ? TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeC") :
                 TextResources.Get("apiClient.checkResponse.codeCodeStreaming.alternativeE");
             // Read only a bounded structured failure. Raw provider bodies never become exception text.
-            string semantic="";
+            string semantic=code==408||code==502||code==503||code==504?"transient":"";
             if((code==400 || code==422) && response.Content!=null && (!response.Content.Headers.ContentLength.HasValue || response.Content.Headers.ContentLength<=16384) && response.Content.Headers.ContentType!=null && response.Content.Headers.ContentType.MediaType=="application/json")
             {
                 using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
@@ -368,7 +368,7 @@ namespace Dafeiyu
                 if(!(e is HttpRequestException || e is IOException || e is ObjectDisposedException)) throw;
                 if(cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
                 if(token.IsCancellationRequested) throw new ApiException(TextResources.Get("apiClient.sendAsync.text.alternativeA"),"timeout");
-                throw new ApiException(e is HttpRequestException ? (settings.UseProxy ? TextResources.Get("apiClient.sendAsync.text.alternativeB") : TextResources.Get("apiClient.sendAsync.text.alternativeC")) : TextResources.Get("apiClient.sendAsync.text.alternativeD"));
+                throw new ApiException(e is HttpRequestException ? (settings.UseProxy ? TextResources.Get("apiClient.sendAsync.text.alternativeB") : TextResources.Get("apiClient.sendAsync.text.alternativeC")) : TextResources.Get("apiClient.sendAsync.text.alternativeD"),"transient");
             }
             }
         }

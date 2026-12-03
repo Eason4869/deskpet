@@ -40,7 +40,7 @@ namespace Dafeiyu
         }
 
         internal delegate CommandResult RunCommand(string directory, string[] arguments, bool isolated, CancellationToken token);
-        readonly RunCommand run;
+        readonly RunCommand run, runSource;
         readonly bool useConnectedAccount;
 
         internal GitHubAppGit(RunCommand run = null, GitHubPushAuthentication authentication = null, string proxyAddress = null)
@@ -49,6 +49,35 @@ namespace Dafeiyu
                 (!String.IsNullOrEmpty(authentication.CliExecutable) || !String.IsNullOrEmpty(authentication.Token));
             Uri proxy = String.IsNullOrEmpty(proxyAddress) ? null : ProxyConfiguration.Endpoint(proxyAddress);
             this.run = run ?? ((directory, arguments, isolated, token) => RunWindows(directory, arguments, isolated, token, authentication, proxy));
+            runSource = run ?? ((directory, arguments, isolated, token) =>
+                RunWindows(directory, arguments, isolated, token, authentication, proxy, sourceAcquisition:true));
+        }
+
+        internal void CheckoutPinnedSource(string directory, GitHubSourcePin pin, CancellationToken token)
+        {
+            if(!String.Equals(WorkSummaryRepository.Normalize(pin.Repository),pin.Repository,StringComparison.OrdinalIgnoreCase) ||
+                !AgentRepositoryTools.ValidCommit(pin.Commit))throw Problem("invalidInput");
+            string remote="https://github.com/"+pin.Repository+".git";
+            RunSourceStep(directory,token,"init","--template=");
+            RunSourceStep(directory,token,"remote","add","origin",remote);
+            RunSourceStep(directory,token,"fetch","--depth=1","--no-tags","--no-recurse-submodules","--",remote,pin.Commit);
+            string fetched=RunSourceStep(directory,token,"rev-parse","--verify","FETCH_HEAD").Trim();
+            if(!Same(fetched,pin.Commit))throw Problem("changed");
+            RunSourceStep(directory,token,"checkout","--detach",pin.Commit);
+            if(!Same(RunSourceStep(directory,token,"rev-parse","--verify","HEAD").Trim(),pin.Commit) ||
+                !Same(RunSourceStep(directory,token,"config","--local","--get","remote.origin.url").Trim(),remote))
+                throw Problem("changed");
+        }
+
+        string RunSourceStep(string directory, CancellationToken token, params string[] arguments)
+        {
+            // Always isolate Git configuration, templates and hooks throughout source acquisition.
+            token.ThrowIfCancellationRequested();
+            var result=runSource(directory,arguments,true,token);
+            token.ThrowIfCancellationRequested();
+            if(result.TimedOut)throw new OperationCanceledException();
+            if(result.ExitCode!=0 || result.Cancelled || result.Truncated)throw Problem("operationFailed");
+            return result.Output;
         }
 
         internal Snapshot Inspect(string directory, string repository, GitHubWorkspaceAction action, CancellationToken token)
@@ -216,7 +245,7 @@ namespace Dafeiyu
         }
 
         static CommandResult RunWindows(string directory, string[] arguments, bool isolated, CancellationToken token,
-            GitHubPushAuthentication authentication, Uri proxy = null, bool projectConfigOnly = false)
+            GitHubPushAuthentication authentication, Uri proxy = null, bool projectConfigOnly = false, bool sourceAcquisition = false)
         {
             var options = new List<string> { "--no-pager", "-c", "core.hooksPath=NUL", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.longpaths=true",
                 "-c", "color.ui=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "submodule.recurse=false", "-c", "push.recurseSubmodules=no",
@@ -235,9 +264,17 @@ namespace Dafeiyu
                     "-c", "credential.interactive=false" });
                 bool httpsPush = arguments.Length >= 6 && arguments[0] == "push" &&
                     arguments[5].StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase);
-                if (httpsPush && proxy != null) options.AddRange(new[] { "-c", "http.https://github.com/.proxy=" + proxy.AbsoluteUri });
-                if (httpsPush && authentication != null) authentication.Configure(options, environment);
-                else options.AddRange(new[] { "-c", "credential.helper=manager" });
+                bool httpsSource = sourceAcquisition && arguments.Length == 7 && arguments[0]=="fetch" && arguments[4]=="--" &&
+                    arguments[5].StartsWith("https://github.com/",StringComparison.OrdinalIgnoreCase);
+                if ((httpsPush||httpsSource) && proxy != null) options.AddRange(new[] { "-c", "http.https://github.com/.proxy=" + proxy.AbsoluteUri });
+                if ((httpsPush||httpsSource) && authentication != null) authentication.Configure(options, environment);
+                else if (!sourceAcquisition) options.AddRange(new[] { "-c", "credential.helper=manager" });
+                if(sourceAcquisition)
+                {
+                    options.AddRange(new[] { "-c", "core.symlinks=false", "-c", "core.attributesFile=NUL",
+                        "-c", "protocol.ssh.allow=never", "-c", "core.protectNTFS=true" });
+                    environment["GIT_ATTR_NOSYSTEM"]="1";
+                }
                 environment["GIT_CONFIG_NOSYSTEM"] = "1";
                 environment["GIT_CONFIG_GLOBAL"] = "NUL";
                 environment["GCM_INTERACTIVE"] = "Never";

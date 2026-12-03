@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows.Threading;
-using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Dafeiyu
@@ -20,6 +19,30 @@ namespace Dafeiyu
         AgentQuestionController statusQuestions;
         string reconciliationStamp;
         int? reconciliationCount;
+
+        void ObserveQuestionVisibility()
+        {
+            Activated+=delegate{RefreshQuestionNavigation();};
+            Deactivated+=delegate{RefreshQuestionNavigation();};
+            StateChanged+=delegate{RefreshQuestionNavigation();};
+            questionSurface.IsVisibleChanged+=delegate{RefreshQuestionNavigation();};
+        }
+
+        void RefreshQuestionNavigation(){if(navigation!=null)navigation.Refresh();}
+
+        internal bool IsShowingQuestion(AgentQuestionRequest request)
+        {
+            return IsActive&&WindowState!=WindowState.Minimized&&questionSurface!=null&&questionSurface.IsVisible&&CanAnswerQuestion(request);
+        }
+
+        internal void FocusQuestion(AgentQuestionRequest request)
+        {
+            if(!CanAnswerQuestion(request))return;
+            ShowHomePage(false);
+            Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate{
+                if(!closed&&CanAnswerQuestion(request)&&questionSurface!=null)questionSurface.FocusQuestion(request);
+            }));
+        }
 
         void BindWorkStatus()
         {
@@ -92,14 +115,7 @@ namespace Dafeiyu
             {
                 state = TextResources.Get("workTaskStatus.waitingAnswer");
                 action = TextResources.Get("workTaskStatus.answer");
-                open = () =>
-                {
-                    if (questionSurface != null)
-                    {
-                        questionSurface.BringIntoView();
-                        questionSurface.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-                    }
-                };
+                open = () => FocusQuestion(question);
             }
             else if (task.Status == "needs_reconciliation")
             {

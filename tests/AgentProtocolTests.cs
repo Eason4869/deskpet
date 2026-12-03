@@ -27,6 +27,33 @@ namespace Dafeiyu.Tests
             Run("official 6.2 Work streams Responses and waits for terminal tool output", ResponsesWorkStream);
             Run("nonterminal Responses never run a tool", ResponsesWorkInterrupted);
             Run("normal OpenAI chat and third-party Work keep Chat Completions", ResponsesCompatibility);
+            Run("interactive work retries a transient response and continues a premature final reply",async delegate
+            {
+                foreach(bool anthropic in new[]{false,true})
+                using(var folder=new WorkspaceFolder())
+                using(var workspace=new AgentWorkspace(folder.Path))
+                using(var server=new Fixture(new[]{
+                    new Reply("{}", "", false, "application/json"){Status="503 Service Unavailable"},
+                    Json(FinalReply(anthropic,"I have stopped.")),
+                    Json(ToolReply(anthropic,"recover-write","write_file",new{path="delivery.txt",content="verified"})),
+                    Json(ToolReply(anthropic,"recover-check","report_work_result",new{status="complete",kind="delivery",summary="Created delivery",artifacts=new[]{"delivery.txt"}})),
+                    Json(FinalReply(anthropic,"Delivered."))
+                }))
+                using(var api=new ApiClient())
+                {
+                    workspace.ConfigureWorkCompletion();
+                    var task=new AgentTaskState{Workspace=folder.Path,Goal="Write delivery.txt"};
+                    workspace.BeginTask(task);
+                    Equal("Delivered.",await api.ChatAgentAsync(Config(server,anthropic),Messages(),workspace,null,null,null,false,CancellationToken.None));
+                    await Within(server.Done);
+                    Equal(5,server.Bodies.Count);
+                    Equal(server.Bodies[0],server.Bodies[1]);
+                    Assert(server.Bodies[2].Contains("Write delivery.txt")&&server.Bodies[2].Contains("No work result was recorded"),"continuation lost the original goal");
+                    Equal("verified",File.ReadAllText(Path.Combine(folder.Path,"delivery.txt")));
+                    Equal(task.Id,workspace.TaskState.Id);
+                    Equal("complete",workspace.TaskState.WorkResultStatus);
+                }
+            });
             Run("inspect_image transmits visual blocks on both protocols without logging bytes",async delegate
             {
                 foreach(bool anthropic in new[]{false,true})using(var folder=new WorkspaceFolder())
@@ -750,7 +777,7 @@ namespace Dafeiyu.Tests
         }
         private sealed class Reply
         {
-            internal string First,Tail,Type;internal bool Hold;internal TaskCompletionSource<bool> Released=new TaskCompletionSource<bool>();
+            internal string First,Tail,Type,Status="200 OK";internal bool Hold;internal TaskCompletionSource<bool> Released=new TaskCompletionSource<bool>();
             internal Reply(string first,string tail,bool hold,string type="text/event-stream"){First=first;Tail=tail;Hold=hold;Type=type;}
         }
         private sealed class Fixture : IDisposable
@@ -770,7 +797,7 @@ namespace Dafeiyu.Tests
                         int length=0;foreach(string line in header.ToString().Split(new[]{"\r\n"},StringSplitOptions.None))if(line.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))length=Int32.Parse(line.Substring(15).Trim());
                         byte[] body=new byte[length];int offset=0;while(offset<length){int read=await stream.ReadAsync(body,offset,length-offset);if(read==0)throw new IOException();offset+=read;}
                         Headers.Add(header.ToString());Bodies.Add(Encoding.UTF8.GetString(body));
-                        await Write(stream,Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: "+reply.Type+"\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"));
+                        await Write(stream,Encoding.ASCII.GetBytes("HTTP/1.1 "+reply.Status+"\r\nContent-Type: "+reply.Type+"\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"));
                         byte[] first=Encoding.UTF8.GetBytes(reply.First);for(int i=0;i<first.Length;i+=7)await Chunk(stream,first,i,Math.Min(7,first.Length-i));
                         if(reply.Hold)await reply.Released.Task;
                         byte[] tail=Encoding.UTF8.GetBytes(reply.Tail);if(tail.Length>0)await Chunk(stream,tail,0,tail.Length);

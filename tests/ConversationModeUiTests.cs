@@ -77,6 +77,38 @@ namespace Dafeiyu.Tests
             using(var output=File.Create(Path.Combine(folder,name+".png")))encoder.Save(output);
         }
 
+        static void VerifyProjectPickerAppearance(PetWindow pet)
+        {
+            var chat=Open(pet);
+            chat.MinWidth=1070;chat.Width=1070;chat.Height=700;
+            ThemeManager.Apply("light");
+            var root=Directory.CreateDirectory(Path.Combine(pet.Store.DirectoryPath,"work-picker-fixture")).FullName;
+            var project=ProjectCatalogStore.CreateProject(pet.Projects,"界面开发",root);
+            Action<Brush> checkBrush=expected=>
+            {
+                chat.UpdateLayout();
+                var picker=All<Button>(chat).Single(button=>button.Name=="ConversationProjectPicker");
+                var content=(StackPanel)picker.Content;
+                var folder=All<System.Windows.Shapes.Path>(content).Single();
+                Check(ReferenceEquals(content.Children.OfType<TextBlock>().Single().Foreground,expected)&&
+                    ReferenceEquals(folder.Stroke,expected),"folder icon and name must use the same project-state ink");
+            };
+            checkBrush(AgentUi.Muted);
+            CaptureDirectories(chat,"project-picker-unassigned");
+            Click(All<Button>(chat).Single(button=>button.Name=="ConversationProjectPicker"));
+            Click(PopupButtons("SelectConversationProject").Single(button=>Equals(button.Tag,project.Id)));
+            checkBrush(AgentUi.Ink);
+            CaptureDirectories(chat,"project-picker-selected");
+            Click(All<Button>(chat).Single(button=>button.Name=="ConversationProjectPicker"));
+            Click(PopupButtons("SelectNoProject").Single());
+            checkBrush(AgentUi.Muted);
+            var active=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+            pet.PrepareConversationSubmission(active);pet.FinishConversationSubmission(active);
+            chat.RefreshAppearance();Pump();
+            checkBrush(AgentUi.Muted);
+            CaptureDirectories(chat,"project-picker-no-project");
+        }
+
         static void VerifyWorkDirectoryEntries(PetWindow pet)
         {
             string root=Directory.CreateDirectory(Path.Combine(pet.Store.DirectoryPath,"work-directory-ui")).FullName;
@@ -206,6 +238,12 @@ namespace Dafeiyu.Tests
         [STAThread]public static int Main(string[] args)
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            if(args.Contains("--project-picker-appearance-only"))
+            {
+                Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
+                app.Shutdown();return failed==0?0:1;
+            }
+            Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
             Run("Work directory edits preserve the scope of sidebar and draft picker actions",VerifyWorkDirectoryEntries,true);
             if(args.Contains("--work-directories-only")){app.Shutdown();return failed==0?0:1;}
             Run("full window personal draft is registered outside the quick section",delegate(PetWindow pet){var draft=pet.CreateDraftConversation(null,false);Check(draft.ProjectId==ProjectCatalogStore.UnassignedProjectId&&draft.Definition.Mode=="chat","full window draft uses quick owner");pet.PrepareConversationSubmission(draft);pet.FinishConversationSubmission(draft);Check(pet.Projects.UnassignedConversations.Any(c=>c.Id==draft.Id)&&!pet.Projects.QuickConversations.Any(c=>c.Id==draft.Id),"submitted full window chat was saved as quick chat");},false);

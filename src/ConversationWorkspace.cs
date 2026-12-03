@@ -142,10 +142,10 @@ namespace Dafeiyu
         {
             var cfg=settings().Copy();
             cfg.ImageDescriptionOverride=Definition.ImageDescriptionOverride==null?null:Definition.ImageDescriptionOverride.Copy();
+            cfg.GitHubRepository="";
             if(project.Id!=ProjectCatalogStore.UnassignedProjectId && project.Id!=ProjectCatalogStore.QuickProjectId){
                 cfg.AgentWorkspace=project.Workspace;cfg.AgentFullAccess=project.FullAccess;cfg.AgentBackupFiles=project.BackupFiles;cfg.AgentPlanMode=project.PlanMode;
-                string repository=WorkSummaryRepository.Normalize(project.GitHubRepositoryLink);
-                if(repository.Length>0)cfg.GitHubRepository=repository;
+                cfg.GitHubRepository=WorkSummaryRepository.Normalize(project.GitHubRepositoryLink);
 #if PORTABLE
                 cfg.AgentGoal=project.Goal;
 #endif

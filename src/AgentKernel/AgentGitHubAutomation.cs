@@ -121,6 +121,7 @@ namespace Dafeiyu
                         await github.ConfirmRepositoryAsync(repository, token).ConfigureAwait(false);
                         github.UseRepository(local.BindOrigin(repository, token));
                         githubConnected = true;
+                        ConfirmRepositoryUserAnswer(github.Repository,"GitHub repository");
                         return json.Serialize(new { repository = github.Repository });
                     case "github_branch":
                         return json.Serialize(new { branch = local.CreateBranch(GetString(args, "branch", ""), token) });

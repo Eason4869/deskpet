@@ -1050,22 +1050,44 @@ namespace Dafeiyu
         public void NewActiveConversation(){BeginDraftConversation(null,chat==null?Settings.AgentEnabled:chat.WorkEntry);}
         public void NewProjectConversation(ProjectDefinition project){BeginDraftConversation(project,true);}
         public void NewChatConversation(string sectionId){BeginDraftConversation(null,false,sectionId);}
-        internal ConversationWorkspace CreateDraftConversation(ProjectDefinition project,bool work,string sectionId=null)
+        internal ConversationWorkspace CreateDraftConversation(ProjectDefinition project,bool work,string sectionId=null,bool independent=false)
         {
             project=work?(project??ProjectCatalogStore.UnassignedProject(Projects,Settings)):ProjectCatalogStore.UnassignedProject(Projects,Settings);
             string targetSection=work?"":sectionId??ProjectCatalogStore.DefaultChatSectionId;
             var pending=Workspaces.OpenWorkspaces.FirstOrDefault(w=>w.IsDraft&&w.DraftOwner==Skin.PickerKey&&w.Session!=null&&w.ProjectId==project.Id&&w.Definition.Mode==(work?"work":"chat")&&(work||w.Definition.PetId==Skin.Id&&w.Definition.SectionId==targetSection));
-            if(pending!=null)return pending;
+            if(!independent&&pending!=null)return pending;
             var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name=TextResources.Get("petWindow.createDraftConversation.name"),Mode=work?"work":"chat",PetId=work?"":Skin.Id,SectionId=work?"":sectionId??ProjectCatalogStore.DefaultChatSectionId,CreatedUtcTicks=DateTime.UtcNow.Ticks,LastOpenedUtcTicks=DateTime.UtcNow.Ticks};
-            var workspace=Workspaces.CreateWorkspace(project,definition);workspace.IsDraft=true;Workspaces.BindDraft(workspace,Skin.PickerKey,id=>ProjectCatalogStore.AllConversations(Projects).Any(conversation=>conversation.Id==id));WatchConversationTitle(project,definition,workspace);return workspace;
+            var workspace=Workspaces.CreateWorkspace(project,definition);workspace.IsDraft=true;if(!independent)Workspaces.BindDraft(workspace,Skin.PickerKey,id=>ProjectCatalogStore.AllConversations(Projects).Any(conversation=>conversation.Id==id));WatchConversationTitle(project,definition,workspace);return workspace;
         }
         void BeginDraftConversation(ProjectDefinition project,bool? workEntry=null,string sectionId=null)
         {
             if(closing || IsUpdating || ReturnToGuide())return;
+            ShowDraftConversation(CreateDraftConversation(project,workEntry??Settings.AgentEnabled,sectionId));
+        }
+        void ShowDraftConversation(ConversationWorkspace workspace)
+        {
             conversationNavigationRevision++;
-            var workspace=CreateDraftConversation(project,workEntry??Settings.AgentEnabled,sectionId);
             if(chat==null){chat=(Application.Current==null?null:Application.Current.Windows.OfType<ChatWindow>().FirstOrDefault(w=>w.IsVisible && !IsProactiveWindow(w)))??new ChatWindow(this,workspace);chat.SwitchWorkspace(workspace);chat.Closed+=delegate{chat=null;var ignored=CloseConversationWorkspacesAsync();};}else chat.SwitchWorkspace(workspace);
             if(!chat.IsVisible)chat.Show();chat.Activate();
+        }
+        internal void OpenPluginAuthoring(InstalledPlugin selected)
+        {
+            if(closing||IsUpdating||ReturnToGuide())return;
+            var source=selected==null?null:new WorkPluginDraftSource(Plugins,selected);
+            try
+            {
+                var attachments=source==null?new ChatAttachment[0]:new[]{source.Attachment()};
+                var workspace=CreateDraftConversation(null,true,independent:true);
+                workspace.Session.IsPluginAuthoring=true;
+                workspace.Session.WorkPluginLibrary=Plugins;
+                workspace.Session.WorkPluginSource=source;
+                source=null;
+                workspace.Session.InputDraft=selected==null?TextResources.Get("plugins.work.create"):
+                    TextResources.Format("plugins.work.revise",selected.Name);
+                ShowDraftConversation(workspace);
+                if(chat!=null)chat.FocusPluginAuthoring(attachments);
+            }
+            finally{if(source!=null)source.Dispose();}
         }
         internal Action PrepareConversationSubmission(ConversationWorkspace workspace)
         {

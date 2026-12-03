@@ -101,10 +101,13 @@ namespace Dafeiyu
             if(name=="exec_command")return TerminalAvailable;
             if(AgentDevelopmentTools.Contains(name))return DevelopmentToolAvailable(name);
             if(name=="ask_user")return QuestionProvider!=null;
+            if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;
+            if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);
             if(name=="generate_image")return ImageGenerator!=null;
             if(name=="spawn_subagent" || name=="interrupt_subagent" || name=="get_subagent" || name=="wait_subagents")return childWorkers!=null;
             if(name=="complete_subagent")return false;
-            return !name.StartsWith("github_",StringComparison.Ordinal) || (githubConnected && (AgentPermissionRuntime.ActionForTool(name)=="github_read" || kernelApproval!=null));
+            if(!name.StartsWith("github_",StringComparison.Ordinal))return true;
+            return githubConnected && (AgentPermissionRuntime.ActionForTool(name)=="github_read"?RepositoryMatchesLegacyRead():kernelApproval!=null);
         }
         public Task<string> ExecuteAsync(string name,string argumentsJson,CancellationToken token){return ExecuteAsync(name,argumentsJson,Guid.NewGuid().ToString("N"),token);}
         readonly AgentExecutionGuard executionGuard=new AgentExecutionGuard();
@@ -121,6 +124,11 @@ namespace Dafeiyu
             if(args==null)return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeB"));
             if(name=="exec_command")NormalizeTerminalArguments(args);
             string resource=name!=null&&name.StartsWith("github_",StringComparison.Ordinal)&&github!=null?github.Repository+" :: "+AgentPermissionRuntime.ResourceForTool(name,args):null;
+            if(AgentRepositoryTools.Contains(name))
+            {
+                string problem=PrepareRepositoryTool(name,args,out resource);
+                if(problem!=null)return Task.FromResult(problem);
+            }
             if(AgentDevelopmentTools.Contains(name))
             {
                 try{resource=PrepareDevelopmentTool(name,args,token,codexProjectTool);}
@@ -164,6 +172,8 @@ namespace Dafeiyu
             try{
                 string result;
                 if(name=="ask_user")result=await AskUserAsync(args,callId,token).ConfigureAwait(false);
+                else if(name==AgentWorkCompletion.Tool)result=RecordWorkResult(args);
+                else if(AgentRepositoryTools.Contains(name))result=await ExecuteRepositoryToolAsync(name,args,resource,token,beforeEffect).ConfigureAwait(false);
                 else if(name=="generate_image"){
                     if(readOnly)result=TextResources.Get("agentWorkspace.executeAuthorizedAsync.result");
                     else if(ImageGenerator==null)result=TextResources.Get("agentWorkspace.executeAuthorizedAsync.result.alternativeA");
@@ -674,7 +684,7 @@ namespace Dafeiyu
             var tools=ResolvePluginTools();
             return tools==null||tools.Contains(name);
         }
-        bool RuntimeToolAvailable(string name){if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
+        bool RuntimeToolAvailable(string name){if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
         public string AvailableToolNames
         {
             get{

@@ -35,6 +35,9 @@ namespace Dafeiyu
         [DataMember]public long EstimatedTotalTokens,ChildEstimatedTotalTokens;
         [DataMember]public string ContextModel="";
         [DataMember]public string ContextSummary="",ContextStatus="";
+        [DataMember(EmitDefaultValue=false)]internal string WorkResultStatus,WorkResultSummary;
+        [DataMember(EmitDefaultValue=false)]internal string SourceRepository,SourceReference,SourceCommit;
+        [DataMember(EmitDefaultValue=false)]internal bool SourceIsPrivate;
         [DataMember]public DateTime UpdatedUtc=DateTime.UtcNow;
         [DataMember]public List<AgentPlanStep> Plan=new List<AgentPlanStep>();
         [DataMember]public List<AgentChange> Changes=new List<AgentChange>();
@@ -63,7 +66,7 @@ namespace Dafeiyu
         public void BeginTask(AgentTaskState state)
         {
             if(state==null)throw new ArgumentNullException("state");kernelTaskId=state.Id;if(kernelSessionModel!=null)kernelSessionModel.Record("task.started",null,state.Id);if(kernelClaims!=null&&!String.IsNullOrEmpty(state.Id))kernelClaims.TryClaim(state.Id,state.Id);if(!String.Equals(Path.GetFullPath(state.Workspace).TrimEnd('\\','/'),Root.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))throw new ArgumentException(TextResources.Get("agentTaskState.beginTask.text"));
-            lock(taskGate){task=state.Copy();task.Status="running";task.Notice="";}
+            lock(taskGate){task=state.Copy();task.Status="running";task.Notice="";task.WorkResultStatus=null;workContinuations=0;}
             ImportChanges(state.Changes);
             lock(commandResults){commandResults.Clear();if(state.Commands!=null)commandResults.AddRange(state.Commands.Select(c=>c.Copy()));}
             if(desktopSession && !readOnly)

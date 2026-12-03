@@ -45,9 +45,15 @@ namespace Dafeiyu.Tests
                 CheckMultipleWorkDirectories(root);
                 CheckFullAccessWorkDirectories(root);
                 var project=new ProjectDefinition{Id="p",Name="project",Workspace=root};var chatA=new ConversationDefinition{Id="a",Name="A"};var chatB=new ConversationDefinition{Id="b",Name="B"};
-                using(var a=ConversationWorkspace.Create(project,chatA,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
-                using(var b=ConversationWorkspace.Create(project,chatB,root,"pet",()=>new Api(),()=>new Speech(),()=>null,Settings,()=>true))
+                Func<PetSettings> withGitHub=()=>{var value=Settings();value.GitHubRepository="global/unrelated";
+                    value.GitHub.ApiKey="fixture-key";return value;};
+                using(var a=ConversationWorkspace.Create(project,chatA,root,"pet",()=>new Api(),()=>new Speech(),()=>null,withGitHub,()=>true))
+                using(var b=ConversationWorkspace.Create(project,chatB,root,"pet",()=>new Api(),()=>new Speech(),()=>null,withGitHub,()=>true))
                 {
+                    Check(a.EffectiveSettings().GitHubRepository==""&&a.EffectiveSettings().GitHub.ApiKey=="fixture-key",
+                        "an unbound work project retains shared GitHub authentication without inheriting its repository target");
+                    project.GitHubRepositoryLink="https://github.com/fixture/sample.git";
+                    Check(a.EffectiveSettings().GitHubRepository=="fixture/sample","a work project uses its own canonical GitHub repository binding");
                     project.PlanMode=true;project.Goal="old project goal";
                     Check(b.EffectiveSettings().AgentPlanMode&&b.EffectiveSettings().AgentGoal=="","legacy project plan defaults do not adopt the previous project goal");
                     chatA.WorkOptions=new ConversationWorkOptions("goal","alpha goal");

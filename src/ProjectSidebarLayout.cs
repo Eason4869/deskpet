@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,9 +12,55 @@ namespace Dafeiyu
     internal sealed partial class ProjectSidebar
     {
         const string ProjectDragFormat="DeskPet.Project";
+        string PendingQuestionSignature()
+        {
+            return "|" + String.Join("|", pendingQuestions.OrderBy(item=>item.Key,StringComparer.Ordinal)
+                .Select(item=>item.Key+"="+item.Value.TaskId+":"+item.Value.CallId));
+        }
+        Button QuestionBadge(string name,AgentQuestionRequest request)
+        {
+            var badge=LocalizedUi.Button(()=>TextResources.Get("agentQuestion.needsInput"));
+            badge.Name=name;
+            badge.Tag=request.CallId;
+            badge.Background=ThemeManager.Brush("#E5EFFE","#203753");
+            badge.Foreground=ThemeManager.Brush("#235788","#B5D7FF");
+            badge.BorderBrush=System.Windows.Media.Brushes.Transparent;
+            badge.Padding=new Thickness(6,2,6,2);
+            badge.FontSize=10;
+            badge.MinHeight=20;
+            badge.MaxWidth=120;
+            badge.VerticalAlignment=VerticalAlignment.Center;
+            badge.Click+=delegate{CloseHover();if(PendingQuestionRequested!=null)PendingQuestionRequested(request);};
+            LocalizedUi.Set(badge,"ToolTip",()=>TextResources.Get("agentQuestion.needsInput"));
+            return badge;
+        }
+        static Border PendingQuestionTitle(TextBlock text,string conversationId)
+        {
+            var clipped=new Border{Name="PendingQuestionTitle_"+conversationId,Child=text,ClipToBounds=true,
+                Margin=new Thickness(0,0,5,0),ToolTip=text.Text};
+            text.Margin=new Thickness(0);
+            text.TextTrimming=TextTrimming.None;
+            Action refresh=delegate
+            {
+                double width=clipped.ActualWidth;
+                if(width<=0){clipped.OpacityMask=null;return;}
+                var measured=new FormattedText(text.Text,CultureInfo.CurrentUICulture,text.FlowDirection,
+                    new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,
+                    text.Foreground,VisualTreeHelper.GetDpi(text).PixelsPerDip);
+                if(measured.WidthIncludingTrailingWhitespace<=width+.5){clipped.OpacityMask=null;return;}
+                var fade=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,0)};
+                fade.GradientStops.Add(new GradientStop(Colors.Black,Math.Max(0,1-12/width)));
+                fade.GradientStops.Add(new GradientStop(Colors.Transparent,1));
+                fade.Freeze();
+                clipped.OpacityMask=fade;
+            };
+            clipped.Loaded+=delegate{refresh();};
+            clipped.SizeChanged+=delegate{refresh();};
+            return clipped;
+        }
         string Signature()
         {
-            return workEntry+"|"+personaId+"|"+String.Join(",",catalog.QuickConversations.Select(c=>c.Id+"="+c.Name+"="+c.SectionId+"="+c.Mode+"="+c.PetId+"="+c.HasUnreadCompletion+"="+c.Pinned+"="+c.Archived+"="+c.Status))+"|"+String.Join(",",catalog.SidebarSectionExpansion.Select(x=>x.Key+"="+x.Value))+"|"+activeConversationId+"|"+catalog.RecentShowProjectConversations+"|"+String.Join(",",catalog.UnassignedConversations.Select(c=>c.Id+"="+c.Name+"="+c.SectionId+"="+c.Mode+"="+c.PetId+"="+c.Status+"="+c.HasUnreadCompletion+"="+c.Pinned+"="+c.Archived))+"|"+String.Join("|",catalog.Sections.Select(s=>s.Id+"="+s.Name+"="+s.Mode))+"|"+String.Join("|",catalog.Projects.Select(p=>p.Id+"="+p.Name+"="+p.SectionId+"="+p.Pinned+"="+p.Archived+"="+String.Join(",",p.Conversations.Select(c=>c.Id+"="+c.Name+"="+c.SectionId+"="+c.Mode+"="+c.PetId+"="+c.Status+"="+c.Archived+"="+c.HasUnreadCompletion+"="+c.Pinned))))+"|"+String.Join(",",catalog.SidebarExpansion.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value))+ConversationOrderSignature();
+            return workEntry+"|"+personaId+"|"+String.Join(",",catalog.QuickConversations.Select(c=>c.Id+"="+c.Name+"="+c.SectionId+"="+c.Mode+"="+c.PetId+"="+c.HasUnreadCompletion+"="+c.Pinned+"="+c.Archived+"="+c.Status))+"|"+String.Join(",",catalog.SidebarSectionExpansion.Select(x=>x.Key+"="+x.Value))+"|"+activeConversationId+"|"+catalog.RecentShowProjectConversations+"|"+String.Join(",",catalog.UnassignedConversations.Select(c=>c.Id+"="+c.Name+"="+c.SectionId+"="+c.Mode+"="+c.PetId+"="+c.Status+"="+c.HasUnreadCompletion+"="+c.Pinned+"="+c.Archived))+"|"+String.Join("|",catalog.Sections.Select(s=>s.Id+"="+s.Name+"="+s.Mode))+"|"+String.Join("|",catalog.Projects.Select(p=>p.Id+"="+p.Name+"="+p.SectionId+"="+p.Pinned+"="+p.Archived+"="+String.Join(",",p.Conversations.Select(c=>c.Id+"="+c.Name+"="+c.SectionId+"="+c.Mode+"="+c.PetId+"="+c.Status+"="+c.Archived+"="+c.HasUnreadCompletion+"="+c.Pinned))))+"|"+String.Join(",",catalog.SidebarExpansion.OrderBy(x=>x.Key).Select(x=>x.Key+"="+x.Value))+ConversationOrderSignature()+PendingQuestionSignature();
         }
         internal SidebarSection CreateSection(string name)
         {
@@ -95,6 +142,16 @@ namespace Dafeiyu
             var label=Ui.InlineText(project.Name,13,AgentUi.Ink);label.Name="ProjectNameLabel";label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;label.Tag=project.Workspace;label.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(label,1);content.Children.Add(label);
             var count=Ui.InlineText(project.Conversations.Count(c=>!c.Archived&&Visible(c)).ToString(),10,AgentUi.Muted);count.Name="ProjectConversationCount";count.HorizontalAlignment=HorizontalAlignment.Right;count.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(count,2);content.Children.Add(count);button.Content=content;
             button.Click+=delegate{catalog.SidebarExpansion[project.Id]=!catalog.SidebarExpansion[project.Id];Refresh();};button.ContextMenu=ProjectMenu(project);HookHover(button,project);var row=new Grid{Margin=button.Margin,Background=Brushes.Transparent};button.Margin=new Thickness(0);row.Children.Add(button);
+            var pending=collapsed?project.Conversations.FirstOrDefault(c=>!c.Archived&&!c.Pinned&&Visible(c)&&pendingQuestions.ContainsKey(c.Id)):null;
+            if(pending!=null)
+            {
+                content.Children.Remove(count);
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+                var badge=QuestionBadge("ProjectNeedsInput_"+project.Id,pendingQuestions[pending.Id]);
+                Grid.SetColumn(badge,1);
+                row.Children.Add(badge);
+            }
             var projectActions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};var more=SidebarAction("more",()=> (TextResources.Get("projectSidebarLayout.addProject.sidebarAction")),"ProjectMore_"+project.Id);more.ContextMenu=button.ContextMenu;more.Click+=delegate{CloseHover();more.ContextMenu.PlacementTarget=more;more.ContextMenu.IsOpen=true;};var compose=SidebarAction("edit",()=> (TextResources.Get("projectSidebarLayout.addProject.sidebarAction.alternativeA")),"NewProjectConversation_"+project.Id);compose.Click+=delegate{CloseHover();newConversation(project);};projectActions.Children.Add(more);projectActions.Children.Add(compose);row.Children.Add(projectActions);HoverActions(row,button.ContextMenu,show=>{count.Visibility=show?Visibility.Collapsed:Visibility.Visible;label.Margin=new Thickness(0,0,show?48:0,0);},more,compose);Children.Add(row);
             ArmDrag(button,()=>new DataObject(ProjectDragFormat,project.Id));
             row.AllowDrop=true;row.DragOver+=delegate(object sender,DragEventArgs e){var moved=ParseDrag(e.Data);if(!CanMoveToProject(e.Data,project)){e.Effects=DragDropEffects.None;}else{e.Effects=DragDropEffects.Move;button.Background=Ui.Brush("#E9EDF3");}e.Handled=true;};row.DragLeave+=delegate{button.Background=Brushes.Transparent;};
@@ -103,11 +160,16 @@ namespace Dafeiyu
         }
         void AddConversation(ProjectDefinition project,ConversationDefinition conversation,bool recent=false,bool pinned=false,string orderGroup=null)
         {
-            if(!Visible(conversation))return;string group=orderGroup??(pinned?"pinned":project.Id==ProjectCatalogStore.QuickProjectId?"quick":recent?"recent":ProjectOrderGroup(project));bool active=conversation.Id==activeConversationId;if(active)activeConversationRendered=true;var row=new Grid{Margin=new Thickness(recent?12:34,0,12,1)};row.ColumnDefinitions.Add(new ColumnDefinition());row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(16)});
+            if(!Visible(conversation))return;string group=orderGroup??(pinned?"pinned":project.Id==ProjectCatalogStore.QuickProjectId?"quick":recent?"recent":ProjectOrderGroup(project));bool active=conversation.Id==activeConversationId;if(active)activeConversationRendered=true;var row=new Grid{Margin=new Thickness(recent?12:34,0,12,1)};row.ColumnDefinitions.Add(new ColumnDefinition());AgentQuestionRequest pending;
+            bool needsInput=pendingQuestions.TryGetValue(conversation.Id,out pending);
+            row.ColumnDefinitions.Add(new ColumnDefinition{Width=needsInput?GridLength.Auto:new GridLength(16)});
             var button=AgentUi.Nav("",pinned?"PinnedConversation_"+conversation.Id:group=="quick"?"QuickConversation_"+conversation.Id:group.StartsWith("chat/",StringComparison.Ordinal)?"ChatConversation_"+conversation.Id:recent?"RecentConversation_"+conversation.Id:active?"ProjectConversation":"WorkspaceConversation_"+conversation.Id);button.Height=Double.NaN;button.MinHeight=31;button.Padding=new Thickness(6,5,6,5);button.Margin=new Thickness(0);button.Tag=conversation.Id;if(active)button.Background=Ui.Brush("#EBEDEF");
-            var text=Ui.InlineText(conversation.Name,12,AgentUi.Ink);text.TextWrapping=TextWrapping.NoWrap;text.TextTrimming=TextTrimming.CharacterEllipsis;text.Margin=new Thickness(0,0,16,0);text.VerticalAlignment=VerticalAlignment.Center;button.Content=text;button.Click+=delegate{OpenConversation(project,conversation);};button.MouseDoubleClick+=delegate{if(renameConversation!=null)renameConversation(project,conversation);};button.ContextMenu=ConversationMenu(project,conversation);Grid.SetColumnSpan(button,2);row.Children.Add(button);HookConversationHover(button,project,conversation);
-            FrameworkElement status=null;if(conversation.Status=="running")status=Spinner();else if(conversation.HasUnreadCompletion)status=new Border{Name="ConversationUnreadDot",Width=6,Height=6,CornerRadius=new CornerRadius(3),Background=Ui.Brush("#357FF5"),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};if(status!=null){Grid.SetColumn(status,1);row.Children.Add(status);}
-            var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};var pin=SidebarAction(conversation.Pinned?"pin-filled":"pin",()=> (conversation.Pinned?TextResources.Get("projectSidebarLayout.addConversation.sidebarAction"):TextResources.Get("projectSidebarLayout.addConversation.sidebarAction.alternativeA")),"PinConversation_"+conversation.Id);pin.Click+=delegate{CloseHover();try{ToggleConversationPin(conversation);}catch(Exception e){DialogUi.Alert(e.Message,()=>TextResources.Get("projectSidebarLayout.addConversation.messageBoxShow"));}};var archive=SidebarAction("archive",()=> (TextResources.Get("projectSidebarLayout.addConversation.sidebarAction.alternativeB")),"ArchiveConversation_"+conversation.Id);archive.IsEnabled=archiveConversation!=null;archive.Click+=delegate{CloseHover();if(archiveConversation!=null){archiveConversation(project,conversation);Refresh();}};actions.Children.Add(pin);actions.Children.Add(archive);Grid.SetColumnSpan(actions,2);row.Children.Add(actions);HoverActions(row,button.ContextMenu,show=>{text.Margin=new Thickness(0,0,show?48:16,0);if(status!=null)status.Opacity=show?0:1;},pin,archive);HookConversationOrder(row,button,project,conversation,group);Children.Add(row);
+            var text=Ui.InlineText(conversation.Name,12,AgentUi.Ink);text.TextWrapping=TextWrapping.NoWrap;text.TextTrimming=TextTrimming.CharacterEllipsis;text.Margin=new Thickness(0,0,16,0);text.VerticalAlignment=VerticalAlignment.Center;
+            FrameworkElement title=needsInput?(FrameworkElement)PendingQuestionTitle(text,conversation.Id):text;
+            if(needsInput)button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            button.Content=title;button.Click+=delegate{OpenConversation(project,conversation);};button.MouseDoubleClick+=delegate{if(renameConversation!=null)renameConversation(project,conversation);};button.ContextMenu=ConversationMenu(project,conversation);if(!needsInput)Grid.SetColumnSpan(button,2);row.Children.Add(button);HookConversationHover(button,project,conversation);
+            FrameworkElement status=null;if(needsInput)status=QuestionBadge("ConversationNeedsInput_"+conversation.Id,pending);else if(conversation.Status=="running")status=Spinner();else if(conversation.HasUnreadCompletion)status=new Border{Name="ConversationUnreadDot",Width=6,Height=6,CornerRadius=new CornerRadius(3),Background=Ui.Brush("#357FF5"),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};if(status!=null){Grid.SetColumn(status,1);row.Children.Add(status);}
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};var pin=SidebarAction(conversation.Pinned?"pin-filled":"pin",()=> (conversation.Pinned?TextResources.Get("projectSidebarLayout.addConversation.sidebarAction"):TextResources.Get("projectSidebarLayout.addConversation.sidebarAction.alternativeA")),"PinConversation_"+conversation.Id);pin.Click+=delegate{CloseHover();try{ToggleConversationPin(conversation);}catch(Exception e){DialogUi.Alert(e.Message,()=>TextResources.Get("projectSidebarLayout.addConversation.messageBoxShow"));}};var archive=SidebarAction("archive",()=> (TextResources.Get("projectSidebarLayout.addConversation.sidebarAction.alternativeB")),"ArchiveConversation_"+conversation.Id);archive.IsEnabled=archiveConversation!=null;archive.Click+=delegate{CloseHover();if(archiveConversation!=null){archiveConversation(project,conversation);Refresh();}};actions.Children.Add(pin);actions.Children.Add(archive);if(!needsInput)Grid.SetColumnSpan(actions,2);row.Children.Add(actions);HoverActions(row,button.ContextMenu,show=>{title.Margin=new Thickness(0,0,show?48:needsInput?5:16,0);if(status!=null&&!needsInput)status.Opacity=show?0:1;},pin,archive);HookConversationOrder(row,button,project,conversation,group);Children.Add(row);
         }
         internal void AnimateActiveConversation()
         {

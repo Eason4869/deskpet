@@ -194,19 +194,33 @@ namespace Dafeiyu
         internal void SetAutomatic(bool value)
         {
             if(Active==null||Automatic==value)return;
-            connections.Automatic=value;
-            CloudSyncJson.Save(connectionsPath,connections);
+            var next=CopyConnections();
+            next.Automatic=value;
+            CloudSyncJson.Save(connectionsPath,next);
+            connections=next;
             if(!value){ResetRound();SetStatus("paused");}else {nextPoll=DateTime.MinValue;SetStatus("waiting");}
         }
 
         internal void Remove(string id)
         {
-            if(Active!=null&&Active.Id==id){
-                ResetRound();connections.ActiveId=null;connections.Automatic=false;current=null;
+            bool removingActive=Active!=null&&Active.Id==id;
+            var next=CopyConnections();
+            if(next.Profiles.RemoveAll(item=>item.Id==id)==0)return;
+            if(removingActive){
+                next.ActiveId=null;next.Automatic=false;
             }
-            connections.Profiles.RemoveAll(item=>item.Id==id);
-            CloudSyncJson.Save(connectionsPath,connections);
+            CloudSyncJson.Save(connectionsPath,next);
+            connections=next;
+            if(removingActive){ResetRound();current=null;}
             if(Active==null)SetStatus("unconfigured");else NotifyChanged();
+        }
+
+        CloudSyncConnections CopyConnections()
+        {
+            return new CloudSyncConnections {
+                Device=connections.Device,ActiveId=connections.ActiveId,Automatic=connections.Automatic,
+                Profiles=new List<CloudConnection>(connections.Profiles)
+            };
         }
 
         void ResetRound()

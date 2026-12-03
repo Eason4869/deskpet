@@ -136,7 +136,7 @@ namespace Dafeiyu
             meter.Tick+=async delegate{if(!dictation.Owns(this)){meter.Stop();return;}waveform.Push(dictation.InputLevel);if(dictation.Stage==DictationStage.Recording && recordingTime.Elapsed.TotalSeconds>=60)await FinishDictation(false);};
             host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}};
             LocalizedUi.Set(input,"ToolTip",()=>(TextResources.Get("conversationComposer.conversationComposer.inputToolTip")));
-            input.TextChanged+=InputChanged;session.InputDraftChanged+=RestoreDraft;RestoreDraft();
+            input.TextChanged+=InputChanged;input.InlinePrefixRemoved+=RemovePluginAuthoringReference;session.InputDraftChanged+=RestoreDraft;RestoreDraft();
             triggerPopup=new Popup{Name="ComposerTriggerMenu",Placement=System.Windows.Controls.Primitives.PlacementMode.Top,PlacementTarget=input,StaysOpen=false,AllowsTransparency=true};
             triggerScroll.Content=new StackPanel{Children={triggerList,triggerEmpty}};triggerPopup.Child=new Border{Child=triggerScroll,Background=ThemeManager.Surface,BorderBrush=Ui.Brush("#E6E8EC"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(18),Padding=new Thickness(5),Margin=new Thickness(2,2,2,7)};
             input.LostKeyboardFocus+=delegate{CloseTrigger();};input.SelectionChanged+=delegate{RefreshTrigger();};input.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e)
@@ -195,7 +195,24 @@ namespace Dafeiyu
             CloseContextPreview();session.InputDraftChanged-=RestoreDraft;if(subscribed){queue.Changed-=Refresh;session.ContextUsageChanged-=Refresh;}session=nextSession;queue=nextQueue;session.InputDraftChanged+=RestoreDraft;if(subscribed){queue.Changed+=Refresh;session.ContextUsageChanged+=Refresh;}predictionSuggestions.Rebind(nextSession,nextQueue);if(changeStatus!=null)changeStatus.Rebind(nextSession);RestoreDraft();BindApprovals();RefreshModels();Refresh();
         }
         void InputChanged(object sender,TextChangedEventArgs args){if(closed)return;if(session.InputDraft!=input.Text)pet.NoteProactiveDraftChanged(session);session.InputDraft=input.Text;RefreshAction();RefreshTrigger();}
-        void RestoreDraft(){if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RestoreDraft));return;}input.Text=session.InputDraft;}
+        void RestoreDraft()
+        {
+            if(closed)return;
+            if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RestoreDraft));return;}
+            input.SetInlinePrefix(session.IsPluginAuthoring?TextResources.Get("plugins.work.tool"):null);
+            input.Text=session.InputDraft;
+        }
+        void RemovePluginAuthoringReference()
+        {
+            if(!session.IsPluginAuthoring)return;
+            session.IsPluginAuthoring=false;
+            var source=session.WorkPluginSource;
+            if(source!=null)
+                Attachments.RemoveAll(file=>file.Name==source.AttachmentName&&file.SourcePath==null&&file.ImportedFile==null);
+            pet.NoteProactiveDraftChanged(session);
+            RefreshAttachments();
+            RefreshAction();
+        }
         public void RefreshModels()
         {
             LocalizedUi.Set(aiNotice,"Text",()=>(TextResources.Format("conversationComposer.refreshModels.petSkinName",pet.Skin.DisplayName)));
@@ -671,7 +688,7 @@ namespace Dafeiyu
         internal void Detach()
         {
             if(pluginCompanionSlot!=null)pet.Plugins.Changed-=ReloadPluginCompanion;
-            if(closed)return;closed=true;if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
+            if(closed)return;closed=true;if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;input.InlinePrefixRemoved-=RemovePluginAuthoringReference;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
             if(questionSurface!=null)host.SizeChanged-=UpdateQuestionHeight;
             if(predictionSuggestions!=null)predictionSuggestions.Dispose();
             if(changeStatus!=null)changeStatus.Dispose();

@@ -39,7 +39,43 @@ namespace Dafeiyu
         internal Action<string,IList<AgentGuidance>> GuidanceApplied;
         internal string ActiveAgentWorkspace{get{lock(gate)return active!=null && active.Snapshot.AgentEnabled?active.Snapshot.AgentWorkspace:null;}}
         internal AgentMailToolHandler InteractiveWorkMail {get;set;}
-        internal Func<PluginPreview,CancellationToken,Task<bool>> InteractiveWorkPluginDraft {get;set;}
+        internal PluginLibrary WorkPluginLibrary {get;set;}
+        internal WorkPluginDraftSource WorkPluginSource {get;set;}
+        internal bool IsPluginAuthoring {get;set;}
+        readonly Dictionary<string, WorkPluginCandidate> workPluginCandidates = new Dictionary<string, WorkPluginCandidate>();
+        internal WorkPluginCandidate PluginCandidate(string replyId)
+        {
+            lock(gate)
+            {
+                WorkPluginCandidate candidate;
+                return workPluginCandidates.TryGetValue(replyId,out candidate)?candidate:null;
+            }
+        }
+        internal void DiscardPluginCandidate(string replyId,WorkPluginCandidate candidate)
+        {
+            lock(gate)
+            {
+                if(!ReferenceEquals(PluginCandidate(replyId),candidate))return;
+                workPluginCandidates.Remove(replyId);
+                candidate.Dispose();
+            }
+        }
+        bool StagePluginCandidate(Operation op, PluginPreview preview, CancellationToken cancel)
+        {
+            lock(gate)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if(disposed||active!=op||op.ReplyId==null||WorkPluginLibrary==null)return false;
+                if(op.PluginDraftSource==null&&WorkPluginLibrary.Find(preview.Manifest.name)!=null)
+                    throw new InvalidOperationException("A plugin with this ID is already installed. Use a new plugin ID.");
+                var candidate=new WorkPluginCandidate(preview,op.PluginDraftSource);
+                var previous=PluginCandidate(op.ReplyId);
+                workPluginCandidates[op.ReplyId]=candidate;
+                if(previous!=null)previous.Dispose();
+                UpdateReply(op,op.Partial.ToString(),"pending",false);
+                return true;
+            }
+        }
         public event Action AgentTaskChanged;
         public IAgentApprovalProvider ApprovalProvider {get;set;}
         internal AgentPermissionSelection PermissionOverride;
@@ -93,6 +129,7 @@ namespace Dafeiyu
             public ConversationLog History;public string PersonaId,ReplyId,GuidanceId,Source="text";public IList<ChatMessage> SteeringContext;
             public readonly StringBuilder Partial=new StringBuilder();public readonly Stopwatch Checkpoint=Stopwatch.StartNew();
             public readonly StringBuilder Reasoning=new StringBuilder();public readonly Stopwatch ThinkingTime=Stopwatch.StartNew();public readonly Stopwatch ProcessingTime=new Stopwatch();public List<ChatAttachment> Attachments;
+            public WorkPluginDraftSource PluginDraftSource;public bool PluginAuthoring;
             public PluginActionRequest PluginRequest;public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
             public CodexWorkBinding Codex;
             internal bool ReportedContext;
@@ -185,7 +222,7 @@ namespace Dafeiyu
                 if(disposed) throw new ObjectDisposedException("ConversationSession");
                 if(active!=null) throw new InvalidOperationException(TextResources.Get("conversationSession.begin.text"));
                 if(checkAdmission!=null)checkAdmission();
-                var admission=EnterRequestActivity();try{op=new Operation { Language=LanguageRequestScope.Capture(),Maintenance=admission,Snapshot=settings.Copy(),Live=settings,History=History,PersonaId=personaId,Codex=SubscriptionBinding(settings.AgentEnabled) }; op.Snapshot.Text.RequestContextCapacity=ModelContextCapacity.Budget(op.Snapshot.Text,op.Snapshot.AgentContextTokenLimit);op.RelationshipCompanionId=CaptureRelationshipCompanion();op.RelationshipEventId="turn-"+Guid.NewGuid().ToString("N");op.RelationshipWork=settings.AgentEnabled;active=op; LastNotice="";CancelPredictions();}catch{admission.Dispose();throw;}
+                var admission=EnterRequestActivity();try{op=new Operation { Language=LanguageRequestScope.Capture(),Maintenance=admission,Snapshot=settings.Copy(),Live=settings,History=History,PersonaId=personaId,Codex=SubscriptionBinding(settings.AgentEnabled) }; op.Snapshot.Text.RequestContextCapacity=ModelContextCapacity.Budget(op.Snapshot.Text,op.Snapshot.AgentContextTokenLimit);op.RelationshipCompanionId=CaptureRelationshipCompanion();op.RelationshipEventId="turn-"+Guid.NewGuid().ToString("N");op.RelationshipWork=settings.AgentEnabled;op.PluginAuthoring=IsPluginAuthoring;op.PluginDraftSource=IsPluginAuthoring?WorkPluginSource:null;active=op; LastNotice="";CancelPredictions();}catch{admission.Dispose();throw;}
                 var goal=GoalOptions==null?null:GoalOptions();
                 if(goal!=null&&!String.IsNullOrEmpty(goal.Goal)&&goal.Goal==op.Snapshot.AgentGoal)
                 {
@@ -394,17 +431,29 @@ namespace Dafeiyu
                 var streaming=api as IStreamingConversationApi;
                 var reasoning=api as IReasoningConversationApi;
                 var agent=api as IAgentConversationApi;
+                bool pluginFallback=op.PluginAuthoring&&op.Snapshot.AgentEnabled&&!op.Snapshot.AgentPlanMode&&op.Codex==null&&
+                    (agent==null||!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools);
                 if(op.Snapshot.AgentEnabled && Environment.OSVersion.Platform==PlatformID.Win32NT && agent!=null){
                     var approval=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
                     op.Workspace=OpenAgentWorkspace(op.Snapshot,approval,McpConnections,text);
                     if(op.PluginRequest!=null)op.Workspace.ConfigurePlugin(op.PluginRequest);
                     var mail=InteractiveWorkMail;
                     if(mail!=null)op.Workspace.ConfigureWorkMail(mail);
-                    var pluginDraft=InteractiveWorkPluginDraft;
-                    if(op.PluginRequest==null&&pluginDraft!=null)op.Workspace.ConfigureWorkPluginDraft(pluginDraft);
+                    if(op.PluginRequest==null&&WorkPluginLibrary!=null)
+                        op.Workspace.ConfigureWorkPluginDraft((preview,ct)=>Task.FromResult(StagePluginCandidate(op,preview,ct)),op.PluginDraftSource);
                     op.Workspace.SetAttachmentScope(AttachmentDataRoot,request);
                     if(kernelSession==null&&(QuestionProvider!=null||ImageClient!=null))kernelSession=new AgentSessionModel(Guid.NewGuid().ToString("N"),"","local-"+Guid.NewGuid().ToString("N"));
                     op.Workspace.AttachKernelSession(kernelSession);
+                    if(QuestionProvider!=null&&op.PluginRequest==null)
+                    {
+                        bool supportsWorkTools=AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools;
+#if !PORTABLE
+                        supportsWorkTools=supportsWorkTools||op.Codex!=null;
+#endif
+                        if(supportsWorkTools)op.Workspace.ConfigureWorkCompletion();
+                        op.Workspace.ConfigureRepositoryTask(request.Where(message=>message.Role=="user"&&!message.SyntheticInput)
+                            .Select(message=>message.Content),op.ResumeTask);
+                    }
                     var state=op.ResumeTask??new AgentTaskState{PersonaId=op.PersonaId,Workspace=op.Workspace.Root,Goal=text,
                         ConversationGoal=op.ManagedGoal,
                         ConversationGoalRevision=op.GoalRevision,RelationshipCompanionId=op.RelationshipCompanionId,
@@ -424,10 +473,15 @@ namespace Dafeiyu
                 else
 #endif
                 {
+                if(pluginFallback)
+                    answer=await GenerateWorkPluginAsync(op,request,token).ConfigureAwait(false);
+                else
+                {
                 var searchable=api as IWebSearchConversationApi;var search=op.Snapshot.WebSearch;
                 if(search!=null&&search.Enabled&&searchable!=null){search.Validate(op.Snapshot.Text);if(!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools)throw new ApiException(TextResources.Get("webSearch.toolsUnsupported"));if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);}
                 if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
                 answer=op.Workspace!=null?await AgentTaskRunner.RunConversationAsync(agent,new AgentRunRequest{Model=op.Snapshot.Text,Messages=request,Workspace=op.Workspace,Text=delta=>AppendDelta(op,delta),Reasoning=delta=>AppendReasoning(op,delta),Tool=item=>AppendToolEvent(op,item),Stream=op.Snapshot.Text.StreamReplies},token).ConfigureAwait(false):searchable!=null&&search!=null&&search.Enabled?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                }
                 }
                 bool firstRelationshipSuccess=!op.RelationshipSucceeded;
                 token.ThrowIfCancellationRequested();
@@ -444,9 +498,11 @@ namespace Dafeiyu
                 FinishAgentTask(op,"complete","");
             }
             catch(Exception e) {
-                FinishAgentTask(op,token.IsCancellationRequested || e is OperationCanceledException?"cancelled":"error",e is ApiException?e.Message:TextResources.Get("conversationSession.requestReply.opWorkspaceFinishTask"));
-                UpdateReply(op,op.Partial.ToString(),token.IsCancellationRequested || e is OperationCanceledException?"cancelled":"error",true);
-                if(e is ApiException)throw new ApiException(TextResources.Format("conversationSession.requestReply.template",e.Message));throw;
+                var apiError=e as ApiException;
+                bool interrupted=apiError!=null&&apiError.Code==AgentWorkCompletion.InterruptedCode;
+                FinishAgentTask(op,token.IsCancellationRequested || e is OperationCanceledException?"cancelled":interrupted?"interrupted":"error",e is ApiException?e.Message:TextResources.Get("conversationSession.requestReply.opWorkspaceFinishTask"));
+                UpdateReply(op,op.Partial.ToString(),token.IsCancellationRequested || e is OperationCanceledException?"cancelled":interrupted?"interrupted":"error",true);
+                if(apiError!=null)throw new ApiException(TextResources.Format("conversationSession.requestReply.template",e.Message),apiError.Code);throw;
             }
             if(!op.SuppressSpeech && op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
             {
@@ -457,6 +513,42 @@ namespace Dafeiyu
                 { if(!(e is ApiException || e is InvalidOperationException || e is System.IO.IOException || e is UnauthorizedAccessException)) throw; SetLocalizedNotice(LocalizedMessage.Concat(TextResources.Message("conversationSession.requestReply.lastNotice.alternativeA"),(e is ApiException || e is InvalidOperationException ? (object)e.Message : TextResources.Message("conversationSession.requestReply.lastNotice.alternativeB")))); }
             }
 
+            }
+        }
+        async Task<string> GenerateWorkPluginAsync(Operation op,IList<ChatMessage> request,CancellationToken token)
+        {
+            var service=new PluginDraftService(api);
+            var context=request.Take(request.Count-1).ToList();
+            string prompt=request.Last().Content;
+            for(;;)
+            {
+                string question;
+                try
+                {
+                    var candidate=await service.GenerateAsync(prompt,op.Snapshot.Text,token,
+                        op.PluginDraftSource==null?null:op.PluginDraftSource.Target,context).ConfigureAwait(false);
+                    try
+                    {
+                        if(!StagePluginCandidate(op,candidate,token))throw new OperationCanceledException(token);
+                        candidate=null;
+                        return TextResources.Get("plugins.work.ready");
+                    }
+                    finally{if(candidate!=null)candidate.Dispose();}
+                }
+                catch(PluginDraftQuestion needed){question=needed.Message;}
+                var task=op.Workspace==null?null:op.Workspace.TaskState;
+                var questions=QuestionProvider;
+                if(task==null||questions==null||kernelSession==null)return question;
+                string callId="plugin-question-"+Guid.NewGuid().ToString("N");
+                var answer=await questions.AskAsync(new AgentQuestionRequest{
+                    SessionId=kernelSession.SessionId,TaskId=task.Id,CallId=callId,Question=question
+                },token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if(answer==null||answer.Skipped)return question;
+                context.Add(new ChatMessage("user",prompt));
+                context.Add(new ChatMessage("assistant",question));
+                prompt=answer.Text;
+                op.Workspace.RecordGuidance(new[]{new AgentGuidance{Id=callId,Text=prompt}});
             }
         }
         async Task<IList<ChatMessage>> ApplyGuidance(Operation op,CancellationToken cancel)
@@ -771,7 +863,15 @@ namespace Dafeiyu
             if(op!=null)
             { try {op.Cancel.Cancel();}catch(ObjectDisposedException){} if(op.Recorder!=null) op.Recorder.Dispose(); if(!op.Finishing && Stage==ConversationStage.Recording) End(op); }
             DisposeOwnedProactiveEvents();if(imageInputRouter!=null)imageInputRouter.Clear();if(taskStore!=null)taskStore.WarningChanged-=OnWarningChanged;speech.Dispose(); api.Dispose();RetireMaintenanceRegistration();
-            Task.WhenAll(store==null?Task.FromResult(0):store.FlushAsync(),op==null?Task.FromResult(true):op.Complete.Task).ContinueWith(t=>{lock(gate)foreach(var log in histories.Values)log.ReleaseImageUsage();});
+            Task.WhenAll(store==null?Task.FromResult(0):store.FlushAsync(),op==null?Task.FromResult(true):op.Complete.Task).ContinueWith(t=>{
+                lock(gate)
+                {
+                    foreach(var log in histories.Values)log.ReleaseImageUsage();
+                    foreach(var candidate in workPluginCandidates.Values)candidate.Dispose();
+                    workPluginCandidates.Clear();
+                    if(WorkPluginSource!=null)WorkPluginSource.Dispose();
+                }
+            });
         }
     }
 }
