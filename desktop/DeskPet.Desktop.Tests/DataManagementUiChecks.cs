@@ -69,16 +69,17 @@ internal static class DataManagementUiChecks
                 Named<Button>(dataCards[2],"RestoreDefaultPreferences")!=null,"native cloud sync sits between history and default preferences");
             Click(Named<Button>(host,"OpenCloudSyncSettings"));
             var sync=host.OwnedWindows.OfType<CloudSyncSettingsWindow>().Single();
-            var provider=Named<ComboBox>(sync,"CloudSyncProvider");
+            Check(Named<Avalonia.Controls.Primitives.UniformGrid>(sync,"CloudProviderCards").Children.Count==5,"native cloud sync opens with five providers");
+            Click(Named<Button>(sync,"ChooseCloud_nextcloud"));
             var secret=Named<TextBox>(sync,"CloudSyncSecret");
             var token=Named<TextBox>(sync,"CloudSyncToken");
             Check(sync.Owner==host&&secret.PasswordChar!='\0'&&!secret.RevealPassword&&!token.IsEffectivelyVisible,
                 "native cloud sync masks credentials and hides the token for WebDAV");
-            provider.SelectedItem=provider.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,"r2"));Dispatcher.UIThread.RunJobs();
+            Click(Named<Button>(sync,"CloudProviderBack"));Click(Named<Button>(sync,"ChooseCloud_r2"));
             Check(token.IsEffectivelyVisible&&Named<TextBox>(sync,"CloudSyncRegion").Text=="auto"&&
                 Named<TextBox>(sync,"CloudSyncBucket").IsEffectivelyVisible,"native R2 shows bucket and session token with the default region");
             Capture(sync,"cloud-sync-r2");
-            provider.SelectedItem=provider.Items.OfType<ComboBoxItem>().Single(item=>Equals(item.Tag,"nutstore"));Dispatcher.UIThread.RunJobs();
+            Click(Named<Button>(sync,"CloudProviderBack"));Click(Named<Button>(sync,"ChooseCloud_nutstore"));
             var endpoint=Named<TextBox>(sync,"CloudSyncEndpoint");
             Check(endpoint.IsReadOnly&&endpoint.Text=="https://dav.jianguoyun.com/dav/"&&
                 !Named<Button>(sync,"CloudSyncEnable").IsEffectivelyVisible,"native Nutstore requires a successful test before enabling");
@@ -92,7 +93,7 @@ internal static class DataManagementUiChecks
                 _=editor.ShowDialog(host);Dispatcher.UIThread.RunJobs();
                 try
                 {
-                    Named<TextBox>(editor,"CloudSyncEndpoint").Text="https://example.invalid/dav/";
+                    Click(Named<Button>(editor,"ChooseCloud_webdav"));Named<TextBox>(editor,"CloudSyncEndpoint").Text="https://example.invalid/dav/";
                     Named<TextBox>(editor,"CloudSyncAccount").Text="fixture";
                     Named<TextBox>(editor,"CloudSyncSecret").Text="fixture-only";
                     Click(Named<Button>(editor,"CloudSyncTest"));Wait(editor.PendingOperation);
@@ -108,7 +109,10 @@ internal static class DataManagementUiChecks
                         String.IsNullOrEmpty(Named<TextBox>(editor,"CloudSyncSecret").Text),
                         "native activation stores the connection and clears entered credentials from the editor");
                     Named<CheckBox>(editor,"CloudSyncAutomatic").IsChecked=true;Dispatcher.UIThread.RunJobs();
-                    Check(fixture.Automatic,"native automatic toggle enables background sync for the active connection");
+                    Check(!fixture.Automatic,"native automatic preference remains staged until confirmed");
+                    Click(Named<Button>(editor,"CloudSyncTest"));Wait(editor.PendingOperation);
+                    Click(Named<Button>(editor,"CloudSyncMerge"));Wait(editor.PendingOperation);
+                    Check(fixture.Automatic,"confirmed automatic toggle enables background sync for the active connection");
                     syncSettings.ThemeMode="dark";syncStore.Save(syncSettings);
                     backend.EditTheme("system");
                     Click(Named<Button>(editor,"CloudSyncNow"));Wait(editor.PendingOperation);

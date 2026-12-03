@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "Connect this mailbox in Extensions → Apps first.",
   "extensions.skillsFooter": "Supports importing local skills containing SKILL.md, enabling changes to take effect from the next work request.",
   "plugins.aiInput": "The following package text will be sent with your request to the selected model.",
+  "cloudSync.help.nextcloud": "Enter your files’ WebDAV URL, for example {0}. Create an app password in Nextcloud under your avatar → Personal settings → Security.",
+  "cloudSync.help.nutstore": "The service URL is built in. In Nutstore, open Account information → Security options → Third-party apps. Create an app password and use your registered email address.",
+  "cloudSync.help.webdav": "Enter the HTTPS WebDAV URL of a writable directory, for example {0}, with your account and app password.",
+  "cloudSync.help.s3": "Enter the bucket name (e.g. {0}), its region (e.g. {1}), and an access key ID and secret with read/write access. The region determines the endpoint. Temporary credentials also require a session token.",
+  "cloudSync.help.r2": "Create an R2 API token with object read/write access and use its access key ID and secret. Enter your account’s S3 API endpoint (e.g. {0}) and bucket (e.g. {1}). Use region auto. Temporary credentials require a session token.",
   "cloudSync.accessKey": "Access key ID",
   "cloudSync.account": "Account",
   "cloudSync.applicationPassword": "App password",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "This model will be removed when you save the settings.",
   "modelSettings.media.tooManyRefs": "The number of reference images exceeds the limit configured for the model.",
   "modelSettings.media.uniqueModel": "Enter a model ID that is unique within this service.",
-  "modelSettings.media.unknownRefs": "Reference image support unknown"
+  "modelSettings.media.unknownRefs": "Reference image support unknown",
+  "modelSettings.subscription.cliAccountHelp": "Sign in with the official CLI. Then fetch models or send a test request to verify the connection.",
+  "modelSettings.subscription.cliLoginOpened": "CLI sign-in has opened. Once you have signed in, fetch models or test the connection."
 }

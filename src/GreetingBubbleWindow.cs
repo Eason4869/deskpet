@@ -13,7 +13,9 @@ namespace Dafeiyu
         readonly PetWindow pet;
         readonly TextBlock name,message;
         readonly Button talk;
-        readonly Polygon tail;
+        readonly Grid root=new Grid();
+        readonly Path outline;
+        double tailCenter=double.NaN;
         string eventId;
         readonly DispatcherTimer lifetime;
         public GreetingBubbleWindow(PetWindow companion)
@@ -22,15 +24,17 @@ namespace Dafeiyu
             AllowsTransparency=true;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
             ShowInTaskbar=false;ShowActivated=false;Topmost=pet.Settings.Topmost;Background=Brushes.Transparent;
             FontFamily=new FontFamily("Microsoft YaHei UI");Foreground=Ui.Ink;
-            var root=new Grid();root.RowDefinitions.Add(new RowDefinition());root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(14)});
+            UseLayoutRounding=true;root.RowDefinitions.Add(new RowDefinition());root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(BubblePlacement.BubbleTailHeight)});
             var body=new Grid{Margin=new Thickness(17,12,17,10)};body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});body.RowDefinitions.Add(new RowDefinition());body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             var header=new DockPanel();var close=Ui.Button("×");close.Name="DismissGreeting";close.MinHeight=24;close.Padding=new Thickness(7,0,7,0);close.Margin=new Thickness(0);LocalizedUi.Set(close,"ToolTip",()=>(TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.closeToolTip")));close.Click+=delegate {Hide();};DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
             CloseButtonFeedback.Apply(close);
             name=Ui.Text("",12,Ui.Blue);name.FontWeight=FontWeights.SemiBold;header.Children.Add(name);body.Children.Add(header);
             message=Ui.Text("",13);message.Name="GreetingMessage";message.VerticalAlignment=VerticalAlignment.Center;message.Margin=new Thickness(0,3,0,3);Grid.SetRow(message,1);body.Children.Add(message);
             talk=LocalizedUi.Button(()=>eventId==null?TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.text"):TextResources.Get("desktopObservation.reply"));talk.Name="GreetingQuickChat";talk.MinHeight=25;talk.FontSize=11;talk.Padding=new Thickness(10,2,10,2);talk.Margin=new Thickness(0);talk.HorizontalAlignment=HorizontalAlignment.Left;talk.Click+=delegate {Hide();if(eventId==null)pet.ShowQuickChat();else pet.OpenProactiveReply(eventId);};Grid.SetRow(talk,2);body.Children.Add(talk);
-            root.Children.Add(new Border{Child=body,CornerRadius=new CornerRadius(18),BorderThickness=new Thickness(1),BorderBrush=Ui.Line,Background=ThemeManager.Surface});
-            tail=new Polygon{Fill=ThemeManager.Surface,Stroke=Ui.Line,StrokeThickness=1};Grid.SetRow(tail,1);root.Children.Add(tail);Content=root;
+            outline=new Path{Name="GreetingOutline",Fill=ThemeManager.Surface,Stroke=ThemeManager.CardBorder,StrokeThickness=1};
+            var chrome=new Canvas();chrome.Children.Add(outline);Grid.SetRowSpan(chrome,2);root.Children.Add(chrome);
+            root.SizeChanged+=delegate{DrawOutline();};
+            root.Children.Add(new Border{Child=body,Padding=new Thickness(1)});Content=root;
             lifetime=new DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};lifetime.Tick+=delegate {if(pet.ProactiveGreetingSpeechActive){lifetime.Interval=TimeSpan.FromMilliseconds(250);return;}Hide();};
             SourceInitialized+=delegate {DesktopInterop.MakeToolWindow(new WindowInteropHelper(this).Handle);};
             IsVisibleChanged+=delegate {if(!IsVisible){lifetime.Stop();pet.StopProactiveGreetingSpeech();}};Closed+=delegate {lifetime.Stop();pet.StopProactiveGreetingSpeech();};
@@ -40,11 +44,52 @@ namespace Dafeiyu
             eventId=shownEventId;talk.Content=eventId==null?TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.text"):TextResources.Get("desktopObservation.reply");LocalizedUi.Set(name,"Text",()=>(TextResources.Format("greetingBubbleWindow.showGreeting.petSkinName",pet.Skin.DisplayName)));message.Text=text;Topmost=pet.Settings.Topmost;
             if(!IsVisible)Show();FollowPet();lifetime.Stop();lifetime.Interval=TimeSpan.FromSeconds(12);lifetime.Start();
         }
-        public void FollowPet(){BubblePlacement.Follow(this,pet,tail);}
+        public void FollowPet()
+        {
+            var center=BubblePlacement.FollowPet(this,pet);
+            if(!center.HasValue||(!double.IsNaN(tailCenter)&&Math.Abs(tailCenter-center.Value)<.01))return;
+            tailCenter=center.Value;DrawOutline();
+        }
+        void DrawOutline()
+        {
+            var geometry=BubblePlacement.Outline(root.ActualWidth,root.ActualHeight,tailCenter,18);
+            if(geometry!=null)outline.Data=geometry;
+        }
     }
 
     public static class BubblePlacement
     {
+        internal const double BubbleTailHeight=14;
+        internal static Geometry Outline(double width,double height,double tailCenter,double radius)
+        {
+            const double inset=.5, tailHalfWidth=12;
+            if(width<2*(radius+tailHalfWidth+2)||height<BubbleTailHeight+2*radius+1)return null;
+            double right=width-inset,bottom=height-BubbleTailHeight-inset;
+            double clearance=inset+radius+tailHalfWidth+2;
+            double center=Math.Max(clearance,Math.Min(width-clearance,double.IsNaN(tailCenter)?width/2:tailCenter));
+            var geometry=new StreamGeometry();
+            using(var path=geometry.Open())
+            {
+                var corner=new Size(radius,radius);
+                path.BeginFigure(new Point(inset+radius,inset),true,true);
+                path.LineTo(new Point(right-radius,inset),true,false);
+                path.ArcTo(new Point(right,inset+radius),corner,0,false,SweepDirection.Clockwise,true,false);
+                path.LineTo(new Point(right,bottom-radius),true,false);
+                path.ArcTo(new Point(right-radius,bottom),corner,0,false,SweepDirection.Clockwise,true,false);
+                path.LineTo(new Point(center+tailHalfWidth+2,bottom),true,false);
+                path.QuadraticBezierTo(new Point(center+tailHalfWidth,bottom),new Point(center+tailHalfWidth-1,bottom+1),true,false);
+                path.LineTo(new Point(center+1.5,height-2),true,false);
+                path.QuadraticBezierTo(new Point(center,height+.25),new Point(center-1.5,height-2),true,false);
+                path.LineTo(new Point(center-tailHalfWidth+1,bottom+1),true,false);
+                path.QuadraticBezierTo(new Point(center-tailHalfWidth,bottom),new Point(center-tailHalfWidth-2,bottom),true,false);
+                path.LineTo(new Point(inset+radius,bottom),true,false);
+                path.ArcTo(new Point(inset,bottom-radius),corner,0,false,SweepDirection.Clockwise,true,false);
+                path.LineTo(new Point(inset,inset+radius),true,false);
+                path.ArcTo(new Point(inset+radius,inset),corner,0,false,SweepDirection.Clockwise,true,false);
+            }
+            geometry.Freeze();
+            return geometry;
+        }
         public static void Follow(Window window,PetWindow pet,Polygon tail)
         {
             UpdateTail(tail,FollowPet(window,pet));

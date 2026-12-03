@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "Hubungkan kotak surat ini di Ekstensi → Aplikasi terlebih dahulu.",
   "extensions.skillsFooter": "Impor keterampilan lokal yang berisi SKILL.md. Perubahan berlaku pada permintaan kerja berikutnya.",
   "plugins.aiInput": "Teks paket di bawah akan dikirim ke model pilihan bersama permintaan Anda.",
+  "cloudSync.help.nextcloud": "Masukkan URL WebDAV untuk berkas Anda, misalnya {0}. Buat kata sandi aplikasi di Nextcloud melalui avatar → Pengaturan pribadi → Keamanan.",
+  "cloudSync.help.nutstore": "Alamat layanan sudah tersedia. Di Nutstore, buka Informasi akun → Opsi keamanan → Aplikasi pihak ketiga. Buat kata sandi aplikasi dan gunakan alamat email terdaftar.",
+  "cloudSync.help.webdav": "Masukkan URL HTTPS WebDAV untuk direktori yang dapat ditulisi, misalnya {0}, beserta akun dan kata sandi aplikasi.",
+  "cloudSync.help.s3": "Masukkan nama bucket (mis. {0}), wilayahnya (mis. {1}), serta ID kunci akses dan kunci rahasia dengan izin baca/tulis. Wilayah menentukan endpoint. Kredensial sementara juga memerlukan token sesi.",
+  "cloudSync.help.r2": "Buat token API R2 dengan akses baca/tulis objek dan gunakan ID kunci akses serta kunci rahasianya. Masukkan endpoint API S3 akun Anda (mis. {0}) dan nama bucket (mis. {1}). Gunakan wilayah auto. Kredensial sementara memerlukan token sesi.",
   "cloudSync.accessKey": "ID kunci akses",
   "cloudSync.account": "Akun",
   "cloudSync.applicationPassword": "Kata sandi aplikasi",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "Model ini akan dihapus saat pengaturan disimpan.",
   "modelSettings.media.tooManyRefs": "Jumlah gambar referensi melebihi batas yang ditetapkan untuk model.",
   "modelSettings.media.uniqueModel": "Masukkan ID model yang unik dalam layanan ini.",
-  "modelSettings.media.unknownRefs": "Dukungan gambar referensi belum diketahui"
+  "modelSettings.media.unknownRefs": "Dukungan gambar referensi belum diketahui",
+  "modelSettings.subscription.cliAccountHelp": "Masuk melalui CLI resmi. Setelah itu, ambil daftar model atau kirim permintaan uji untuk memeriksa koneksi.",
+  "modelSettings.subscription.cliLoginOpened": "Proses masuk CLI telah dibuka. Setelah masuk, Anda dapat mengambil daftar model atau menguji koneksi."
 }

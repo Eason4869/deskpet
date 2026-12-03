@@ -13,6 +13,7 @@ namespace Dafeiyu
     // A private draft per provider keeps unfinished edits out of the running conversation.
     public sealed partial class TextProviderEditor : Grid
     {
+        const double ModelInset=17;
         static Style itemStyle,modelStyle;
         readonly string kind,prefix;
         internal static Style ProviderItemStyle {get{return itemStyle??(itemStyle=RowStyle(true));}}
@@ -143,9 +144,9 @@ namespace Dafeiyu
             var detail=new StackPanel();providerDetailHost=detail;detail.Children.Add(Options);providerName=Ui.Field();providerName.Name=N("TextProviderName");providerName.MaxLength=80;
             connectionHost.Margin=new Thickness(0);detail.Children.Add(connectionHost);
             var modelHeading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.models"),16);
-            modelHeading.FontWeight=FontWeights.Bold;modelHeading.Margin=new Thickness(17,15,17,0);detail.Children.Add(modelHeading);
-            modelCount=Ui.Text("",11,Ui.Muted);modelCount.Name=N("TextModelCount");modelCount.Margin=new Thickness(17,4,17,13);detail.Children.Add(modelCount);
-            var toolbar=new DockPanel{Margin=new Thickness(17,0,17,11)};
+            modelHeading.FontWeight=FontWeights.Bold;modelHeading.Margin=new Thickness(ModelInset,15,ModelInset,0);detail.Children.Add(modelHeading);
+            modelCount=Ui.Text("",11,Ui.Muted);modelCount.Name=N("TextModelCount");modelCount.Margin=new Thickness(ModelInset,4,ModelInset,13);detail.Children.Add(modelCount);
+            var toolbar=new DockPanel{Margin=new Thickness(ModelInset,0,ModelInset,11)};
             refreshModels=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));
             refreshModels.Name=N("FetchTextModels");refreshModels.Margin=new Thickness(9,0,0,0);refreshModels.MinHeight=refreshModels.Height=34;refreshModels.FontSize=13;refreshModels.Padding=new Thickness(10,3,10,3);DockPanel.SetDock(refreshModels,Dock.Right);toolbar.Children.Add(refreshModels);
             var searchHost=new Grid();search=Ui.Field();search.Name=N("TextModelSearch");search.MaxLength=256;
@@ -157,18 +158,19 @@ namespace Dafeiyu
             searchHost.Children.Add(search);searchHost.Children.Add(lens);searchHost.Children.Add(placeholder);toolbar.Children.Add(searchHost);detail.Children.Add(toolbar);
             loading=new ProgressBar{Name=N("TextModelsLoading"),Height=2,IsIndeterminate=true,Foreground=Ui.Blue,Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};detail.Children.Add(loading);
             models=new ListBox{Name=N("TextProviderModels"),MinHeight=42,MaxHeight=345,Background=ThemeManager.Surface,BorderThickness=new Thickness(0),Margin=new Thickness(0),SelectedValuePath="Tag",HorizontalContentAlignment=HorizontalAlignment.Stretch};ScrollViewer.SetHorizontalScrollBarVisibility(models,ScrollBarVisibility.Disabled);detail.Children.Add(models);
-            emptyModels=Ui.Text("",12,Ui.Muted);emptyModels.Name=N("TextModelsEmpty");emptyModels.Margin=new Thickness(8,18,8,20);detail.Children.Add(emptyModels);
+            emptyModels=Ui.Text("",12,Ui.Muted);emptyModels.Name=N("TextModelsEmpty");emptyModels.Margin=new Thickness(ModelInset,18,ModelInset,20);detail.Children.Add(emptyModels);
             discoveryPanel=new StackPanel{Margin=new Thickness(0,8,0,14),Visibility=Visibility.Collapsed};
-            var discoveryTitle=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeP")),13);discoveryTitle.FontWeight=FontWeights.SemiBold;discoveryPanel.Children.Add(discoveryTitle);
-            discoveryPanel.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeQ")),11,Ui.Muted));
-            discovered=new ListBox{Name=N("DiscoveredTextModels"),MaxHeight=190,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderThickness=new Thickness(1),BorderBrush=Ui.Line,Background=ThemeManager.Surface,Margin=new Thickness(0,7,0,7)};ScrollViewer.SetHorizontalScrollBarVisibility(discovered,ScrollBarVisibility.Disabled);discoveryPanel.Children.Add(discovered);
+            var discoveryTitle=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeP")),13);discoveryTitle.Margin=new Thickness(ModelInset,0,ModelInset,0);discoveryTitle.FontWeight=FontWeights.SemiBold;discoveryPanel.Children.Add(discoveryTitle);
+            var discoveryHint=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeQ")),11,Ui.Muted);
+            discoveryHint.Margin=new Thickness(ModelInset,0,ModelInset,0);discoveryPanel.Children.Add(discoveryHint);
+            discovered=new ListBox{Name=N("DiscoveredTextModels"),MaxHeight=190,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderThickness=new Thickness(0),Background=ThemeManager.Surface,Margin=new Thickness(0,7,0,7)};ScrollViewer.SetHorizontalScrollBarVisibility(discovered,ScrollBarVisibility.Disabled);discoveryPanel.Children.Add(discovered);
             detail.Children.Add(discoveryPanel);
-            var manualRow=new DockPanel{Margin=new Thickness(16,10,16,10)};
+            var manualRow=new DockPanel{Margin=new Thickness(ModelInset,10,ModelInset,10)};
             var customModel=AddButton(()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeG").TrimStart('＋','+',' '));
             customModel.Name=N("CustomTextModel");customModel.MinHeight=30;customModel.BorderBrush=Brushes.Transparent;customModel.Background=Brushes.Transparent;customModel.BorderThickness=new Thickness(0);customModel.Foreground=Ui.Blue;customModel.Click+=delegate{OpenModelEditor(null);};DockPanel.SetDock(customModel,Dock.Right);manualRow.Children.Add(customModel);
             var manualHint=LocalizedUi.Text(()=>TextResources.Get("modelSettings.manualAdd"),11,Ui.Muted);manualHint.VerticalAlignment=VerticalAlignment.Center;manualRow.Children.Add(manualHint);
             detail.Children.Add(new Border{BorderBrush=Ui.Line,BorderThickness=new Thickness(0,1,0,0),Child=manualRow});
-            feedback=Ui.Text("",11,Ui.Blue);feedback.Name=N("TextProviderNotice");feedback.Margin=new Thickness(16,4,16,6);
+            feedback=Ui.Text("",11,Ui.Blue);feedback.Name=N("TextProviderNotice");feedback.Margin=new Thickness(ModelInset,4,ModelInset,6);
             feedback.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Text"){Source=feedback,Converter=new NoticeVisibility()});detail.Children.Add(feedback);detail.Children.Add(Extras);
             var detailCard=Glass(detail,0);detailCard.VerticalAlignment=VerticalAlignment.Top;providerDetail=detailCard;Grid.SetRow(detailCard,ActualWidth>0&&ActualWidth<620?2:1);Children.Add(detailCard);
             providers.SelectionChanged+=delegate {if(updating)return;var item=providers.SelectedItem as ListBoxItem;if(item==null||!(item.Tag is TextProviderSettings))return;Capture();Show((TextProviderSettings)item.Tag);};
@@ -292,7 +294,7 @@ namespace Dafeiyu
             foreach(string id in selected.Models)
             {
                 if(query.Length>0 && id.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 && selected.DisplayName(id).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
-                models.Items.Add(new ListBoxItem{Style=ModelItemStyle,Tag=id,Content=ModelContent(id),ToolTip=id,MinHeight=57,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(16,8,13,8)});
+                models.Items.Add(new ListBoxItem{Style=ModelItemStyle,Tag=id,Content=ModelContent(id),ToolTip=id,MinHeight=57,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(ModelInset-1,8,13,8)});
             }
             models.SelectedValue=selected.Id==activeId?selected.Connection.Model:null;LocalizedUi.Set(modelCount,"Text",()=>(query.Length==0?selected.Name+" \u00b7 "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count):models.Items.Count+" / "+selected.Models.Count));
             LocalizedUi.Set(emptyModels,"Text",()=>(query.Length>0?TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength"):TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA")));
@@ -305,7 +307,7 @@ namespace Dafeiyu
             if(catalogs.TryGetValue(selected.Id,out found))foreach(string id in found)
             {
                 if(selected.Models.Contains(id) || (query.Length>0 && id.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0))continue;
-                discovered.Items.Add(new ListBoxItem{Content=DiscoveryModelRow(id),Tag=id,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(3)});
+                discovered.Items.Add(new ListBoxItem{Style=ModelItemStyle,Content=DiscoveryModelRow(id),Tag=id,Padding=new Thickness(ModelInset-1,6,13,6)});
             }
             discoveryPanel.Visibility=discovered.Items.Count>0?Visibility.Visible:Visibility.Collapsed;
         }

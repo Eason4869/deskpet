@@ -12,11 +12,19 @@ namespace Dafeiyu
     {
         readonly CloudSyncService service;
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
-        readonly ComboBox profiles=new ComboBox{Name="CloudSyncProfiles",MinHeight=34};
-        readonly ComboBox providers=new ComboBox{Name="CloudSyncProvider",MinHeight=34};
+        readonly ComboBox profiles=new ComboBox{Name="CloudSyncProfiles",MinHeight=38};
+        readonly ScrollViewer pickerScroll,detailScroll;
+        readonly Grid providerCards=new Grid{Name="CloudProviderCards"};
+        readonly StackPanel identity=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,8,0,4)};
+        readonly StackPanel savedProfiles=new StackPanel();
+        readonly TextBlock help=Ui.Text("",13,Ui.Muted);
+        readonly Button back;
+        string providerId;
+        bool picking;
+        readonly FrameworkElement savedHint;
         readonly TextBox label=Ui.Field(""),endpoint=Ui.Field(""),account=Ui.Field(""),directory=Ui.Field(""),bucket=Ui.Field(""),region=Ui.Field("");
-        readonly PasswordBox secret=new PasswordBox{Name="CloudSyncSecret",MinHeight=34,MaxLength=4096};
-        readonly PasswordBox token=new PasswordBox{Name="CloudSyncToken",MinHeight=34,MaxLength=16384};
+        readonly PasswordBox secret=new PasswordBox{Name="CloudSyncSecret",MinHeight=38,Padding=new Thickness(10,7,10,7),BorderBrush=Ui.Line,MaxLength=4096};
+        readonly PasswordBox token=new PasswordBox{Name="CloudSyncToken",MinHeight=38,Padding=new Thickness(10,7,10,7),BorderBrush=Ui.Line,MaxLength=16384};
         readonly CheckBox automatic=new CheckBox{Name="CloudSyncAutomatic",Margin=new Thickness(0,12,0,3)};
         readonly CheckBox useCloud=new CheckBox{Name="CloudSyncUseCloud",Margin=new Thickness(0,6,0,3)};
         readonly TextBlock status=Ui.Text("",13),previewText=Ui.Text("",13),previewValues=Ui.Text("",12);
@@ -34,30 +42,26 @@ namespace Dafeiyu
             this.service=service;
             LocalizedUi.Window(this,()=>TextResources.Get("cloudSync.title"),620,680);
             Name="CloudSyncSettings";MinWidth=400;MinHeight=420;ShowInTaskbar=false;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-            LocalizedUi.SetOptions(providers,()=>CloudSyncPresentation.Providers.Select(CloudSyncPresentation.Provider));
+
             var body=new StackPanel();
             var heading=DataManagementVisual.Header("cloud",()=>TextResources.Get("cloudSync.title"),20);
             heading.Margin=new Thickness(0,0,38,12);
-            var scope=LocalizedUi.Text(()=>TextResources.Get("cloudSync.scope"),13,Ui.Muted);
-            scope.Margin=new Thickness(0,0,0,10);body.Children.Add(scope);
             status.Name="CloudSyncStatus";status.Margin=new Thickness(0,0,0,10);body.Children.Add(status);
-            LocalizedUi.Label(body,()=>TextResources.Get("cloudSync.settings"),profiles);
+            back=LocalizedUi.Button(()=>TextResources.Get("common.back"));back.Name="CloudProviderBack";back.HorizontalAlignment=HorizontalAlignment.Left;
+            back.Click+=delegate{ShowPicker();};body.Children.Insert(0,back);body.Children.Insert(1,identity);
+            help.TextWrapping=TextWrapping.Wrap;help.Name="CloudProviderHelp";help.Margin=new Thickness(0,2,0,12);body.Children.Insert(2,help);
             body.Children.Add(form);
-            LocalizedUi.Label(form,()=>TextResources.Get("cloudSync.provider"),providers);
+            label.Name="CloudSyncConnectionName";endpoint.Name="CloudSyncEndpoint";account.Name="CloudSyncAccount";bucket.Name="CloudSyncBucket";region.Name="CloudSyncRegion";directory.Name="CloudSyncDirectory";
             LocalizedUi.Label(form,()=>TextResources.Get("cloudSync.profileName"),label);
             endpointRow=Field(()=>TextResources.Get("cloudSync.endpoint"),endpoint);
             accountRow=Field(()=>ObjectStore?TextResources.Get("cloudSync.accessKey"):TextResources.Get("cloudSync.account"),account);
-            secretRow=Field(()=>ObjectStore?TextResources.Get("cloudSync.secretKey"):TextResources.Get("cloudSync.applicationPassword"),secret);
+            secretRow=Field(()=>ObjectStore?TextResources.Get("cloudSync.secretKey"):TextResources.Get("cloudSync.applicationPassword"),new SecretField(secret));
             bucketRow=Field(()=>TextResources.Get("cloudSync.bucket"),bucket);
             regionRow=Field(()=>TextResources.Get("cloudSync.region"),region);
-            tokenRow=Field(()=>TextResources.Get("cloudSync.token"),token);
+            tokenRow=Field(()=>TextResources.Get("cloudSync.token"),new SecretField(token));
             Field(()=>TextResources.Get("cloudSync.directory"),directory);
-            form.Children.Add(LocalizedUi.Text(()=>TextResources.Get("cloudSync.savedCredential"),12,Ui.Muted));
+            savedHint=LocalizedUi.Text(()=>TextResources.Get("cloudSync.savedCredential"),12,Ui.Muted);form.Children.Add(savedHint);
             LocalizedUi.Set(automatic,"Content",()=>TextResources.Get("cloudSync.automatic"));form.Children.Add(automatic);
-            automatic.Click+=delegate{
-                if(!populating&&preview==null&&selected!=null&&service.Active!=null&&selected.Id==service.Active.Id&&MatchesActive())
-                    Run(()=>{service.SetAutomatic(automatic.IsChecked==true);return Task.FromResult(0);});
-            };
             previewPanel.Margin=new Thickness(0,12,0,0);
             previewPanel.Children.Add(previewText);
             LocalizedUi.Set(useCloud,"Content",()=>TextResources.Get("cloudSync.useCloud"));previewPanel.Children.Add(useCloud);
@@ -101,17 +105,25 @@ namespace Dafeiyu
             grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             grid.RowDefinitions.Add(new RowDefinition());
             grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            var scroll=Ui.Scroll(body);scroll.Name="CloudSyncScroll";
-            grid.Children.Add(heading);
-            Grid.SetRow(scroll,1);grid.Children.Add(scroll);
-            Grid.SetRow(footer,2);grid.Children.Add(footer);
-            DialogUi.Apply(this,grid);
+            detailScroll=Ui.Scroll(body);detailScroll.Name="CloudSyncScroll";
+            var picker=new StackPanel{Name="CloudProviderPicker"};
+            LocalizedUi.Label(savedProfiles,()=>TextResources.Get("cloudSync.settings"),profiles);picker.Children.Add(savedProfiles);
+            picker.Children.Add(LocalizedUi.Text(()=>TextResources.Get("cloudSync.provider"),16));
+            picker.Children.Add(LocalizedUi.Text(()=>TextResources.Get("cloudSync.scope"),13,Ui.Muted));picker.Children.Add(providerCards);
+            pickerScroll=Ui.Scroll(picker);providerCards.Margin=new Thickness(0,12,0,0);
+            foreach(string id in CloudSyncPresentation.Providers){
+                string choice=id;var card=Ui.Button("");card.Name="ChooseCloud_"+id;card.MinHeight=66;card.Margin=new Thickness(3);card.Padding=new Thickness(18,8,14,8);
+                card.HorizontalContentAlignment=HorizontalAlignment.Stretch;var content=new DockPanel();
+                var logo=CloudLogo(id);DockPanel.SetDock(logo,Dock.Left);content.Children.Add(logo);
+                var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(LocalizedUi.Text(()=>CloudSyncPresentation.Provider(choice),14));
+                labels.Children.Add(Ui.Text(id=="s3"||id=="r2"?"S3 API":id=="webdav"?"HTTPS":"WebDAV",11,Ui.Muted));content.Children.Add(labels);
+                card.Content=content;LocalizedUi.Automation(card,()=>CloudSyncPresentation.Provider(choice));card.Click+=delegate{OpenProvider(choice,null);};providerCards.Children.Add(card);
+            }
+            pickerScroll.SizeChanged+=delegate{ArrangeCards();};ArrangeCards();
+            grid.Children.Add(heading);Grid.SetRow(detailScroll,1);grid.Children.Add(detailScroll);
+            Grid.SetRow(pickerScroll,1);grid.Children.Add(pickerScroll);
+            Grid.SetRow(footer,2);grid.Children.Add(footer);DialogUi.Apply(this,grid);
             profiles.SelectionChanged+=delegate{if(!populating)LoadProfile();};
-            providers.SelectionChanged+=delegate{
-                if(populating)return;
-                region.Text=Provider=="r2"?"auto":Provider=="s3"?"us-east-1":"";
-                InvalidatePreview();RefreshProvider();
-            };
             foreach(var input in new[]{label,endpoint,account,directory,bucket,region})input.TextChanged+=delegate{if(!populating)InvalidatePreview();};
             secret.PasswordChanged+=delegate{if(!populating)InvalidatePreview();};
             token.PasswordChanged+=delegate{if(!populating)InvalidatePreview();};
@@ -125,7 +137,22 @@ namespace Dafeiyu
             var section=new StackPanel();LocalizedUi.Label(section,caption,input);LocalizedUi.Automation(input,caption);form.Children.Add(section);
             return section;
         }
-        string Provider{get{int index=providers.SelectedIndex;return index<0?"nextcloud":CloudSyncPresentation.Providers[index];}}
+        static FrameworkElement CloudLogo(string id)
+        {
+            var logo=ProviderLogo.Create("",CloudSyncPresentation.Provider(id),30,id=="webdav"?"custom":"cloud_"+id);
+            logo.Margin=new Thickness(0,0,12,0);logo.VerticalAlignment=VerticalAlignment.Center;return logo;
+        }
+        void ArrangeCards(){
+            int columns=pickerScroll.ActualWidth>=480?2:1;
+            if(picking && WindowState==WindowState.Normal)SetCurrentValue(HeightProperty,columns==2?440d:615d);
+            providerCards.ColumnDefinitions.Clear();providerCards.RowDefinitions.Clear();
+            for(int i=0;i<columns;i++)providerCards.ColumnDefinitions.Add(new ColumnDefinition());
+            for(int i=0;i<providerCards.Children.Count;i++){
+                if(i%columns==0)providerCards.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+                Grid.SetColumn(providerCards.Children[i],i%columns);Grid.SetRow(providerCards.Children[i],i/columns);
+            }
+        }
+        string Provider{get{return providerId;}}
         bool ObjectStore{get{return Provider=="s3"||Provider=="r2";}}
         bool Current{get{return selected!=null&&service.Active!=null&&selected.Id==service.Active.Id;}}
 
@@ -133,24 +160,34 @@ namespace Dafeiyu
         {
             populating=true;
             profiles.ItemsSource=new[]{TextResources.Get("cloudSync.newProfile")}.Concat(service.Profiles.Select(profile=>String.IsNullOrWhiteSpace(profile.Label)?CloudSyncPresentation.Provider(profile.Provider):profile.Label)).ToArray();
-            profiles.SelectedIndex=service.Active==null?0:service.Profiles.IndexOf(service.Active)+1;
-            populating=false;
-            LoadProfile();
+            var initial=service.Active??service.Profiles.FirstOrDefault();
+            profiles.SelectedIndex=initial==null?0:service.Profiles.IndexOf(initial)+1;
+            savedProfiles.Visibility=service.Profiles.Count==0?Visibility.Collapsed:Visibility.Visible;populating=false;LoadProfile();
         }
-        void LoadProfile()
-        {
+        void LoadProfile(){
             int index=profiles.SelectedIndex-1;
-            selected=index>=0&&index<service.Profiles.Count?service.Profiles[index]:null;
+            if(index<0||index>=service.Profiles.Count){ShowPicker();return;}
+            var profile=service.Profiles[index];OpenProvider(profile.Provider,profile);
+        }
+        void ShowPicker(){
+            picking=true;selected=null;providerId=null;preview=null;
+            populating=true;profiles.SelectedIndex=0;secret.Clear();token.Clear();populating=false;
+            detailScroll.Visibility=Visibility.Collapsed;pickerScroll.Visibility=Visibility.Visible;pickerScroll.ScrollToTop();ArrangeCards();ServiceChanged();
+        }
+        void OpenProvider(string id,CloudConnection profile){
+            picking=false;selected=profile;providerId=id;if(WindowState==WindowState.Normal)SetCurrentValue(HeightProperty,680d);
             populating=true;
-            providers.SelectedIndex=selected==null?0:Math.Max(0,Array.IndexOf(CloudSyncPresentation.Providers,selected.Provider));
             label.Text=selected==null?"":selected.Label??"";
             endpoint.Text=selected==null?"":selected.Endpoint??"";
             account.Text=selected==null?"":selected.User??"";
             directory.Text=selected==null?"DeskPet":selected.Directory??"";
             bucket.Text=selected==null?"":selected.Bucket??"";
-            region.Text=selected==null?"":selected.Region??"";
+            region.Text=selected==null?(id=="r2"?"auto":id=="s3"?"us-east-1":""):selected.Region??"";
             secret.Clear();token.Clear();automatic.IsChecked=Current&&service.Automatic;
             populating=false;
+            pickerScroll.Visibility=Visibility.Collapsed;detailScroll.Visibility=Visibility.Visible;detailScroll.ScrollToTop();
+            identity.Children.Clear();identity.Children.Add(CloudLogo(id));identity.Children.Add(LocalizedUi.Text(()=>CloudSyncPresentation.Provider(id),18));
+            LocalizedUi.Set(help,"Text",()=>CloudSyncPresentation.SetupHelp(id));savedHint.Visibility=selected==null?Visibility.Collapsed:Visibility.Visible;
             InvalidatePreview();RefreshProvider();ServiceChanged();
         }
         void RefreshProvider()
@@ -180,7 +217,10 @@ namespace Dafeiyu
         void RefreshActions()
         {
             bool ready=!working&&!service.Busy;
-            form.IsEnabled=profiles.IsEnabled=!working;
+            form.IsEnabled=profiles.IsEnabled=back.IsEnabled=!working;
+            foreach(var action in new[]{test,activate,remove,sync})action.Visibility=picking?Visibility.Collapsed:Visibility.Visible;
+            remove.Visibility=!picking&&selected!=null?Visibility.Visible:Visibility.Collapsed;
+            sync.Visibility=!picking&&Current?Visibility.Visible:Visibility.Collapsed;
             test.IsEnabled=ready;
             activate.IsEnabled=ready&&preview!=null;
             sync.IsEnabled=ready&&Current&&MatchesActive();

@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "먼저 확장 기능 → 앱에서 이 메일함을 연결하세요.",
   "extensions.skillsFooter": "SKILL.md가 포함된 로컬 스킬을 가져올 수 있습니다. 활성화 변경은 다음 작업 요청부터 적용됩니다.",
   "plugins.aiInput": "아래 패키지 텍스트가 요청과 함께 선택한 모델에 전송됩니다.",
+  "cloudSync.help.nextcloud": "내 파일의 WebDAV URL(예: {0})을 입력하세요. Nextcloud의 프로필 사진 → 개인 설정 → 보안에서 앱 비밀번호를 만드세요.",
+  "cloudSync.help.nutstore": "서비스 URL은 기본 제공됩니다. Nutstore의 계정 정보 → 보안 옵션 → 타사 앱에서 앱 비밀번호를 만든 뒤 등록한 이메일을 사용하세요.",
+  "cloudSync.help.webdav": "쓰기가 가능한 디렉터리의 HTTPS WebDAV URL(예: {0})과 계정, 앱 비밀번호를 입력하세요.",
+  "cloudSync.help.s3": "버킷 이름(예: {0}), 리전(예: {1}), 읽기와 쓰기가 가능한 액세스 키 ID 및 보안 키를 입력하세요. 엔드포인트는 리전에 따라 정해집니다. 임시 자격 증명에는 세션 토큰도 필요합니다.",
+  "cloudSync.help.r2": "R2에서 객체 읽기·쓰기 권한이 있는 API 토큰을 만들고 발급된 액세스 키 ID와 보안 키를 사용하세요. 계정의 S3 API 엔드포인트(예: {0})와 버킷(예: {1})을 입력하세요. 리전은 auto입니다. 임시 자격 증명에는 세션 토큰이 필요합니다.",
   "cloudSync.accessKey": "액세스 키 ID",
   "cloudSync.account": "계정",
   "cloudSync.applicationPassword": "앱 비밀번호",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "설정을 저장하면 이 모델이 삭제됩니다.",
   "modelSettings.media.tooManyRefs": "참조 이미지 수가 모델에 설정된 한도를 초과합니다.",
   "modelSettings.media.uniqueModel": "이 서비스 내에서 중복되지 않는 모델 ID를 입력하세요.",
-  "modelSettings.media.unknownRefs": "참조 이미지 지원 여부 알 수 없음"
+  "modelSettings.media.unknownRefs": "참조 이미지 지원 여부 알 수 없음",
+  "modelSettings.subscription.cliAccountHelp": "공식 CLI로 로그인하세요. 로그인한 다음 모델을 불러오거나 테스트 요청을 보내 연결을 확인할 수 있습니다.",
+  "modelSettings.subscription.cliLoginOpened": "CLI 로그인 절차가 열렸습니다. 로그인을 마치면 모델을 불러오거나 연결을 테스트할 수 있습니다."
 }

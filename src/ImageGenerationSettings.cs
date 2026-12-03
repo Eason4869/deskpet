@@ -28,7 +28,9 @@ namespace Dafeiyu
         readonly ListBox providers=new ListBox{Name="ImageProviderPicker",BorderThickness=new Thickness(0),Background=Brushes.Transparent,MinHeight=76,MaxHeight=340,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,12,0,10)};
         readonly TextBox search=Ui.Field();
         readonly TextBlock notice=Ui.Text("",11,Ui.Muted),empty=LocalizedUi.Text(()=>TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeR"),13,Ui.Muted);
-        readonly StackPanel result=new StackPanel();
+        readonly StackPanel result=new StackPanel{Name="ImageTestResult",Margin=new Thickness(17,0,17,0),HorizontalAlignment=HorizontalAlignment.Stretch,Visibility=Visibility.Collapsed};
+        readonly TextBlock testStatus=Ui.Text("",11,Ui.Muted);
+        bool testing;
         IEnumerable<TextProviderSettings> sharedAccounts;
         public Action<TextProviderSettings> EditSharedAccount {get;set;}
         public Action<TextProviderSettings> RemoveSharedAccount {get;set;}
@@ -42,9 +44,10 @@ namespace Dafeiyu
                 if(CodexOAuth.IsCodex(entry.Connection))entry.Connection.BaseUrl="https://api.openai.com/v1";entry.Name=account.Name;
             }
             if(!draft.Any(e=>e.Id==activeId))activeId=draft.Count==0?"":draft[0].Id;
-            Reload(selected==null?activeId:selected.Id);
+            var visibleAccount=selected==null?null:sharedAccounts.FirstOrDefault(a=>a.Id==selected.Connection.AccountProviderId);
+            if(visibleAccount!=null)UseAccount(visibleAccount);else Reload(selected==null?activeId:selected.Id);
         }
-        ImageGenerationProvider selected;string imageJobId;bool loading,disposed;string saved;
+        ImageGenerationProvider selected;bool loading,disposed;string saved;
         sealed class ServiceDefaultChoice{public override string ToString(){return TextResources.Get("imageGenerationSettings.defaultChoices.text");}}
         internal static ComboBox DefaultChoices(string[] choices){var box=new ComboBox{IsEditable=true,MinHeight=38,Padding=new Thickness(8)};ConfigureChoices(box,choices);return box;}
         static void ConfigureChoices(ComboBox box,string[] choices)
@@ -74,9 +77,11 @@ namespace Dafeiyu
             var heading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.models"),15);heading.FontWeight=FontWeights.SemiBold;head.Children.Add(heading);head.Children.Add(modelCount);detail.Children.Add(head);
             search.Name="ImageModelSearch";search.FontSize=12;search.MinHeight=34;search.Height=34;search.Padding=new Thickness(8,4,8,4);search.ToolTip=TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO");
             search.TextChanged+=delegate{RefreshImageModels();};toolbar.Margin=new Thickness(17,0,17,11);detail.Children.Add(toolbar);detail.Children.Add(modelRows);
-            empty.Name="ImageProvidersEmpty";detail.Children.Add(empty);notice.Name="ImageProviderNotice";detail.Children.Add(notice);detail.Children.Add(result);
+            empty.Name="ImageProvidersEmpty";empty.Margin=new Thickness(17,0,17,0);detail.Children.Add(empty);
+            notice.Name="ImageProviderNotice";notice.Margin=new Thickness(17,0,17,0);detail.Children.Add(notice);
+            testStatus.Margin=new Thickness(0);testStatus.TextAlignment=TextAlignment.Center;testStatus.TextWrapping=TextWrapping.Wrap;detail.Children.Add(result);
             var detailCard=Card(detail,0);detailCard.Name="ImageProviderDetails";detailCard.VerticalAlignment=VerticalAlignment.Top;Children.Add(detailCard);
-            providers.SelectionChanged+=delegate{if(loading)return;var item=providers.SelectedItem as ListBoxItem;var account=item==null?null:item.Tag as TextProviderSettings;if(account!=null){UseAccount(account);return;}var provider=item==null?null:item.Tag as ImageGenerationProvider;if(provider!=null){selected=provider;Load();}};
+            providers.SelectionChanged+=delegate{if(loading)return;var item=providers.SelectedItem as ListBoxItem;var account=item==null?null:item.Tag as TextProviderSettings;if(account!=null){UseAccount(account);return;}var provider=item==null?null:item.Tag as ImageGenerationProvider;if(provider!=null){selected=provider;notice.Text="";Load();}};
             SizeChanged+=delegate{bool narrow=ActualWidth<620;ColumnDefinitions[1].Width=narrow?new GridLength(0):new GridLength(0.45,GridUnitType.Star);
                 Grid.SetColumn(railCard,narrow?0:1);Grid.SetRow(railCard,1);railCard.Margin=narrow?new Thickness(0,0,0,10):new Thickness(12,0,0,0);
                 Grid.SetRow(detailCard,narrow?2:1);providers.MaxHeight=narrow?Double.PositiveInfinity:480;ScrollViewer.SetVerticalScrollBarVisibility(providers,narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto);};
@@ -84,9 +89,13 @@ namespace Dafeiyu
             Reload(activeId);saved=Signature();
         }
         static Border Card(UIElement child,double inset){return new Border{Child=child,Padding=new Thickness(inset),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Background=ThemeManager.CardSurface,BorderBrush=Ui.Line};}
-        static ListBoxItem ProviderRow(DockPanel row,object tag,string name,bool chosen){
+        static ListBoxItem ProviderRow(DockPanel row,object tag,string name){
             var card=Card(row,5);card.CornerRadius=new CornerRadius(8);card.MinHeight=51;card.Margin=new Thickness(0,0,0,6);
-            if(chosen){card.BorderBrush=ThemeManager.Brush("#CCDBFF","#48648B");card.Background=ThemeManager.Brush("#EDF2FF","#2D415F");}
+            var style=new Style(typeof(Border));card.ClearValue(Border.BackgroundProperty);card.ClearValue(Border.BorderBrushProperty);
+            style.Setters.Add(new Setter(Border.BackgroundProperty,ThemeManager.CardSurface));style.Setters.Add(new Setter(Border.BorderBrushProperty,Ui.Line));
+            var chosen=new DataTrigger{Binding=new System.Windows.Data.Binding("IsSelected"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(ListBoxItem),1)},Value=true};
+            chosen.Setters.Add(new Setter(Border.BackgroundProperty,ThemeManager.Brush("#EDF2FF","#2D415F")));chosen.Setters.Add(new Setter(Border.BorderBrushProperty,ThemeManager.Brush("#CCDBFF","#48648B")));
+            style.Triggers.Add(chosen);card.Style=style;
             var factory=new FrameworkElementFactory(typeof(ContentPresenter));factory.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);
             return new ListBoxItem{Content=card,Tag=tag,ToolTip=name,HorizontalContentAlignment=HorizontalAlignment.Stretch,Template=new ControlTemplate(typeof(ListBoxItem)){VisualTree=factory}};
         }
@@ -117,9 +126,9 @@ namespace Dafeiyu
                 var connection=account.Connection.Copy();connection.AccountProviderId=account.Id;connection.BaseUrl=CodexOAuth.IsCodex(connection)?"https://api.openai.com/v1":connection.BaseUrl;
                 connection.Model="";
                 existing=new ImageGenerationProvider{Name=account.Name,GroupId=account.Id,Protocol="openai",Connection=connection,AutoReferenceSupport=true,AutoReferenceLimit=true};
-                existing.Normalize();draft.Add(existing);
+                existing.Normalize();
             }
-            Reload(existing.Id);
+            selected=existing;notice.Text="";RefreshProviderRows();Load();
         }
         void Reload(string id){selected=draft.FirstOrDefault(p=>p.Id==id)??draft.FirstOrDefault();RefreshProviderRows();Load();if(DraftChanged!=null)DraftChanged();}
         void RefreshProviderRows(){
@@ -136,7 +145,7 @@ namespace Dafeiyu
                         if(!TextProviderEditor.EditProviderConnection(Window.GetWindow(this),temp,"image","ImageService",Peers()))return;
                         foreach(var entry in group){string model=entry.Connection.Model;entry.Connection=temp.Connection.Copy();entry.Connection.Model=model;entry.Name=temp.Name;entry.Protocol=temp.Connection.Protocol;entry.Normalize();}Reload(first.Id);};
                     DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(minus);var logo=ProviderLogo.Create(first.Connection.BaseUrl,first.Name,22);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);string status=group.Any(p=>p.Id==pet.Settings.ActiveImageProviderId)?TextResources.Get("modelSettings.inUse"):group.Any(p=>p.Id==activeId)?TextResources.Get("modelSettings.pending"):String.IsNullOrEmpty(first.Connection.EncryptedKey)?TextResources.Get("modelSettings.media.pendingConnection"):"";
-                    row.Children.Add(ProviderLabel(first.Name,status));var item=ProviderRow(row,first,first.Name,selected!=null&&selected.GroupId==group.Key);providers.Items.Add(item);if(selected!=null && selected.GroupId==group.Key)item.IsSelected=true;
+                    row.Children.Add(ProviderLabel(first.Name,status));var item=ProviderRow(row,first,first.Name);providers.Items.Add(item);if(selected!=null && selected.GroupId==group.Key)item.IsSelected=true;
                 }
                 if(sharedAccounts.Any(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol)))providers.Items.Add(new ListBoxItem{Content=new Border{BorderThickness=new Thickness(0,1,0,0),BorderBrush=Ui.Line,Padding=new Thickness(0,9,0,5),Child=LocalizedUi.Text(()=>TextResources.Get("modelSettings.subscriptions"),12,Ui.Muted)},IsEnabled=false,Focusable=false});
                 foreach(var account in sharedAccounts.Where(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol))){
@@ -144,8 +153,8 @@ namespace Dafeiyu
                     remove.Click+=delegate{if(ConfirmRemoveProvider(0)&&RemoveSharedAccount!=null)RemoveSharedAccount(account);};
                     DockPanel.SetDock(remove,Dock.Right);var edit=Icon("settings",TextResources.Get("modelSettings.media.accountSettings"),"EditImageAccount");edit.Click+=delegate{if(EditSharedAccount!=null)EditSharedAccount(account);};
                     DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(remove);
-                    var logo=ProviderLogo.Create(account.Connection.BaseUrl,account.Name,22,account.BrandId);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);
-                    row.Children.Add(ProviderLabel(account.Name,TextResources.Get("modelSettings.subscriptions")));var item=ProviderRow(row,account,account.Name,selected!=null&&selected.Connection.AccountProviderId==account.Id);providers.Items.Add(item);
+                    var logo=ProviderLogo.Create(account.Connection.BaseUrl,account.Name,22,String.IsNullOrWhiteSpace(account.BrandId)?null:account.BrandId);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);
+                    row.Children.Add(ProviderLabel(account.Name,TextResources.Get("modelSettings.subscriptions")));var item=ProviderRow(row,account,account.Name);providers.Items.Add(item);
                     if(selected!=null&&selected.Connection.AccountProviderId==account.Id)item.IsSelected=true;
                 }
             }finally{loading=false;}
@@ -179,7 +188,7 @@ namespace Dafeiyu
                     if(activeId==entry.Id)activeId=draft.FirstOrDefault(p=>p.Connection.Model.Length>0)==null?"":draft.First(p=>p.Connection.Model.Length>0).Id;
                     Reload(draft.First(p=>p.GroupId==entry.GroupId).Id);
                 };
-                var edit=Icon("more",TextResources.Get("modelSettings.modelOptions"),"EditImageModel");edit.Click+=delegate{Reload(entry.Id);EditModel(entry,false);};DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);if(!String.IsNullOrEmpty(entry.Connection.AccountProviderId)){var test=TestImageButton(entry,notice);DockPanel.SetDock(test,Dock.Right);row.Children.Add(test);}if(entry.Id!=activeId){DockPanel.SetDock(choose,Dock.Right);row.Children.Add(choose);}
+                var edit=Icon("more",TextResources.Get("modelSettings.modelOptions"),"EditImageModel");edit.Click+=delegate{Reload(entry.Id);EditModel(entry,false);};DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);var test=TestImageButton(entry,testStatus);DockPanel.SetDock(test,Dock.Right);row.Children.Add(test);if(entry.Id!=activeId){DockPanel.SetDock(choose,Dock.Right);row.Children.Add(choose);}
                 var info=new StackPanel();var titleRow=new DockPanel();
                 if(entry.Id==activeId){var badge=new Border{Child=Ui.Text(entry.Id==pet.Settings.ActiveImageProviderId?TextResources.Get("modelSettings.applied"):TextResources.Get("modelSettings.pending"),10,Ui.Blue),Background=ThemeManager.Brush("#EAF0FF","#304768"),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,2,5,2),Margin=new Thickness(6,0,6,0)};DockPanel.SetDock(badge,Dock.Right);titleRow.Children.Add(badge);}
                 var title=Ui.Text(String.IsNullOrWhiteSpace(entry.ModelDisplayName)?entry.Connection.Model:entry.ModelDisplayName,13);
@@ -206,20 +215,32 @@ namespace Dafeiyu
             IList<string> found;if(discoveries.TryGetValue(selected.GroupId,out found)){
                 var available=found.Where(id=>!draft.Any(p=>p.GroupId==selected.GroupId&&p.Connection.Model==id) && id.IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0).ToList();
                 if(available.Count>0){
-                    var choices=new ComboBox{ItemsSource=available,SelectedIndex=0,MinWidth=130};var discovery=new DockPanel();
+                    var choices=new ComboBox{ItemsSource=available,SelectedIndex=0,MinWidth=130};var discovery=new DockPanel{Name="ImageDiscovery",Margin=new Thickness(17,8,17,0)};
                     var import=Ui.Button(TextResources.Get("modelConfigurationUi.discoveryModelRow.uiIcons"));import.Click+=delegate{string id=choices.SelectedItem as string;if(String.IsNullOrEmpty(id))return;
                         EditModel(NewModel(selected,id),true);};DockPanel.SetDock(import,Dock.Right);discovery.Children.Add(import);discovery.Children.Add(choices);modelRows.Children.Add(discovery);
                 }
             }
             var footer=LocalizedUi.Text(()=>TextResources.Get("modelSettings.manualAdd"),11,Ui.Muted);footer.VerticalAlignment=VerticalAlignment.Center;commands.Children.Add(footer);modelRows.Children.Add(commands);
         }
-        Button TestImageButton(ImageGenerationProvider model,TextBlock feedback){
-            var test=Ui.Button(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeP"));test.Name="TestImageGeneration";test.IsEnabled=!String.IsNullOrWhiteSpace(model.Connection.Model);
-            test.Click+=async delegate{var target=model.Copy();test.IsEnabled=false;try{
-                var submission=new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),new ImageGenerationRequest{Provider=target,Prompt="A blue ceramic cup.",SessionId="settings-test",Persistent=pet.Settings.SaveChatHistory},new ImageTaskOrigin{Source=ImageGenerationSource.SettingsTest});
-                var handle=await pet.ImageTasks.EnqueueAsync(submission,CancellationToken.None);imageJobId=handle.Id;result.Children.Clear();result.Children.Add(ImageGenerationPendingCard.Create(pet,Window.GetWindow(this),imageJobId));
-                await handle.Completion;if(!disposed)feedback.Text=TextResources.Get("modelSettings.media.imageSuccess");
-            }catch(Exception ex){if(!disposed)feedback.Text=ex.Message;}finally{test.IsEnabled=true;}};
+        Button TestImageButton(ImageGenerationProvider model,TextBlock feedback,Func<ImageGenerationProvider> readForm=null){
+            var test=Ui.Button(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeP"));test.Name="TestImageGeneration";test.Tag=model.Id;test.IsEnabled=!testing&&!String.IsNullOrWhiteSpace(model.Connection.Model);
+            test.MinHeight=26;test.FontSize=11;test.Padding=new Thickness(6,2,6,2);test.VerticalAlignment=VerticalAlignment.Center;
+            test.Click+=async delegate{
+                if(testing)return;
+                var target=readForm==null?model.Copy():readForm();if(target==null)return;
+                testing=true;test.IsEnabled=false;RefreshImageModels();
+                result.Children.Clear();testStatus.Text="";feedback.Text="";result.Children.Add(testStatus);result.Visibility=Visibility.Visible;
+                try{
+                    var submission=new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),new ImageGenerationRequest{Provider=target,Prompt="A blue ceramic cup.",SessionId="settings-test",Persistent=pet.Settings.SaveChatHistory},new ImageTaskOrigin{Source=ImageGenerationSource.SettingsTest});
+                    var handle=await pet.ImageTasks.EnqueueAsync(submission,CancellationToken.None);
+                    if(!disposed){
+                        var card=ImageGenerationPendingCard.Create(pet,Window.GetWindow(this),handle.Id);
+                        card.CenterPreview();result.Children.Insert(0,card);card.BringIntoView();
+                    }
+                    await handle.Completion;if(!disposed)testStatus.Text=feedback.Text=TextResources.Get("modelSettings.media.imageSuccess");
+                }catch(OperationCanceledException){}catch(Exception ex){if(!disposed)testStatus.Text=feedback.Text=ex.Message;}
+                finally{testing=false;if(!disposed){test.IsEnabled=true;RefreshImageModels();}}
+            };
             return test;
         }
         static ImageGenerationProvider NewModel(ImageGenerationProvider provider,string id){
@@ -252,22 +273,28 @@ namespace Dafeiyu
                 limit.IsEnabled=support.SelectedIndex==1 || support.SelectedIndex==0 && supported;limitGroup.Visibility=limit.IsEnabled?Visibility.Visible:Visibility.Collapsed;
             };
             support.SelectionChanged+=delegate{detection();};id.TextChanged+=delegate{detection();};detection();
-            var status=Ui.Text("",12,Ui.Muted);fields.Children.Add(status);var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};if(!adding)actions.Children.Add(TestImageButton(target,status));var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;cancel.Margin=new Thickness(6,0,6,0);cancel.Click+=delegate{dialog.DialogResult=false;};actions.Children.Add(cancel);var save=Ui.Button(adding?TextResources.Get("modelConfigurationUi.discoveryModelRow.uiIcons"):TextResources.Get("modelSettings.applyEdits"),true);save.Name="SaveImageModel";actions.Children.Add(save);
-            save.Click+=delegate{
-                string modelId=id.Text.Trim();if(modelId.Length==0 || draft.Any(x=>x.Id!=target.Id && x.GroupId==target.GroupId && x.Connection.Model==modelId)){status.Text=TextResources.Get("modelSettings.media.uniqueModel");return;}
+            var status=Ui.Text("",12,Ui.Muted);fields.Children.Add(status);
+            Func<ImageGenerationProvider> readForm=delegate{
+                string modelId=id.Text.Trim();if(modelId.Length==0 || draft.Any(x=>x.Id!=target.Id && x.GroupId==target.GroupId && x.Connection.Model==modelId)){status.Text=TextResources.Get("modelSettings.media.uniqueModel");return null;}
                 int count=0;int maximum=ImageGenerationProvider.DetectedLimit(target.Protocol,modelId);bool auto=String.IsNullOrWhiteSpace(limit.Text);
-                if(!auto && (!Int32.TryParse(limit.Text,out count)||count<1||count>(maximum==0?16:maximum))){status.Text=TextResources.Get("modelSettings.media.invalidRefCount");return;}
-                target.Connection.Model=modelId;target.ModelDisplayName=display.Text.Trim();target.AutoReferenceSupport=support.SelectedIndex==0;target.SupportsEdits=support.SelectedIndex==1;
-                target.AutoReferenceLimit=auto;target.ReferenceLimit=count;target.Size=Optional(dimensions);target.Quality=Optional(fidelity);target.Normalize();dialog.DialogResult=true;
+                if(!auto && (!Int32.TryParse(limit.Text,out count)||count<1||count>(maximum==0?16:maximum))){status.Text=TextResources.Get("modelSettings.media.invalidRefCount");return null;}
+                var model=target.Copy();model.Connection.Model=modelId;model.ModelDisplayName=display.Text.Trim();model.AutoReferenceSupport=support.SelectedIndex==0;model.SupportsEdits=support.SelectedIndex==1;
+                model.AutoReferenceLimit=auto;model.ReferenceLimit=count;model.Size=Optional(dimensions);model.Quality=Optional(fidelity);model.Normalize();return model;
             };
+            var test=TestImageButton(target,status,readForm);
+            test.IsEnabled=!testing && !String.IsNullOrWhiteSpace(id.Text);
+            id.TextChanged+=delegate{test.IsEnabled=!testing && !String.IsNullOrWhiteSpace(id.Text);};
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};actions.Children.Add(test);var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;cancel.Margin=new Thickness(6,0,6,0);cancel.Click+=delegate{dialog.DialogResult=false;};actions.Children.Add(cancel);var save=Ui.Button(adding?TextResources.Get("modelConfigurationUi.discoveryModelRow.uiIcons"):TextResources.Get("modelSettings.applyEdits"),true);save.Name="SaveImageModel";actions.Children.Add(save);
+            ImageGenerationProvider edited=null;
+            save.Click+=delegate{edited=readForm();if(edited!=null)dialog.DialogResult=true;};
             var body=new DockPanel();DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);body.Children.Add(Ui.Scroll(fields));
             DialogUi.ApplyTitled(dialog,body,true);if(dialog.ShowDialog()!=true)return;
             if(adding){
                 var placeholder=draft.FirstOrDefault(p=>p.GroupId==target.GroupId && p.Connection.Model.Length==0);
-                if(placeholder!=null){target.Id=placeholder.Id;draft.Remove(placeholder);}draft.Add(target);
-                if(String.IsNullOrEmpty(activeId))activeId=target.Id;
-            }
-            Reload(target.Id);
+                if(placeholder!=null){edited.Id=placeholder.Id;draft.Remove(placeholder);}draft.Add(edited);
+                if(String.IsNullOrEmpty(activeId))activeId=edited.Id;
+            }else draft[draft.IndexOf(target)]=edited;
+            Reload(edited.Id);
         }
         void Load(){RefreshImageModels();}
         string Signature(){return String.Join("|",draft.Select(p=>p.Id+":"+p.Name+":"+p.Protocol+":"+p.Connection.BaseUrl+":"+p.Connection.Model+":"+p.Connection.ApiKey+":"+p.Connection.UseProxy+":"+p.Connection.ProxyAddress+":"+p.Size+":"+p.Quality+":"+p.TimeoutSeconds+":"+p.SupportsEdits+":"+p.ReferenceLimit+":"+p.AutoReferenceSupport+":"+p.AutoReferenceLimit+":"+p.ModelDisplayName)) +"/"+activeId;}

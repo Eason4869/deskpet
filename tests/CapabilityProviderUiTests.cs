@@ -182,13 +182,49 @@ namespace Dafeiyu.Tests
                 panel.DisposeImageGeneration();
             }finally{shell.Close();pet.Close();}
         }
+        static void SubscriptionDialogs()
+        {
+            using(var shell=new SubscriptionDialogHost()){
+                foreach(string theme in new[]{"light","dark"}){
+                    ThemeManager.Apply(theme);
+                    foreach(var preset in ServicePresets.Subscriptions().Where(s=>SubscriptionCli.IsCli(s.Protocol))){
+                        var provider=Provider(preset.BrandId,preset.Name+"_2","",preset.Protocol);
+                        provider.Connection.AccountProviderId=provider.Id;
+                        DuringModal(delegate(Window modal){
+                            Check(modal.Title==preset.Name && Find<TextBlock>(modal,"CliSubscriptionTitle").Text.Contains(preset.Name),"CLI brand title "+preset.Name);
+                            Check(Find<TextBlock>(modal,"CliSubscriptionHelp").IsVisible && !String.IsNullOrWhiteSpace(Find<TextBlock>(modal,"CliCliStatus").Text),"CLI connection guidance and runtime status");
+                            Check(Find<TextBox>(modal,"CliConnectionName").Text==provider.Name,"independent editable connection name");
+                            Check(Find<Button>(modal,"CliLogin").IsVisible && Find<Button>(modal,"CliTestConnection").IsVisible && Find<Button>(modal,"CliCliModels").IsVisible,"CLI login discovery and inference actions");
+                            Capture(modal,"subscription-"+preset.Id+"-"+theme);
+                            modal.Width=360;modal.UpdateLayout();Pump();
+                            var proxy=Find<CheckBox>(modal,"CliProxy");proxy.IsChecked=true;
+                            var address=Find<TextBox>(modal,"CliProxyAddress");Check(address.IsVisible,"CLI conditional proxy field");
+                            address.Text="127.0.0.1:17890";
+                            Check(Find<Button>(modal,"CliConfirmConnection").IsVisible && Find<Button>(modal,"CliLogin").ActualWidth<200,"narrow dialog retains compact actions");
+                            Capture(modal,"subscription-"+preset.Id+"-"+theme+"-narrow");
+                            Click(modal,"CliConfirmConnection");
+                        });
+                        bool saved=TextProviderEditor.EditProviderConnection(shell.Window,provider,"text","Cli",new[]{provider});
+                        if(modalError!=null)throw modalError;
+                        Check(saved && provider.Connection.UseProxy && provider.Connection.ProxyAddress=="127.0.0.1:17890","CLI edits saved "+preset.Name);
+                    }
+                }
+            }
+        }
+        sealed class SubscriptionDialogHost:IDisposable
+        {
+            internal readonly Window Window=new Window{Width=600,Height=560,ShowInTaskbar=false};
+            internal SubscriptionDialogHost(){Window.Show();Pump();}
+            public void Dispose(){Window.Close();}
+        }
         [STAThread]public static int Main(string[] args)
         {
-            folder=args.FirstOrDefault()??Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"capability-screenshots");
+            folder=args.FirstOrDefault(a=>!a.StartsWith("--"))??Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"capability-screenshots");
             Directory.CreateDirectory(folder);TextResources.ConfigureStartupLanguage("zh_CN");
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             Window host=null;PetWindow pet=null;
             try{
+                if(args.Contains("--cli-dialogs")){SubscriptionDialogs();Console.WriteLine("CLI dialogs: "+checks+" passed");return 0;}
                 var settings=new PetSettings{UseCloudVoice=false,HideOnFullscreen=false,Wander=false,SaveChatHistory=false};
                 var chat=Provider("openai","OpenAI","gpt-4.1");chat.Models.Add("gpt-4.1-mini");chat.Models.Add("gpt-4.1-nano");chat.ModelContextWindows["gpt-4.1"]=1047576;
                 var deep=Provider("deepseek","DeepSeek","deepseek-chat");

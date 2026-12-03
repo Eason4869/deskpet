@@ -12,7 +12,7 @@ namespace Dafeiyu
     public sealed partial class SettingsPage : UserControl, IDisposable
     {
         private readonly PetWindow pet;
-        private readonly TextBlock name,notice,sizeLabel;
+        private readonly TextBlock name,notice;
         private readonly Image avatar;
         private readonly ChatAtmosphere artwork;
         private readonly Thickness artworkMargin;
@@ -123,11 +123,19 @@ namespace Dafeiyu
             autoStart=SettingsSurface.Toggle(()=>(TextResources.Get("settingsPage.settingsPage.toggle.alternativeE")),false,SetAutoStart);autoStart.Name="AutoStart";behavior.Children.Add(autoStart);
             behavior.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("settingsPage.settingsPage.text.alternativeK")),11,Ui.Muted));
             pause=SettingsSurface.Toggle(()=>(TextResources.Get("settingsPage.settingsPage.toggle.alternativeF")),pet.Paused,delegate(bool value) { if(!refreshing) pet.SetPaused(value); }); pause.Name="Pause"; behavior.Children.Add(pause);
-            var sizeRow=new DockPanel { Margin=new Thickness(0,10,0,8) };
-            sizeLabel=Ui.Text("",12,Ui.Blue); DockPanel.SetDock(sizeLabel,Dock.Right); sizeRow.Children.Add(sizeLabel); sizeRow.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("settingsPage.settingsPage.text.alternativeL")),12)); behavior.Children.Add(sizeRow);
-            size=SettingsSurface.StyleSlider(new Slider { Name="SizeSlider",Minimum=.75,Maximum=2.25,Value=pet.Settings.Scale,TickFrequency=.05,IsSnapToTickEnabled=true,SmallChange=.05,LargeChange=.25,Margin=new Thickness(0,0,0,4) },2);
+            size=SettingsSurface.StyleSlider(new Slider { Name="SizeSlider",Minimum=.75,Maximum=2.25,Value=pet.Settings.Scale,TickFrequency=.05,IsSnapToTickEnabled=true,SmallChange=.05,LargeChange=.25,Width=180 },2);
+            LocalizedUi.Automation(size,()=>TextResources.Get("settingsPage.settingsPage.text.alternativeL"));
+            var percentage=new FrameworkElementFactory(typeof(TextBlock));
+            percentage.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding("Value"){Source=size,StringFormat="{0:P0}"});
+            var sizeTooltip=new DataTemplate{VisualTree=percentage};
             bool draggingSize=false;
-            size.ValueChanged+=delegate { sizeLabel.Text=Math.Round(size.Value*100)+"%"; if(!refreshing) { pet.PreviewScale(size.Value);pet.RequestScaleSave(); } }; behavior.Children.Add(size);
+            size.ValueChanged+=delegate { if(!refreshing) { pet.PreviewScale(size.Value);pet.RequestScaleSave(); } };
+            behavior.Children.Add(Ui.SettingRow(()=>TextResources.Get("settingsPage.settingsPage.text.alternativeL"),null,size,alignRight:true));
+            size.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,new System.Windows.Controls.Primitives.DragStartedEventHandler(delegate(object sender,System.Windows.Controls.Primitives.DragStartedEventArgs args){
+                var thumb=args.OriginalSource as System.Windows.Controls.Primitives.Thumb;
+                var tooltip=thumb==null?null:thumb.ToolTip as ToolTip;
+                if(tooltip!=null)tooltip.ContentTemplate=sizeTooltip;
+            }),true);
             size.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,new System.Windows.Controls.Primitives.DragStartedEventHandler(delegate{if(!draggingSize){pet.BeginPreferenceEdit();draggingSize=true;}}));
             size.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler(delegate{if(draggingSize){draggingSize=false;pet.EndPreferenceEdit();}if(!refreshing)pet.CommitScale();}));
             size.LostKeyboardFocus+=async delegate{if(!draggingSize)await pet.FlushPreferenceSavesAsync();};
@@ -136,14 +144,12 @@ namespace Dafeiyu
             var hello=new StackPanel{Name="GuideGreetingSection"};hello.Children.Add(Heading(()=>(TextResources.Get("settingsPage.settingsPage.heading.alternativeC"))));
             greetings=SettingsSurface.Toggle(()=>(TextResources.Get("greeting.proactive")),pet.Settings.GreetingEnabled,delegate(bool value){if(!refreshing){pet.Settings.GreetingEnabled=value;pet.ConfigureGreetings();}});greetings.Name="GreetingEnabled";hello.Children.Add(greetings);
             greetingAutoRead=SettingsSurface.Toggle(()=>TextResources.Get("greeting.autoRead"),pet.Settings.GreetingAutoReadEnabled,delegate(bool value){if(!refreshing){pet.Settings.GreetingAutoReadEnabled=value;pet.RefreshProactiveGreetingSpeech();pet.SaveSettings();}});greetingAutoRead.Name="GreetingAutoReadEnabled";hello.Children.Add(greetingAutoRead);
-            var volumeLabel=LocalizedUi.Text(()=>TextResources.Format("connectionSettingsPanel.connectionSettingsPanel.labelValue",pet.Settings.Volume),12,Ui.Blue);
-            hello.Children.Add(volumeLabel);
-            greetingVolume=SettingsSurface.StyleSlider(new Slider{Name="VoiceVolume",Minimum=0,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=pet.Settings.Volume,Margin=new Thickness(0,8,0,12)});
+            greetingVolume=SettingsSurface.StyleSlider(new Slider{Name="VoiceVolume",Minimum=0,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=pet.Settings.Volume,Width=180},unit:"%");
+            LocalizedUi.Automation(greetingVolume,()=>TextResources.Get("settingsWindow.voice.field"));
             greetingVolume.ValueChanged+=delegate{
                 if(refreshing)return;
                 int value=(int)Math.Round(greetingVolume.Value);
                 pet.Settings.Volume=value;
-                LocalizedUi.Set(volumeLabel,"Text",()=>TextResources.Format("connectionSettingsPanel.connectionSettingsPanel.labelValue",pet.Settings.Volume));
                 pet.UpdateVoiceVolume(value);
                 pet.RequestVolumeSave();
             };
@@ -156,7 +162,7 @@ namespace Dafeiyu
                 if(!refreshing)pet.RequestVolumeSave();
             }));
             greetingVolume.LostKeyboardFocus+=async delegate{if(!draggingVolume)await pet.FlushPreferenceSavesAsync();};
-            hello.Children.Add(greetingVolume);
+            hello.Children.Add(Ui.SettingRow(()=>TextResources.Get("settingsWindow.voice.field"),null,greetingVolume,alignRight:true));
             hello.Children.Add(LocalizedUi.Text(()=>TextResources.Get("greeting.autoReadHelp"),12,Ui.Muted));
             aiGreetings=SettingsSurface.Toggle(()=>(TextResources.Get("settingsPage.greeting.aiEnabled")),pet.Settings.AiGreetingEnabled,delegate(bool value){if(!refreshing){pet.Settings.AiGreetingEnabled=value;pet.ConfigureGreetings();}});aiGreetings.Name="AiGreetingEnabled";hello.Children.Add(aiGreetings);
             hello.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("settingsPage.greeting.aiHelp")),12,Ui.Muted));
@@ -330,7 +336,7 @@ namespace Dafeiyu
             if(restoreCompanions!=null)restoreCompanions.IsEnabled=pet.Catalog.HasRemoved;
             refreshing=true; follow.IsChecked=pet.Settings.FollowCursor; wander.IsChecked=pet.Settings.Wander;stumble.IsChecked=pet.Settings.StumbleEnabled;autoSleep.IsChecked=pet.Settings.AutoSleepEnabled;
             top.IsChecked=pet.Settings.Topmost; pause.IsChecked=pet.Paused;greetings.IsChecked=pet.Settings.GreetingEnabled;greetingAutoRead.IsChecked=pet.Settings.GreetingAutoReadEnabled;aiGreetings.IsChecked=pet.Settings.AiGreetingEnabled; size.Value=pet.Settings.Scale;greetingVolume.Value=pet.Settings.Volume;
-            sizeLabel.Text=Math.Round(pet.Settings.Scale*100)+"%"; skins.SelectedItem=pet.Skin;
+            skins.SelectedItem=pet.Skin;
             companionEffect.SelectedValue=pet.Settings.CompanionTransitionEffect; refreshing=false;
             RefreshAutoStart();if(observationGroup!=null)RefreshObservation();if(IsVisible)RefreshActiveCategory();
         }

@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "先に拡張機能 → アプリでこのメールボックスに接続してください。",
   "extensions.skillsFooter": "SKILL.md を含むローカルスキルをインポートできます。有効化の変更は次の作業依頼から適用されます。",
   "plugins.aiInput": "以下のパッケージ内のテキストを、依頼内容と一緒に選択したモデルへ送信します。",
+  "cloudSync.help.nextcloud": "自分のファイルの WebDAV URL（例：{0}）を入力します。Nextcloud のアバター → 個人設定 → セキュリティでアプリパスワードを作成します。",
+  "cloudSync.help.nutstore": "サービス URL は設定済みです。Nutstore のアカウント情報 → セキュリティ設定 → サードパーティアプリでアプリパスワードを作成し、登録メールアドレスを使います。",
+  "cloudSync.help.webdav": "書き込み可能なディレクトリの HTTPS WebDAV URL（例：{0}）、アカウント、アプリパスワードを入力します。",
+  "cloudSync.help.s3": "バケット名（例：{0}）、リージョン（例：{1}）、読み書き可能なアクセスキー ID とシークレットを入力します。エンドポイントはリージョンから決まります。一時認証情報ではセッショントークンも必要です。",
+  "cloudSync.help.r2": "R2 でオブジェクトの読み書きが可能な API トークンを作成し、発行されたアクセスキー ID とシークレットを使います。アカウントの S3 API エンドポイント（例：{0}）とバケット名（例：{1}）を入力します。リージョンは auto です。一時認証情報にはセッショントークンが必要です。",
   "cloudSync.accessKey": "アクセスキー ID",
   "cloudSync.account": "アカウント",
   "cloudSync.applicationPassword": "アプリパスワード",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "設定を保存すると、このモデルは削除されます。",
   "modelSettings.media.tooManyRefs": "参照画像の枚数がモデルに設定した上限を超えています。",
   "modelSettings.media.uniqueModel": "このサービス内で重複しないモデル ID を入力してください。",
-  "modelSettings.media.unknownRefs": "参照画像への対応状況は不明"
+  "modelSettings.media.unknownRefs": "参照画像への対応状況は不明",
+  "modelSettings.subscription.cliAccountHelp": "公式 CLI でログインしてください。ログイン後、モデルを取得するか、テストリクエストを送って接続を確認できます。",
+  "modelSettings.subscription.cliLoginOpened": "CLI のログインを開始しました。完了後、モデルの取得や接続テストができます。"
 }

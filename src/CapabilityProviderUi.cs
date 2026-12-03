@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -150,10 +151,25 @@ namespace Dafeiyu
         internal static bool EditProviderConnection(Window owner,TextProviderSettings provider,string kind,string prefix,IEnumerable<TextProviderSettings> peers)
         {
             var dialog=new Window{Name=prefix+"ConnectionDialog",ShowInTaskbar=false};
-            Ui.Window(dialog,TextResources.Get("textProviderEditor.show.text.alternativeA"),520,600);
+            var subscription=SubscriptionCli.IsCli(provider.Connection.Protocol)
+                ? ServicePresets.Subscriptions().First(p=>p.Protocol==provider.Connection.Protocol) : null;
+            Ui.Window(dialog,subscription==null?TextResources.Get("textProviderEditor.show.text.alternativeA"):subscription.Name,520,subscription==null?600:520);
+            if(subscription!=null){dialog.MinWidth=340;dialog.MinHeight=340;dialog.SizeToContent=SizeToContent.Height;}
             if(owner!=null){dialog.Owner=owner;dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;}
             var body=new Grid();body.RowDefinitions.Add(new RowDefinition());body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             var fields=new StackPanel();var name=Ui.Field(provider.Name);name.Name=prefix+"ConnectionName";name.MaxLength=80;
+            if(subscription!=null){
+                fields.Margin=new Thickness(8,0,8,6);
+                var header=new DockPanel{Margin=new Thickness(0,0,24,6)};
+                var logo=ProviderLogo.Create("",subscription.Name,32,subscription.BrandId);
+                logo.Margin=new Thickness(0,2,10,0);logo.VerticalAlignment=VerticalAlignment.Top;header.Children.Add(logo);
+                var titles=new StackPanel();
+                var title=LocalizedUi.Text(()=>subscription.Name+" · "+TextResources.Get("modelSettings.subscriptions"),17);
+                title.Name=prefix+"SubscriptionTitle";title.FontWeight=FontWeights.SemiBold;titles.Children.Add(title);
+                var subtitle=LocalizedUi.Text(()=>TextResources.Get("modelSettings.subscription.cliAccountHelp"),12,Ui.Muted);
+                subtitle.Name=prefix+"SubscriptionHelp";subtitle.TextWrapping=TextWrapping.Wrap;titles.Children.Add(subtitle);
+                header.Children.Add(titles);fields.Children.Add(header);
+            }
             LocalizedUi.Label(fields,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeE"),name);
             var editor=new ConnectionSettingsPanel.ConnectionEditor("",prefix,kind,provider.Connection,true);
             var notice=Ui.Text("",12,Ui.Muted);
@@ -173,12 +189,47 @@ namespace Dafeiyu
                     var result=provider.Connection.Copy();result.UseProxy=proxy.IsChecked==true;result.ProxyAddress=ProxyConfiguration.Normalize(proxyAddress.Text);
                     if(result.UseProxy)ProxyConfiguration.Endpoint(result.ProxyAddress);return result;
                 };
-                var login=LocalizedUi.Button(()=>TextResources.Get("modelSettings.login"));login.Name=prefix+"Login";
-                login.Click+=delegate{try{SubscriptionCli.LaunchLogin(read());}catch(Exception ex){notice.Text=ex.Message;}};
-                fields.Children.Add(login);
-                var test=LocalizedUi.Button(()=>TextResources.Get("modelSettings.test"));test.Name=prefix+"TestConnection";
-                test.Click+=async delegate{test.IsEnabled=false;try{using(var api=new ApiClient(TimeSpan.FromSeconds(45))){var response=await api.ChatAsync(read(),new[]{new ChatMessage("user","Reply OK.")},operation.Token);notice.Text=response;}}catch(Exception ex){notice.Text=ex.Message;}finally{test.IsEnabled=true;}};
-                fields.Children.Add(test);
+                var runtime=Ui.Text("",12,Ui.Muted);runtime.Name=prefix+"CliStatus";runtime.TextWrapping=TextWrapping.Wrap;
+                Action refreshRuntime=delegate{
+                    try{
+                        var start=SubscriptionCli.StartInfo(provider.Connection.Protocol,Environment.CurrentDirectory);
+                        runtime.Text=TextResources.Get("pluginsPage.pluginsPage.text.alternativeC")+" · "+System.IO.Path.GetFileName(start.FileName);
+                        runtime.ToolTip=start.FileName+" "+start.Arguments;
+                    }catch(ApiException ex){runtime.Text=ex.Message;runtime.ToolTip=null;}
+                };
+                refreshRuntime();
+                LocalizedUi.Label(fields,()=>TextResources.Get("modelSettings.officialCli"),runtime);
+                var buttons=new WrapPanel{Margin=new Thickness(0,8,0,0)};
+                var login=LocalizedUi.Button(()=>TextResources.Get("modelSettings.login"),true);login.Name=prefix+"Login";
+                var list=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));list.Name=prefix+"CliModels";
+                var test=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.test"));test.Name=prefix+"TestConnection";
+                foreach(var button in new[]{login,list,test}){
+                    button.MinHeight=30;button.Padding=new Thickness(10,4,10,4);button.Margin=new Thickness(0,0,6,4);buttons.Children.Add(button);
+                }
+                login.Click+=delegate{
+                    try{SubscriptionCli.LaunchLogin(read());notice.Text=TextResources.Get("modelSettings.subscription.cliLoginOpened");}
+                    catch(Exception ex){notice.Text=ex.Message;}
+                    refreshRuntime();
+                };
+                Func<bool,System.Threading.Tasks.Task> check=async discover=>{
+                    buttons.IsEnabled=false;
+                    try{
+                        notice.Text=discover?TextResources.Get("codexOAuth.loading"):TextResources.Get("codexOAuth.testing");
+                        using(var api=new ApiClient(TimeSpan.FromSeconds(45))){
+                            var active=read();
+                            if(discover){
+                                var found=await api.ListModelsAsync(active,operation.Token);
+                                notice.Text=TextResources.Format("modelSettings.media.fetched",found.Count);
+                            }else{
+                                await api.ChatAsync(active,new[]{new ChatMessage("user","Reply OK.")},operation.Token);
+                                notice.Text=TextResources.Get("codexOAuth.testOK");
+                            }
+                        }
+                    }catch(Exception ex){if(!operation.IsCancellationRequested)notice.Text=ex.Message;}
+                    finally{buttons.IsEnabled=true;refreshRuntime();}
+                };
+                list.Click+=async delegate{await check(true);};test.Click+=async delegate{await check(false);};
+                fields.Children.Add(buttons);
             }
             else if(provider.Connection.Protocol!="system-speech"){editor.EnsureFields();fields.Children.Add(editor);}
             fields.Children.Add(notice);body.Children.Add(Ui.Scroll(fields));
@@ -197,7 +248,10 @@ namespace Dafeiyu
                     provider.Name=ProviderIdentity.UniqueName(name.Text.Trim(),peers,provider.Id);provider.Connection=value;dialog.DialogResult=true;
                 }catch(Exception ex){notice.Text=ex.Message;}
             };
-            Grid.SetRow(actions,1);body.Children.Add(actions);DialogUi.ApplyTitled(dialog,body,true);return dialog.ShowDialog()==true;
+            Grid.SetRow(actions,1);body.Children.Add(actions);
+            if(subscription==null)DialogUi.ApplyTitled(dialog,body,true);
+            else DialogUi.Apply(dialog,new Border{Padding=new Thickness(24,22,24,20),Child=body},true);
+            return dialog.ShowDialog()==true;
         }
     }
 }

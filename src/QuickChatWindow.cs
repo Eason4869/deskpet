@@ -12,7 +12,6 @@ namespace Dafeiyu
     {
         internal void OpenBrowserLink(Uri uri){pet.OpenChatBrowserLink(uri);}
         readonly PetWindow pet;readonly ConversationSession session;readonly ConversationQueue queue;readonly MarkdownEditor input;MarkdownView reply;readonly StackPanel messages=new StackPanel();readonly System.Collections.Generic.Dictionary<string,ChatMessageView> rendered=new System.Collections.Generic.Dictionary<string,ChatMessageView>();readonly ScrollViewer scroll;readonly TextBlock status;readonly Button record;readonly ConversationComposer composer;readonly Image avatar;
-        const double TailHeight=14;
         readonly Grid root=new Grid();
         readonly Path outline;
         double tailCenter=double.NaN,paintedTailCenter=double.NaN;
@@ -24,7 +23,7 @@ namespace Dafeiyu
         {
             pet=companion;session=workspace==null?pet.Conversation:workspace.Session;queue=workspace==null?pet.InputQueue:workspace.Queue;Icon=Ui.ApplicationIcon();Width=400;Height=Math.Min(470,Math.Max(300,SystemParameters.WorkArea.Height-24));AllowsTransparency=true;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;ShowInTaskbar=false;Topmost=pet.Settings.Topmost;Background=Brushes.Transparent;FontFamily=new FontFamily("Microsoft YaHei UI");FontSize=12;Foreground=Ui.Ink;SlimScrollBars.Install(this);UseLayoutRounding=true;
             var motion=new ChatWindowMotion(this);
-            root.RowDefinitions.Add(new RowDefinition());root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(TailHeight)});
+            root.RowDefinitions.Add(new RowDefinition());root.RowDefinitions.Add(new RowDefinition{Height=new GridLength(BubblePlacement.BubbleTailHeight)});
             outline=new Path{Name="QuickChatOutline",Fill=ThemeManager.Surface,Stroke=ThemeManager.CardBorder,StrokeThickness=1};
             var chrome=new Canvas();chrome.Children.Add(outline);Grid.SetRowSpan(chrome,2);root.Children.Add(chrome);
             root.SizeChanged+=delegate{DrawOutline();};
@@ -67,33 +66,8 @@ namespace Dafeiyu
         }
         void DrawOutline()
         {
-            const double inset=.5, radius=20, tailHalfWidth=12;
-            double width=root.ActualWidth,height=root.ActualHeight;
-            if(width<2*(radius+tailHalfWidth+2)||height<TailHeight+2*radius+1)return;
-            double right=width-inset,bottom=height-TailHeight-inset;
-            double clearance=inset+radius+tailHalfWidth+2;
-            double center=Math.Max(clearance,Math.Min(width-clearance,double.IsNaN(tailCenter)?width/2:tailCenter));
-            var geometry=new StreamGeometry();
-            using(var path=geometry.Open())
-            {
-                var corner=new Size(radius,radius);
-                path.BeginFigure(new Point(inset+radius,inset),true,true);
-                path.LineTo(new Point(right-radius,inset),true,false);
-                path.ArcTo(new Point(right,inset+radius),corner,0,false,SweepDirection.Clockwise,true,false);
-                path.LineTo(new Point(right,bottom-radius),true,false);
-                path.ArcTo(new Point(right-radius,bottom),corner,0,false,SweepDirection.Clockwise,true,false);
-                path.LineTo(new Point(center+tailHalfWidth+2,bottom),true,false);
-                path.QuadraticBezierTo(new Point(center+tailHalfWidth,bottom),new Point(center+tailHalfWidth-1,bottom+1),true,false);
-                path.LineTo(new Point(center+1.5,height-2),true,false);
-                path.QuadraticBezierTo(new Point(center,height+.25),new Point(center-1.5,height-2),true,false);
-                path.LineTo(new Point(center-tailHalfWidth+1,bottom+1),true,false);
-                path.QuadraticBezierTo(new Point(center-tailHalfWidth,bottom),new Point(center-tailHalfWidth-2,bottom),true,false);
-                path.LineTo(new Point(inset+radius,bottom),true,false);
-                path.ArcTo(new Point(inset,bottom-radius),corner,0,false,SweepDirection.Clockwise,true,false);
-                path.LineTo(new Point(inset,inset+radius),true,false);
-                path.ArcTo(new Point(inset+radius,inset),corner,0,false,SweepDirection.Clockwise,true,false);
-            }
-            geometry.Freeze();
+            var geometry=BubblePlacement.Outline(root.ActualWidth,root.ActualHeight,tailCenter,20);
+            if(geometry==null)return;
             outline.Data=geometry;
             paintedTailCenter=tailCenter;
         }

@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "请先在「拓展 → 应用」连接此邮箱。",
   "extensions.skillsFooter": "支持导入含 SKILL.md 的本地技能，启用变更从下一次工作请求生效。",
   "plugins.aiInput": "以下包内文本将与需求一起发送给所选模型。",
+  "cloudSync.help.nextcloud": "填写个人文件的 WebDAV 地址，例如 {0}。在 Nextcloud 网页右上角头像 → 个人设置 → 安全中创建应用密码。",
+  "cloudSync.help.nutstore": "服务地址已内置。在坚果云网页「账户信息 → 安全选项 → 第三方应用管理」添加应用密码，使用注册邮箱登录。",
+  "cloudSync.help.webdav": "填写可写目录的 HTTPS WebDAV 地址，例如 {0}，并使用该服务提供的账号和应用密码。",
+  "cloudSync.help.s3": "填写存储桶名（如 {0}）、所在区域（如 {1}）及具备读写权限的访问密钥 ID 和密钥。服务地址由区域生成；临时凭据还须填写会话令牌。",
+  "cloudSync.help.r2": "在 R2 控制台创建有对象读写权限的 API 令牌，使用生成的访问密钥 ID 和密钥。填写账户的 S3 API 地址（如 {0}）、存储桶名（如 {1}），区域为 auto；使用临时凭据时填写会话令牌。",
   "cloudSync.accessKey": "访问密钥 ID",
   "cloudSync.account": "账号",
   "cloudSync.applicationPassword": "应用密码",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "保存配置后将移除此模型。",
   "modelSettings.media.tooManyRefs": "参考图数量超过模型设置的上限。",
   "modelSettings.media.uniqueModel": "请输入同一服务中唯一的模型 ID。",
-  "modelSettings.media.unknownRefs": "参考图能力未识别"
+  "modelSettings.media.unknownRefs": "参考图能力未识别",
+  "modelSettings.subscription.cliAccountHelp": "使用官方 CLI 登录账号。登录后可获取模型，或发送测试请求验证连接。",
+  "modelSettings.subscription.cliLoginOpened": "已打开 CLI 登录流程。完成登录后，可获取模型或测试连接。"
 }

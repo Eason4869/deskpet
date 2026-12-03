@@ -19,12 +19,40 @@ namespace Dafeiyu.Tests
         static T Named<T>(DependencyObject root,string name)where T:FrameworkElement{return All<T>(root).Single(e=>e.Name==name);}
         static void Capture(Window window,string name){window.UpdateLayout();var view=(FrameworkElement)window.Content;var png=new PngBitmapEncoder();var bitmap=new RenderTargetBitmap((int)view.ActualWidth,(int)view.ActualHeight,96,96,PixelFormats.Pbgra32);bitmap.Render(view);png.Frames.Add(BitmapFrame.Create(bitmap));using(var stream=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png")))png.Save(stream);}
         static double Right(FrameworkElement element,FrameworkElement host){return element.TranslatePoint(new Point(element.ActualWidth,0),host).X;}
+        static void CheckModelLayout(FrameworkElement active,bool narrow)
+        {
+            var editor=All<TextProviderEditor>(active).Single(e=>e.IsVisible);
+            var models=Named<TextBox>(editor,"TextModelSearch");
+            var providers=Named<ListBox>(editor,"TextProviderList");
+            var modelCard=editor.Children.OfType<FrameworkElement>().Single(e=>e.IsAncestorOf(models));
+            var providerCard=editor.Children.OfType<FrameworkElement>().Single(e=>e.IsAncestorOf(providers));
+            var m=modelCard.TranslatePoint(new Point(),editor);
+            var p=providerCard.TranslatePoint(new Point(),editor);
+            var header=All<SettingsPageHeader>(active).Single(e=>e.IsVisible);
+            var left=editor.TranslatePoint(new Point(),active).X;
+            Check(Math.Abs(left+editor.ActualWidth/2-active.ActualWidth/2)<12 &&
+                Math.Abs(header.ActualWidth-editor.ActualWidth)<24,"model editor uses the centered full-width viewport");
+            Check(modelCard.ActualWidth>0 && providerCard.ActualWidth>0 && m.X>=-1 && p.X>=-1 &&
+                Right(modelCard,editor)<=editor.ActualWidth+1 && Right(providerCard,editor)<=editor.ActualWidth+1,
+                "model and provider cards fit within the viewport");
+            Check(narrow ? Math.Abs(m.X-p.X)<1 && m.Y>=p.Y+providerCard.ActualHeight-1 :
+                Math.Abs(m.Y-p.Y)<1 && p.X>=m.X+modelCard.ActualWidth-1,
+                narrow?"provider and model cards stack vertically":"model and provider cards occupy separate columns");
+        }
         static void CheckDetailedLayout(SettingsPage page,Window host)
         {
             foreach(int route in new[]{0,1,6,2,7,3,4})
             {
                 page.SelectNavigation(route);Pump();host.UpdateLayout();
                 var active=(FrameworkElement)Named<ContentControl>(page,"SettingsContentHost").Content;
+                if(route==1)
+                {
+                    CheckModelLayout(active,false);
+                    var wide=host.Width;
+                    host.Width=620;Pump();host.UpdateLayout();CheckModelLayout(active,true);
+                    host.Width=wide;Pump();
+                    continue;
+                }
                 var body=All<ScrollViewer>(active).First(element=>element.IsVisible&&element.MaxWidth==SettingsSurface.BodyWidth);
                 var header=All<SettingsPageHeader>(active).FirstOrDefault(element=>element.IsVisible);
                 double left=body.TranslatePoint(new Point(),active).X;
@@ -80,6 +108,7 @@ namespace Dafeiyu.Tests
             TextResources.ConfigureStartupLanguage("zh_CN");var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};PetWindow pet=null;Window host=null;SettingsPage page=null;
             try{
                 string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"settings-organization-"+Guid.NewGuid().ToString("N"));var cfg=new PetSettings{AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,OnboardingState="completed",AgentWorkspace=Path.Combine(folder,"workspace")};Directory.CreateDirectory(cfg.AgentWorkspace);foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";
+                cfg.Text.BaseUrl="https://example.invalid/v1";
                 pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(folder,"settings.json")),null);page=new SettingsPage(pet);host=new Window{Content=page,Width=1100,Height=800};host.Show();Pump();
                 var navigation=Named<ListBox>(page,"SettingsNavigation");var actual=navigation.Items.Cast<ListBoxItem>().Select(i=>(string)i.Content).ToArray();
                 Check(actual.SequenceEqual(new[]{"伙伴","模型配置","对话与输入","工作与权限","工具与连接","通用"}),"six settings categories have the approved labels and order");

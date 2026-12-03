@@ -14,7 +14,12 @@ internal sealed class CloudSyncSettingsWindow : Window
     readonly CloudSyncService service;
     readonly CancellationTokenSource lifetime=new();
     readonly ComboBox profiles=new(){Name="CloudSyncProfiles",HorizontalAlignment=HorizontalAlignment.Stretch};
-    readonly ComboBox provider=new(){Name="CloudSyncProvider",HorizontalAlignment=HorizontalAlignment.Stretch};
+    readonly UniformGrid cards=new(){Name="CloudProviderCards",Columns=2};
+    readonly StackPanel picker,editor;
+    readonly StackPanel identity=new(){Orientation=Orientation.Horizontal,Spacing=10};
+    readonly Button back;
+    string providerId="nextcloud";
+    bool picking;
     readonly TextBox label=new(){Name="CloudSyncProfileName",MaxLength=100};
     readonly TextBox endpoint=new(){Name="CloudSyncEndpoint",MaxLength=2048,PlaceholderText="https://"};
     readonly TextBox account=new(){Name="CloudSyncAccount",MaxLength=320};
@@ -26,7 +31,7 @@ internal sealed class CloudSyncSettingsWindow : Window
     readonly CheckBox automatic=new(){Name="CloudSyncAutomatic"};
     readonly StackPanel form,accountRow,secretRow,conflictRows;
     readonly Border activationCard,conflictCard;
-    readonly Control endpointRow,objectStoreRows,tokenRow,nutstoreNote;
+    readonly Control endpointRow,objectStoreRows,tokenRow,providerHelp;
     readonly TextBlock status,notice,previewSummary,previewValues;
     readonly Button test,enable,merge,useCloud,syncNow,remove,resolve;
     readonly Dictionary<string,bool> decisions=new(StringComparer.Ordinal);
@@ -37,7 +42,7 @@ internal sealed class CloudSyncSettingsWindow : Window
     string? noticeCode;
 
     internal Task PendingOperation {get;private set;}=Task.CompletedTask;
-    string ProviderId=>((provider.SelectedItem as ComboBoxItem)?.Tag as string)??"nextcloud";
+    string ProviderId=>providerId;
     bool IsObjectStore=>ProviderId is "s3" or "r2";
     bool IsActiveProfile=>selected!=null&&selected.Id==service.Active?.Id;
 
@@ -53,7 +58,7 @@ internal sealed class CloudSyncSettingsWindow : Window
         notice=SettingsVisual.Text(NoticeText,13,true);
         notice.Name="CloudSyncNotice";
 
-        provider.ItemsSource=CloudSyncPresentation.Providers.Select(id=>Choice(id,()=>CloudSyncPresentation.Provider(id))).ToArray();
+
         endpointRow=Field(()=>TextResources.Get("cloudSync.endpoint"),endpoint);
         var objectStore=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,*"),ColumnSpacing=10};
         var regionRow=Field(()=>TextResources.Get("cloudSync.region"),region);
@@ -61,12 +66,12 @@ internal sealed class CloudSyncSettingsWindow : Window
         Grid.SetColumn(regionRow,1);objectStore.Children.Add(regionRow);
         objectStoreRows=objectStore;
         tokenRow=Field(()=>TextResources.Get("cloudSync.token"),ProtectedField(token));
-        nutstoreNote=SettingsVisual.Text(()=>TextResources.Get("cloudSync.providerTestRequired"),12,true);
+        providerHelp=SettingsVisual.Text(()=>CloudSyncPresentation.SetupHelp(ProviderId),12,true);
         accountRow=Field(AccountCaption,account);
         secretRow=Field(SecretCaption,ProtectedField(secret));
-        form=Ui.Column(Field(()=>TextResources.Get("cloudSync.profileName"),label),Field(()=>TextResources.Get("cloudSync.provider"),provider),
-            endpointRow,objectStoreRows,accountRow,secretRow,
-            tokenRow,Field(()=>TextResources.Get("cloudSync.directory"),directory),nutstoreNote,
+        form=Ui.Column(Field(()=>TextResources.Get("cloudSync.profileName"),label),
+            providerHelp,endpointRow,objectStoreRows,accountRow,secretRow,
+            tokenRow,Field(()=>TextResources.Get("cloudSync.directory"),directory),
             SettingsVisual.CheckRow(()=>TextResources.Get("cloudSync.automatic"),automatic));
 
         test=SettingsVisual.Button(()=>TextResources.Get("cloudSync.test"),()=>Start(TestAsync));
@@ -100,8 +105,24 @@ internal sealed class CloudSyncSettingsWindow : Window
         DockPanel.SetDock(close,Dock.Right);footer.Children.Add(close);
         footer.Children.Add(SettingsVisual.Wrap(test,syncNow,remove));
         var heading=SettingsVisual.Header("cloud",()=>TextResources.Get("cloudSync.title"),21);
-        var body=Ui.Column(SettingsVisual.Text(()=>TextResources.Get("cloudSync.scope"),13,true),
-            profiles,SettingsVisual.Card(form),activationCard,conflictCard);
+        foreach(var id in CloudSyncPresentation.Providers){
+            var card=SettingsVisual.Button("",()=>LoadProfile(null,id));
+            card.Name="ChooseCloud_"+id;card.Padding=new Thickness(18,8,14,8);card.Margin=new Thickness(3);card.MinHeight=66;
+            card.HorizontalAlignment=card.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            var caption=SettingsVisual.Text(()=>CloudSyncPresentation.Provider(id),14);
+            var type=SettingsVisual.Text(()=>id is "s3" or "r2"?"S3 API":id=="webdav"?"HTTPS":"WebDAV",11,true);
+            var content=new Grid{ColumnDefinitions=new ColumnDefinitions("32,12,*")};
+            var logo=CloudLogo(id);logo.HorizontalAlignment=HorizontalAlignment.Center;content.Children.Add(logo);
+            var labels=Ui.Column(caption,type);labels.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(labels,2);content.Children.Add(labels);
+            card.Content=content;LocalizedUi.Automation(card,()=>CloudSyncPresentation.Provider(id));
+            cards.Children.Add(card);
+        }
+        back=SettingsVisual.Button(()=>TextResources.Get("common.back"),()=>{profiles.SelectedIndex=0;LoadProfile(null);});back.Name="CloudProviderBack";
+        back.HorizontalAlignment=HorizontalAlignment.Left;
+        picker=Ui.Column(profiles,SettingsVisual.Text(()=>TextResources.Get("cloudSync.provider"),16),SettingsVisual.Text(()=>TextResources.Get("cloudSync.scope"),13,true),cards);
+        editor=Ui.Column(back,identity,SettingsVisual.Card(form),activationCard,conflictCard);
+        var body=Ui.Column(picker,editor);
+        SizeChanged+=(_,e)=>{cards.Columns=e.NewSize.Width>=520?2:1;};
         LocalizedUi.Automation(profiles,()=>TextResources.Get("cloudSync.profileName"));
         body.Margin=new Thickness(0,0,6,0);
         var scroll=new ScrollViewer{Content=body,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
@@ -113,26 +134,8 @@ internal sealed class CloudSyncSettingsWindow : Window
         DialogUi.Apply(this,layout,true);
 
         profiles.SelectionChanged+=(_,_)=>{if(!refreshing)LoadProfile((profiles.SelectedItem as ComboBoxItem)?.Tag as CloudConnection);};
-        provider.SelectionChanged+=(_,_)=>
-        {
-            if(refreshing)return;
-            refreshing=true;
-            endpoint.Text=ProviderId=="nutstore"?NutstoreEndpoint:"";
-            account.Text=secret.Text=token.Text=bucket.Text="";
-            region.Text=ProviderId=="r2"?"auto":"";
-            directory.Text=IsObjectStore?"":"DeskPet";
-            refreshing=false;
-            ShowProviderFields();
-            EditDraft();
-        };
         foreach(var input in new[]{label,endpoint,account,secret,token,directory,bucket,region})
             input.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)EditDraft();};
-        automatic.IsCheckedChanged+=(_,_)=>
-        {
-            if(refreshing||!IsActiveProfile||dirty)return;
-            try{service.SetAutomatic(automatic.IsChecked==true);}
-            catch(Exception e)when(e is IOException or UnauthorizedAccessException){SetNotice("storage");}
-        };
         Closed+=(_,_)=>
         {
             closed=true;
@@ -142,6 +145,18 @@ internal sealed class CloudSyncSettingsWindow : Window
         };
         service.Changed+=ServiceChanged;
         LoadProfiles(service.Active?.Id);
+    }
+
+    static readonly Dictionary<string,Avalonia.Media.Imaging.Bitmap> logos=new();
+    static Control CloudLogo(string id){
+        if(id=="webdav")return new TextBlock{Text="DAV",FontSize=11,VerticalAlignment=VerticalAlignment.Center};
+        if(!logos.TryGetValue(id,out var bitmap)){
+            using var file=SpriteAssets.OpenAsset("provider-logos.json");
+            using var artwork=System.Text.Json.JsonDocument.Parse(file);
+            var encoded=artwork.RootElement.GetProperty("icons").GetProperty("cloud_"+id).GetProperty("bitmap").GetString()!;
+            using var data=new MemoryStream(Convert.FromBase64String(encoded));logos[id]=bitmap=new Avalonia.Media.Imaging.Bitmap(data);
+        }
+        return new Image{Source=bitmap,Width=30,Height=30,Stretch=Stretch.Uniform,VerticalAlignment=VerticalAlignment.Center};
     }
 
     static ComboBoxItem Choice(object? value,Func<string> caption)=>
@@ -178,18 +193,23 @@ internal sealed class CloudSyncSettingsWindow : Window
         LoadProfile((profiles.SelectedItem as ComboBoxItem)?.Tag as CloudConnection);
     }
 
-    void LoadProfile(CloudConnection? connection)
+    void LoadProfile(CloudConnection? connection,string? newProvider=null)
     {
         refreshing=true;
         selected=connection;
-        provider.SelectedItem=provider.Items.OfType<ComboBoxItem>().FirstOrDefault(item=>Equals(item.Tag,connection?.Provider??"nextcloud"));
+        picking=connection==null&&newProvider==null;
+        providerId=connection?.Provider??newProvider??"nextcloud";
+        profiles.IsVisible=service.Profiles.Count>0;
+        picker.IsVisible=picking;editor.IsVisible=!picking;
+        identity.Children.Clear();if(!picking){identity.Children.Add(CloudLogo(providerId));identity.Children.Add(SettingsVisual.Text(()=>CloudSyncPresentation.Provider(ProviderId),18));}
+        secret.RevealPassword=token.RevealPassword=false;
         label.Text=connection?.Label??"";
         endpoint.Text=ProviderId=="nutstore"?NutstoreEndpoint:connection?.Endpoint??"";
         account.Text=connection?.User??"";
         secret.Text=token.Text="";
         directory.Text=connection?.Directory??"DeskPet";
         bucket.Text=connection?.Bucket??"";
-        region.Text=connection?.Region??"";
+        region.Text=connection?.Region??(ProviderId=="s3"?"us-east-1":ProviderId=="r2"?"auto":"");
         automatic.IsChecked=IsActiveProfile&&service.Automatic;
         refreshing=dirty=false;
         preview=null;
@@ -204,9 +224,9 @@ internal sealed class CloudSyncSettingsWindow : Window
     void ShowProviderFields()
     {
         endpoint.IsReadOnly=ProviderId=="nutstore";
-        endpointRow.IsVisible=ProviderId!="s3";
+        endpointRow.IsVisible=ProviderId is not ("s3" or "nutstore");
         objectStoreRows.IsVisible=tokenRow.IsVisible=IsObjectStore;
-        nutstoreNote.IsVisible=ProviderId=="nutstore";
+        LocalizedUi.Set(providerHelp,"Text",()=>CloudSyncPresentation.SetupHelp(ProviderId));
         LocalizedUi.Set(accountRow.Children[0],"Text",AccountCaption);
         LocalizedUi.Set(secretRow.Children[0],"Text",SecretCaption);
         LocalizedUi.Automation(account,AccountCaption);
@@ -240,7 +260,7 @@ internal sealed class CloudSyncSettingsWindow : Window
 
     void UpdateControls()
     {
-        profiles.IsEnabled=form.IsEnabled=!busy;
+        profiles.IsEnabled=form.IsEnabled=back.IsEnabled=!busy;test.IsVisible=!picking;
         bool ready=!busy&&!service.Busy;
         test.IsEnabled=ready;
         syncNow.IsEnabled=ready&&IsActiveProfile&&!dirty;

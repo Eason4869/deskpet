@@ -40,6 +40,13 @@ namespace Dafeiyu
             if(handle==IntPtr.Zero)return;
             int dark=IsDark?1:0;
             DwmSetWindowAttribute(handle,20,ref dark,sizeof(int));
+            if(window is ChatWindow){
+                const int DwmWindowBorderColor=34;
+                // The custom WindowChrome draws its continuous outline inside the frame.
+                const int DwmColorNone=unchecked((int)0xFFFFFFFE);
+                int border=SystemParameters.HighContrast?-1:DwmColorNone;
+                DwmSetWindowAttribute(handle,DwmWindowBorderColor,ref border,sizeof(int));
+            }
         }
         internal static bool IsDark {get;private set;}
         internal static string Mode {get{return mode;}}

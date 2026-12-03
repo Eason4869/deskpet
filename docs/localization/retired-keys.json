@@ -285,5 +285,6 @@
   "textProviderEditor.textProviderEditor.text.alternativeN": "The provider list and model dialogs replace the previous inline editor and its labels.",
   "textProviderEditor.textProviderEditor.text.alternativeS": "The provider list and model dialogs replace the previous inline editor and its labels.",
   "textProviderEditor.textProviderEditor.text.alternativeT": "The provider list and model dialogs replace the previous inline editor and its labels.",
-  "textProviderEditor.textProviderEditor.text.alternativeW": "The provider list and model dialogs replace the previous inline editor and its labels."
+  "textProviderEditor.textProviderEditor.text.alternativeW": "The provider list and model dialogs replace the previous inline editor and its labels.",
+  "connectionSettingsPanel.connectionSettingsPanel.labelValue": "The greeting volume is now a compact slider with a separate label and a numeric drag tooltip."
 }

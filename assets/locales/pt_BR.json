@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "Conecte primeiro esta caixa de e-mail em Extensões → Aplicativos.",
   "extensions.skillsFooter": "Importe habilidades locais que contenham SKILL.md. As alterações valem a partir da próxima solicitação de trabalho.",
   "plugins.aiInput": "O texto do pacote abaixo será enviado ao modelo selecionado junto com a sua solicitação.",
+  "cloudSync.help.nextcloud": "Informe a URL WebDAV dos seus arquivos, por exemplo {0}. No Nextcloud, crie uma senha de aplicativo em seu avatar → Configurações pessoais → Segurança.",
+  "cloudSync.help.nutstore": "O endereço do serviço já está configurado. No Nutstore, acesse Informações da conta → Opções de segurança → Aplicativos de terceiros, crie uma senha de aplicativo e use o e-mail cadastrado.",
+  "cloudSync.help.webdav": "Informe a URL HTTPS WebDAV de uma pasta com permissão de gravação, por exemplo {0}, sua conta e a senha de aplicativo.",
+  "cloudSync.help.s3": "Informe o bucket (por exemplo, {0}), a região (por exemplo, {1}) e o ID e o segredo de uma chave de acesso com permissão de leitura e gravação. A região define o endpoint. Credenciais temporárias também exigem um token de sessão.",
+  "cloudSync.help.r2": "Crie um token de API do R2 com permissão de leitura e gravação de objetos e use seu ID de chave e segredo. Informe o endpoint da API S3 da conta (por exemplo, {0}) e o bucket (por exemplo, {1}). A região é auto. Credenciais temporárias exigem um token de sessão.",
   "cloudSync.accessKey": "ID da chave de acesso",
   "cloudSync.account": "Conta",
   "cloudSync.applicationPassword": "Senha de app",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "O modelo será removido quando as configurações forem salvas.",
   "modelSettings.media.tooManyRefs": "A quantidade de imagens de referência excede o limite configurado para o modelo.",
   "modelSettings.media.uniqueModel": "Insira um ID de modelo exclusivo neste serviço.",
-  "modelSettings.media.unknownRefs": "Suporte a imagens de referência desconhecido"
+  "modelSettings.media.unknownRefs": "Suporte a imagens de referência desconhecido",
+  "modelSettings.subscription.cliAccountHelp": "Faça login pela CLI oficial. Depois, carregue os modelos ou envie uma solicitação de teste para verificar a conexão.",
+  "modelSettings.subscription.cliLoginOpened": "O login pela CLI foi aberto. Após entrar, carregue os modelos ou teste a conexão."
 }

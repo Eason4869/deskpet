@@ -94,6 +94,8 @@ DeskPet supports 13 interface languages. Change the language from the avatar men
 
 Cloud sync offers connection options for Nextcloud, Nutstore, generic WebDAV, AWS S3, and Cloudflare R2. After the connection passes its test, connect each device to the same account and storage location for manual or automatic two-way sync. If settings conflict, choose the local or cloud value for each item. Chat history, files, credentials, and device permissions stay on each device.
 
+In 1.0.11-dev.2, choose a provider when creating a connection and follow its field instructions. Open an existing connection to edit it directly.
+
 ## Build and develop
 
 From the repository root, run these commands in Windows PowerShell. The build uses .NET Framework 4.8, System.Speech, Python, and Pillow.

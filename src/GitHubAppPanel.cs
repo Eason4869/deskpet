@@ -90,7 +90,7 @@ namespace Dafeiyu
             AppManagementWindow.AddActions(cliMethod,loginCli,connectCli,installCli);
 
             token.Name = "GitHubAppToken";
-            AddField(patMethod, () => TextResources.Get("gitHubApp.token"), token);
+            AddField(patMethod, () => TextResources.Get("gitHubApp.token"), new SecretField(token));
             AddHint(patMethod, () => TextResources.Get("gitHubApp.hint"), 5);
             AddHint(patMethod, () => TextResources.Get("gitHubApp.tokenHint"), 4);
             var createToken = AppManagementWindow.WebLink(() => TextResources.Get("gitHubApp.tokenPage"),

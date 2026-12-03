@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Cloud provider marks used for provider identification (official site icons):
+nextcloud — https://nextcloud.com/c/uploads/2022/03/favicon.png
+nutstore — https://www.jianguoyun.com/favicon.ico
+s3 — https://a0.awsstatic.com/libra-css/images/site/touch-icon-iphone-114-smile.png
+r2 — https://www.cloudflare.com/favicon.ico

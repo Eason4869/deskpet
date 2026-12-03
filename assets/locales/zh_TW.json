@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "請先在「拓展 → 應用」連線此信箱。",
   "extensions.skillsFooter": "支援匯入含 SKILL.md 的本機技能，啟用變更從下一次工作請求生效。",
   "plugins.aiInput": "以下套件文字會與需求一起傳送給所選模型。",
+  "cloudSync.help.nextcloud": "填寫個人檔案的 WebDAV 網址，例如 {0}。在 Nextcloud 網頁點選頭像 → 個人設定 → 安全性，建立應用程式密碼。",
+  "cloudSync.help.nutstore": "服務網址已內建。在堅果雲網站的帳戶資訊 → 安全選項 → 第三方應用程式管理中建立應用程式密碼，並以註冊信箱登入。",
+  "cloudSync.help.webdav": "輸入可寫入目錄的 HTTPS WebDAV 網址，例如 {0}，以及服務帳號和應用程式密碼。",
+  "cloudSync.help.s3": "輸入儲存貯體名稱（例如 {0}）、區域（例如 {1}）以及有讀寫權限的存取金鑰 ID 和密鑰。服務網址由區域決定。臨時憑證另需工作階段權杖。",
+  "cloudSync.help.r2": "在 R2 控制台建立可讀寫物件的 API 權杖，使用產生的存取金鑰 ID 和密鑰。輸入帳戶的 S3 API 網址（例如 {0}）和儲存貯體名稱（例如 {1}）。區域為 auto，使用臨時憑證時需填工作階段權杖。",
   "cloudSync.accessKey": "存取金鑰 ID",
   "cloudSync.account": "帳號",
   "cloudSync.applicationPassword": "應用程式密碼",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "儲存設定後將移除此模型。",
   "modelSettings.media.tooManyRefs": "參考圖數量超過模型設定的上限。",
   "modelSettings.media.uniqueModel": "請輸入此服務中唯一的模型 ID。",
-  "modelSettings.media.unknownRefs": "尚未偵測到參考圖支援資訊"
+  "modelSettings.media.unknownRefs": "尚未偵測到參考圖支援資訊",
+  "modelSettings.subscription.cliAccountHelp": "使用官方 CLI 登入帳號。登入後可取得模型，或傳送測試要求以驗證連線。",
+  "modelSettings.subscription.cliLoginOpened": "已開啟 CLI 登入流程。完成登入後，可取得模型或測試連線。"
 }

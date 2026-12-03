@@ -5753,6 +5753,11 @@
   "extensions.mailNotConnected": "Verbinde dieses Postfach zuerst unter Erweiterungen → Apps.",
   "extensions.skillsFooter": "Lokale Skills mit SKILL.md können importiert werden. Änderungen gelten ab der nächsten Arbeitsanfrage.",
   "plugins.aiInput": "Der folgende Pakettext wird zusammen mit deiner Anfrage an das ausgewählte Modell gesendet.",
+  "cloudSync.help.nextcloud": "Geben Sie die WebDAV-URL Ihrer Dateien ein, etwa {0}. Erstellen Sie in Nextcloud unter Profilbild → Persönliche Einstellungen → Sicherheit ein App-Passwort.",
+  "cloudSync.help.nutstore": "Die Dienstadresse ist voreingestellt. Erstellen Sie in Nutstore unter Kontoinformationen → Sicherheitsoptionen → Drittanbieter-Apps ein App-Passwort und verwenden Sie Ihre registrierte E-Mail-Adresse.",
+  "cloudSync.help.webdav": "Geben Sie die HTTPS-WebDAV-Adresse eines beschreibbaren Verzeichnisses ein, etwa {0}, sowie Ihr Konto und Ihr App-Passwort.",
+  "cloudSync.help.s3": "Geben Sie Bucket (z. B. {0}), Region (z. B. {1}), Zugriffsschlüssel-ID und geheimen Schlüssel mit Lese- und Schreibrechten an. Die Region bestimmt den Endpunkt. Temporäre Zugangsdaten erfordern ein Sitzungstoken.",
+  "cloudSync.help.r2": "Erstellen Sie in R2 ein API-Token mit Lese- und Schreibrechten für Objekte. Verwenden Sie dessen Zugriffsschlüssel-ID und geheimen Schlüssel. Geben Sie den S3-API-Endpunkt Ihres Kontos (z. B. {0}) und den Bucket (z. B. {1}) an. Die Region ist auto. Temporäre Zugangsdaten erfordern ein Sitzungstoken.",
   "cloudSync.accessKey": "Zugriffsschlüssel-ID",
   "cloudSync.account": "Konto",
   "cloudSync.applicationPassword": "App-Passwort",
@@ -5911,5 +5916,7 @@
   "modelSettings.media.removeOnSave": "Dieses Modell wird beim Speichern der Einstellungen entfernt.",
   "modelSettings.media.tooManyRefs": "Die Anzahl der Referenzbilder überschreitet die für das Modell festgelegte Grenze.",
   "modelSettings.media.uniqueModel": "Geben Sie eine innerhalb dieses Dienstes eindeutige Modell-ID ein.",
-  "modelSettings.media.unknownRefs": "Unterstützung für Referenzbilder unbekannt"
+  "modelSettings.media.unknownRefs": "Unterstützung für Referenzbilder unbekannt",
+  "modelSettings.subscription.cliAccountHelp": "Melden Sie sich über die offizielle CLI an. Anschließend können Sie Modelle abrufen oder die Verbindung mit einer Testanfrage prüfen.",
+  "modelSettings.subscription.cliLoginOpened": "Die CLI-Anmeldung wurde geöffnet. Nach der Anmeldung können Sie Modelle abrufen oder die Verbindung testen."
 }

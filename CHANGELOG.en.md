@@ -12,6 +12,8 @@
 - **Shared subscription connections.** Keep Codex OAuth and add official GitHub Copilot, Google Antigravity, and Grok Build CLI connections. Accounts appear in all five categories and support Chat and Work; other categories can try discovery or manually added model IDs, with access determined by real service responses. Install and authorize each CLI separately. Tool calls retain the existing approval flow.
 - **Protocols and reliability.** Add OpenAI Responses and native Gemini chat, catalogs, and work tools. Fix shared-account additions/removals and proxy sync, asynchronous saves overwriting newer drafts, abnormal stream completion being treated as success, and stopped previews starting playback after a delayed save.
 - **Setup and languages.** Adapt first-run setup to provider and model dialogs, including cancellation, retesting, and saving. Update interface and error resources in all 13 languages.
+- **Cloud sync setup.** Choose a provider by logo before entering its connection details. Each provider includes instructions for the required fields. Cloud credentials, GitHub tokens, and mail authorization codes can be shown or hidden.
+- **Interface refinements.** Align model catalogs and connection forms, and give the three CLI sign-in dialogs a consistent layout. Test each image model individually and see results centered in the card. The provider highlight follows the selection. Companion size and greeting volume use compact slider rows, and the greeting bubble shares Quick Chat's pointer shape. The main window has a one-pixel outline that follows the theme.
 
 ## 1.0.11-dev.1 · Development notes
 

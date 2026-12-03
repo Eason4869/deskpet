@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -25,6 +25,35 @@ namespace Dafeiyu.Tests
             Exception failure=null;var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};timer.Tick+=delegate{var dialog=app.Windows.OfType<Window>().FirstOrDefault(w=>w.Name==dialogName);if(dialog==null)return;timer.Stop();try{run(dialog);}catch(Exception error){failure=error;}finally{dialog.Close();}};timer.Start();Click(action);if(failure!=null)throw failure;
         }
         static Task Operation(Window dialog){return (Task)dialog.GetType().GetProperty("PendingOperation",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Public).GetValue(dialog,null);}
+        sealed class CloudPickerTarget:ICloudSettingsTransport
+        {
+            internal CloudRemote Remote;internal int Probes;
+            public Task ProbeAsync(System.Threading.CancellationToken token){Probes++;return Task.FromResult(0);}
+            public Task<CloudRemote> ReadAsync(System.Threading.CancellationToken token){return Task.FromResult(Remote);}
+            public Task<bool> WriteAsync(byte[] bytes,string expected,System.Threading.CancellationToken token){
+                if(expected!=(Remote==null?null:Remote.ETag))return Task.FromResult(false);
+                Remote=new CloudRemote(Guid.NewGuid().ToString("N"),bytes);return Task.FromResult(true);
+            }
+            public void Dispose(){}
+        }
+        static void CloudPickerPersistence(Window owner,string root){
+            var store=new SettingsStore(Path.Combine(root,"picker-fixture","settings.json"));var settings=new PetSettings();store.Save(settings);var target=new CloudPickerTarget();
+            using(var service=new CloudSyncService(store,settings,()=>true,_=>true,(values,cancel)=>Task.FromResult(0),profile=>{profile.BaseUri();return target;})){
+                var first=new CloudSyncSettingsWindow(service){Owner=owner};first.Show();Pump();Click(Find<Button>(first,"ChooseCloud_webdav"));
+                Find<TextBox>(first,"CloudSyncEndpoint").Text="https://example.invalid/dav/";Find<TextBox>(first,"CloudSyncAccount").Text="fixture";
+                Find<PasswordBox>(first,"CloudSyncSecret").Password="local-fixture-only";
+                Click(Find<Button>(first,"TestCloudSync"));Check(target.Probes==1&&target.Remote==null&&service.Active==null&&Find<Button>(first,"ActivateCloudSync").IsEnabled,"successful prepare shows preview without activating or publishing");
+                Find<TextBox>(first,"CloudSyncConnectionName").Text="Fixture";
+                Check(!Find<Button>(first,"ActivateCloudSync").IsEnabled,"editing after prepare requires a new preview");
+                Click(Find<Button>(first,"TestCloudSync"));Click(Find<Button>(first,"ActivateCloudSync"));Check(service.Active!=null&&target.Remote!=null&&!service.Automatic,"explicit activation publishes only after preview with automatic sync off");
+                Check(!System.Text.Encoding.UTF8.GetString(target.Remote.Bytes).Contains("local-fixture-only"),"credential excluded from synchronized document");first.Close();Pump();
+                var reopened=new CloudSyncSettingsWindow(service){Owner=owner};reopened.Show();Pump();
+                Check(Find<Button>(reopened,"CloudProviderBack").IsVisible&&Find<TextBox>(reopened,"CloudSyncConnectionName").Text=="Fixture"&&Find<PasswordBox>(reopened,"CloudSyncSecret").Password.Length==0,"saved connection reopens in details without exposing its secret");
+                Capture(reopened,Path.Combine(root,"cloud-reopened-credential-empty.png"));Click(Find<Button>(reopened,"TestCloudSync"));Check(Find<Button>(reopened,"ActivateCloudSync").IsEnabled,"unchanged connection can prepare with its stored credential left blank");
+                Find<TextBox>(reopened,"CloudSyncConnectionName").Text="discarded";Find<CheckBox>(reopened,"CloudSyncAutomatic").IsChecked=true;reopened.Close();
+                Check(service.Active.Label=="Fixture"&&!service.Automatic&&service.Profiles.Count==1,"closing abandons an unconfirmed edited connection");
+            }
+        }
         static void SaveNativePosition(PetWindow pet,double x)
         {
             var handle=new WindowInteropHelper(pet).Handle;var before=DesktopInterop.Bounds(handle);
@@ -66,18 +95,56 @@ namespace Dafeiyu.Tests
                 int cloudIndex=dataPanel.Children.IndexOf(cloudCard);
                 Check(Find<Button>(dataPanel.Children[cloudIndex-1],"ClearAllHistory")!=null&&Find<Button>(dataPanel.Children[cloudIndex+1],"RestoreDefaultPreferences")!=null,"Cloud Sync follows history and precedes reset");
                 Dialog(Find<Button>(page,"CloudSyncSettingsButton"),d=>{
-                    var providers=Find<ComboBox>(d,"CloudSyncProvider");
-                    Check(d.Owner==host&&providers.Items.Count==5&&Find<PasswordBox>(d,"CloudSyncSecret")!=null,"Cloud Sync opens its owned dialog with five providers and a masked credential field");
+                    var cards=Find<Grid>(d,"CloudProviderCards");
+                    Check(d.Owner==host&&cards.Children.Count==5&&cards.IsVisible&&(Find<PasswordBox>(d,"CloudSyncSecret")==null||!Find<PasswordBox>(d,"CloudSyncSecret").IsVisible),"new connection opens a five-provider picker without displaying credentials");
+                    Action<string> choose=id=>Click(Find<Button>(d,"ChooseCloud_"+id));
+                    Action back=()=>Click(Find<Button>(d,"CloudProviderBack"));
+                    Action<string> captureCloud=scene=>{
+                        foreach(string theme in new[]{"light","dark"})foreach(int width in new[]{400,620}){
+                            ThemeManager.Apply(theme);d.Width=width;Pump();d.UpdateLayout();Capture(d,Path.Combine(root,"cloud-"+scene+"-"+theme+"-"+width+".png"));
+                        }
+                        ThemeManager.Apply("light");
+                    };
+                    captureCloud("picker");choose("nextcloud");captureCloud("nextcloud");
+                    var peer=Find<TextBox>(d,"CloudSyncEndpoint");Check(peer.IsVisible&&Find<PasswordBox>(d,"CloudSyncSecret").IsVisible,"selected WebDAV provider reveals endpoint and masked credential");
                     Check(!Find<CheckBox>(d,"CloudSyncAutomatic").IsChecked.GetValueOrDefault()&&!Find<Button>(d,"ActivateCloudSync").IsEnabled,"Cloud Sync defaults off and requires a connection test");
                     var scroll=Find<ScrollViewer>(d,"CloudSyncScroll");
                     var chrome=Find<Button>(d,"CloseDialog");
                     var bottomOfClose=chrome.TranslatePoint(new Point(0,chrome.ActualHeight),d).Y;
                     Check(scroll.ScrollableHeight>0&&scroll.TranslatePoint(new Point(),d).Y>=bottomOfClose+4,
                         "Cloud Sync scrollbar starts below the title bar close button");
-                    providers.SelectedIndex=3;Pump();
+                    var text=(TextBox)d.GetType().GetField("label",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(d);
+                    text.Text="Preview connection";Pump();
+                    Console.WriteLine("Cloud field metrics: text inset="+text.GetRectFromCharacterIndex(0).X+" height="+text.ActualHeight+" provider height="+peer.ActualHeight);
+                    var password=Find<PasswordBox>(d,"CloudSyncSecret");password.Password="fixture-secret-only";
+                    var eye=Find<Button>(d,"CloudSyncSecretVisibility");
+                    Check(eye!=null,"Cloud Sync application password exposes a show/hide eye");
+                    int edits=0;password.PasswordChanged+=delegate{edits++;};Click(eye);Pump();
+                    var visible=Find<TextBox>(d,"CloudSyncSecretVisible");
+                    Check(visible.IsVisible&&visible.Text==password.Password&&edits==0&&!Find<Button>(d,"ActivateCloudSync").IsEnabled,
+                        "revealing a cloud credential preserves its value and does not activate synchronization");
+                    Check(Math.Abs(text.ActualHeight-peer.ActualHeight)<1&&text.GetRectFromCharacterIndex(0).X>=10&&text.GetRectFromCharacterIndex(0).X<=14,
+                        "cloud text and provider controls share height and a single content inset");
+                    Check(Math.Abs(visible.GetRectFromCharacterIndex(0).X-text.GetRectFromCharacterIndex(0).X)<1,
+                        "revealed cloud credential aligns with other input text");
+                    Capture(d,Path.Combine(root,"cloud-sync-revealed.png"));Click(eye);
+                    Check(password.IsVisible&&visible.Text==""&&edits==0,"hiding cloud credentials clears the visible copy without editing");
+                    Click(eye);back();choose("s3");
+                    Check(password.Password=="" && !visible.IsVisible && visible.Text=="" && !peer.IsVisible && Find<TextBox>(d,"CloudSyncRegion").Text=="us-east-1","returning from a revealed secret clears both buffers and opens a clean AWS draft");
+                    Capture(d,Path.Combine(root,"cloud-back-reentered-empty.png"));captureCloud("s3");
                     Check(Find<PasswordBox>(d,"CloudSyncToken").IsVisible,"AWS S3 exposes its optional masked session token");
+                    Check(Find<Button>(d,"CloudSyncTokenVisibility")!=null,"optional cloud session tokens also expose a show/hide eye");
                     Capture(d,Path.Combine(root,"cloud-sync.png"));
+                    back();choose("r2");Check(peer.IsVisible&&Find<TextBox>(d,"CloudSyncRegion").Text=="auto","R2 uses an account-specific endpoint and auto region");captureCloud("r2");
+                    back();choose("nutstore");Check(!peer.IsVisible&&!Find<TextBox>(d,"CloudSyncBucket").IsVisible&&!Find<PasswordBox>(d,"CloudSyncToken").IsVisible,"Nutstore hides its fixed endpoint and object storage credentials");captureCloud("nutstore");back();choose("webdav");captureCloud("webdav");back();choose("nextcloud");
+                    foreach(string theme in new[]{"light","dark"})foreach(int width in new[]{400,620}){
+                        ThemeManager.Apply(theme);d.Width=width;Pump();
+                        Capture(d,Path.Combine(root,"cloud-sync-"+theme+"-"+width+".png"));
+                    }
+                    ThemeManager.Apply("light");
                 },"CloudSyncSettings");
+                CloudPickerPersistence(host,root);
+                CredentialDialogs(pet,host,root);host.Content=page;Pump();
                 var clearCaption=clear.Content;TextResources.ApplyLanguage(TextResources.PrepareLanguage("en_US"));Pump();Check(ReferenceEquals(clearCaption,clear.Content)&&((TextBlock)clear.Content).Text==TextResources.Get("dataManagement.clearHistory")&&instructions.Text=="unsaved work instructions","retained styled data action switches language without replacing its label or work draft");TextResources.ApplyLanguage(TextResources.PrepareLanguage(args.Length==0?"zh_CN":args[0]));Pump();
                 Dialog(clear,d=>{Check(d.Owner==host,"confirmation owned by settings host");Check(d.ResizeMode==ResizeMode.CanMinimize||d.ResizeMode==ResizeMode.NoResize,"data confirmation disallows maximize");Click(Find<Button>(d,"CancelDataAction"));});Check(pet.IsVisible,"cancel leaves pet alive");
                 Dialog(reset,d=>d.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(d),0,Key.Escape){RoutedEvent=Keyboard.KeyDownEvent}));Check(pet.IsVisible,"reset Esc leaves pet alive");
@@ -103,13 +170,27 @@ namespace Dafeiyu.Tests
                 Check(pet.Conversation.InputDraft=="unsent draft","clear preserves composer draft");
                 Check(editor.Text=="unsent draft"&&composer.HasEdit,"actual WPF main composer draft and draft attachment survive clearing");chat.Close();
                 Wait(pet.Conversation.SaveHistoryForCloseAsync());Check(new HistoryStore(history).Load(pet.Conversation.PersonaId).Count==0,"actual UI clear and close-save never resurrect sent history");
-                page.SelectAiSection(2);Pump();var volume=Find<Slider>(page,"VoiceVolume");volume.Value=20;var volumeLabel=((StackPanel)volume.Parent).Children.OfType<TextBlock>().Single();
-                var voiceDraft=Find<ComboBox>(page,"SpeechVoice");voiceDraft.Text="unsaved voice selection";var providerDraft=Find<TextBox>(page,"SpeechProviderName");providerDraft.Text="unsaved speech provider";
+                page.SelectAiSection(2);Pump();
+                const string draftName="unsaved speech provider",draftVoice="unsaved voice selection";
+                Func<Button> providerGear=()=>Find<Button>((ListBoxItem)Find<ListBox>(page,"SpeechProviderList").SelectedItem,"EditSpeechProvider");
+                Dialog(providerGear(),d=>{
+                    Find<TextBox>(d,"SpeechConnectionName").Text=draftName;Click(Find<Button>(d,"SpeechConfirmConnection"));
+                },"SpeechConnectionDialog");
+                Dialog(Find<Button>(page,"EditConfiguredModel"),d=>{
+                    var voice=Find<ComboBox>(d,"SpeechModelVoice");voice.Text=draftVoice;Find<TextBox>(voice,"PART_EditableTextBox").Text=draftVoice;
+                    Click(Find<Button>(d,"AddSpeechModel"));
+                },"SpeechModelDialog");
+                page.SelectCompanionSection(2);Pump();var volume=Find<Slider>(page,"VoiceVolume");volume.Value=20;
                 Check(cfg.Volume==20&&SpeechVolume(pet)==20,"actual speech volume editor applies nondefault runtime volume");page.SelectGeneralSection(2);Pump();
                 cfg.AgentCommandsEnabled=true;cfg.Scale=1.6;Dialog(reset,d=>{Click(Find<Button>(d,"ConfirmDataAction"));Wait(Operation(d));Check(cfg.Scale==1.25&&pet.Width==240,"reset applies persisted scale at runtime");});
-                page.SelectAiSection(2);Pump();Check(volume.Value==50&&volumeLabel.Text==TextResources.Format("connectionSettingsPanel.connectionSettingsPanel.labelValue",50)&&SpeechVolume(pet)==50&&new SettingsStore(Path.Combine(root,"settings.json")).Load().Volume==50,"reset refreshes retained WPF speech slider label durable and runtime volume");
+                page.SelectCompanionSection(2);Pump();Check(volume.Value==50&&Find<System.Windows.Controls.Primitives.Track>(volume,"PART_Track").Value==50&&System.Windows.Automation.AutomationProperties.GetName(volume)==TextResources.Get("settingsWindow.voice.field")&&SpeechVolume(pet)==50&&new SettingsStore(Path.Combine(root,"settings.json")).Load().Volume==50,"reset refreshes retained WPF speech slider label durable and runtime volume");
                 Check(cfg.AgentCommandsEnabled&&File.ReadAllText(Path.Combine(root,"settings.json")).Contains("\"AgentCommandsEnabled\":true"),"volume editor refresh neither saves nor normalizes retained settings");
-                Check(ReferenceEquals(volume,Find<Slider>(page,"VoiceVolume"))&&voiceDraft.Text=="unsaved voice selection"&&providerDraft.Text=="unsaved speech provider","volume refresh preserves existing provider and voice editor drafts");
+                page.SelectAiSection(2);Pump();
+                Dialog(providerGear(),d=>Check(Find<TextBox>(d,"SpeechConnectionName").Text==draftName,"volume reset preserves the unsaved provider name in the connection dialog"),"SpeechConnectionDialog");
+                Dialog(Find<Button>(page,"EditConfiguredModel"),d=>Check(Find<ComboBox>(d,"SpeechModelVoice").Text==draftVoice,"volume reset preserves the unsaved voice in model options"),"SpeechModelDialog");
+                var persisted=new SettingsStore(Path.Combine(root,"settings.json")).Load();
+                Check(!persisted.ProviderSnapshot("speech").Providers.Any(p=>p.Name==draftName||p.ModelVoices.ContainsValue(draftVoice)),"preference reset leaves model editor drafts unpublished");
+                page.SelectCompanionSection(2);Pump();Check(ReferenceEquals(volume,Find<Slider>(page,"VoiceVolume")),"volume reset preserves the greeting editor instance");
                 volume.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(volume),0,Key.Right){RoutedEvent=Keyboard.KeyDownEvent});
                 var volumeSave=pet.FlushPreferenceSavesAsync();Wait(volumeSave);Check(volumeSave.Result,"keyboard volume change flush succeeds");
                 Check(volume.Value==55&&cfg.Volume==55&&SpeechVolume(pet)==55&&new SettingsStore(Path.Combine(root,"settings.json")).Load().Volume==55,"keyboard volume increment starts from reset value and persists runtime value");page.SelectGeneralSection(2);Pump();
@@ -171,6 +252,36 @@ namespace Dafeiyu.Tests
                 foreach(var action in new[]{clear,reset})Dialog(action,d=>{CaptureStates(d,root,action==clear?"clear-confirm":"reset-confirm",true);foreach(string name in new[]{"ConfirmDataAction","CancelDataAction"}){var button=Find<Button>(d,name);var bounds=button.TransformToAncestor(d).TransformBounds(new Rect(button.RenderSize));Check(bounds.Left>=0&&bounds.Right<=d.ActualWidth&&bounds.Bottom<=d.ActualHeight,"confirmation action bounds "+name);Check(!button.IsDefault,"maintenance confirmation has no Enter default "+name);}});
                 Check(pet.IsVisible,"successful maintenance leaves pet alive");Console.WriteLine("DataManagementUiTests: "+checks+" passed; captures="+root);host.Close();page.Dispose();return 0;
             }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}finally{if(host!=null)host.Close();if(pet!=null){pet.Close();Wait(pet.ImageServicesShutdown);}app.Shutdown();}
+        }
+        static void CredentialDialogs(PetWindow pet,Window host,string root)
+        {
+            using(var github=new GitHubAppPanel(pet)){
+                host.Content=github;Pump();
+                Dialog(Find<Button>(github,"ManageGitHubApp"),d=>{
+                    Find<ComboBox>(d,"GitHubConnectionMethod").SelectedIndex=2;Pump();
+                    CredentialEye(d,"GitHubAppToken",root,"github-token");
+                },"GitHubAppManagement");
+            }
+            foreach(var provider in new[]{PersonalMailProvider.QQ,PersonalMailProvider.NetEase}){
+                using(var service=new PersonalMailService(root,provider))
+                using(var row=new PersonalMailConnectionRow(provider,service)){
+                    string name=provider==PersonalMailProvider.QQ?"QQMail":"NetEaseMail";
+                    host.Content=row;Pump();
+                    Dialog(Find<Button>(row,"Manage"+name+"App"),d=>CredentialEye(d,name+"AuthorizationCode",root,name+"-authorization"),name+"AppManagement");
+                }
+            }
+        }
+        static void CredentialEye(Window dialog,string name,string root,string scene)
+        {
+            var password=Find<PasswordBox>(dialog,name);password.Password="fixture-secret-only";
+            var eye=Find<Button>(dialog,name+"Visibility");
+            Check(eye!=null&&eye.IsVisible,"credential management has a visible eye "+name);
+            int edits=0;password.PasswordChanged+=delegate{edits++;};Click(eye);Pump();
+            var plain=Find<TextBox>(dialog,name+"Visible");
+            Check(plain.IsVisible&&plain.Text==password.Password&&edits==0,"management eye reveals without editing "+name);
+            Capture(dialog,Path.Combine(root,scene+"-revealed.png"));Click(eye);Pump();
+            Check(password.IsVisible&&plain.Text==""&&edits==0,"management eye masks and clears temporary copy "+name);
+            Capture(dialog,Path.Combine(root,scene+"-masked.png"));
         }
         static void CaptureStates(Window target,string root,string scene,bool modal){foreach(string theme in new[]{"light","dark"})foreach(int width in modal?new[]{380,520}:new[]{570,900}){ThemeManager.Apply(theme);target.Width=width;if(!modal)target.Height=920;Pump();if(modal)foreach(string name in new[]{"ConfirmDataAction","CancelDataAction"}){var button=Find<Button>(target,name);var bounds=button.TransformToAncestor(target).TransformBounds(new Rect(button.RenderSize));Check(bounds.Left>=0&&bounds.Right<=target.ActualWidth&&bounds.Bottom<=target.ActualHeight,"actual narrow/wide confirmation bounds "+theme+" "+width+" "+name);}Capture(target,Path.Combine(root,scene+"-"+theme+"-"+width+".png"));}}
         static void Capture(FrameworkElement target,string path){target.UpdateLayout();var bitmap=new RenderTargetBitmap((int)Math.Ceiling(target.ActualWidth),(int)Math.Ceiling(target.ActualHeight),96,96,PixelFormats.Pbgra32);var background=new DrawingVisual();using(var draw=background.RenderOpen())draw.DrawRectangle(ThemeManager.Surface,null,new Rect(0,0,target.ActualWidth,target.ActualHeight));bitmap.Render(background);bitmap.Render(target);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var stream=File.Create(path))encoder.Save(stream);}
