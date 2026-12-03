@@ -8436,6 +8436,48 @@
       "expected": "音色 · {0}",
       "format": true,
       "argument_count": 1
+    },
+    {
+      "key": "cloudSync.help.nextcloud",
+      "expected": "填写个人文件的 WebDAV 地址，例如 {0}。在 Nextcloud 网页右上角头像 → 个人设置 → 安全中创建应用密码。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "cloudSync.help.nutstore",
+      "expected": "服务地址已内置。在坚果云网页「账户信息 → 安全选项 → 第三方应用管理」添加应用密码，使用注册邮箱登录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "cloudSync.help.r2",
+      "expected": "在 R2 控制台创建有对象读写权限的 API 令牌，使用生成的访问密钥 ID 和密钥。填写账户的 S3 API 地址（如 {0}）、存储桶名（如 {1}），区域为 auto；使用临时凭据时填写会话令牌。",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "cloudSync.help.s3",
+      "expected": "填写存储桶名（如 {0}）、所在区域（如 {1}）及具备读写权限的访问密钥 ID 和密钥。服务地址由区域生成；临时凭据还须填写会话令牌。",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "cloudSync.help.webdav",
+      "expected": "填写可写目录的 HTTPS WebDAV 地址，例如 {0}，并使用该服务提供的账号和应用密码。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.subscription.cliAccountHelp",
+      "expected": "使用官方 CLI 登录账号。登录后可获取模型，或发送测试请求验证连接。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "modelSettings.subscription.cliLoginOpened",
+      "expected": "已打开 CLI 登录流程。完成登录后，可获取模型或测试连接。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
