@@ -130,6 +130,18 @@ namespace Dafeiyu.Tests
                 Check(!Encoding.UTF8.GetString(File.ReadAllBytes(folder.GetFiles("*.bin").Single().FullName)).Contains("fake-renew"),"credentials are protected at rest");
                 var leases=await Task.WhenAll(Enumerable.Range(0,5).Select(n=>auth.LeaseAsync(provider,authorized.RegistrationId,token)));
                 Check(server.Refreshes==1&&leases.All(l=>l.AccessToken=="fake-access"),"concurrent refresh rotates only once");
+                provider.Connection.AccountProviderId=provider.Id;
+                foreach(string path in new[]{"audio/speech","audio/transcriptions","images/generations","images/edits","realtime/client_secrets"})
+                    using(var media=new HttpRequestMessage(HttpMethod.Post,CodexOAuth.Resource+"/"+path)) {
+                        await auth.SignMediaAsync(provider.Connection,media,token);
+                        Check(media.Headers.Authorization!=null && media.Headers.Authorization.Parameter=="fake-access","scoped media authorization");
+                    }
+                foreach(string address in new[]{"https://example.invalid/v1/audio/speech","https://api.openai.com:444/v1/audio/speech",
+                    "https://api.openai.com/v1/audio/speech?redirect=bad","https://api.openai.com/v1/other"})
+                    using(var media=new HttpRequestMessage(HttpMethod.Post,address)) {
+                        try {await auth.SignMediaAsync(provider.Connection,media,token); throw new Exception("Untrusted media request accepted");}
+                        catch(ApiException) {Check(media.Headers.Authorization==null,"untrusted media request has no bearer token");}
+                    }
                 var windows=new Dictionary<string,int>();
                 var models=await auth.ModelsAsync(provider,token,windows);Check(models.Select(m=>m.Key).SequenceEqual(new[]{"second","first"}),"model catalog preserves visible server ordering");
                 Check(windows.Count==1&&windows["second"]==500000,"catalog records capacity only for visible models with valid metadata");
@@ -293,7 +305,7 @@ namespace Dafeiyu.Tests
                 settings.TextProviders.Add(subscription);
                 settings.EnsureTextProviders();
                 Check(subscription.BrandId=="codex","Codex brand survives normalization");
-                Check(!settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==native.Id,"subscription selection keeps the global API-key default independent");
+                Check(settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==subscription.Id && settings.Text.AccountProviderId==subscription.Id,"subscription selection applies its owning provider");
                 ExerciseAsync().GetAwaiter().GetResult();
                 return 0;
             }

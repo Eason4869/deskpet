@@ -61,7 +61,7 @@ namespace Dafeiyu.Tests
                 size.RaiseEvent(new DragCompletedEventArgs(0,0,false){RoutedEvent=Thumb.DragCompletedEvent});Pump(400);FlushPet(pet);
                 Console.WriteLine("DIAGNOSTIC scale commits="+(Writes(store)-before)+" live="+cfg.Scale+" disk="+store.Load().Scale+" notice="+pet.Notice);
                 Check(Writes(store)==before+1&&Math.Abs(store.Load().Scale-cfg.Scale)<.001,"scale drag end commits latest value exactly once");
-                page.SelectAiSection(2);Pump();var volume=(Slider)page.FindControl("VoiceVolume");before=Writes(store);
+                page.SelectCompanionSection(2);Pump();var volume=(Slider)page.FindControl("VoiceVolume");before=Writes(store);
                 volume.RaiseEvent(new DragStartedEventArgs(0,0){RoutedEvent=Thumb.DragStartedEvent});volume.Value=62;Pump(400);
                 Check(Writes(store)==before,"volume pointer drag stays in preview while held");
                 volume.RaiseEvent(new DragCompletedEventArgs(0,0,false){RoutedEvent=Thumb.DragCompletedEvent});Pump(400);FlushPet(pet);

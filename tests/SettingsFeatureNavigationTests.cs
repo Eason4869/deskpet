@@ -30,14 +30,18 @@ namespace Dafeiyu.Tests
         static string Hash(string file){using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(File.ReadAllBytes(file)));}
         static int HistoryCount(ChatWindow chat){var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;return ((System.Collections.ICollection)typeof(ChatWindow).GetField("appHistory",flags).GetValue(chat)).Count;}
         static void Capture(FrameworkElement element,string path){element.UpdateLayout();var image=new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth),(int)Math.Ceiling(element.ActualHeight),96,96,PixelFormats.Pbgra32);image.Render(element);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var output=File.Create(path))encoder.Save(output);}
-        static async Task Run(string locale)
+        static string CreateHost(string locale)
         {
-            TextResources.ConfigureStartupLanguage(locale);
+            Trace("startup");TextResources.ConfigureStartupLanguage(locale);
             string root=Path.GetFullPath(Path.Combine("work","feature-navigation","wpf-"+locale+"-"+Guid.NewGuid().ToString("N")));Directory.CreateDirectory(root);
             var cfg=new PetSettings{UiLanguage=locale,AutoUpdate=false,OnboardingState="completed",GreetingEnabled=false,FollowCursor=false,Wander=false,HideOnFullscreen=false,SaveChatHistory=false,ReadReplies=false,AgentWorkspace=Path.Combine(root,"workspace")};foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";cfg.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="offline-fixture"};
             if(isolatedTheme!=null){cfg.ThemeMode=isolatedTheme;ThemeManager.Apply(isolatedTheme);}
             var store=new SettingsStore(Path.Combine(root,"data","settings.json"));store.Save(cfg);
-            pet=new PetWindow(null,cfg,store,null);pet.ShowChat();await Task.Delay(130);
+            Trace("create-pet");pet=new PetWindow(null,cfg,store,null);return root;
+        }
+        static async Task Run(string locale,string root)
+        {
+            Trace("open-chat");pet.ShowChat();await Task.Delay(130);
             var chat=app.Windows.OfType<ChatWindow>().Single();chat.Width=1100;chat.Height=800;
             var draft=Named<MarkdownEditor>(chat,"MessageInput");draft.Text="S3 unsent composer";
             pet.ShowSettings();await Task.Delay(100);var page=Named<SettingsPage>(chat,"SettingsPage");
@@ -55,7 +59,7 @@ namespace Dafeiyu.Tests
             Check(Named<Button>(page,"GeneralClearCache").IsKeyboardFocusWithin,"first cache search focuses the real action without clicking");
             Check(!app.Windows.OfType<CacheMaintenanceWindow>().Any()&&!app.Windows.OfType<DataActionConfirmationWindow>().Any(),"search does not open cleanup or confirmation dialogs");
             search.Text=(string)((ListBoxItem)navigation.Items[0]).Content;Key(search,System.Windows.Input.Key.Enter);await Task.Delay(30);Check(chat.CurrentPage=="settings"&&page.SelectedNavigationIndex==0,"exact category title keeps ordinary companion settings route");
-            search.Text="";page.SelectAiSection(0);if(!layoutBoundary)await Task.Delay(40);var model=Named<TextBox>(page,"TextProviderName");string modelBefore=model.Text;model.Text="S3 unsaved provider";
+            search.Text="";page.SelectAiSection(0);if(!layoutBoundary)await Task.Delay(40);var model=Named<TextProviderEditor>(page,"GuideTextProviderSection");string modelBefore=ProviderDraftModal.Name(model,"S3 unsaved provider");
             page.SelectGeneralSection(1);await Task.Delay(40);var shortcut=Named<TextBox>(page,"Hotkeytab");string shortcutBefore=shortcut.Text;shortcut.Text="Ctrl+Alt+Shift+F12";
             string[] labels={TextResources.Get("dataManagement.title"),TextResources.Get("dataManagement.clearHistory"),TextResources.Get("dataManagement.restorePreferences")};
             string[] targets={"GeneralHistoryTab","ClearAllHistory","RestoreDefaultPreferences"};
@@ -80,7 +84,7 @@ namespace Dafeiyu.Tests
             search.Text=TextResources.Get("relationship.home.title");Key(search,System.Windows.Input.Key.Enter);await Task.Delay(100);Check(chat.CurrentPage=="companion"&&ReferenceEquals(home,Named<CompanionHomePage>(chat,"CompanionHomePage")),"localized home search reuses existing page");
             Click(Named<Button>(chat,"AppBack"));await Task.Delay(40);
             search.Text="unmatched-s3-query-42";await Task.Delay(20);Check(Named<TextBlock>(page,"SettingsSearchEmpty").IsVisible,"unknown search exposes explicit translated empty state");Key(search,System.Windows.Input.Key.Escape);Check(search.Text==""&&navigation.Items.OfType<ListBoxItem>().All(x=>x.Visibility==Visibility.Visible),"Escape restores ordinary navigation without an action");
-            page.SelectAiSection(0);await Task.Delay(20);Check(ReferenceEquals(model,Named<TextBox>(page,"TextProviderName"))&&model.Text=="S3 unsaved provider","all feature navigation preserves cached AI draft");model.Text=modelBefore;page.SelectGeneralSection(1);await Task.Delay(20);Named<TextBox>(page,"Hotkeytab").Text=shortcutBefore;
+            page.SelectAiSection(0);await Task.Delay(20);Check(ReferenceEquals(model,Named<TextProviderEditor>(page,"GuideTextProviderSection"))&&ProviderDraftModal.Name(model)=="S3 unsaved provider","all feature navigation preserves cached AI draft");ProviderDraftModal.Name(model,modelBefore);page.SelectGeneralSection(1);await Task.Delay(20);Named<TextBox>(page,"Hotkeytab").Text=shortcutBefore;
             Check(Hash(history)==historyHash&&Hash(cache)==cacheHash&&Hash(Path.Combine(root,"data","settings.json"))==settingsHash,"search/navigation leave owned settings/history/cache bytes intact");
             Check(!app.Windows.OfType<DataActionConfirmationWindow>().Any()&&!app.Windows.OfType<CacheMaintenanceWindow>().Any()&&!app.Windows.OfType<UninstallConfirmationWindow>().Any(),"all search routes avoid destructive dialog creation");
             page.SelectGeneralSection(0);page.SelectPage(6);search.Text=TextResources.Get("dataManagement.clearHistory");page.SelectPage(7);chat.UpdateLayout();Check(Named<FrameworkElement>(page,"QuietMode").IsVisible,"legacy General route ignores a stale feature search and retains its selected subpage");
@@ -94,6 +98,6 @@ namespace Dafeiyu.Tests
             Console.WriteLine("Settings feature navigation: "+locale+" "+checks+" passed; captures="+root);
             Console.WriteLine("Keyboard evidence: initial cache entry uses Win32 Enter key messages to the fixture's own HWND and actual keyboard focus; remaining cases use routed WPF preview key events. No user-desktop SendInput or macOS acceptance is claimed.");
         }
-        [STAThread]public static int Main(string[] args){if(args.Length==1&&args[0]=="--compile-only")return 0;string locale=args.Length==0?"en_US":args[0];layoutBoundary=args.Contains("--layout-boundary");isolatedTheme=args.FirstOrDefault(a=>a.StartsWith("--theme="));if(isolatedTheme!=null){isolatedTheme=isolatedTheme.Substring(8);if(isolatedTheme!="light"&&isolatedTheme!="dark")return 2;}app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};app.DispatcherUnhandledException+=delegate(object sender,System.Windows.Threading.DispatcherUnhandledExceptionEventArgs error){Console.Error.WriteLine("NAVIGATION_DISPATCHER_FAILURE phase="+phase+" "+error.Exception);};AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs error){Console.Error.WriteLine("NAVIGATION_UNHANDLED_FAILURE phase="+phase+" "+error.ExceptionObject);};int exit=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{await Run(locale);exit=0;}catch(Exception e){Console.Error.WriteLine(e);}finally{foreach(var window in app.Windows.OfType<Window>().ToArray())window.Close();if(pet!=null)pet.Close();app.Shutdown();}}));app.Run();Console.WriteLine("NAVIGATION_PROCESS_EXIT locale="+locale+" result="+exit+" phase="+phase);return exit;}
+        [STAThread]public static int Main(string[] args){if(args.Length==1&&args[0]=="--compile-only")return 0;string locale=args.Length==0?"en_US":args[0];layoutBoundary=args.Contains("--layout-boundary");isolatedTheme=args.FirstOrDefault(a=>a.StartsWith("--theme="));if(isolatedTheme!=null){isolatedTheme=isolatedTheme.Substring(8);if(isolatedTheme!="light"&&isolatedTheme!="dark")return 2;}app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};app.DispatcherUnhandledException+=delegate(object sender,System.Windows.Threading.DispatcherUnhandledExceptionEventArgs error){Console.Error.WriteLine("NAVIGATION_DISPATCHER_FAILURE phase="+phase+" "+error.Exception);};AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs error){Console.Error.WriteLine("NAVIGATION_UNHANDLED_FAILURE phase="+phase+" "+error.ExceptionObject);};string root=CreateHost(locale);int exit=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{Trace("dispatch");await Run(locale,root);exit=0;}catch(Exception e){Console.Error.WriteLine(e);}finally{foreach(var window in app.Windows.OfType<Window>().ToArray())window.Close();if(pet!=null)pet.Close();app.Shutdown();}}));app.Run();Console.WriteLine("NAVIGATION_PROCESS_EXIT locale="+locale+" result="+exit+" phase="+phase);return exit;}
     }
 }

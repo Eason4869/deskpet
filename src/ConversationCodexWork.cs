@@ -40,6 +40,18 @@ namespace Dafeiyu
                 provider.Models!=null&&provider.Models.Contains(binding.Model));
         }
 
+        CodexWorkBinding BindDefaultCodex(PetSettings settings)
+        {
+            lock(gate) {
+                if(kernelSession==null) throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                var binding=new CodexWorkBinding {ProviderId=settings.Text.AccountProviderId,RegistrationId=settings.Text.OAuthRegistrationId,
+                    Model=settings.Text.Model,ProjectId=kernelSession.ProjectId};
+                if(SelectedSubscription(settings,binding)==null) throw new ApiException(TextResources.Get("codexWork.connect"));
+                PersistCodexBinding(binding);
+                return binding;
+            }
+        }
+
         async Task<string> RunCodexChatAsync(Operation op, IList<ChatMessage> messages, CancellationToken cancel)
         {
             var provider = SelectedSubscription(op.Snapshot, op.Codex);

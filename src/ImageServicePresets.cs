@@ -14,7 +14,7 @@ namespace Dafeiyu
         public bool SupportsEdits {get;set;}
         public string Notes {get;set;}
         public string DocsUrl {get;set;}
-        public ImageGenerationProvider CreateProvider(){return new ImageGenerationProvider{Name=Name,Protocol=Protocol,SupportsEdits=SupportsEdits,Connection=new ConnectionSettings{BaseUrl=BaseUrl,Model=Model}};}
+        public ImageGenerationProvider CreateProvider(){return new ImageGenerationProvider{Name=Name,Protocol=Protocol,AutoReferenceLimit=true,ReferenceLimit=Math.Max(1,ImageGenerationProvider.DetectedLimit(Protocol,Model)),AutoReferenceSupport=true,SupportsEdits=SupportsEdits,Connection=new ConnectionSettings{BaseUrl=BaseUrl,Model=Model}};}
         public override string ToString(){return Name;}
     }
     public static class ImageServicePresets

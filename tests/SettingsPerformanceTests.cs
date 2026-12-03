@@ -72,7 +72,7 @@ namespace Dafeiyu.Tests
                 var modelList=(ListBox)Field(removal,"models");
                 var modelRow=(DockPanel)((ListBoxItem)modelList.Items[0]).Content;
                 var removeButton=modelRow.Children.OfType<Button>().Single(button=>button.Name=="RemoveConfiguredModel");
-                removeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ProviderDraftModal.Open(()=>removeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>dialog.DialogResult=true);
                 Check(Field(removal,"modelForm")==null&&removal.ReadProviders().Single().Models.Count==0,"remove model works before model dialog is ever opened");
                 page=new SettingsPage(pet);host=new Window{Content=page,Width=1030,Height=760};host.Show();Render(host);
                 foreach(string field in new[]{"connections","aiConfiguration","work","quiet","about","conversationSettings","toolsSettings"})Check(Field(page,field)==null,"unvisited settings do not construct "+field);
@@ -84,7 +84,7 @@ namespace Dafeiyu.Tests
                 var validSettings=new PetSettings{Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:18999/v1",Model="offline-fixture"}};
                 var textEditor=new TextProviderEditor(validSettings);var connection=Field(textEditor,"connection");
                 Check(Field(connection,"address")==null,"collapsed valid connection allocates no detail fields");
-                textEditor.ExpandConnection();Check(Field(connection,"address")!=null,"connection fields materialize when expanded");
+                ProviderDraftModal.Open(()=>textEditor.ExpandConnection(),dialog=>{Check(ProviderDraftModal.Find<TextBox>(dialog,"TextServiceUrl").IsVisible,"connection fields materialize in the visible editor");dialog.DialogResult=false;});
                 var emptySettings=new PetSettings();var emptyEditor=new TextProviderEditor(emptySettings);
                 Check(Field(emptyEditor,"providerDetail")==null&&Field(emptyEditor,"connection")==null,"empty provider page allocates no hidden detail controls");
                 Check(emptyEditor.Matches(emptySettings)&&emptyEditor.ReadProviders().Count==0&&Field(emptyEditor,"providerDetail")==null,"empty dirty query and reads do not construct detail controls");
@@ -92,9 +92,9 @@ namespace Dafeiyu.Tests
                 cfg.Transcription.Model="external-asr-change";
                 Check(((ConnectionSettingsPanel)ai).Save()&&cfg.Transcription.Model=="external-asr-change","saving visited AI editor preserves unopened service settings");
                 foreach(string field in new[]{"recognition","synthesis","live","images"})Check(Field(ai,field)==null,"AI save does not create "+field);
-                var provider=(TextBox)page.FindControl("TextProviderName");provider.Text="local unsaved provider";
+                ProviderDraftModal.Name(page,"local unsaved provider");
                 page.SelectNavigation(0);page.RefreshTextProviders();page.SelectAiSection(0);Render(host);
-                Check(ReferenceEquals(ai,Field(page,"connections"))&&provider.Text=="local unsaved provider","AI page is reused and provider draft survives refresh");
+                Check(ReferenceEquals(ai,Field(page,"connections"))&&ProviderDraftModal.Name(page)=="local unsaved provider","AI page is reused and provider draft survives refresh");
                 var aiHost=(ContentControl)Field(ai,"page");var textScroll=(ScrollViewer)aiHost.Content;
                 page.SelectAiSection(3);Render(host);page.SelectAiSection(0);Render(host);
                 Check(ReferenceEquals(textScroll,aiHost.Content),"AI tab navigation reuses its scroll container");

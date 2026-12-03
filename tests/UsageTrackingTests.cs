@@ -67,9 +67,17 @@ namespace Dafeiyu.Tests
   static void Run(string name,Func<Task> f){try{f().GetAwaiter().GetResult();passed++;Console.WriteLine("PASS "+name);}catch(Exception e){failed++;Console.WriteLine("FAIL "+name+": "+e);}}
   static void Eq(object a,object b){if(!Object.Equals(a,b))throw new Exception("Expected "+a+", actual "+b);}static void Assert(bool b,string m){if(!b)throw new Exception(m);}
   sealed class Server:IDisposable
-  {readonly HttpListener listener=new HttpListener();public readonly ConnectionSettings Settings;public readonly Task Done;public string Body;
-   public Server(string body,bool stream){var probe=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);probe.Start();int port=((System.Net.IPEndPoint)probe.LocalEndpoint).Port;probe.Stop();string url="http://127.0.0.1:"+port+"/";Settings=new ConnectionSettings{BaseUrl=url,Model="test-model",Protocol="auto"};listener.Prefixes.Add(url);listener.Start();Done=Task.Run(async delegate{try{var ctx=await listener.GetContextAsync();using(var reader=new StreamReader(ctx.Request.InputStream))Body=await reader.ReadToEndAsync();byte[] bytes=Encoding.UTF8.GetBytes(body);ctx.Response.ContentType=stream?"text/event-stream":"application/json";ctx.Response.ContentLength64=bytes.Length;await ctx.Response.OutputStream.WriteAsync(bytes,0,bytes.Length);ctx.Response.Close();}catch(HttpListenerException){}catch(ObjectDisposedException){}});}
-   public void Dispose(){listener.Close();}
+  {
+   readonly ApiTests.Fixture fixture;
+   public readonly ConnectionSettings Settings;
+   public Task Done {get{return fixture.Done;}}
+   public string Body {get{return fixture.Body;}}
+   public Server(string body,bool stream)
+   {
+    fixture=new ApiTests.Fixture(Encoding.UTF8.GetBytes(body),stream?"text/event-stream":"application/json");
+    Settings=new ConnectionSettings{BaseUrl=fixture.Url,Model="test-model",Protocol="auto"};
+   }
+   public void Dispose(){fixture.Dispose();}
   }
  }
 }

@@ -24,8 +24,10 @@ namespace Dafeiyu
         internal Func<string, IDictionary<string, object>, CancellationToken, Task<object>> ServerRequest;
         internal Task Closed { get { return closed.Task; } }
 
-        internal CodexRpcPeer(ProcessStartInfo start)
+        readonly bool jsonRpc2;
+        internal CodexRpcPeer(ProcessStartInfo start, bool jsonRpc2=false)
         {
+            this.jsonRpc2=jsonRpc2;
             // .NET Framework's implicit Console.InputEncoding writer can send a UTF-8
             // preamble before application code writes to StandardInput.
             var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -65,7 +67,9 @@ namespace Dafeiyu
             lock (gate)
             {
                 if (failure != null) throw failure;
-                input.WriteLine(Serializer().Serialize(message));
+                var json = Serializer().Serialize(message);
+                if (jsonRpc2) json = "{\"jsonrpc\":\"2.0\"," + json.Substring(1);
+                input.WriteLine(json);
                 input.Flush();
             }
         }
@@ -97,7 +101,15 @@ namespace Dafeiyu
                     TaskCompletionSource<IDictionary<string, object>> call;
                     lock (gate) calls.TryGetValue(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture), out call);
                     if (call == null) continue;
-                    if (Value(item, "error") != null) call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), "codex_rpc_rejected"));
+                    if (Value(item, "error") != null) {
+                        if(jsonRpc2) {
+                            var problem=Object(item,"error");
+                            string code=Convert.ToString(Value(problem,"code"),System.Globalization.CultureInfo.InvariantCulture);
+                            string message=code=="-32000"?TextResources.Get("modelSettings.subscription.signIn"):code=="-32601"?TextResources.Get("modelSettings.subscription.unsupportedOperation"):TextResources.Get("modelSettings.subscription.requestRejected");
+                            call.TrySetException(new ApiException(message+" (ACP "+code+")","acp_rejected"));
+                        }
+                        else call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), "codex_rpc_rejected"));
+                    }
                     else call.TrySetResult(Object(item, "result"));
                 }
                 Fail(Error());
@@ -137,6 +149,10 @@ namespace Dafeiyu
                     }
                 }
                 catch (Exception) { Fail(Error()); }
+            }
+            catch (NotSupportedException) {
+                try { Write(new {id,error=new {code=-32601,message="Unsupported client request"}}); }
+                catch(Exception) { Fail(Error()); }
             }
             catch (Exception) { Fail(Error()); }
             finally { lock (gate) requests.Remove(key); }

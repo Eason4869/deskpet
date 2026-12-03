@@ -60,6 +60,13 @@ namespace Dafeiyu
             if(!GuideActive)return;if(action=="wheel-open"){guideWheelOpened=true;return;}
             if(guideInteraction==action && (action!="wheel" || guideWheelOpened) && GuideInteractionCompleted!=null)GuideInteractionCompleted(action);
         }
+        internal Task<bool> BeginGuideMediaPreviewAsync(string kind)
+        {
+            string lesson=kind+".test";
+            if(!GuideActive || !Settings.OnboardingVerifiedLessons.Contains(lesson))return Task.FromResult(true);
+            return PersistSettingsAsync(draft=>{draft.OnboardingVerifiedLessons.Remove(lesson);draft.OnboardingCompletedLessons.Remove(lesson);});
+        }
+        internal bool GuideAllowsMediaPreview(string kind){return !GuideActive || guide.CurrentLessonId==kind+".test";}
         internal void SetGuideLock(bool active){trayMenu.Enabled=!active;if(active && quick!=null)quick.Hide();}
         internal bool GuideWorkspacePractice;
         internal bool GuideIsRunning {get{return GuideActive;}}

@@ -44,8 +44,8 @@ namespace Dafeiyu
                 active=reading;reading.CancelAfter(TimeSpan.FromMinutes(4));
                 try
                 {
-                    if(settings.UseCloudVoice){var wav=await api.SpeechAsync(settings.SpeechConnection(),settings.VoiceName,text,reading.Token);await PlayWave(wav,currentVolume,reading.Token);}
-                    else await SpeakSystem(text,currentVolume,reading.Token,language);
+                    if(settings.UseCloudVoice){var wav=await api.SpeechAsync(settings.SpeechConnection(),settings.ModelVoice("speech"),text,reading.Token);await PlayWave(wav,currentVolume,reading.Token);}
+                    else await SpeakSystem(text,currentVolume,reading.Token,language,ConfiguredSystemVoice(settings));
                 }
                 finally {if(Object.ReferenceEquals(active,reading))active=null;}
             }
@@ -55,7 +55,14 @@ namespace Dafeiyu
             completion.TrySetCanceled();
             if(!dispatcher.HasShutdownStarted)dispatcher.BeginInvoke(new Action(delegate {if(token.IsCancellationRequested)stop();}));
         }
-        private async Task SpeakSystem(string text,int volume,CancellationToken token,LanguageSelection language)
+        internal static string ConfiguredSystemVoice(PetSettings settings)
+        {
+            ServiceProviderSettings group;
+            if(settings.Speech.Protocol!="system-speech" || !settings.AudioProviders.TryGetValue("speech",out group))return "";
+            var provider=group.Providers.Find(p=>p.Id==group.ActiveProviderId);string name;
+            return provider!=null && provider.ModelVoices.TryGetValue(settings.Speech.Model,out name)?name:"";
+        }
+        private async Task SpeakSystem(string text,int volume,CancellationToken token,LanguageSelection language,string requestedVoice)
         {
             token.ThrowIfCancellationRequested();SpeechSynthesizer voice;
             try{voice=new SpeechSynthesizer();}
@@ -68,7 +75,8 @@ namespace Dafeiyu
                 var enabledVoices=voice.GetInstalledVoices().Where(v=>v.Enabled).ToArray();
                 string culture=SpeechLanguagePolicy.SelectCulture(language.Code,enabledVoices.Select(v=>v.VoiceInfo.Culture.Name));
                 var selectedVoice=enabledVoices.FirstOrDefault(v=>String.Equals(v.VoiceInfo.Culture.Name,culture,StringComparison.Ordinal));
-                if(selectedVoice!=null)voice.SelectVoice(selectedVoice.VoiceInfo.Name);
+                if(!String.IsNullOrWhiteSpace(requestedVoice))voice.SelectVoice(requestedVoice);
+                else if(selectedVoice!=null)voice.SelectVoice(selectedVoice.VoiceInfo.Name);
                 voice.SetOutputToDefaultAudioDevice();voice.Volume=Math.Max(0,Math.Min(100,volume));
                 using(token.Register(delegate {CancelOnUi(token,completion,delegate {if(Object.ReferenceEquals(activeVoice,voice))voice.SpeakAsyncCancelAll();});}))
                 {token.ThrowIfCancellationRequested();voice.SpeakAsync(text);await completion.Task;}

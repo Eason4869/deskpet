@@ -31,36 +31,50 @@ namespace Dafeiyu
     }
     [DataContract] public sealed class ModelCapabilitySetting
     {
-        [DataMember] public CapabilitySupport Tools,Images;
+        [DataMember] public CapabilitySupport Tools,Images,Text,Audio;
         internal static ModelCapabilitySetting Read(System.Collections.Generic.Dictionary<string,object> item)
         {
             object nested;var caps=item.TryGetValue("capabilities",out nested)?nested as System.Collections.Generic.Dictionary<string,object>:null;
             var images=Flag(item,caps,"supports_images","images","vision");
-            if(images==CapabilitySupport.Unknown)images=InputImages(item);
-            return new ModelCapabilitySetting{Tools=Flag(item,caps,"supports_tools","tools","function_calling"),Images=images};
+            if(images==CapabilitySupport.Unknown)images=InputModality(item,"image");
+            var tools=Flag(item,caps,"supports_tools","tools","function_calling");
+            object parameters;
+            if(tools==CapabilitySupport.Unknown && item.TryGetValue("supported_parameters",out parameters)){
+                var list=parameters as System.Collections.IList;
+                if(list!=null && list.Count>0){
+                    bool valid=true,found=false;
+                    foreach(var entry in list){if(!(entry is string))valid=false;if(Object.Equals(entry,"tools"))found=true;}
+                    if(valid)tools=found?CapabilitySupport.Supported:CapabilitySupport.Unsupported;
+                }
+            }
+            return new ModelCapabilitySetting{Tools=tools,Images=images,Text=Modality(item,caps,"text"),Audio=Modality(item,caps,"audio")};
         }
-        static CapabilitySupport InputImages(System.Collections.Generic.Dictionary<string,object> item)
+        static CapabilitySupport Modality(System.Collections.Generic.Dictionary<string,object> item,System.Collections.Generic.Dictionary<string,object> caps,string modality)
+        {
+            var flag=Flag(item,caps,"supports_"+modality,modality);return flag==CapabilitySupport.Unknown?InputModality(item,modality):flag;
+        }
+        static CapabilitySupport InputModality(System.Collections.Generic.Dictionary<string,object> item,string modality)
         {
             // Documented model catalog shapes, not model-name or output-modality guesses:
             // https://api-docs.deepseek.com/api/list-models/
             // https://openrouter.ai/docs/api/api-reference/models/get-models
             // https://kenari.id/en/docs/vision
-            var images=InputImages(item,"input_modalities");if(images!=CapabilitySupport.Unknown)return images;
+            var images=InputModality(item,"input_modalities",modality);if(images!=CapabilitySupport.Unknown)return images;
             foreach(string key in new[]{"architecture","modalities"}){
                 object nested;if(!item.TryGetValue(key,out nested))continue;
                 var map=nested as System.Collections.Generic.Dictionary<string,object>;if(map==null)continue;
-                images=InputImages(map,key=="architecture"?"input_modalities":"input");if(images!=CapabilitySupport.Unknown)return images;
+                images=InputModality(map,key=="architecture"?"input_modalities":"input",modality);if(images!=CapabilitySupport.Unknown)return images;
             }
             return CapabilitySupport.Unknown;
         }
-        static CapabilitySupport InputImages(System.Collections.Generic.Dictionary<string,object> item,string key)
+        static CapabilitySupport InputModality(System.Collections.Generic.Dictionary<string,object> item,string key,string expected)
         {
             object value;if(!item.TryGetValue(key,out value))return CapabilitySupport.Unknown;
             var modalities=value as System.Collections.IList;if(modalities==null || modalities.Count==0)return CapabilitySupport.Unknown;
             bool image=false;
             foreach(object modality in modalities){
                 var text=modality as string;if(String.IsNullOrWhiteSpace(text))return CapabilitySupport.Unknown;
-                if(String.Equals(text.Trim(),"image",StringComparison.OrdinalIgnoreCase))image=true;
+                if(String.Equals(text.Trim(),expected,StringComparison.OrdinalIgnoreCase))image=true;
             }
             return image?CapabilitySupport.Supported:CapabilitySupport.Unsupported;
         }

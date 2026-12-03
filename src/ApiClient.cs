@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -48,7 +48,7 @@ namespace Dafeiyu
             http.Timeout = Timeout.InfiniteTimeSpan;
         }
         public static bool IsMiMo(ConnectionSettings settings) { return settings.Protocol=="mimo" || ((String.IsNullOrEmpty(settings.Protocol) || settings.Protocol=="auto") && (settings.Model ?? "").StartsWith("mimo-",StringComparison.OrdinalIgnoreCase)); }
-        public static string ChatPath(ConnectionSettings settings) { return settings.Protocol=="anthropic" ? "messages" : "chat/completions"; }
+        public static string ChatPath(ConnectionSettings settings) { return settings.Protocol=="responses"?"responses":settings.Protocol=="anthropic" ? "messages" : "chat/completions"; }
         public static string AsrPath(ConnectionSettings settings) { return IsMiMo(settings) ? "chat/completions" : "audio/transcriptions"; }
         public static string SpeechPath(ConnectionSettings settings) { return IsMiMo(settings) ? "chat/completions" : "audio/speech"; }
         public static Uri Endpoint(ConnectionSettings settings, string suffix)
@@ -77,6 +77,13 @@ namespace Dafeiyu
         }
         public static void ValidateConnection(ConnectionSettings settings,string suffix)
         {
+#if !PORTABLE
+            if(settings!=null && (SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings))) {
+                if(string.IsNullOrWhiteSpace(settings.Model)) throw new ApiException(TextResources.Get("apiClient.endpoint.text"));
+                if(CodexOAuth.IsCodex(settings) && string.IsNullOrEmpty(settings.OAuthRegistrationId)) throw new ApiException(TextResources.Get("codexWork.connect"));
+                return;
+            }
+#endif
             Uri endpoint=Endpoint(settings,suffix); string key=settings.ApiKey;
             if(key.Length==0 && !IsLocalService(endpoint)) throw new ApiException(TextResources.Get("apiClient.validateConnection.text"));
             if(key.IndexOfAny(new char[]{'\r','\n'})>=0) throw new ApiException(TextResources.Get("apiClient.validateConnection.text.alternativeA"));
@@ -84,12 +91,19 @@ namespace Dafeiyu
         private static HttpRequestMessage Request(ConnectionSettings settings, string suffix, HttpContent content)
         {
             ValidateConnection(settings,suffix);
+#if !PORTABLE
+            if(CodexOAuth.IsCodex(settings) && (suffix=="audio/transcriptions" || suffix=="audio/speech"))
+                return new HttpRequestMessage(HttpMethod.Post,CodexOAuth.Resource+"/"+suffix){Content=content};
+            if(SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings))
+                throw new ApiException(TextResources.Get("modelSettings.subscription.unsupportedHttp"));
+#endif
             Uri endpoint = Endpoint(settings, suffix);
             string key = settings.ApiKey;
             if (key.Length == 0 && !IsLocalService(endpoint)) throw new ApiException(TextResources.Get("apiClient.request.text"));
             var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
             if(settings.Protocol=="anthropic")
             { if(key.Length>0) request.Headers.Add("x-api-key",key); request.Headers.Add("anthropic-version","2023-06-01"); }
+            else if(settings.Protocol=="gemini"){if(key.Length>0)request.Headers.Add("x-goog-api-key",key);}
             else if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Content = content; return request;
@@ -100,6 +114,15 @@ namespace Dafeiyu
         }
         public async Task<IList<string>> ListModelsAsync(ConnectionSettings settings,CancellationToken cancel,Dictionary<string,int> contextWindows=null,Dictionary<string,ModelCapabilitySetting> capabilities=null)
         {
+#if !PORTABLE
+            if(CodexOAuth.IsCodex(settings)) {
+                var subscriptionModels=await CodexOAuth.Default.ModelsAsync(CodexOAuth.Account(settings),cancel,contextWindows).ConfigureAwait(false);
+                return subscriptionModels.ConvertAll(pair=>pair.Key);
+            }
+            if(SubscriptionCli.IsCli(settings.Protocol)) return await SubscriptionCli.RunAsync(settings,null,null,SubscriptionCli.ChatDirectory(),cancel).ConfigureAwait(false);
+#endif
+
+            if(settings.Protocol=="gemini")return await ListGeminiModelsAsync(settings,cancel,contextWindows,capabilities).ConfigureAwait(false);
             // Listing models must work before the user has selected a model.
             var probe=settings.Copy();probe.Model="model-catalog";
             var models=new SortedSet<string>(StringComparer.Ordinal);var cursors=new HashSet<string>();string after=null;
@@ -153,6 +176,12 @@ namespace Dafeiyu
         { return stream?ReadChatStreamAsync(settings,messages,onDelta,cancel,onReasoning):ChatReplyAsync(settings,messages,onReasoning,cancel); }
         private async Task<string> ChatReplyAsync(ConnectionSettings settings, IList<ChatMessage> messages, Action<string> onReasoning, CancellationToken cancel)
         {
+            if(ExtendedProtocol(settings))return await ExtendedChatAsync(settings,messages,null,onReasoning,false,cancel).ConfigureAwait(false);
+#if !PORTABLE
+            if(CodexOAuth.IsCodex(settings)) return await CodexOAuth.Default.ChatAsync(CodexOAuth.Account(settings),settings.Model,messages,null,cancel).ConfigureAwait(false);
+            if(SubscriptionCli.IsCli(settings.Protocol)) return (await SubscriptionCli.RunAsync(settings,messages,null,SubscriptionCli.ChatDirectory(),cancel).ConfigureAwait(false))[0];
+#endif
+
             var serialized = new List<object>();
             string system=""; bool anthropic=settings.Protocol=="anthropic";
             foreach (ChatMessage message in messages)
@@ -194,6 +223,12 @@ namespace Dafeiyu
         { return await ReadChatStreamAsync(settings,messages,onDelta,cancel,null).ConfigureAwait(false); }
         private async Task<string> ReadChatStreamAsync(ConnectionSettings settings, IList<ChatMessage> messages, Action<string> onDelta, CancellationToken cancel,Action<string> onReasoning)
         {
+            if(ExtendedProtocol(settings))return await ExtendedChatAsync(settings,messages,onDelta,onReasoning,true,cancel).ConfigureAwait(false);
+#if !PORTABLE
+            if(CodexOAuth.IsCodex(settings)) return await CodexOAuth.Default.ChatAsync(CodexOAuth.Account(settings),settings.Model,messages,onDelta,cancel).ConfigureAwait(false);
+            if(SubscriptionCli.IsCli(settings.Protocol)) return (await SubscriptionCli.RunAsync(settings,messages,onDelta,SubscriptionCli.ChatDirectory(),cancel).ConfigureAwait(false))[0];
+#endif
+
             var serialized = new List<object>(); string system = ""; bool anthropic = settings.Protocol == "anthropic";
             foreach(ChatMessage message in messages)
             { if(anthropic && message.Role == "system") system += message.Content + "\n"; else serialized.Add(new { role = message.Role, content = ChatAttachment.Content(message,anthropic) }); }
@@ -208,7 +243,7 @@ namespace Dafeiyu
                 bounded.CancelAfter(requestTimeout); CancellationToken token = bounded.Token;
                 try
                 {
-                    using(var response = await (settings.UseProxy ? proxyHttp : http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    using(var response = await (proxyHttp ?? http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                     using(token.Register(response.Dispose))
                     {
                         await CheckResponseAsync(response, true, token).ConfigureAwait(false);
@@ -268,6 +303,12 @@ namespace Dafeiyu
         {
             if (!WaveData.IsWave(wav)) throw new ApiException(TextResources.Get("apiClient.transcribeAsync.text"));
             if(wav.Length>10*1024*1024) throw new ApiException(TextResources.Get("apiClient.transcribeAsync.text.alternativeA"));
+#if !PORTABLE
+            if(SubscriptionCli.IsCli(settings.Protocol)) {
+                var prompt=new object[]{new {type="text",text="Transcribe the attached recording. Return only its transcript."},new SubscriptionCli.AudioBlock{data=Convert.ToBase64String(wav)}};
+                return RecognizedText((await SubscriptionCli.RunAsync(settings,null,null,SubscriptionCli.ChatDirectory(),cancel,prompt).ConfigureAwait(false))[0]);
+            }
+#endif
             if(IsMiMo(settings))
             {
                 using(var request=Request(settings,"chat/completions",Json(new {model=settings.Model,messages=new[]{new {role="user",content=new[]{new {type="input_audio",input_audio=new {data="data:audio/wav;base64,"+Convert.ToBase64String(wav)}}}}},asr_options=new {language="auto"},stream=false})))
@@ -301,6 +342,15 @@ namespace Dafeiyu
         public async Task<byte[]> SpeechAsync(ConnectionSettings settings, string voice, string text, CancellationToken cancel)
         {
             if (String.IsNullOrWhiteSpace(voice)) throw new ApiException(TextResources.Get("apiClient.speechAsync.text"));
+#if !PORTABLE
+            if(SubscriptionCli.IsCli(settings.Protocol)) {
+                var prompt=new object[]{new {type="text",text="Return the following passage as WAV audio using voice "+voice+":\n"+text}};
+                var reply=await SubscriptionCli.RunAsync(settings,null,null,SubscriptionCli.ChatDirectory(),cancel,prompt,"audio").ConfigureAwait(false);
+                try {var bytes=Convert.FromBase64String(reply[0]);if(WaveData.IsWave(bytes))return bytes;}
+                catch(FormatException) {}
+                throw new ApiException(TextResources.Get("apiClient.speechAsync.text.alternativeB"));
+            }
+#endif
             if(IsMiMo(settings))
             {
                 using(var request=Request(settings,"chat/completions",Json(new {model=settings.Model,messages=new[]{new {role="assistant",content=text}},audio=new {format="wav",voice=voice.Trim()},stream=false})))
@@ -334,13 +384,19 @@ namespace Dafeiyu
         private static bool Malformed(Exception e) { return e is ArgumentException || e is InvalidCastException || e is KeyNotFoundException || e is FormatException || e is IndexOutOfRangeException || e is NullReferenceException; }
         private async Task<byte[]> SendAsync(ConnectionSettings settings,HttpRequestMessage request, int maximum, CancellationToken cancel)
         {
+#if !PORTABLE
+            if(CodexOAuth.IsCodex(settings))
+                await CodexOAuth.AuthorizeMediaAsync(settings,request,cancel).ConfigureAwait(false);
+            using(var proxyHttp=CodexOAuth.IsCodex(settings)?CodexOAuth.CreateClient(settings):settings.UseProxy?ProxyConfiguration.CreateHttpClient(settings.ProxyAddress,false):null)
+#else
             using(var proxyHttp=settings.UseProxy?ProxyConfiguration.CreateHttpClient(settings.ProxyAddress,false):null)
+#endif
             using(var bounded=CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
             bounded.CancelAfter(requestTimeout); CancellationToken token=bounded.Token;
             try
             {
-                using (HttpResponseMessage response = await (settings.UseProxy ? proxyHttp : http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                using (HttpResponseMessage response = await (proxyHttp ?? http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                 using(token.Register(response.Dispose))
                 {
                     await CheckResponseAsync(response, false, token).ConfigureAwait(false);

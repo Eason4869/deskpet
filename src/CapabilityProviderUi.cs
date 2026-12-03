@@ -1,0 +1,200 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace Dafeiyu
+{
+    public sealed partial class TextProviderEditor
+    {
+        static TextBlock Glyph(int code,double size,Brush color)
+        {
+            return new TextBlock{Text=Char.ConvertFromUtf32(code),FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize=size,Foreground=color,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        }
+        static Button GlyphButton(int code,Func<string> label)
+        {
+            var button=Ui.Button("");button.Content=Glyph(code,14,Ui.Muted);button.BorderThickness=new Thickness(0);
+            button.BorderBrush=Brushes.Transparent;button.Background=Brushes.Transparent;LocalizedUi.Set(button,"ToolTip",label);
+            System.Windows.Automation.AutomationProperties.SetName(button,label());return button;
+        }
+        static Button AddButton(Func<string> text)
+        {
+            var row=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+            row.Children.Add(Glyph(0xE710,13,Ui.Blue));
+            var label=LocalizedUi.Text(text,13);label.Margin=new Thickness(6,0,0,0);row.Children.Add(label);
+            var button=Ui.Button("");button.Content=row;return button;
+        }
+        static bool IsSubscription(TextProviderSettings provider)
+        {
+            return CodexOAuth.IsCodex(provider.Connection) ||
+                (provider.Connection.Protocol??"").EndsWith("-cli",StringComparison.Ordinal);
+        }
+
+        readonly Dictionary<string,string> sharedViews=new Dictionary<string,string>();
+        string AccountFingerprint(TextProviderSettings value)
+        {
+            return ProviderBytes(new ServiceProviderSettings{Providers=new List<TextProviderSettings>{value}});
+        }
+        internal void SyncSharedAccount(TextProviderSettings shared,bool remove)
+        {
+            var existing=drafts.Find(p=>p.Id==shared.Id||p.Connection.AccountProviderId==shared.Id);
+            if(existing==null){
+                if(remove)return;
+                var copy=shared.Copy();copy.Connection.AccountProviderId=shared.Id;
+                drafts.Add(copy);sharedViews[copy.Id]=AccountFingerprint(copy);RefreshProviders();return;
+            }
+            if(remove){
+                drafts.Remove(existing);sharedViews.Remove(existing.Id);
+                if(drafts.Count==0){var blank=new TextProviderSettings();drafts.Add(blank);emptyInitialIds.Add(blank.Id);}
+                if(activeId==existing.Id)activeId=drafts[0].Id;
+                if(selected==existing)Show(drafts[0]);else RefreshProviders();
+            }else{
+                existing.Name=shared.Name;
+                CopySharedAuthentication(shared,existing.Connection);
+                if(selected==existing)Show(existing);else RefreshProviders();
+            }
+            RefreshApplied();
+        }
+
+        internal static void CopySharedAuthentication(TextProviderSettings shared,ConnectionSettings destination)
+        {
+            var source=shared.Connection;
+            destination.AccountProviderId=shared.Id;destination.OAuthRegistrationId=source.OAuthRegistrationId;
+            destination.OAuthProxyMode=source.OAuthProxyMode;destination.UseProxy=source.UseProxy;destination.ProxyAddress=source.ProxyAddress;
+        }
+        void RefreshApplied()
+        {
+            var saved=baseline.Providers.Find(p=>p.Id==baseline.ActiveProviderId);
+            var pending=drafts.Find(p=>p.Id==activeId);
+            LocalizedUi.Set(appliedCaption,"Text",()=>TextResources.Get("modelSettings.applied")+
+                (saved==null||String.IsNullOrEmpty(saved.Connection.Model)?"":" \u00b7 "+saved.Name));
+            LocalizedUi.Set(applied,"Text",()=>ModelLabel(saved));
+            bool pendingChange=saved==null || pending==null || saved.Id!=pending.Id || ModelLabel(saved)!=ModelLabel(pending);
+            bool hasApplied=saved!=null && !String.IsNullOrWhiteSpace(saved.Connection.Model);
+            appliedBadge.Visibility=hasApplied||pendingChange?Visibility.Visible:Visibility.Collapsed;
+            appliedBadge.Background=pendingChange?Ui.Pale:ThemeManager.Brush("#EAF6EF","#233E35");
+            appliedState.Foreground=pendingChange?Ui.Blue:ThemeManager.Brush("#247453","#8DD3AB");
+            LocalizedUi.Set(appliedState,"Text",()=>{
+                if(saved==null||pending==null||saved.Id!=pending.Id||ModelLabel(saved)!=ModelLabel(pending))
+                    return TextResources.Get("modelSettings.pending")+" \u00b7 "+ModelLabel(pending);
+                return String.IsNullOrEmpty(saved.Connection.Model)?"":"\u25cf  "+TextResources.Get("modelSettings.inUse");
+            });
+        }
+        static string ModelLabel(TextProviderSettings provider)
+        {
+            if(provider==null || String.IsNullOrEmpty(provider.Connection.Model))return TextResources.Get("modelSettings.unset");
+            return provider.DisplayName(provider.Connection.Model);
+        }
+
+        void AddProviderGroup(bool subscription)
+        {
+            if(subscription && !drafts.Exists(p=>IsSubscription(p)))return;
+            var title=LocalizedUi.Text(()=>subscription?TextResources.Get("modelSettings.subscriptions"):TextResources.Get("modelSettings.apiProviders"),11,Ui.Muted);
+            if(subscription){
+                title.Margin=new Thickness(2,8,0,4);
+                var divider=new Border{BorderBrush=ThemeManager.Brush("#E1E7F0","#43526D"),BorderThickness=new Thickness(0,1,0,0),Child=title};
+                providers.Items.Add(new ListBoxItem{Content=divider,IsEnabled=false,Focusable=false,Padding=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Stretch});
+            }
+            foreach(var provider in drafts)
+            {
+                if(IsEmptyInitial(provider) || IsSubscription(provider)!=subscription)continue;
+                var row=new DockPanel();
+                var remove=GlyphButton(0xE74D,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"));
+                remove.Name=N("RemoveTextProvider");remove.Width=remove.Height=remove.MinHeight=24;remove.Padding=new Thickness(3);
+                remove.Click+=delegate{RemoveProvider(provider);};DockPanel.SetDock(remove,Dock.Right);
+                var edit=GlyphButton(0xE713,()=>TextResources.Get("textProviderEditor.show.text.alternativeA"));
+                edit.Name=N("EditTextProvider");edit.Width=edit.Height=edit.MinHeight=24;edit.Padding=new Thickness(3);
+                edit.Click+=delegate{Capture(false);if(EditConnection(provider)){Show(provider);if(IsSubscription(provider)&&SharedAccountChanged!=null)SharedAccountChanged(provider,false);RaiseChanged();}};
+                DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(remove);
+                var logo=ProviderLogo.Create(provider.Connection.BaseUrl,provider.Name,26,provider.BrandId);logo.Margin=new Thickness(4,0,9,0);
+                DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);
+                var name=Ui.Text(provider.Name,13);name.FontWeight=FontWeights.Bold;name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
+                var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(name);
+                if(provider.Id==activeId)labels.Children.Add(LocalizedUi.Text(()=>TextResources.Get("modelSettings.inUse"),10,Ui.Muted));
+                row.Children.Add(labels);
+                var item=new ListBoxItem{Tag=provider,Style=ProviderItemStyle,Content=row,ToolTip=provider.Name,MinHeight=51,Padding=new Thickness(3,6,3,6),Margin=new Thickness(0,0,0,6)};
+                providers.Items.Add(item);if(provider==selected)item.IsSelected=true;
+            }
+        }
+
+        internal bool EditConnection(TextProviderSettings provider)
+        {
+            if(CodexOAuth.IsCodex(provider.Connection))
+            {
+                var draft=provider.Copy();
+                var owner=Window.GetWindow(this);
+                var dialog=new Window{Name="CodexConnectionDialog",ShowInTaskbar=false};
+                Ui.Window(dialog,"Codex",530,640);
+                if(owner!=null){dialog.Owner=owner;dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;}
+                var body=new DockPanel();
+                var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+                var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;actions.Children.Add(cancel);
+                var save=LocalizedUi.Button(()=>TextResources.Get("common.save"),true);save.Click+=delegate{dialog.DialogResult=true;};actions.Children.Add(save);
+                DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);
+                codexPanel=new CodexConnectionPanel(draft,()=>{},RememberCodexRegistration);
+                body.Children.Add(Ui.Scroll(codexPanel));DialogUi.ApplyTitled(dialog,body,true);
+                bool accepted;try{accepted=dialog.ShowDialog()==true;}finally{codexPanel.Cancel();codexPanel=null;}
+                if(!accepted)return false;
+                provider.Name=ProviderIdentity.UniqueName(draft.Name,drafts,provider.Id);provider.Connection=draft.Connection;provider.Models=draft.Models;
+                provider.Connection.AccountProviderId=provider.Id;return true;
+            }
+            return EditProviderConnection(Window.GetWindow(this),provider,kind,prefix,drafts);
+        }
+
+        internal static bool EditProviderConnection(Window owner,TextProviderSettings provider,string kind,string prefix,IEnumerable<TextProviderSettings> peers)
+        {
+            var dialog=new Window{Name=prefix+"ConnectionDialog",ShowInTaskbar=false};
+            Ui.Window(dialog,TextResources.Get("textProviderEditor.show.text.alternativeA"),520,600);
+            if(owner!=null){dialog.Owner=owner;dialog.WindowStartupLocation=WindowStartupLocation.CenterOwner;}
+            var body=new Grid();body.RowDefinitions.Add(new RowDefinition());body.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            var fields=new StackPanel();var name=Ui.Field(provider.Name);name.Name=prefix+"ConnectionName";name.MaxLength=80;
+            LocalizedUi.Label(fields,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeE"),name);
+            var editor=new ConnectionSettingsPanel.ConnectionEditor("",prefix,kind,provider.Connection,true);
+            var notice=Ui.Text("",12,Ui.Muted);
+            Func<ConnectionSettings> read=editor.Read;
+            var operation=new CancellationTokenSource();dialog.Closed+=delegate{operation.Cancel();};
+            if(IsSubscription(provider))
+            {
+                var proxyAddress=Ui.Field(ProxyConfiguration.Normalize(provider.Connection.ProxyAddress));
+                proxyAddress.Name=prefix+"ProxyAddress";
+                var proxyLabel=new StackPanel();
+                LocalizedUi.Label(proxyLabel,()=>TextResources.Get("connectionSettingsPanel.connectionEditor.text.alternativeI"),proxyAddress);
+                proxyLabel.Visibility=provider.Connection.UseProxy?Visibility.Visible:Visibility.Collapsed;
+                var proxy=SettingsSurface.Toggle(()=>TextResources.Get("connectionSettingsPanel.connectionEditor.toggle"),provider.Connection.UseProxy,
+                    enabled=>proxyLabel.Visibility=enabled?Visibility.Visible:Visibility.Collapsed);
+                proxy.Name=prefix+"Proxy";fields.Children.Add(proxy);fields.Children.Add(proxyLabel);
+                read=delegate{
+                    var result=provider.Connection.Copy();result.UseProxy=proxy.IsChecked==true;result.ProxyAddress=ProxyConfiguration.Normalize(proxyAddress.Text);
+                    if(result.UseProxy)ProxyConfiguration.Endpoint(result.ProxyAddress);return result;
+                };
+                var login=LocalizedUi.Button(()=>TextResources.Get("modelSettings.login"));login.Name=prefix+"Login";
+                login.Click+=delegate{try{SubscriptionCli.LaunchLogin(read());}catch(Exception ex){notice.Text=ex.Message;}};
+                fields.Children.Add(login);
+                var test=LocalizedUi.Button(()=>TextResources.Get("modelSettings.test"));test.Name=prefix+"TestConnection";
+                test.Click+=async delegate{test.IsEnabled=false;try{using(var api=new ApiClient(TimeSpan.FromSeconds(45))){var response=await api.ChatAsync(read(),new[]{new ChatMessage("user","Reply OK.")},operation.Token);notice.Text=response;}}catch(Exception ex){notice.Text=ex.Message;}finally{test.IsEnabled=true;}};
+                fields.Children.Add(test);
+            }
+            else if(provider.Connection.Protocol!="system-speech"){editor.EnsureFields();fields.Children.Add(editor);}
+            fields.Children.Add(notice);body.Children.Add(Ui.Scroll(fields));
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
+            var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;actions.Children.Add(cancel);
+            var save=LocalizedUi.Button(()=>TextResources.Get("common.save"),true);save.Name=prefix+"ConfirmConnection";save.IsDefault=true;actions.Children.Add(save);
+            save.Click+=delegate{
+                try{
+                    if(String.IsNullOrWhiteSpace(name.Text))throw new InvalidOperationException(TextResources.Get("textProviderEditor.readConnectionProvider.text"));
+                    var value=read();
+                    if(!IsSubscription(provider) && !String.IsNullOrWhiteSpace(value.BaseUrl)){
+                        var probe=value.Copy();probe.Model="validation";
+                        if(kind=="live"){probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}
+                        else ApiClient.Endpoint(probe,ApiClient.ChatPath(probe));
+                    }
+                    provider.Name=ProviderIdentity.UniqueName(name.Text.Trim(),peers,provider.Id);provider.Connection=value;dialog.DialogResult=true;
+                }catch(Exception ex){notice.Text=ex.Message;}
+            };
+            Grid.SetRow(actions,1);body.Children.Add(actions);DialogUi.ApplyTitled(dialog,body,true);return dialog.ShowDialog()==true;
+        }
+    }
+}

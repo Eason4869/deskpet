@@ -21,6 +21,7 @@ namespace Dafeiyu
         private readonly ColumnDefinition wardrobeColumn,wardrobeGap;
         private readonly TextBlock wardrobeHeading;
         private readonly Button restoreCompanions;
+        private readonly Slider greetingVolume;
         private readonly CheckBox follow,wander,top,pause,autoStart,greetings,greetingAutoRead,aiGreetings,stumble,autoSleep;
         private readonly TextBox greetingInterval,greetingJitter;
         private readonly StartupRegistration startup=new StartupRegistration(Process.GetCurrentProcess().MainModule.FileName);
@@ -135,6 +136,27 @@ namespace Dafeiyu
             var hello=new StackPanel{Name="GuideGreetingSection"};hello.Children.Add(Heading(()=>(TextResources.Get("settingsPage.settingsPage.heading.alternativeC"))));
             greetings=SettingsSurface.Toggle(()=>(TextResources.Get("greeting.proactive")),pet.Settings.GreetingEnabled,delegate(bool value){if(!refreshing){pet.Settings.GreetingEnabled=value;pet.ConfigureGreetings();}});greetings.Name="GreetingEnabled";hello.Children.Add(greetings);
             greetingAutoRead=SettingsSurface.Toggle(()=>TextResources.Get("greeting.autoRead"),pet.Settings.GreetingAutoReadEnabled,delegate(bool value){if(!refreshing){pet.Settings.GreetingAutoReadEnabled=value;pet.RefreshProactiveGreetingSpeech();pet.SaveSettings();}});greetingAutoRead.Name="GreetingAutoReadEnabled";hello.Children.Add(greetingAutoRead);
+            var volumeLabel=LocalizedUi.Text(()=>TextResources.Format("connectionSettingsPanel.connectionSettingsPanel.labelValue",pet.Settings.Volume),12,Ui.Blue);
+            hello.Children.Add(volumeLabel);
+            greetingVolume=SettingsSurface.StyleSlider(new Slider{Name="VoiceVolume",Minimum=0,Maximum=100,TickFrequency=5,IsSnapToTickEnabled=true,Value=pet.Settings.Volume,Margin=new Thickness(0,8,0,12)});
+            greetingVolume.ValueChanged+=delegate{
+                if(refreshing)return;
+                int value=(int)Math.Round(greetingVolume.Value);
+                pet.Settings.Volume=value;
+                LocalizedUi.Set(volumeLabel,"Text",()=>TextResources.Format("connectionSettingsPanel.connectionSettingsPanel.labelValue",pet.Settings.Volume));
+                pet.UpdateVoiceVolume(value);
+                pet.RequestVolumeSave();
+            };
+            bool draggingVolume=false;
+            greetingVolume.AddHandler(System.Windows.Controls.Primitives.Thumb.DragStartedEvent,new System.Windows.Controls.Primitives.DragStartedEventHandler(delegate{
+                if(!draggingVolume){pet.BeginPreferenceEdit();draggingVolume=true;}
+            }));
+            greetingVolume.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler(delegate{
+                if(draggingVolume){draggingVolume=false;pet.EndPreferenceEdit();}
+                if(!refreshing)pet.RequestVolumeSave();
+            }));
+            greetingVolume.LostKeyboardFocus+=async delegate{if(!draggingVolume)await pet.FlushPreferenceSavesAsync();};
+            hello.Children.Add(greetingVolume);
             hello.Children.Add(LocalizedUi.Text(()=>TextResources.Get("greeting.autoReadHelp"),12,Ui.Muted));
             aiGreetings=SettingsSurface.Toggle(()=>(TextResources.Get("settingsPage.greeting.aiEnabled")),pet.Settings.AiGreetingEnabled,delegate(bool value){if(!refreshing){pet.Settings.AiGreetingEnabled=value;pet.ConfigureGreetings();}});aiGreetings.Name="AiGreetingEnabled";hello.Children.Add(aiGreetings);
             hello.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("settingsPage.greeting.aiHelp")),12,Ui.Muted));
@@ -297,7 +319,7 @@ namespace Dafeiyu
         public void RefreshTextProviders(){if(connections!=null)connections.RefreshTextProviders();}
         void RefreshRestoredPreferences()
         {
-            greetingInterval.Text=pet.Settings.GreetingInterval.ToString();greetingJitter.Text=pet.Settings.GreetingJitter.ToString();if(connections!=null)connections.RefreshPreferenceVolume();if(work!=null)work.RefreshRestoredPreferences();if(conversationSettings!=null)conversationSettings.RefreshRestoredPreferences();RefreshState();
+            greetingInterval.Text=pet.Settings.GreetingInterval.ToString();greetingJitter.Text=pet.Settings.GreetingJitter.ToString();if(work!=null)work.RefreshRestoredPreferences();if(conversationSettings!=null)conversationSettings.RefreshRestoredPreferences();RefreshState();
         }
         public void RefreshState()
         {
@@ -307,7 +329,7 @@ namespace Dafeiyu
             if(!ReferenceEquals(displayedSkin,pet.Skin))RefreshAvatar();
             if(restoreCompanions!=null)restoreCompanions.IsEnabled=pet.Catalog.HasRemoved;
             refreshing=true; follow.IsChecked=pet.Settings.FollowCursor; wander.IsChecked=pet.Settings.Wander;stumble.IsChecked=pet.Settings.StumbleEnabled;autoSleep.IsChecked=pet.Settings.AutoSleepEnabled;
-            top.IsChecked=pet.Settings.Topmost; pause.IsChecked=pet.Paused;greetings.IsChecked=pet.Settings.GreetingEnabled;greetingAutoRead.IsChecked=pet.Settings.GreetingAutoReadEnabled;aiGreetings.IsChecked=pet.Settings.AiGreetingEnabled; size.Value=pet.Settings.Scale;
+            top.IsChecked=pet.Settings.Topmost; pause.IsChecked=pet.Paused;greetings.IsChecked=pet.Settings.GreetingEnabled;greetingAutoRead.IsChecked=pet.Settings.GreetingAutoReadEnabled;aiGreetings.IsChecked=pet.Settings.AiGreetingEnabled; size.Value=pet.Settings.Scale;greetingVolume.Value=pet.Settings.Volume;
             sizeLabel.Text=Math.Round(pet.Settings.Scale*100)+"%"; skins.SelectedItem=pet.Skin;
             companionEffect.SelectedValue=pet.Settings.CompanionTransitionEffect; refreshing=false;
             RefreshAutoStart();if(observationGroup!=null)RefreshObservation();if(IsVisible)RefreshActiveCategory();
@@ -401,7 +423,7 @@ namespace Dafeiyu
         public FrameworkElement FocusGuideTarget(string controlName)
         {
             if(SelectedNavigationIndex==3)quiet.ShowTarget(controlName);if(SelectedNavigationIndex==6&&conversationSettings!=null)conversationSettings.ShowTarget(controlName);
-            if(SelectedNavigationIndex==1){EnsureCategory(1);connections.ExpandConnectionFor(controlName);}
+            if(SelectedNavigationIndex==1)EnsureCategory(1);
             var target=FindControl(controlName);if(target==null)return null;
             SettingsSurface.Reveal(target);UpdateLayout();return target;
         }

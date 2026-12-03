@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.11-dev.2 · Development preview
+
+- Unify the five model categories with applied-model banners, independent providers, subscription groups, and a stacked layout for narrow windows.
+- Configure keys, protocols and proxies while adding providers. Add searchable presets, embedded brand marks, duplicate naming, and icon removal. Custom services support OpenAI and Anthropic protocols.
+- Edit context and capability metadata, save per-model speech/Live voices, and move playback volume to proactive greeting settings.
+- Configure image size, quality and reference limits. Preserve multiple reference images across requests, tasks and history.
+- Add Windows connections through official Copilot, Antigravity and Grok Build CLIs. Discover and test models, route chat/work calls, and use existing approvals for tool permissions. Shared accounts appear across model categories, with service responses determining media access.
+- Support OpenAI Responses and native Gemini requests, model catalogs and work tools. Correct shared-account synchronization and abnormal stream completion handling.
+
 ## [1.0.10](https://github.com/Eason4869/deskpet/releases/tag/v1.0.10) · Production release
 
 - **Cloud settings sync.** Open General → Data management → Cloud sync to connect Nextcloud, Nutstore, generic WebDAV, AWS S3, or Cloudflare R2. Endpoints that pass the conditional-write test can sync appearance, companion settings, and model choices manually or automatically in both directions. Resolve conflicting settings individually. Chat history, files, credentials, and device permissions stay on each device.

@@ -75,10 +75,12 @@ namespace Dafeiyu
                 if(search==null)return new object[0];
                 object[] tools;WebSearchSession.Schemas(anthropic,out tools);return tools;
             };
-            bool responses=UseAgentResponses(settings,requestTools());
+            bool gemini=settings.Protocol=="gemini";
+            bool responses=!gemini && UseAgentResponses(settings,requestTools());
             var responsesHistory=responses?new AgentResponsesHistory():null;
             Func<IList<object>,Dictionary<string,object>> requestBody=items=>{
                 var tools=requestTools();
+                if(gemini)return GeminiAgentBody(items,tools);
                 if(responses)return responsesHistory.Body(settings,items,tools,stream);
                 var body=new Dictionary<string,object>{{"model",settings.Model},{"messages",items},{"stream",stream}};
                 if(anthropic){body["system"]=system.ToString().Trim();body["max_tokens"]=AgentContextPolicy.Resolve(workspace==null?ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192):workspace.ContextTokenLimit).OutputReserve;}
@@ -112,7 +114,8 @@ namespace Dafeiyu
                             workspace.RecordContextUsage(AgentContextBudget.EstimateTokens(new object[]{requestBody(history)}),settings.Model,settings.ContextWindowTokens);
                             if(workspace.TakeGuidanceAsync!=null){var guides=await workspace.TakeGuidanceAsync(overall.Token).ConfigureAwait(false);workspace.AddScopeAttachments(guides);foreach(var guide in guides)history.Add(new{role="user",content=ChatAttachment.Content(guide,anthropic)});if(guides.Count>0){await prepare().ConfigureAwait(false);workspace.RecordContextUsage(AgentContextBudget.EstimateTokens(new object[]{requestBody(history)}),settings.Model,settings.ContextWindowTokens);}}
                         }
-                        var body=requestBody(history);
+                        var geminiTools=gemini?requestTools():null;
+                        var body=gemini?GeminiAgentBody(history,geminiTools):requestBody(history);
                         if(workspace==null&&search!=null&&AgentContextBudget.EstimateTokens(new object[]{body})>AgentContextPolicy.Resolve(ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192)).InputBudget)
                             throw new ApiException(TextResources.Get("agentContextBudget.prepareAsync.text"));
                         using(var content=Json(body))
@@ -122,16 +125,17 @@ namespace Dafeiyu
                             AgentReply reply=null;
                             try
                             {
-                                using(var request=Request(settings,responses?"responses":ChatPath(settings),content))
+                                string path=gemini?GeminiAgentPath(settings.Model):responses?"responses":ChatPath(settings);
+                                using(var request=Request(settings,path,content))
                                 using(var usage=UsageTracking.BeginRequest(settings,overall.Token))
                                 {
                                     overall.Token.ThrowIfCancellationRequested();
                                     if(workspace!=null)workspace.RecordModelRequest();
-                                    if(stream)reply=await ReadAgentStreamResponseAsync(settings,request,anthropic,text,reasoning,overall.Token,responses).ConfigureAwait(false);
+                                    if(stream && !gemini)reply=await ReadAgentStreamResponseAsync(settings,request,anthropic,text,reasoning,overall.Token,responses).ConfigureAwait(false);
                                     else
                                     {
                                         byte[] bytes=await SendAsync(settings,request,MaxJsonBytes,overall.Token).ConfigureAwait(false);
-                                        reply=responses?ParseAgentResponses(bytes):ParseAgentReply(bytes,anthropic);
+                                        reply=gemini?ParseGeminiAgent(bytes,geminiTools):responses?ParseAgentResponses(bytes):ParseAgentReply(bytes,anthropic);
                                         if(reply.Reasoning.Length>0)reasoning(reply.Reasoning);
                                         if(reply.Text.Length>0)text(reply.Text);
                                     }

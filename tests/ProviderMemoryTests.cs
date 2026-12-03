@@ -30,10 +30,10 @@ namespace Dafeiyu.Tests
                 GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
                 Check(!unrelated.IsAlive,"provider baseline does not retain unrelated global instruction buffer");
                 host.Content=editor;host.Show();Pump();
-                var name=All<TextBox>(editor).Single(x=>x.Name=="TextProviderName");
-                cfg.TextProviders[0].Name="external saved name";Check(editor.RefreshSaved(cfg)&&name.Text=="external saved name","clean provider accepts external saved configuration");
-                name.Text="local draft";cfg.TextProviders[0].Name="new external name";
-                Check(!editor.RefreshSaved(cfg)&&name.Text=="local draft","detached lightweight baseline preserves local edits");
+
+                cfg.TextProviders[0].Name="external saved name";Check(editor.RefreshSaved(cfg)&&ProviderDraftModal.Name(editor)=="external saved name","clean provider accepts external saved configuration");
+                ProviderDraftModal.Name(editor,"local draft");cfg.TextProviders[0].Name="new external name";
+                Check(!editor.RefreshSaved(cfg)&&ProviderDraftModal.Name(editor)=="local draft","detached lightweight baseline preserves local edits");
                 GC.KeepAlive(editor);Console.WriteLine("Provider memory: "+checks+" passed");return 0;
             }
             catch(Exception error){Console.Error.WriteLine("FAIL "+error);return 1;}

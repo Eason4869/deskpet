@@ -26,11 +26,18 @@ namespace Dafeiyu
             if(disposed)throw new ObjectDisposedException("ImageGenerationClient");
             if(request==null || request.Provider==null)throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text"));
             var provider=request.Provider.Copy();provider.Normalize();
+            bool cli=(provider.Connection.Protocol??"").EndsWith("-cli",StringComparison.Ordinal);
+#if PORTABLE
+            if(cli || provider.Connection.Protocol=="codex-oauth")throw new InvalidOperationException(TextResources.Get("modelSettings.media.noSubscriptionImage"));
+#endif
             string prompt=(request.Prompt??"").Trim();if(prompt.Length==0 || prompt.Length>16000)throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeA"));
-            Uri endpoint;if(!Uri.TryCreate(provider.Connection.BaseUrl,UriKind.Absolute,out endpoint) || (endpoint.Scheme!="http" && endpoint.Scheme!="https") || endpoint.UserInfo.Length>0 || endpoint.Query.Length>0 || endpoint.Fragment.Length>0)throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeB"));
+            Uri endpoint=null;if(!cli && (!Uri.TryCreate(provider.Connection.BaseUrl,UriKind.Absolute,out endpoint) || (endpoint.Scheme!="http" && endpoint.Scheme!="https") || endpoint.UserInfo.Length>0 || endpoint.Query.Length>0 || endpoint.Fragment.Length>0))throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeB"));
             if(String.IsNullOrWhiteSpace(provider.Connection.Model))throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeC"));
             string size=request.Size==null?provider.Size:request.Size.Trim(),quality=request.Quality==null?provider.Quality:request.Quality.Trim();if(size.Length>64 || quality.Length>64)throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeD"));
             byte[] reference=request.ReferenceImageBytes==null?null:(byte[])request.ReferenceImageBytes.Clone();GeneratedImageFormat referenceFormat=null;
+            var extra=request.AdditionalReferences??new byte[0][];
+            if((reference==null?0:1)+extra.Length>provider.ReferenceLimit)throw new InvalidOperationException(TextResources.Get("modelSettings.media.tooManyRefs"));
+            if(extra.Length>0 && reference==null)throw new InvalidOperationException(TextResources.Get("modelSettings.media.missingFirst"));
             if(reference!=null){if(!provider.SupportsEdits)throw new InvalidOperationException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeE"));referenceFormat=GeneratedImageValidation.Validate(reference);if(!String.IsNullOrEmpty(request.ReferenceMediaType) && request.ReferenceMediaType!=referenceFormat.MediaType)throw new InvalidDataException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeF"));}
             // Snapshot all mutable input before the first await; completion belongs to its origin.
             var metadata=new GeneratedImage{ImageJobId=request.ImageJobId,Source=request.Source,Prompt=prompt,ProviderId=provider.Id,Model=provider.Connection.Model,Size=size,Quality=quality,SessionId=request.SessionId,TaskId=request.TaskId,MessageId=request.MessageId,ReferenceImageId=request.ReferenceImageId};bool persistent=request.Persistent;
@@ -39,7 +46,20 @@ namespace Dafeiyu
                 try{
                     byte[] bytes;
                     Report(phase,ImageGenerationPhase.Generating);
-                    using(var message=ImageGenerationProtocols.CreateRequest(provider,endpoint,prompt,size,quality,reference,referenceFormat==null?null:referenceFormat.MediaType))using(var http=ServiceHttp(provider)){
+#if !PORTABLE
+                    if(cli){
+                        var blocks=new List<object>{new {type="text",text="Generate an image and return its image content. "+(size.Length>0?"Size: "+size+". ":"")+(quality.Length>0?"Quality: "+quality+". ":"")+prompt}};
+                        if(reference!=null)blocks.Add(new {type="image",mimeType=referenceFormat.MediaType,data=Convert.ToBase64String(reference)});
+                        foreach(var buffer in extra)blocks.Add(new {type="image",mimeType=GeneratedImageValidation.Validate(buffer).MediaType,data=Convert.ToBase64String(buffer)});
+                        var response=await SubscriptionCli.RunAsync(provider.Connection,null,null,SubscriptionCli.ChatDirectory(),cancel.Token,blocks.ToArray(),"image").ConfigureAwait(false);
+                        if(response.Count==0 || response[0].Length>(GeneratedImageStore.MaximumBytes+2L)/3*4)throw new InvalidDataException(TextResources.Get("modelSettings.media.invalidCliImage"));
+                        bytes=Convert.FromBase64String(response[0]);
+                    }else
+#endif
+                    using(var message=ImageGenerationProtocols.CreateRequest(provider,endpoint,prompt,size,quality,reference,referenceFormat==null?null:referenceFormat.MediaType,extra))using(var http=ServiceHttp(provider)){
+#if !PORTABLE
+                        if(CodexOAuth.IsCodex(provider.Connection))await CodexOAuth.AuthorizeMediaAsync(provider.Connection,message,cancel.Token).ConfigureAwait(false);
+#endif
                         using(var response=await http.SendAsync(message,HttpCompletionOption.ResponseHeadersRead,cancel.Token).ConfigureAwait(false)){
                             CheckStatus(response,false);byte[] payload=await ReadLimited(response.Content,MaximumResponseBytes,cancel.Token).ConfigureAwait(false);Dictionary<string,object> parsed;
                             try{parsed=new JavaScriptSerializer{MaxJsonLength=MaximumResponseBytes,RecursionLimit=32}.DeserializeObject(Encoding.UTF8.GetString(payload)) as Dictionary<string,object>;}catch(ArgumentException){throw new InvalidDataException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeG"));}
@@ -65,6 +85,15 @@ namespace Dafeiyu
                     if(reference!=null){
                         bool existing=ReferenceMatches(metadata.ReferenceImageId,reference,persistent);
                         if(!existing)metadata.ReferenceImageId=store.SaveReference(reference,new GeneratedImage{Prompt=prompt,ProviderId=provider.Id,Model=provider.Connection.Model,SessionId=metadata.SessionId,TaskId=metadata.TaskId,MessageId=metadata.MessageId},persistent).Id;
+                    }
+                    if(extra.Length>0){
+                        var ids=new List<string>();
+                        for(int n=0;n<extra.Length;n++){
+                            string id=request.AdditionalReferenceIds!=null && n<request.AdditionalReferenceIds.Length?request.AdditionalReferenceIds[n]:null;
+                            if(!ReferenceMatches(id,extra[n],persistent))id=store.SaveReference(extra[n],new GeneratedImage{Prompt=prompt,ProviderId=provider.Id,Model=provider.Connection.Model},persistent).Id;
+                            ids.Add(id);
+                        }
+                        metadata.AdditionalReferenceIds=ids.ToArray();
                     }
                     try{return store.Save(bytes,metadata,persistent);}catch(IOException){throw new IOException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeM"));}catch(UnauthorizedAccessException){throw new IOException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeN"));}
                 }catch(OperationCanceledException){if(token.IsCancellationRequested || lifetime.IsCancellationRequested)throw new OperationCanceledException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeO"),token);throw new TimeoutException(TextResources.Get("imageGenerationClient.generateAsync.text.alternativeP"));}

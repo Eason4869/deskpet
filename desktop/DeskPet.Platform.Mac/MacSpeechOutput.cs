@@ -27,7 +27,7 @@ internal sealed class MacSpeechOutput(ApiClient api) : IReplySpeech
         {
             if (settings.UseCloudVoice)
             {
-                var bytes = await api.SpeechAsync(settings.SpeechConnection(), settings.VoiceName, text, reading.Token);
+                var bytes = await api.SpeechAsync(settings.SpeechConnection(), settings.ModelVoice("speech"), text, reading.Token);
                 reading.Token.ThrowIfCancellationRequested();
                 lock (gate) { wave = Native.WaveStart(bytes, bytes.Length, volume / 100f); if (wave == IntPtr.Zero) throw new InvalidOperationException(TextResources.Get("macSpeechOutput.speakAsync.text.alternativeA")); }
                 while (true)

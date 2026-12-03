@@ -23,6 +23,37 @@ namespace Dafeiyu.Tests
             if(args.Length>0 && args[0]=="--wait-command"){File.WriteAllText(args[1],"started");for(int i=0;i<1000;i++){if(File.Exists(args[2])){Console.WriteLine("finished naturally");return 0;}Thread.Sleep(10);}return 9;}
             if(args.Length>0 && args[0]=="--changing-error"){int count=File.Exists("count.txt")?Int32.Parse(File.ReadAllText("count.txt")):0;File.WriteAllText("count.txt",(++count).ToString());Console.Error.WriteLine("diagnostic-"+count);return 1;}
             if(args.Length>0 && args[0]=="--verify-fixture"){Console.WriteLine(File.ReadAllText("verified.txt"));return 0;}
+            Run("Gemini native tools execute and return signed model parts",async delegate {
+                string sig="fixture-thought-signature";
+                var serializer=new JavaScriptSerializer();
+                Func<object[],string,string> response=(parts,reason)=>serializer.Serialize(new {candidates=new[]{new {finishReason=reason,content=new {role="model",parts}}}});
+                string write=response(new object[]{new {thoughtSignature=sig,functionCall=new {name="write_file",args=new {path="gemini.txt",content="result"},id="remote-call"}}},"STOP");
+                string final=response(new object[]{new {text="done"}},"STOP");
+                using(var folder=new WorkspaceFolder())
+                using(var workspace=new AgentWorkspace(folder.Path))
+                using(var server=new Fixture(new[]{Json(write),Json(final)}))
+                using(var api=new ApiClient()) {
+                    var settings=Config(server,false);settings.Protocol="gemini";
+                    var messages=Messages();
+                    messages.Last().SetAttachments(new[]{ChatAttachment.FromText("notes.txt","fixture context"),
+                        ChatAttachment.CreateImage("tile.png",new byte[]{137,80,78,71,13,10,26,10})});
+                    var result=await Within(api.ChatAgentAsync(settings,messages,workspace,null,null,null,true,CancellationToken.None));
+                    await Within(server.Done);Equal("done",result);Equal("result",File.ReadAllText(Path.Combine(folder.Path,"gemini.txt")));
+                    Assert(server.Headers.All(h=>h.Contains("/models/fixture-model:generateContent")),"Gemini tool route");
+                    Assert(server.Bodies[0].Contains("inlineData") && server.Bodies[0].Contains("iVBORw0KGgo=") && server.Bodies[0].Contains("fixture context"),"Gemini multimodal user parts");
+                    Assert(server.Bodies[0].Contains("functionDeclarations") && server.Bodies[0].Contains("systemInstruction"),"Gemini schemas");
+                    Assert(server.Bodies[1].Contains(sig) && server.Bodies[1].Contains("functionResponse") && server.Bodies[1].Contains("remote-call"),"signed tool history");
+                }
+                foreach(var invalid in new[]{write.Replace("STOP","MAX_TOKENS"),write.Replace("write_file","not_advertised")})
+                using(var folder=new WorkspaceFolder())
+                using(var workspace=new AgentWorkspace(folder.Path))
+                using(var server=new Fixture(new[]{Json(invalid)}))
+                using(var api=new ApiClient()) {
+                    var settings=Config(server,false);settings.Protocol="gemini";
+                    try {await Within(api.ChatAgentAsync(settings,Messages(),workspace,null,null,null,false,CancellationToken.None));throw new Exception("invalid call accepted");}
+                    catch(ApiException){Assert(!File.Exists(Path.Combine(folder.Path,"gemini.txt")),"invalid Gemini call executed");}
+                }
+            });
             Run("official 6.2 Work uses stateless Responses with the tool approval and journal", ResponsesWorkJson);
             Run("official 6.2 Work streams Responses and waits for terminal tool output", ResponsesWorkStream);
             Run("nonterminal Responses never run a tool", ResponsesWorkInterrupted);

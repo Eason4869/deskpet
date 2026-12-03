@@ -487,11 +487,21 @@ namespace Dafeiyu
                     await ConfigureJobToolsAsync(op,token).ConfigureAwait(false);ConfigureInteractiveTools(op);if(op.AgentStarted!=null)op.AgentStarted();op.Workspace.TakeGuidanceAsync=ct=>ApplyGuidance(op,ct);
                 }
 #if !PORTABLE
+                if(op.Codex==null && op.Snapshot.AgentEnabled && CodexOAuth.IsCodex(op.Snapshot.Text))
+                    op.Codex=BindDefaultCodex(op.Snapshot);
                 if (op.Codex != null)
                     answer = op.Snapshot.AgentEnabled
                         ? await RunCodexWorkAsync(op,op.Codex,toolInstruction.Length==0?text:
                             text+"\n\n[DeskPet tool reference] "+toolInstruction,request,token).ConfigureAwait(false)
                         : await RunCodexChatAsync(op, request, token).ConfigureAwait(false);
+                else if(SubscriptionCli.IsCli(op.Snapshot.Text.Protocol))
+                {
+                    if(op.Workspace==null) await PreparePlainContextAsync(op,request).ConfigureAwait(false);
+                    string directory=op.Workspace==null?SubscriptionCli.ChatDirectory():op.Workspace.Root;
+                    var approvals=op.Workspace==null || op.Workspace.ReadOnly || ApprovalProvider==null ? null :
+                        new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
+                    answer=(await SubscriptionCli.RunAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),directory,token,approval:approvals,taskId:op.Workspace==null?null:op.Workspace.TaskState.Id).ConfigureAwait(false))[0];
+                }
                 else
 #endif
                 {
