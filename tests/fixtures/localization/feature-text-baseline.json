@@ -7722,6 +7722,162 @@
       "expected": "编辑",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.freeInput",
+      "expected": "或自行撰写回复",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.invalidRecommendation",
+      "expected": "推荐选项无效。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.invalidSkip",
+      "expected": "是否允许跳过必须为布尔值。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.needsInput",
+      "expected": "需要用户输入",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.recommended",
+      "expected": "{0}（推荐）",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "agentQuestion.reopen",
+      "expected": "回答问题",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.skip",
+      "expected": "跳过",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "agentQuestion.title",
+      "expected": "问题",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "plugins.work.create",
+      "expected": "帮我创建一个插件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "plugins.work.ready",
+      "expected": "插件草稿已生成，可在对话中预览并确认。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "plugins.work.revise",
+      "expected": "帮我修改「{0}」插件。源文件已附上，修改要求：",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "plugins.work.tool",
+      "expected": "Plugin Creator",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.ask",
+      "expected": "先提问",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.askHint",
+      "expected": "澄清需求或确认方案",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.build",
+      "expected": "构建项目",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.buildHint",
+      "expected": "构建工作区中的项目",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.find",
+      "expected": "查找项目文件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.findHint",
+      "expected": "按文件名或内容查找",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.imageHint",
+      "expected": "根据提示生成图像",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.pluginHint",
+      "expected": "创建或修改插件",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.repository",
+      "expected": "读取 GitHub 仓库",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.repositoryHint",
+      "expected": "从固定提交中读取源码",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.test",
+      "expected": "测试项目",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.testHint",
+      "expected": "运行项目测试",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.turnRequired",
+      "expected": "这条请求带有工具、插件或技能引用，请作为新请求发送。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workReference.unavailable",
+      "expected": "此引用在当前模式下不可用，请从菜单重新选择。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }

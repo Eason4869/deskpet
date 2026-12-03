@@ -108,6 +108,7 @@ namespace Dafeiyu.Tests
                         "a newer reply for the same task does not take existing questions");
                     reopen("choose-mode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Until(()=>!editor.IsVisible);
+                    chat.UpdateLayout();
                     Check(All<TextBox>(chat).Single(box=>box.Name=="AgentQuestionAnswer"&&box.IsVisible).Text=="希望用关卡模式"&&
                         All<AgentQuestionCard>(chat).Single(card=>card.IsVisible).Tag as string=="choose-mode",
                         "the inline anchor opens the original question and retains the typed answer");
@@ -176,6 +177,7 @@ namespace Dafeiyu.Tests
                 var unrelated=controller.AskAsync(Request("first","unrelated"),CancellationToken.None);
                 Check(!pendingOther.IsCompleted,"collapsing a question leaves the original call waiting");
                 other.FocusQuestion(Request("other","free"));
+                owner.UpdateLayout();
                 Check(All<TextBox>(other).Single(t=>t.Name=="AgentQuestionAnswer").Text=="指定自定义目录","question draft survives background changes and collapse");
                 controller.CancelSession("first");Until(()=>unrelated.IsCanceled);
                 All<Button>(other).Single(b=>b.Name=="SubmitAgentQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Until(()=>pendingOther.IsCompleted);Check(pendingOther.Result.Text=="指定自定义目录","free answer resumes matching session");

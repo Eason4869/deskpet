@@ -170,5 +170,8 @@
   "projectSidebar.newProjectDialog.inlineText": "The add action in the project editor uses the more specific workDirectories.add label.",
   "projectSidebar.projectMenu.header.alternativeA": "Project rows now use the requested workDirectories.edit label to open the project editor.",
   "projectSidebar.refreshFolder.folderHintHas": "The editor lists each selected working folder and marks the primary folder on its row.",
-  "projectSidebar.refreshFolder.folderHintHas.alternativeA": "The project editor offers a distinct workDirectories.add action for choosing the first or another folder."
+  "projectSidebar.refreshFolder.folderHintHas.alternativeA": "The project editor offers a distinct workDirectories.add action for choosing the first or another folder.",
+  "agentQuestionSurface.agentQuestionCard.text": "1.0.11-dev.1 uses the revised Work question card title and input controls.",
+  "sideChatPane.messageAdded.text": "1.0.11-dev.1 uses standard message rows in side chats; the separate speaker label is no longer rendered.",
+  "sideChatPane.messageAdded.text.alternativeA": "1.0.11-dev.1 uses standard message rows in side chats; the separate speaker label is no longer rendered."
 }

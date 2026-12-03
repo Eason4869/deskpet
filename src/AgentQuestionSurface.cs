@@ -102,7 +102,11 @@ namespace Dafeiyu
             }
             else card.IsExpanded = false;
             Present(restoreFocus);
-            if (expanded) card.OpenAndFocus();
+            if (expanded) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(delegate
+            {
+                var owner=Window.GetWindow(this);
+                if (!disposed&&ReferenceEquals(composerCard.Content,card)&&owner!=null&&owner.IsActive)card.OpenAndFocus();
+            }));
         }
 
         void Present(bool restoreFocus)
