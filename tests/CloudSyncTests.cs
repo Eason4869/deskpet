@@ -364,7 +364,11 @@ namespace Dafeiyu.Tests
                     await client.ActivateAsync(await client.PrepareAsync(DavProfile("Active"),NoCancellation),true,false,NoCancellation);
                     var active=client.Active;
                     Check(active!=null&&client.Automatic,"the starting connection is active and automatic");
-                    using(File.Open(Path.Combine(store.DirectoryPath,"cloud-sync","connections.json"),FileMode.Open,FileAccess.Read,FileShare.None))
+                    string syncDirectory=Path.Combine(store.DirectoryPath,"cloud-sync");
+                    string savedDirectory=syncDirectory+".saved";
+                    Directory.Move(syncDirectory,savedDirectory);
+                    File.WriteAllText(syncDirectory,"");
+                    try
                     {
                         bool saveFailed=false;
                         try{client.SetAutomatic(false);}catch(IOException){saveFailed=true;}
@@ -374,6 +378,14 @@ namespace Dafeiyu.Tests
                         Check(saveFailed&&client.Active==active&&client.Automatic&&client.Profiles.Count==1,
                             "a failed removal keeps the active profile and automatic setting");
                     }
+                    finally
+                    {
+                        File.Delete(syncDirectory);
+                        Directory.Move(savedDirectory,syncDirectory);
+                    }
+                    var persisted=CloudSyncJson.Load<CloudSyncConnections>(Path.Combine(syncDirectory,"connections.json"));
+                    Check(persisted.Automatic&&persisted.ActiveId==active.Id&&persisted.Profiles.Count==1,
+                        "failed writes preserve the stored active connection");
                 }
             }
             finally {if(Directory.Exists(directory))Directory.Delete(directory,true);}
