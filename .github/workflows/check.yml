@@ -153,9 +153,11 @@ jobs:
           & work/HolidayKeepsakeUiTests.exe --folder-failure
           if ($LASTEXITCODE) { throw 'Holiday recovery folder feedback failed' }
       - name: Verify asynchronous settings lifecycle races
+        timeout-minutes: 5
         shell: powershell
         run: |
           foreach ($mode in @('--review-persona','--review-compat','--review-guide','--review-text','--project')) {
+            Write-Output ('Running async settings lifecycle fixture ' + $mode)
             & work/ExplicitSettingsSaveTests.exe $mode
             if ($LASTEXITCODE) { throw ('Async settings lifecycle failed: ' + $mode) }
           }

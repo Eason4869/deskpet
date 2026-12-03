@@ -246,6 +246,23 @@ namespace Dafeiyu
             if(fieldStyle==null)fieldStyle=(Style)ThemeManager.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='TextBox'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='TextBox'><Border x:Name='surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='9'><ScrollViewer x:Name='PART_ContentHost'/></Border><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='surface' Property='Background' Value='#F3F3F3'/><Setter TargetName='surface' Property='BorderBrush' Value='#DADDE1'/></Trigger><Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
             return new TextBox { Style=fieldStyle,CaretBrush=ThemeManager.Caret,Text = value ?? "", MinHeight = 38, Padding = new Thickness(10, 7, 10, 7), BorderBrush = Line, BorderThickness = new Thickness(1), Background=ThemeManager.FieldSurface,Foreground=Ink,VerticalContentAlignment=multiline?VerticalAlignment.Top:VerticalAlignment.Center,
             TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap, AcceptsReturn = multiline, VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden }; }
+        internal static Grid SearchField(TextBox field,Func<string> caption,double height)
+        {
+            field.MinHeight=field.Height=height;
+            field.FontSize=12;
+            field.Padding=new Thickness(25,6,8,6);
+            LocalizedUi.Automation(field,caption);
+            var frame=new Grid();
+            frame.Children.Add(field);
+            var lens=new TextBlock{Text="\uE721",FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize=13,Foreground=Muted,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,
+                Margin=new Thickness(9,0,0,0),IsHitTestVisible=false};
+            frame.Children.Add(lens);
+            var hint=LocalizedUi.Text(caption,12,Muted);
+            AlignFieldPlaceholder(frame,field,hint);
+            frame.Children.Add(hint);
+            return frame;
+        }
         internal static void AlignFieldPlaceholder(Grid frame,TextBox field,TextBlock hint)
         {
             hint.IsHitTestVisible=false;

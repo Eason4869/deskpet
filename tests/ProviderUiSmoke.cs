@@ -22,11 +22,17 @@ namespace Dafeiyu.Tests
   static void Interact(Button trigger,Action<Window> edit){
    if(trigger==null)throw new Exception("Missing modal trigger");
    Exception failure=null;var owner=Window.GetWindow(trigger);
-   Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
-    var modal=Application.Current.Windows.OfType<Window>().Last(w=>w.IsVisible&&w!=owner);
-    try{modal.UpdateLayout();edit(modal);}catch(Exception error){failure=error;modal.Close();}
+   var operation=Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+    Window modal=null;
+    try{
+     modal=Application.Current.Windows.OfType<Window>().Last(w=>w.IsVisible&&w.Owner==owner&&w!=owner);
+     modal.UpdateLayout();edit(modal);
+     if(modal.IsVisible)throw new InvalidOperationException("Expected dialog to close: "+modal.Name);
+    }catch(Exception error){failure=error;if(modal!=null&&modal.IsVisible)modal.Close();}
    }));
-   trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();if(failure!=null)throw new Exception("Modal "+trigger.Name,failure);
+   trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   if(operation.Status==DispatcherOperationStatus.Pending){operation.Abort();throw new InvalidOperationException("Expected dialog for "+trigger.Name);}
+   Pump();if(failure!=null)throw new Exception("Modal "+trigger.Name,failure);
   }
   static ListBoxItem ProviderRow(DependencyObject root,string role,int index){
    return FindIn<ListBox>(root,role+"ProviderList").Items.OfType<ListBoxItem>().Where(i=>i.Tag is TextProviderSettings).ElementAt(index);
@@ -48,9 +54,10 @@ namespace Dafeiyu.Tests
     var button=FindIn<Button>(picker,"ChooseProvider_"+brand);
     if(button==null)throw new Exception("Missing preset "+brand);
     if(brand!="system")Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
-     var modal=Application.Current.Windows.OfType<Window>().Last(w=>w.IsVisible&&w!=Window.GetWindow(add));
+     var modal=Application.Current.Windows.OfType<Window>().Last(w=>w.IsVisible&&w.Owner==Window.GetWindow(add));
      try{modal.UpdateLayout();if(configure!=null)configure(modal);
-         if(modal.IsVisible){var save=All<Button>(modal).FirstOrDefault(x=>x.Name.EndsWith("ConfirmConnection"));if(save!=null)save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));else modal.DialogResult=true;}}
+         if(modal.IsVisible){var save=All<Button>(modal).FirstOrDefault(x=>x.Name.EndsWith("ConfirmConnection"));if(save!=null)save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));else modal.DialogResult=true;}
+         if(modal.IsVisible)throw new InvalidOperationException("Expected provider dialog to close: "+modal.Name);}
      catch(Exception ex){modalFailure=ex;if(modal.IsVisible)modal.Close();}
     }));
     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -234,10 +241,11 @@ namespace Dafeiyu.Tests
   }
   static void CheckNewProviderFlow(string folder)
   {
+   using(var first=new ApiTests.Fixture("{\"data\":[{\"id\":\"manual-first\"}]}"))
    using(var server=new ApiTests.Fixture("{\"data\":[{\"id\":\"model-alpha\"},{\"id\":\"model-beta\"}]}"))
    {
     var cfg=new PetSettings{GreetingEnabled=false,AutoUpdate=false,FollowCursor=false,Wander=false,HideOnFullscreen=false,SaveChatHistory=false,ReadReplies=false};foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";
-    cfg.Text=new ConnectionSettings{BaseUrl="https://first.example/v1",Model="manual-first",ApiKey="first-secret"};
+    cfg.Text=new ConnectionSettings{BaseUrl=first.Url+"/v1",Model="manual-first",ApiKey="first-secret"};
     var store=new SettingsStore(Path.Combine(folder,"new-provider-settings.json"));var pet=new PetWindow(null,cfg,store,null);var window=new SettingsWindow(pet);
     try
     {
@@ -246,7 +254,9 @@ namespace Dafeiyu.Tests
       FindIn<TextBox>(modal,"TextServiceUrl").Text=server.Url+"/v1";FindIn<PasswordBox>(modal,"TextServiceKey").Password="new-provider-secret";
      });
      Check(server.Path==null,"a new connection waits for an explicit model fetch");
-     Browse(window,"Text",0);StoreModel(window,"Text",null,"other-provider-draft","");Browse(window,"Text",1);
+     Browse(window,"Text",0);Console.WriteLine("INFO adding a custom model to the original provider");
+     StoreModel(window,"Text",null,"other-provider-draft","");Browse(window,"Text",1);
+     Console.WriteLine("INFO fetching models for the new provider");
      Click(window,"FetchTextModels");Until(()=>Find<ListBox>(window,"DiscoveredTextModels").Items.Count==2);
      var before=store.Load();Check(before.TextProviders.Count==1&&before.TextProviders[0].Models.SequenceEqual(new[]{"manual-first"}),"fetch leaves all persisted providers untouched");
      Check(server.Authorization=="Bearer new-provider-secret","explicit model fetch uses staged provider credentials");

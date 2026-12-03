@@ -149,13 +149,8 @@ namespace Dafeiyu
             var toolbar=new DockPanel{Margin=new Thickness(ModelInset,0,ModelInset,11)};
             refreshModels=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));
             refreshModels.Name=N("FetchTextModels");refreshModels.Margin=new Thickness(9,0,0,0);refreshModels.MinHeight=refreshModels.Height=34;refreshModels.FontSize=13;refreshModels.Padding=new Thickness(10,3,10,3);DockPanel.SetDock(refreshModels,Dock.Right);toolbar.Children.Add(refreshModels);
-            var searchHost=new Grid();search=Ui.Field();search.Name=N("TextModelSearch");search.MaxLength=256;
-            var placeholder=LocalizedUi.Text(()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),12,Ui.Muted);
-            placeholder.Margin=new Thickness(11,0,8,0);placeholder.VerticalAlignment=VerticalAlignment.Center;placeholder.IsHitTestVisible=false;
-            search.TextChanged+=delegate{placeholder.Visibility=search.Text.Length==0?Visibility.Visible:Visibility.Collapsed;};
-            search.Padding=new Thickness(30,6,8,6);search.MinHeight=search.Height=34;search.FontSize=12;placeholder.Margin=new Thickness(31,0,8,0);
-            var lens=Glyph(0xE721,13,Ui.Muted);lens.Width=lens.Height=15;lens.HorizontalAlignment=HorizontalAlignment.Left;lens.Margin=new Thickness(10,0,0,0);lens.IsHitTestVisible=false;
-            searchHost.Children.Add(search);searchHost.Children.Add(lens);searchHost.Children.Add(placeholder);toolbar.Children.Add(searchHost);detail.Children.Add(toolbar);
+            search=Ui.Field();search.Name=N("TextModelSearch");search.MaxLength=256;
+            toolbar.Children.Add(Ui.SearchField(search,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),34));detail.Children.Add(toolbar);
             loading=new ProgressBar{Name=N("TextModelsLoading"),Height=2,IsIndeterminate=true,Foreground=Ui.Blue,Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};detail.Children.Add(loading);
             models=new ListBox{Name=N("TextProviderModels"),MinHeight=42,MaxHeight=345,Background=ThemeManager.Surface,BorderThickness=new Thickness(0),Margin=new Thickness(0),SelectedValuePath="Tag",HorizontalContentAlignment=HorizontalAlignment.Stretch};ScrollViewer.SetHorizontalScrollBarVisibility(models,ScrollBarVisibility.Disabled);detail.Children.Add(models);
             emptyModels=Ui.Text("",12,Ui.Muted);emptyModels.Name=N("TextModelsEmpty");emptyModels.Margin=new Thickness(ModelInset,18,ModelInset,20);detail.Children.Add(emptyModels);

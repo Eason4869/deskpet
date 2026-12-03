@@ -27,6 +27,7 @@ namespace Dafeiyu
         readonly PetWindow pet;readonly List<ImageGenerationProvider> draft;
         readonly ListBox providers=new ListBox{Name="ImageProviderPicker",BorderThickness=new Thickness(0),Background=Brushes.Transparent,MinHeight=76,MaxHeight=340,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,12,0,10)};
         readonly TextBox search=Ui.Field();
+        readonly Grid searchHost;
         readonly TextBlock notice=Ui.Text("",11,Ui.Muted),empty=LocalizedUi.Text(()=>TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeR"),13,Ui.Muted);
         readonly StackPanel result=new StackPanel{Name="ImageTestResult",Margin=new Thickness(17,0,17,0),HorizontalAlignment=HorizontalAlignment.Stretch,Visibility=Visibility.Collapsed};
         readonly TextBlock testStatus=Ui.Text("",11,Ui.Muted);
@@ -75,7 +76,8 @@ namespace Dafeiyu
             var railCard=Card(rail,13);railCard.Name="ImageProviderRail";railCard.VerticalAlignment=VerticalAlignment.Top;Children.Add(railCard);
             var detail=new StackPanel();var head=new StackPanel{Margin=new Thickness(17,14,17,11)};
             var heading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.models"),15);heading.FontWeight=FontWeights.SemiBold;head.Children.Add(heading);head.Children.Add(modelCount);detail.Children.Add(head);
-            search.Name="ImageModelSearch";search.FontSize=12;search.MinHeight=34;search.Height=34;search.Padding=new Thickness(8,4,8,4);search.ToolTip=TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO");
+            search.Name="ImageModelSearch";searchHost=Ui.SearchField(search,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),34);
+            LocalizedUi.Set(search,"ToolTip",()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"));
             search.TextChanged+=delegate{RefreshImageModels();};toolbar.Margin=new Thickness(17,0,17,11);detail.Children.Add(toolbar);detail.Children.Add(modelRows);
             empty.Name="ImageProvidersEmpty";empty.Margin=new Thickness(17,0,17,0);detail.Children.Add(empty);
             notice.Name="ImageProviderNotice";notice.Margin=new Thickness(17,0,17,0);detail.Children.Add(notice);
@@ -175,7 +177,7 @@ namespace Dafeiyu
             applied.Text=current==null?TextResources.Get("modelSettings.unset"):String.IsNullOrEmpty(current.ModelDisplayName)?current.Connection.Model:current.ModelDisplayName;
             stateBadge.Background=current==null?ThemeManager.FieldSurface:ThemeManager.Brush("#EAF6EF","#233E35");appliedState.Text=current==null?"●  "+TextResources.Get("modelSettings.unset"):"●  "+TextResources.Get("modelSettings.inUse");
             appliedState.Foreground=current==null?Ui.Muted:ThemeManager.Brush("#247453","#A4D7BB");
-            bool restoreFocus=search.IsKeyboardFocusWithin;int caret=search.CaretIndex;var oldSearchParent=search.Parent as Panel;if(oldSearchParent!=null)oldSearchParent.Children.Remove(search);toolbar.Children.Clear();modelCount.Text=selected==null?"":selected.Name+" · "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",draft.Count(p=>p.GroupId==selected.GroupId&&p.Connection.Model.Length>0));
+            bool restoreFocus=search.IsKeyboardFocusWithin;int caret=search.CaretIndex;toolbar.Children.Clear();modelCount.Text=selected==null?"":selected.Name+" · "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",draft.Count(p=>p.GroupId==selected.GroupId&&p.Connection.Model.Length>0));
             empty.Visibility=selected==null?Visibility.Visible:Visibility.Collapsed;
             if(selected==null)return;
             var pending=draft.Find(p=>p.Id==activeId);if(pending!=null&&(current==null||current.Id!=pending.Id||current.Connection.Model!=pending.Connection.Model)){stateBadge.Background=Ui.Pale;appliedState.Foreground=Ui.Blue;appliedState.Text=TextResources.Get("modelSettings.pending")+" · "+pending.Connection.Model;}
@@ -208,10 +210,7 @@ namespace Dafeiyu
                     discoveries[target.GroupId]=models;RefreshImageModels();notice.Text=TextResources.Format("modelSettings.media.fetched",models.Count);
                 }}catch(Exception ex){notice.Text=ex.Message;}finally{fetch.IsEnabled=true;}
             };fetch.MinHeight=34;fetch.Padding=new Thickness(8,3,8,3);fetch.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(fetch,Dock.Right);toolbar.Children.Add(fetch);
-            var searchBox=new Grid();search.Padding=new Thickness(28,4,8,4);searchBox.Children.Add(search);
-            var lens=Glyph(0xE721,13,Ui.Muted);lens.HorizontalAlignment=HorizontalAlignment.Left;lens.Margin=new Thickness(9,0,0,0);lens.IsHitTestVisible=false;searchBox.Children.Add(lens);
-            var placeholder=Ui.Text(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),12,Ui.Muted);placeholder.IsHitTestVisible=false;placeholder.VerticalAlignment=VerticalAlignment.Center;placeholder.Margin=new Thickness(28,0,0,0);
-            if(String.IsNullOrEmpty(search.Text))searchBox.Children.Add(placeholder);toolbar.Children.Add(searchBox);if(restoreFocus){search.Focus();search.CaretIndex=caret;}
+            toolbar.Children.Add(searchHost);if(restoreFocus){search.Focus();search.CaretIndex=caret;}
             IList<string> found;if(discoveries.TryGetValue(selected.GroupId,out found)){
                 var available=found.Where(id=>!draft.Any(p=>p.GroupId==selected.GroupId&&p.Connection.Model==id) && id.IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0).ToList();
                 if(available.Count>0){
