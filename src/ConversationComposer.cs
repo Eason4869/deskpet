@@ -600,8 +600,7 @@ namespace Dafeiyu
             triggerCacheKind=kind;triggerItems.Clear();
             if(kind=='@')BuildAtItems();else BuildSlashItems();
             var chatHost=host as ChatWindow;
-            int projectIndex=kind=='@'?triggerItems.FindLastIndex(item=>item.GroupIcon!=null)+1:0;
-            if(!conversationOnly&&chatHost!=null&&chatHost.CanChooseProject)triggerItems.Insert(projectIndex,LocalizedUi.With(new TriggerItem{Title=TextResources.Get("conversationComposer.openTrigger.title"),Hint=TextResources.Get("conversationComposer.openTrigger.hint"),Icon="folder",Group=kind=='@'?TextResources.Get("conversationComposer.openTrigger.groupKind"):TextResources.Get("conversationComposer.openTrigger.groupKind.alternativeA"),Action=chatHost.OpenProjectSelection},"Title",()=>(TextResources.Get("conversationComposer.openTrigger.title"))));
+            if(!conversationOnly&&chatHost!=null&&chatHost.CanChooseProject)triggerItems.Insert(0,LocalizedUi.With(new TriggerItem{Title=TextResources.Get("conversationComposer.openTrigger.title"),Hint=TextResources.Get("conversationComposer.openTrigger.hint"),Icon="folder",Group=kind=='@'?TextResources.Get("conversationComposer.openTrigger.groupKind"):TextResources.Get("conversationComposer.openTrigger.groupKind.alternativeA"),Action=chatHost.OpenProjectSelection},"Title",()=>(TextResources.Get("conversationComposer.openTrigger.title"))));
             foreach(var item in triggerItems)if(item.Group==null)item.Group=kind=='@'?TextResources.Get("conversationComposer.openTrigger.itemGroupKind"):TextResources.Get("conversationComposer.openTrigger.itemGroupKind.alternativeA");
             triggerScroll.MaxHeight=kind=='@'?420:360;
             ((FrameworkElement)triggerPopup.Child).Width=kind=='@'?Math.Max(1,Math.Min(620,input.ActualWidth)):
@@ -683,7 +682,6 @@ namespace Dafeiyu
         }
         void BuildAtItems()
         {
-            AddWorkReferenceItems();
             triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=TextResources.Get("conversationComposer.buildAtItems.title"),Hint=TextResources.Get("conversationComposer.buildAtItems.hint"),Icon="attachment",Action=delegate{var ignored=PickAttachments();}},"Title",()=>(TextResources.Get("conversationComposer.buildAtItems.title"))));
             var target=SnapshotTargetProvider();
             triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=target==null?TextResources.Get("conversationComposer.buildAtItems.nullTargetAppName.alternativeA"):TextResources.Format("conversationComposer.buildAtItems.nullTargetAppName",target.AppName),Hint=target==null?TextResources.Get("conversationComposer.buildAtItems.nullTargetTitle"):target.Title,Icon="snapshot",Action=target==null?(Action)null:delegate{var ignored=CaptureApplication(target);}},"Title",()=>(target==null?TextResources.Get("conversationComposer.buildAtItems.nullTargetAppName.alternativeA"):TextResources.Format("conversationComposer.buildAtItems.nullTargetAppName",target.AppName))));
@@ -695,6 +693,7 @@ namespace Dafeiyu
             }
             triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=TextResources.Get("conversationComposer.buildAtItems.title.alternativeC"),Hint=TextResources.Get("conversationComposer.buildAtItems.hint.alternativeA"),Icon="settings",Group=TextResources.Get("conversationComposer.buildAtItems.group"),Action=delegate{pet.ShowSettings(true);}},"Title",()=>(TextResources.Get("conversationComposer.buildAtItems.title.alternativeC"))));
             triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=TextResources.Get("conversationComposer.buildAtItems.title.alternativeD"),Hint=TextResources.Get("conversationComposer.buildAtItems.hint.alternativeB"),Icon="settings",Group=TextResources.Get("conversationComposer.buildAtItems.group"),Action=delegate{pet.ShowWorkSettings();}},"Title",()=>(TextResources.Get("conversationComposer.buildAtItems.title.alternativeD"))));
+            AddWorkReferenceItems();
         }
         bool CanOpenWorkGmail()
         {

@@ -113,14 +113,34 @@ namespace Dafeiyu
             StyleTabs();
             LocalizedUi.Set(footer,"Text",()=>TextResources.Get("apps.footer"));
         }
-        void HidePlugins(){onPlugins=false;if(pluginsPanel!=null)pluginsPanel.Visibility=Visibility.Collapsed;}
-        internal void SelectPlugins(){skillOverlay.Close();onPlugins=true;onApps=false;onMcp=false;add.Visibility=skillScroll.Visibility=mcp.Visibility=appsScroll.Visibility=searchSurface.Visibility=status.Visibility=Visibility.Collapsed;if(pluginsPanel==null){pluginsPanel=new PluginListPanel(pet,(Grid)Content);content.Children.Add(pluginsPanel);}pluginsPanel.Visibility=Visibility.Visible;pluginsPanel.Refresh();StyleTabs();LocalizedUi.Set(footer,"Text",()=>TextResources.Get("plugins.footer"));}
+        void HidePlugins()
+        {
+            if(!onPlugins)return;
+            onPlugins=false;
+            add.ContextMenu=null;
+            pluginsPanel.Visibility=Visibility.Collapsed;
+            Adapt();
+        }
+        internal void SelectPlugins()
+        {
+            skillOverlay.Close();onPlugins=true;onApps=false;onMcp=false;
+            skillScroll.Visibility=mcp.Visibility=appsScroll.Visibility=searchSurface.Visibility=status.Visibility=Visibility.Collapsed;
+            add.Visibility=Visibility.Visible;
+            add.Name="AddPlugin";
+            add.ContextMenu=null;
+            LocalizedUi.Set(add,"Content",()=>PluginListPanel.T("add"));
+            LocalizedUi.Automation(add,()=>PluginListPanel.T("add"));
+            if(pluginsPanel==null){pluginsPanel=new PluginListPanel(pet,(Grid)Content);content.Children.Add(pluginsPanel);}
+            pluginsPanel.Visibility=Visibility.Visible;pluginsPanel.Refresh();
+            Adapt();StyleTabs();LocalizedUi.Set(footer,"Text",()=>TextResources.Get("plugins.footer"));
+        }
         void StyleTabs(){foreach(var button in new[]{skillsTab,mcpTab,appsTab,pluginsTab}){bool selected=button==(onPlugins?pluginsTab:onApps?appsTab:onMcp?mcpTab:skillsTab);button.Background=selected?ThemeManager.SelectedSurface:Brushes.Transparent;button.BorderBrush=selected?ThemeManager.SelectedBorder:Brushes.Transparent;button.Foreground=selected?Ui.Brush("#282A2F"):Ui.Muted;button.FontWeight=selected?FontWeights.SemiBold:FontWeights.Normal;System.Windows.Automation.AutomationProperties.SetItemStatus(button,selected?TextResources.Get("pluginsPage.styleTabs.automationAutomationPropertiesSetItemStatus"):"");}}
-        void Adapt(){layout.Margin=ActualWidth<480?new Thickness(16,20,16,20):new Thickness(30,40,30,24);double available=Math.Max(0,Math.Min(Ui.PageContentWidth,ActualWidth-layout.Margin.Left-layout.Margin.Right));bool narrow=available<680;Grid.SetRow(actions,narrow?1:0);Grid.SetColumn(actions,narrow?0:1);Grid.SetColumnSpan(actions,narrow?2:1);actions.HorizontalAlignment=narrow?HorizontalAlignment.Left:HorizontalAlignment.Right;actions.Width=narrow?available:Double.NaN;actions.Margin=narrow?new Thickness(0,14,0,0):new Thickness(0);searchSurface.Width=narrow?Math.Max(100,available-110):260;LayoutSkillRows();}
+        void Adapt(){layout.Margin=ActualWidth<480?new Thickness(16,20,16,20):new Thickness(30,40,30,24);double available=Math.Max(0,Math.Min(Ui.PageContentWidth,ActualWidth-layout.Margin.Left-layout.Margin.Right));bool narrow=available<680&&!onPlugins;Grid.SetRow(actions,narrow?1:0);Grid.SetColumn(actions,narrow?0:1);Grid.SetColumnSpan(actions,narrow?2:1);actions.HorizontalAlignment=narrow?HorizontalAlignment.Left:HorizontalAlignment.Right;actions.Width=narrow?available:Double.NaN;actions.Margin=narrow?new Thickness(0,14,0,0):new Thickness(0);searchSurface.Width=narrow?Math.Max(100,available-110):260;LayoutSkillRows();}
         void LayoutSkillRows(){double width=rows.ActualWidth;if(width<=0)return;bool paired=width>=700;int index=0;foreach(FrameworkElement child in rows.Children){bool tile=child.Name=="ManagedSkillRow";child.Width=tile&&paired?Math.Floor((width-16)/2):width;child.Margin=tile?new Thickness(0,0,paired&&index++%2==0?16:0,12):new Thickness(0);}}
         static Button ActionButton(string title,string name,Action action){var button=Ui.Button(title);button.Name=name;button.FontSize=12;button.Foreground=Ui.PageInk;button.Margin=new Thickness(0,0,8,5);button.Padding=new Thickness(12,5,12,5);button.Click+=delegate{action();};System.Windows.Automation.AutomationProperties.SetName(button,title);return button;}
         void ChooseImport()
         {
+            if(onPlugins){pluginsPanel.ShowAdd(add);return;}
             if(onMcp){mcp.BeginAdd();return;}
             var menu=ChatUi.Menu();menu.Name="AddSkillMenu";
             foreach(var option in new[]{new {Title=TextResources.Get("pluginsPage.chooseImport.text"),Action=(Action)OpenDiscovery},new {Title=TextResources.Get("pluginsPage.chooseImport.text.alternativeA"),Action=(Action)ChooseZip},new {Title=TextResources.Get("pluginsPage.chooseImport.text.alternativeB"),Action=(Action)ChooseDirectory}}){var action=option.Action;var item=LocalizedUi.With(new MenuItem{Header=option.Title,IsEnabled=!discovery.IsBusy&&(folderImport==null||!folderImport.IsBusy)},"Header",()=>(option.Title));item.Click+=delegate{action();};menu.Items.Add(item);}

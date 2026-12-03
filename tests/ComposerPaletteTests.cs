@@ -79,16 +79,25 @@ namespace Dafeiyu.Tests
                 chat=new ChatWindow(pet,workspace){Width=1150,Height=780};chat.Show();chat.Activate();Pump();
                 var input=All<MarkdownEditor>(chat).Single(t=>t.Name=="MessageInput");
                 var composer=(ConversationComposer)typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);
+                composer.SnapshotTargetProvider=()=>new ApplicationSnapshotTarget{AppName="ChatGPT",Title="ChatGPT"};
                 var popup=(Popup)typeof(ConversationComposer).GetField("triggerPopup",hidden).GetValue(composer);
                 var content=(FrameworkElement)chat.Content;
-                input.Focus();input.Text="请帮我准备发布说明 @";input.CaretIndex=input.Text.Length;Pump();
+                input.Focus();Pump();
+                var placeholder=ChatUi.GetComposerPlaceholder(input);
+                double blankPlaceholderTop=placeholder.TranslatePoint(new Point(),input).Y;
+                SaveWorkReference(content,null,Path.Combine(evidence,"work-composer-without-reference.png"));
+                input.Text="请帮我准备发布说明 @";input.CaretIndex=input.Text.Length;Pump();
+                double plainTextTop=input.GetRectFromCharacterIndex(0).Top;
                 Check(popup.IsOpen,"the Work @ palette opened above the composer");
                 var groups=All<TextBlock>(popup.Child).Where(x=>x.Name=="ComposerCommandGroup").Select(x=>x.Text).ToArray();
-                Check(groups.Contains("工具")&&groups.Contains("插件")&&groups.Contains("技能"),"all three curated groups are present");
+                Check(groups.SequenceEqual(new[]{"添加","设置","技能","插件","工具"}),
+                    "Work @ groups appear out of order: "+String.Join(" → ",groups));
                 var titles=All<TextBlock>(popup.Child).Select(x=>x.Text).ToArray();
-                foreach(string name in new[]{"Plugin Creator","先提问","查找项目文件","读取 GitHub 仓库","构建项目","测试项目","生成图片","整理交付说明","release-review"})
+                foreach(string name in new[]{"文件和文件夹","附加 ChatGPT","模型配置","工作设置","Plugin Creator","先提问","查找项目文件","读取 GitHub 仓库","构建项目","测试项目","生成图片","整理交付说明","release-review"})
                     Check(titles.Contains(name),"expected curated item is absent: "+name);
-                SaveWorkReference(content,(FrameworkElement)popup.Child,Path.Combine(evidence,"work-at-curated-menu.png"));
+                SaveWorkReference(content,(FrameworkElement)popup.Child,Path.Combine(evidence,"work-at-menu-ordered.png"));
+                All<ScrollViewer>(popup.Child).Single().ScrollToBottom();Pump();
+                SaveWorkReference(content,(FrameworkElement)popup.Child,Path.Combine(evidence,"work-at-menu-ordered-scroll.png"));
 
                 input.Text="请帮我准备发布说明 @先提问";input.CaretIndex=input.Text.Length;Pump();
                 var row=All<Grid>(popup.Child).Single(item=>item.Name=="ComposerCommand");
@@ -96,7 +105,16 @@ namespace Dafeiyu.Tests
                 Check(!popup.IsOpen&&workspace.Session.DraftWorkReference.Tool==WorkToolReference.AskUser&&
                     input.Text=="请帮我准备发布说明 "&&workspace.Session.History.Messages.Count==0&&!workspace.Queue.IsRunning,
                     "selecting references preserves prompt and never sends it");
+                double referenceTextTop=input.GetRectFromCharacterIndex(0).Top;
+                Check(Math.Abs(referenceTextTop-plainTextTop)<=.75,
+                    "adding a reference moves the first text line ("+plainTextTop+" → "+referenceTextTop+")");
                 SaveWorkReference(content,null,Path.Combine(evidence,"work-at-selected-reference.png"));
+                input.Text="";Pump();
+                double referencePlaceholderTop=placeholder.TranslatePoint(new Point(),input).Y;
+                Check(placeholder.IsVisible&&Math.Abs(referencePlaceholderTop-blankPlaceholderTop)<=.75,
+                    "the empty hint jumps after adding a reference ("+blankPlaceholderTop+" → "+referencePlaceholderTop+")");
+                SaveWorkReference(content,null,Path.Combine(evidence,"work-composer-with-reference.png"));
+                input.Text="请帮我准备发布说明 ";Pump();
                 input.Select(0,0);var backspace=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(input),Environment.TickCount,Key.Back){RoutedEvent=Keyboard.PreviewKeyDownEvent};
                 input.RaiseEvent(backspace);Pump();
                 Check(backspace.Handled&&workspace.Session.DraftWorkReference==null&&input.Text=="请帮我准备发布说明 ","Backspace removes only the structured reference");
@@ -109,7 +127,7 @@ namespace Dafeiyu.Tests
                 Check(planTitles.Contains("先提问")&&planTitles.Contains("读取 GitHub 仓库")&&
                     !planTitles.Contains("构建项目")&&!planTitles.Contains("测试项目")&&!planTitles.Contains("生成图片")&&!planTitles.Contains("整理交付说明"),
                     "read-only plan mode excludes write-capable references");
-                Console.WriteLine("Curated Work @ palette and two real WPF captures passed: "+evidence);
+                Console.WriteLine("Curated Work @ palette and WPF captures passed: "+evidence);
                 return 0;
             }
             catch(Exception error){Console.Error.WriteLine(error);return 1;}

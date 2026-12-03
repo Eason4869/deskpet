@@ -29,6 +29,34 @@ namespace Dafeiyu
 
             bool codex=CodexSelection()!=null;
             bool apiTools=!codex&&AgentCapabilityResolver.Resolve(settings,null).SupportsTools;
+            if(codex||apiTools)
+            {
+                string skills=TextResources.Get("conversationComposer.buildSlashItems.group");
+                try
+                {
+                    foreach(var skill in ReadComposerSkills(settings))
+                        AddWorkReference(new ComposerWorkReference{Tool=WorkToolReference.Skill,Title=skill.Name,Skill=skill.Name,Icon="book"},
+                            skill.Description,skills,"book");
+                }
+                catch(Exception error)
+                {
+                    if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException||error is InvalidOperationException))throw;
+                    status.Text=error.Message;
+                }
+            }
+
+            if(apiTools&&!settings.AgentPlanMode&&!String.IsNullOrWhiteSpace(settings.AgentWorkspace))
+            {
+                string plugins=TextResources.Get("plugins.tab");
+                foreach(var plugin in pet.Plugins.List().Where(p=>p.Enabled&&p.Manifest!=null))
+                    foreach(var action in (plugin.Manifest.DeskPet.actions??new PluginAction[0]).Where(a=>a.input=="request"))
+                    {
+                        var reference=new ComposerWorkReference{Title=action.title,Icon="mcp",PluginId=plugin.Id,
+                            PluginGeneration=plugin.Generation,ActionId=action.id};
+                        AddWorkReference(reference,String.IsNullOrWhiteSpace(action.description)?plugin.Name:action.description,plugins,"mcp");
+                    }
+            }
+
             string tools=TextResources.Get("blankPreviewPage.blankPreviewPage.text");
             if(ReferenceAvailable(WorkToolReference.PluginCreator,settings,codex,apiTools))
                 AddWorkReference(new ComposerWorkReference{Tool=WorkToolReference.PluginCreator,Title=TextResources.Get("plugins.work.tool"),Icon="mcp"},
@@ -51,32 +79,6 @@ namespace Dafeiyu
             if(ReferenceAvailable(WorkToolReference.GenerateImage,settings,codex,apiTools))
                 AddWorkReference(new ComposerWorkReference{Tool=WorkToolReference.GenerateImage,Title=TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeK"),Icon="image"},
                     TextResources.Get("workReference.imageHint"),tools,"settings");
-
-            if(apiTools&&!settings.AgentPlanMode&&!String.IsNullOrWhiteSpace(settings.AgentWorkspace))
-            {
-                string plugins=TextResources.Get("plugins.tab");
-                foreach(var plugin in pet.Plugins.List().Where(p=>p.Enabled&&p.Manifest!=null))
-                    foreach(var action in (plugin.Manifest.DeskPet.actions??new PluginAction[0]).Where(a=>a.input=="request"))
-                    {
-                        var reference=new ComposerWorkReference{Title=action.title,Icon="mcp",PluginId=plugin.Id,
-                            PluginGeneration=plugin.Generation,ActionId=action.id};
-                        AddWorkReference(reference,String.IsNullOrWhiteSpace(action.description)?plugin.Name:action.description,plugins,"mcp");
-                    }
-            }
-
-            if(!codex&&!apiTools)return;
-            string skills=TextResources.Get("conversationComposer.buildSlashItems.group");
-            try
-            {
-                foreach(var skill in ReadComposerSkills(settings))
-                    AddWorkReference(new ComposerWorkReference{Tool=WorkToolReference.Skill,Title=skill.Name,Skill=skill.Name,Icon="book"},
-                        skill.Description,skills,"book");
-            }
-            catch(Exception error)
-            {
-                if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException||error is InvalidOperationException))throw;
-                status.Text=error.Message;
-            }
         }
 
         static IList<AgentSkillInfo> ReadComposerSkills(PetSettings settings)

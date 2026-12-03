@@ -73,15 +73,14 @@ namespace Dafeiyu
         {
             this.pet=pet;library=pet.Plugins;Name="PluginListPanel";
             page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});page.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});page.RowDefinitions.Add(new RowDefinition());
-            var toolbar=new DockPanel{Margin=new Thickness(0,0,0,16)};var add=Button("add",ShowAdd);add.Name="AddPlugin";add.Background=ThemeManager.ActionSurface;add.Foreground=Brushes.White;DockPanel.SetDock(add,Dock.Right);toolbar.Children.Add(add);
             search.Name="SearchPlugins";search.Width=240;search.MaxWidth=290;search.HorizontalAlignment=HorizontalAlignment.Left;search.ToolTip=T("search");search.Margin=new Thickness(0,0,12,0);search.TextChanged+=delegate{Refresh();};LocalizedUi.Automation(search,()=>T("search"));
-            var searchBox=new Grid{HorizontalAlignment=HorizontalAlignment.Left};
+            var searchBox=new Grid{HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,0,0,16)};
             searchBox.Children.Add(search);
             var placeholder=LocalizedUi.Text(()=>T("search"),13,Ui.Muted);
             placeholder.Name="SearchPluginsPlaceholder";
             searchBox.Children.Add(placeholder);
             Ui.AlignFieldPlaceholder(searchBox,search,placeholder);
-            toolbar.Children.Add(searchBox);page.SizeChanged+=delegate{search.Width=Math.Min(240,Math.Max(100,page.ActualWidth-120));};page.Children.Add(toolbar);
+            page.SizeChanged+=delegate{search.Width=Math.Min(240,Math.Max(100,page.ActualWidth-search.Margin.Right));};page.Children.Add(searchBox);
             notice.Margin=new Thickness(0,0,0,8);Grid.SetRow(notice,1);page.Children.Add(notice);var scroll=Ui.Scroll(rows);Grid.SetRow(scroll,2);page.Children.Add(scroll);Children.Add(page);Panel.SetZIndex(overlay,10);overlayParent.Children.Add(overlay);
             overlay.Closed+=Closed;library.Changed+=Refresh;Refresh();
         }
@@ -135,9 +134,9 @@ namespace Dafeiyu
             var focus=returnFocus as UIElement;returnFocus=null;
             if(focus==null||!focus.IsVisible||!focus.IsEnabled||!focus.Focus())search.Focus();
         }
-        void ShowAdd()
+        internal void ShowAdd(Button anchor)
         {
-            var menu=ChatUi.Menu();foreach(var key in new[]{"local","create"}){string option=key;var item=new MenuItem{Header=T(option)};item.Click+=delegate{if(option=="local")Local();else Draft(null);};menu.Items.Add(item);}menu.PlacementTarget=this;menu.IsOpen=true;
+            var menu=ChatUi.Menu();foreach(var key in new[]{"local","create"}){string option=key;var item=new MenuItem{Header=T(option)};item.Click+=delegate{if(option=="local")Local();else Draft(null);};menu.Items.Add(item);}anchor.ContextMenu=menu;menu.PlacementTarget=anchor;menu.IsOpen=true;
         }
         void Local()
         {

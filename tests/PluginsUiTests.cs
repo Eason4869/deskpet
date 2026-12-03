@@ -342,8 +342,30 @@ namespace Dafeiyu.Tests
                 page=new PluginsPage(pet);host=new Window{Content=page};Ui.Window(host,"拓展 · 本地样本验收",1050,840);host.MinWidth=0;host.MinHeight=0;host.Show();Pump();
                 Check(TextResources.Get("extensions.title")=="拓展"&&TextResources.Get("extensions.navigation")=="拓展"&&TextResources.Get("plugins.tab")=="插件","Extensions parent differs from Plugins child and sidebar label");
                 CheckSearchPlaceholder(page,"PluginsSearch","Installed skill");
+                var addSkill=Control<Button>(page,"ImportManagedSkill");
+                Point skillCorner=addSkill.TranslatePoint(new Point(addSkill.ActualWidth,0),page);
                 Click(page,"PluginsExtensionsTab");
                 CheckSearchPlaceholder(page,"SearchPlugins","Plugin");
+                var addPlugin=Control<Button>(page,"AddPlugin");
+                Point pluginCorner=addPlugin.TranslatePoint(new Point(addPlugin.ActualWidth,0),page);
+                Check(addPlugin.IsVisible&&(skillCorner-pluginCorner).Length<=1,
+                    "Add Plugin aligns with Add Skill in the top-right header");
+                Save(page,"plugins-add-in-header.png");
+                Click(page,"AddPlugin");
+                var addMenu=addPlugin.ContextMenu;
+                Check(addMenu!=null&&addMenu.IsOpen&&addMenu.PlacementTarget==addPlugin&&
+                    addMenu.Items.OfType<MenuItem>().Select(item=>item.Header).SequenceEqual(
+                        new[]{PluginListPanel.T("local"),PluginListPanel.T("create")}),
+                    "the header button opens both plugin creation options at its own position");
+                addMenu.IsOpen=false;Pump();
+                host.Width=360;Pump();Inside(page,addPlugin);
+                var extensionsTab=Control<Button>(page,"PluginsExtensionsTab");
+                Check(addPlugin.TranslatePoint(new Point(),page).Y<extensionsTab.TranslatePoint(new Point(),page).Y,
+                    "Add Plugin remains above the tabs in a narrow window");
+                Click(page,"PluginsSkillsTab");
+                Check(Control<Button>(page,"ImportManagedSkill").IsVisible&&!All<Button>(page).Any(button=>button.Name=="AddPlugin"&&button.IsVisible),
+                    "switching back to Skills restores its header action");
+                host.Width=1050;Pump();Click(page,"PluginsExtensionsTab");
                 Check(pet.Plugins.List().Count==1&&!pet.Plugins.List()[0].Enabled,"bundled example is initially disabled in unified list");
                 Check(Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"list exposes disabled enable switch before Manage");
                 Save(page,"plugins-unified-light.png");

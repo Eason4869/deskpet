@@ -46,9 +46,8 @@ namespace Dafeiyu
             var start=document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
             var first=start==null?null:start.Paragraph;
             if(first==null)return;
-            var text=Ui.Text(inlinePrefix,12,Ui.Blue);
+            var text=Ui.InlineText(inlinePrefix,12,Ui.Blue);
             text.FontWeight=FontWeights.SemiBold;
-            text.RenderTransform=new TranslateTransform(0,1.5);
             var content=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
             if(!String.IsNullOrEmpty(inlinePrefixIcon))
             {
@@ -62,7 +61,7 @@ namespace Dafeiyu
             content.Children.Add(text);
             var badge=new Border{Name="PluginAuthoringTool",Child=content,Background=ThemeManager.SelectedSurface,
                 BorderBrush=ThemeManager.SelectedBorder,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
-                Padding=new Thickness(5,1,5,1),Margin=new Thickness(0,0,6,0),Focusable=false};
+                Padding=new Thickness(5,0,5,0),Margin=new Thickness(0,0,6,0),Focusable=false};
             prefixContainer=new InlineUIContainer(badge){BaselineAlignment=BaselineAlignment.Center};
             if(first.Inlines.FirstInline==null)first.Inlines.Add(prefixContainer);
             else first.Inlines.InsertBefore(first.Inlines.FirstInline,prefixContainer);
