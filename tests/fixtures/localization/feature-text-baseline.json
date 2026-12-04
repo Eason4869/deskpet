@@ -8922,6 +8922,72 @@
       "expected": "本地凭据已清除。未能确认 DeepSeek Harness 远端撤销。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.busy",
+      "expected": "DeepSeek 网页版正在处理另一条消息，请稍后发送。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.changeSource",
+      "expected": "切换来源会新建对话，当前对话和消息仍会保留。是否继续？",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.disconnect",
+      "expected": "断开本机登录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.name",
+      "expected": "DeepSeek 网页版",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.newTopic",
+      "expected": "请新建对话后再使用 DeepSeek 网页版。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.openWebsite",
+      "expected": "打开官网",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.privacy",
+      "expected": "消息将发送到 DeepSeek 官网，官网可能保存对话。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.signIn",
+      "expected": "登录 DeepSeek 网页",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.textOnly",
+      "expected": "DeepSeek 网页版仅支持普通对话和快速对话中的文字消息。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.unavailable",
+      "expected": "DeepSeek 网页暂不可用，请打开官网检查登录或连接状态。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.unconfirmed",
+      "expected": "未能确认网页发送或回复状态。请先打开官网查看，再决定是否重发。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
