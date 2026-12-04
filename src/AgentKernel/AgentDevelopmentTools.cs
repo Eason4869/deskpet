@@ -416,10 +416,11 @@ namespace Dafeiyu
 
         bool TryCaptureStartupWindow(AgentApplicationTarget target,string callId,CancellationToken token)
         {
+            const int startupCaptureTimeoutMilliseconds = 5000;
             try
             {
                 if(!target.WaitForMainWindow(token))return false;
-                StoreWorkSnapshot(callId,"target-window.png",target.Capture(token),token);
+                StoreWorkSnapshot(callId,"target-window.png",target.Capture(token,startupCaptureTimeoutMilliseconds),token);
                 return true;
             }
             catch(InvalidOperationException){return false;}

@@ -28,7 +28,8 @@ namespace Dafeiyu
         internal object Inspect() { throw Unsupported(); }
         internal object Interact(string controlId, string action, string value) { throw Unsupported(); }
         internal bool WaitForMainWindow(CancellationToken cancel) { throw Unsupported(); }
-        internal byte[] Capture(CancellationToken cancel = default(CancellationToken)) { throw Unsupported(); }
+        internal byte[] Capture(CancellationToken cancel = default(CancellationToken),
+            int timeoutMilliseconds = DesktopCaptureWorker.DefaultTimeoutMilliseconds) { throw Unsupported(); }
         internal void SendKeys(string[] keys) { throw Unsupported(); }
         internal void TypeText(string text) { throw Unsupported(); }
         internal void ClickAt(int x, int y) { throw Unsupported(); }
@@ -173,9 +174,10 @@ namespace Dafeiyu
             return false;
         }
 
-        internal byte[] Capture(CancellationToken cancel = default(CancellationToken))
+        internal byte[] Capture(CancellationToken cancel = default(CancellationToken),
+            int timeoutMilliseconds = DesktopCaptureWorker.DefaultTimeoutMilliseconds)
         {
-            try { return ApplicationSnapshots.CaptureWorker.RunAsync(CaptureClient, cancel).GetAwaiter().GetResult(); }
+            try { return ApplicationSnapshots.CaptureWorker.RunAsync(CaptureClient, cancel, timeoutMilliseconds).GetAwaiter().GetResult(); }
             catch (TimeoutException ex) { throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"), ex); }
         }
 
