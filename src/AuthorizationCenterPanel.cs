@@ -65,6 +65,7 @@ namespace Dafeiyu
             Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text("description"),12,Ui.Muted));
             notice.Visibility=Visibility.Collapsed;
             Children.Add(notice);
+            Children.Add(new CopilotRuntimeProgressView());
             devicePrompt.Children.Add(deviceCode);
             reopenDevice=Button(()=>TextResources.Get("codexOAuth.reopen"),()=>{
                 var prompt=accounts.DevicePrompt;

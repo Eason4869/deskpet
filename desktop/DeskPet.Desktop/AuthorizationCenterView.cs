@@ -57,6 +57,7 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         var refreshAll = SettingsVisual.Button(() => TextResources.Get("authorizationCenter.refreshAll"), () => Begin(token => RefreshAllAsync(token, true)));
         refreshAll.Name = "AuthorizationRefreshAll";
         Children.Add(SettingsVisual.Wrap(refreshAll, cancel, progress));
+        Children.Add(new CopilotRuntimeProgressView());
         Children.Add(SettingsVisual.Wrap(deviceCode, reopenDevice));
         Children.Add(cards);
         authorization.Changed += RefreshView;
