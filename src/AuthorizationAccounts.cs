@@ -12,7 +12,7 @@ namespace Dafeiyu
     internal sealed class AuthorizationAccount
     {
         internal string Id, ProviderId, Label, Plan;
-        internal bool SignedIn, PlanAllowed = true;
+        internal bool SignedIn, CanVerifyCodexWorkspace, PlanAllowed = true;
     }
 
     internal sealed class AuthorizationUsageRow
@@ -113,11 +113,15 @@ namespace Dafeiyu
             var preset = ServicePresets.Subscriptions().FirstOrDefault(item => item.Protocol == protocol);
             return preset == null ? "" : preset.Name;
         }
+        internal static string OfficialLabel(string protocol)
+        {
+            return protocol=="codex-oauth"?TextResources.Get("codexOAuth.usage"):Text("openOfficial");
+        }
         internal static Uri Help(string protocol)
         {
             switch (protocol)
             {
-                case "codex-oauth": return new Uri(CodexOAuth.UsageUrl);
+                case "codex-oauth": return new Uri("https://chatgpt.com/codex/settings/usage");
                 case "copilot-cli": return new Uri("https://github.com/settings/billing/usage");
                 case "antigravity-cli": return new Uri("https://antigravity.google/docs/cli/commands/usage/");
                 case "grok-cli": return new Uri("https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/02-authentication.md");
@@ -147,7 +151,8 @@ namespace Dafeiyu
                 return CodexOAuth.Default.AllAccounts().Select(record => {
                     var entry=new CodexAccountChoice(record);
                     return new AuthorizationAccount { Id=entry.RegistrationId, ProviderId=record.ProviderId, Label=entry.Label,
-                        SignedIn=entry.SignedIn, PlanAllowed=entry.PlanAllowed };
+                        SignedIn=entry.SignedIn, PlanAllowed=entry.PlanAllowed,
+                        CanVerifyCodexWorkspace=CodexUsageConnection.HasVerifiableIdentity(record) };
                 }).ToArray();
             }
             return ReadExternal(protocol).Select(record => new AuthorizationAccount {
@@ -156,7 +161,8 @@ namespace Dafeiyu
                 Plan=record.Plan, SignedIn=true
             }).ToArray();
         }
-        internal async Task<AuthorizationAccount> LoginAsync(TextProviderSettings provider, bool add, Action<Uri> open, CancellationToken token)
+        internal async Task<AuthorizationAccount> LoginAsync(TextProviderSettings provider, bool add, Action<Uri> open, CancellationToken token,
+            Func<string,Task> copyDeviceCode=null)
         {
             await changes.WaitAsync(token).ConfigureAwait(false);
             AuthorizationAccount result;
@@ -177,7 +183,7 @@ namespace Dafeiyu
                     var old = add ? null : FindExternal(protocol, selected.Connection.OAuthRegistrationId);
                     AuthorizationLocalRecord record;
                     if (protocol == "copilot-cli")
-                        record=await AuthorizationCopilot.Default.LoginAsync(selected.Connection, open, token).ConfigureAwait(false);
+                        record=await AuthorizationCopilot.Default.LoginAsync(selected.Connection, open, token, copyDeviceCode).ConfigureAwait(false);
                     else
                     {
                         var fresh=await LoginRuntimeAsync(selected.Connection,old,token).ConfigureAwait(false);
@@ -189,7 +195,13 @@ namespace Dafeiyu
                     if (old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
                         throw new ApiException(Text("differentAccount"));
                     record.Protocol=protocol;
-                    Save(record);
+                    try { Save(record); }
+                    catch(Exception error)
+                    {
+                        if(protocol!="copilot-cli" || !(error is IOException || error is UnauthorizedAccessException ||
+                            error is System.Security.Cryptography.CryptographicException))throw;
+                        throw AuthorizationCopilot.SignInFailure("storage","storage");
+                    }
                     if (old!=null && protocol=="grok-cli")
                     {
                         try { await SubscriptionCli.LogoutAsync(CliConnection(selected.Connection,RuntimeProfile(old)),token).ConfigureAwait(false); }

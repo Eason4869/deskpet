@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -19,65 +20,91 @@ namespace Dafeiyu
         const string GitHubUser="https://api.github.com/user";
         const string DeviceGrant="urn:ietf:params:oauth:grant-type:device_code";
         const string DeskPetClientId="Ov23li2l9Pqxnfomu6nH";
+        readonly Func<ConnectionSettings,HttpClient> createHttp;
+        readonly Func<TimeSpan,CancellationToken,Task> delay;
+
+        internal AuthorizationCopilot(Func<ConnectionSettings,HttpClient> createHttp=null,Func<TimeSpan,CancellationToken,Task> delay=null)
+        {
+            this.createHttp=createHttp??new Func<ConnectionSettings,HttpClient>(Http);
+            this.delay=delay??new Func<TimeSpan,CancellationToken,Task>(Task.Delay);
+        }
 
         internal static bool IsBound(ConnectionSettings settings)
         {
             return settings!=null && settings.Protocol=="copilot-cli" && !String.IsNullOrEmpty(settings.OAuthRegistrationId);
         }
 
-        internal async Task<AuthorizationLocalRecord> LoginAsync(ConnectionSettings settings,Action<Uri> open,CancellationToken token)
+        internal async Task<AuthorizationLocalRecord> LoginAsync(ConnectionSettings settings,Action<Uri> open,CancellationToken token,
+            Func<string,Task> copyCode=null)
         {
             string clientId=ClientId();
-            using(var http=Http(settings))
+            using(var http=createHttp(settings))
             {
-                var device=await PostAsync(http,"device/code",new Dictionary<string,string>{{"client_id",clientId}},token).ConfigureAwait(false);
+                var device=await PostAsync(http,"device/code",new Dictionary<string,string>{{"client_id",clientId}},token,"callback").ConfigureAwait(false);
                 string code=CodexOAuth.Str(device,"device_code"), userCode=CodexOAuth.Str(device,"user_code");
                 double? expires=CodexUsageConnection.ReadNumber(CodexOAuth.Field(device,"expires_in"));
                 double? interval=CodexUsageConnection.ReadNumber(CodexOAuth.Field(device,"interval"));
                 if (String.IsNullOrEmpty(code) || !Regex.IsMatch(userCode,@"\A[A-Z0-9-]{6,20}\z") || !expires.HasValue ||
                     expires.Value<=0 || CodexOAuth.Str(device,"verification_uri")!="https://github.com/login/device")
-                    throw new ApiException(AuthorizationAccounts.Text("refreshFailed"));
+                    throw SignInFailure("callback","invalid");
                 using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     deadline.CancelAfter(TimeSpan.FromSeconds(Math.Min(900,expires.Value)));
                     AuthorizationAccounts.Default.SetDeviceCode(userCode);
                     try
                     {
-                        open(new Uri("https://github.com/login/device"));
-                        var grant=await PollAsync(http,clientId,code,Math.Max(5,interval??5),deadline.Token).ConfigureAwait(false);
-                        string access=CodexOAuth.Str(grant,"access_token");
-                        using(var request=new HttpRequestMessage(HttpMethod.Get,GitHubUser))
+                        if(copyCode!=null)
                         {
-                            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
-                            var identity=await SendAsync(http,request,deadline.Token).ConfigureAwait(false);
-                            double? id=CodexUsageConnection.ReadNumber(CodexOAuth.Field(identity,"id"));
-                            string login=CodexOAuth.Str(identity,"login");
-                            if(!id.HasValue || id.Value<=0 || String.IsNullOrEmpty(login))
-                                throw new ApiException(AuthorizationAccounts.Text("refreshFailed"));
-                            string stable=id.Value.ToString("0",System.Globalization.CultureInfo.InvariantCulture);
-                            var expiry=CodexUsageConnection.ReadNumber(CodexOAuth.Field(grant,"expires_in"));
-                            return new AuthorizationLocalRecord { Id=stable,Identity=stable,Label=login,AccessToken=access,
-                                RefreshToken=CodexOAuth.Str(grant,"refresh_token"),
-                                ExpiresAt=expiry.HasValue?DateTimeOffset.UtcNow.ToUnixTimeSeconds()+(long)expiry.Value:0 };
+                            try { await copyCode(userCode).ConfigureAwait(false); }
+                            catch(Exception) { } // The displayed code is still available for manual entry.
                         }
+                        token.ThrowIfCancellationRequested();
+                        open(new Uri("https://github.com/login/device"));
+                        Dictionary<string,object> grant;
+                        try { grant=await PollAsync(http,clientId,code,Math.Max(5,interval??5),deadline.Token).ConfigureAwait(false); }
+                        catch(OperationCanceledException)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            throw SignInFailure("exchange","timeout");
+                        }
+                        string access=CodexOAuth.Str(grant,"access_token");
+                        var identity=await SendAsync(http,()=>
+                        {
+                            var request=new HttpRequestMessage(HttpMethod.Get,GitHubUser);
+                            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",access);
+                            return request;
+                        },token,"identity").ConfigureAwait(false);
+                        var rawId=CodexOAuth.Field(identity,"id");
+                        long id=rawId is int?(int)rawId:rawId is long?(long)rawId:0;
+                        string login=CodexOAuth.Str(identity,"login");
+                        if(id<=0 || String.IsNullOrWhiteSpace(login))throw SignInFailure("identity","invalid");
+                        string stable=id.ToString(CultureInfo.InvariantCulture);
+                        var expiry=CodexUsageConnection.ReadNumber(CodexOAuth.Field(grant,"expires_in"));
+                        return new AuthorizationLocalRecord { Id=stable,Identity=stable,Label=login,AccessToken=access,
+                            RefreshToken=CodexOAuth.Str(grant,"refresh_token"),
+                            ExpiresAt=expiry.HasValue?DateTimeOffset.UtcNow.ToUnixTimeSeconds()+(long)expiry.Value:0 };
                     }
                     finally { AuthorizationAccounts.Default.SetDeviceCode(null); }
                 }
             }
         }
 
-        static async Task<Dictionary<string,object>> PollAsync(HttpClient http,string clientId,string code,double interval,CancellationToken token)
+        async Task<Dictionary<string,object>> PollAsync(HttpClient http,string clientId,string code,double interval,CancellationToken token)
         {
             while(true)
             {
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(interval,90)),token).ConfigureAwait(false);
+                var wait=TimeSpan.FromSeconds(interval);
+                await delay(wait,token).ConfigureAwait(false);
                 var reply=await PostAsync(http,"oauth/access_token",new Dictionary<string,string> {
                     {"client_id",clientId},{"device_code",code},{"grant_type",DeviceGrant}
-                },token).ConfigureAwait(false);
+                },token,"exchange",wait).ConfigureAwait(false);
                 if(!String.IsNullOrEmpty(CodexOAuth.Str(reply,"access_token")))return reply;
                 string error=CodexOAuth.Str(reply,"error");
-                if(error=="slow_down")interval+=5;
-                else if(error!="authorization_pending")throw new ApiException(AuthorizationAccounts.Text("signedOut"));
+                if(error=="slow_down")
+                    interval=Math.Max(interval+5,CodexUsageConnection.ReadNumber(CodexOAuth.Field(reply,"interval"))??0);
+                else if(error=="expired_token" || error=="token_expired")throw SignInFailure("exchange","timeout");
+                else if(error=="access_denied")throw SignInFailure("exchange","cancelled");
+                else if(error!="authorization_pending")throw SignInFailure("exchange","invalid");
             }
         }
 
@@ -251,18 +278,77 @@ namespace Dafeiyu
             http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             return http;
         }
-        static async Task<Dictionary<string,object>> PostAsync(HttpClient http,string route,Dictionary<string,string> content,CancellationToken token)
+        Task<Dictionary<string,object>> PostAsync(HttpClient http,string route,Dictionary<string,string> content,CancellationToken token,
+            string phase="refresh",TimeSpan? retryInterval=null)
         {
-            using(var request=new HttpRequestMessage(HttpMethod.Post,OAuth+route){ Content=new FormUrlEncodedContent(content) })
-                return await SendAsync(http,request,token).ConfigureAwait(false);
+            return SendAsync(http,()=>new HttpRequestMessage(HttpMethod.Post,OAuth+route){Content=new FormUrlEncodedContent(content)},
+                token,phase,retryInterval);
         }
-        static async Task<Dictionary<string,object>> SendAsync(HttpClient http,HttpRequestMessage request,CancellationToken token)
+
+        async Task<Dictionary<string,object>> SendAsync(HttpClient http,Func<HttpRequestMessage> createRequest,CancellationToken token,
+            string phase,TimeSpan? retryInterval=null)
         {
-            using(var response=await http.SendAsync(request,token).ConfigureAwait(false))
+            // A refresh token rotates on use, so repeat only explicitly recoverable sign-in requests.
+            bool canRetry=phase=="exchange" || phase=="identity";
+            for(int attempt=0;;attempt++)
             {
-                if(!response.IsSuccessStatusCode)throw new ApiException(AuthorizationAccounts.Text("refreshFailed"));
-                return CodexOAuth.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                bool retry=canRetry && attempt<2;
+                var wait=retryInterval??TimeSpan.FromSeconds(attempt+1);
+                using(var request=createRequest())
+                {
+                    try
+                    {
+                        using(var response=await http.SendAsync(request,token).ConfigureAwait(false))
+                        {
+                            int status=(int)response.StatusCode;
+                            if(response.IsSuccessStatusCode)
+                            {
+                                try { return CodexOAuth.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)); }
+                                catch(ArgumentException) { throw SignInFailure(phase,"invalid"); }
+                                catch(FormatException) { throw SignInFailure(phase,"invalid"); }
+                                catch(InvalidOperationException) { throw SignInFailure(phase,"invalid"); }
+                            }
+                            var retryAfter=response.Headers.RetryAfter;
+                            var retryDelay=retryAfter==null?null:retryAfter.Delta??(retryAfter.Date-DateTimeOffset.UtcNow);
+                            if(!retry || (status!=408 && status!=429 && (status<500 || status>599)) ||
+                                (retryDelay.HasValue && retryDelay.Value>TimeSpan.FromMinutes(1)))
+                                throw SignInFailure(phase,"http",status);
+                            if(retryDelay.HasValue && retryDelay.Value>wait)wait=retryDelay.Value;
+                        }
+                    }
+                    catch(HttpRequestException) { if(!retry)throw SignInFailure(phase,"network"); }
+                    catch(OperationCanceledException)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if(!retry)throw SignInFailure(phase,"timeout");
+                    }
+                }
+                await delay(wait,token).ConfigureAwait(false);
             }
+        }
+
+        internal static ApiException SignInFailure(string phase,string reason,int status=0)
+        {
+            string stage;
+            switch(phase)
+            {
+                case "identity": stage=TextResources.Get("codexOAuth.identity");break;
+                case "exchange": stage=TextResources.Get("codexOAuth.exchange");break;
+                case "storage": stage=TextResources.Get("codexOAuth.credentials");break;
+                case "refresh": stage=TextResources.Get("codexOAuth.refresh");break;
+                default: stage=AuthorizationAccounts.Text("addAccount");break;
+            }
+            string detail;
+            switch(reason)
+            {
+                case "http": detail=TextResources.Format("gitHubClient.sendJsonAsync.template",status);break;
+                case "network": detail=TextResources.Get("codexOAuth.errorNetwork");break;
+                case "timeout": detail=TextResources.Get("codexOAuth.errorTimeout");break;
+                case "cancelled": detail=TextResources.Get("codexOAuth.cancelled");break;
+                case "storage": detail=TextResources.Get("codexOAuth.errorStorage");break;
+                default: detail=TextResources.Get("codexOAuth.errorInvalidResponse");break;
+            }
+            return new ApiException("GitHub Copilot · "+stage+" · "+detail,"copilot-sign-in-"+phase);
         }
     }
 }

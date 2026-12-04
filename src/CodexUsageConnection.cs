@@ -11,16 +11,29 @@ namespace Dafeiyu
 {
     internal static class CodexUsageConnection
     {
+        internal static bool HasVerifiableIdentity(CodexRegistration registration)
+        {
+            Guid workspaceId;
+            return TryGetIdentityWorkspace(registration,out workspaceId);
+        }
+
+        static bool TryGetIdentityWorkspace(CodexRegistration registration,out Guid workspaceId)
+        {
+            workspaceId=Guid.Empty;
+            return registration!=null && !String.IsNullOrWhiteSpace(registration.IdToken) &&
+                !String.IsNullOrWhiteSpace(registration.Email) &&
+                Guid.TryParse(CodexOAuth.RegisteredWorkspace(registration),out workspaceId) && workspaceId!=Guid.Empty;
+        }
+
         internal static async Task<AuthorizationUsage> ReadAsync(CodexRegistration registration, ConnectionSettings settings,
             Action<Uri> open, CancellationToken token)
         {
-            if (String.IsNullOrEmpty(registration.IdToken))
+            if (registration==null || String.IsNullOrWhiteSpace(registration.IdToken))
                 return new AuthorizationUsage { StatusKey="signedOut" };
             // The Sign in with ChatGPT inference grant is scoped to its documented API.
             // Use an explicitly authorized, separate Codex session for Codex usage.
-            var workspace = CodexOAuth.RegisteredWorkspace(registration);
             Guid workspaceId;
-            if (!Guid.TryParse(workspace,out workspaceId) || String.IsNullOrEmpty(registration.Email))
+            if (!TryGetIdentityWorkspace(registration,out workspaceId))
                 return new AuthorizationUsage { StatusKey="usageIdentityUnavailable" };
             string home=Home(registration);
             if (open==null && !Directory.Exists(home)) return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
@@ -34,14 +47,17 @@ namespace Dafeiyu
                     deadline.CancelAfter(open==null?TimeSpan.FromSeconds(30):TimeSpan.FromMinutes(4));
                     var cancel=deadline.Token;
                     await InitializeAsync(peer,cancel).ConfigureAwait(false);
-                    var account=await AccountAsync(peer,cancel).ConfigureAwait(false);
-                    if (open!=null && !SameAccount(account,registration.Email))
+                    var accountReply=await AccountAsync(peer,cancel).ConfigureAwait(false);
+                    var account=CodexRpcPeer.Object(accountReply,"account");
+                    if (open!=null && (!SameAccount(account,registration.Email) || !MatchesReportedWorkspace(accountReply,workspaceId)))
                     {
                         await LoginAsync(peer,open,cancel).ConfigureAwait(false);
-                        account=await AccountAsync(peer,cancel).ConfigureAwait(false);
+                        accountReply=await AccountAsync(peer,cancel).ConfigureAwait(false);
+                        account=CodexRpcPeer.Object(accountReply,"account");
                     }
                     if (account==null) return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
-                    if (!SameAccount(account,registration.Email)) return new AuthorizationUsage { StatusKey="differentAccount" };
+                    if (!SameAccount(account,registration.Email) || !MatchesReportedWorkspace(accountReply,workspaceId))
+                        return new AuthorizationUsage { StatusKey="differentAccount" };
                     var payload=await peer.CallAsync("account/rateLimits/read",new { },cancel).ConfigureAwait(false);
                     string confirmed=CodexRpcPeer.String(payload,"accountId");
                     Guid confirmedId;
@@ -70,7 +86,8 @@ namespace Dafeiyu
                     {
                         deadline.CancelAfter(TimeSpan.FromSeconds(12));
                         await InitializeAsync(peer,deadline.Token).ConfigureAwait(false);
-                        if(await AccountAsync(peer,deadline.Token).ConfigureAwait(false)!=null)
+                        var accountReply=await AccountAsync(peer,deadline.Token).ConfigureAwait(false);
+                        if(CodexRpcPeer.Object(accountReply,"account")!=null)
                             await peer.CallAsync("account/logout",new { },deadline.Token).ConfigureAwait(false);
                         return true;
                     }
@@ -112,10 +129,20 @@ namespace Dafeiyu
             peer.Notify("initialized");
         }
 
-        static async Task<IDictionary<string,object>> AccountAsync(CodexRpcPeer peer,CancellationToken token)
+        static Task<IDictionary<string,object>> AccountAsync(CodexRpcPeer peer,CancellationToken token)
         {
-            var reply=await peer.CallAsync("account/read",new { refreshToken=false },token).ConfigureAwait(false);
-            return CodexRpcPeer.Object(reply,"account");
+            return peer.CallAsync("account/read",new { refreshToken=false },token);
+        }
+
+        internal static bool MatchesReportedWorkspace(IDictionary<string,object> accountReply,Guid workspaceId)
+        {
+            if(accountReply==null || workspaceId==Guid.Empty)return false;
+            // Servers that omit workspace routing still enforce the forced workspace passed at startup.
+            object value;
+            if(!accountReply.TryGetValue("workspaceRouting",out value))return true;
+            var routing=value as IDictionary<string,object>;
+            Guid reported;
+            return Guid.TryParse(CodexRpcPeer.String(routing,"chatgptAccountId"),out reported) && reported==workspaceId;
         }
 
         static bool SameAccount(IDictionary<string,object> account,string email)

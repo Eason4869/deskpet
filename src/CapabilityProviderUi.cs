@@ -245,7 +245,8 @@ namespace Dafeiyu
                         draft.Connection=read();
                         notice.Text=AuthorizationAccounts.Text("signInProgress");
                         var account=await AuthorizationAccounts.Default.LoginAsync(draft,true,uri=>dialog.Dispatcher.Invoke(
-                            new Action(()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri){UseShellExecute=true}))),operation.Token);
+                            new Action(()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri){UseShellExecute=true}))),
+                            operation.Token,code=>AuthorizationCenterPanel.CopyDeviceCodeAsync(dialog.Dispatcher,code));
                         AuthorizationAccounts.Bind(draft,account);refreshAccounts();notice.Text=AuthorizationAccounts.Text("signedIn");
                     }
                     catch(Exception ex){if(!operation.IsCancellationRequested)notice.Text=ex.Message;}

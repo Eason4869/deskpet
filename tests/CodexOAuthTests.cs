@@ -20,6 +20,64 @@ namespace Dafeiyu.Tests
             Console.WriteLine("PASS " + description);
         }
 
+        sealed class CopilotLoginFixture : HttpMessageHandler
+        {
+            internal int Polls, Profiles;
+            internal HttpStatusCode? ProfileFailure;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                var status=HttpStatusCode.OK;
+                string json;
+                switch(request.RequestUri.AbsolutePath)
+                {
+                    case "/login/device/code":
+                        json="{\"device_code\":\"fixture-device\",\"user_code\":\"TEST-1234\",\"expires_in\":900,\"interval\":5,\"verification_uri\":\"https://github.com/login/device\"}";
+                        break;
+                    case "/login/oauth/access_token":
+                        Polls++;
+                        if(Polls==1)status=HttpStatusCode.BadGateway;
+                        json=Polls==2?"{\"error\":\"authorization_pending\"}":"{\"access_token\":\"fixture-access\"}";
+                        break;
+                    case "/user":
+                        Check(request.Headers.Authorization.Parameter=="fixture-access","profile request uses the completed device grant");
+                        Profiles++;
+                        status=ProfileFailure??(Profiles==1?HttpStatusCode.ServiceUnavailable:HttpStatusCode.OK);
+                        json="{\"id\":123,\"login\":\"fixture-login\"}";
+                        break;
+                    default: throw new Exception("Unexpected GitHub login request");
+                }
+                return Task.FromResult(new HttpResponseMessage(status){Content=new StringContent(json)});
+            }
+        }
+
+        static async Task CopilotLoginAsync()
+        {
+            using(var server=new CopilotLoginFixture())
+            {
+                var copilot=new AuthorizationCopilot(_=>new HttpClient(server,false),(_,token)=>Task.CompletedTask);
+                int copies=0;
+                var record=await copilot.LoginAsync(new ConnectionSettings(),uri=>{
+                    Check(copies==1 && uri.AbsoluteUri=="https://github.com/login/device","copy is attempted once before opening GitHub");
+                },CancellationToken.None,code=>{
+                    Check(code=="TEST-1234" && AuthorizationAccounts.Default.DeviceCode==code,"displayed user code is copied");
+                    copies++;
+                    throw new InvalidOperationException("Fixture clipboard unavailable");
+                });
+                Check(record.Id=="123" && record.Label=="fixture-login" && server.Polls==3 && server.Profiles==2,
+                    "clipboard failure and transient GitHub responses do not prevent verified sign-in");
+                Check(AuthorizationAccounts.Default.DeviceCode==null,"completed sign-in clears the displayed code");
+                server.ProfileFailure=HttpStatusCode.Forbidden;
+                try {
+                    await copilot.LoginAsync(new ConnectionSettings(),_=>{},CancellationToken.None);
+                    throw new Exception("Expected profile HTTP 403");
+                }
+                catch(ApiException error) {
+                    Check(error.Code=="copilot-sign-in-identity" && error.Message.Contains("403"),"identity failure identifies GitHub sign-in and the HTTP status");
+                }
+            }
+        }
+
         static async Task Reject(Func<Task> run,CodexOAuthError kind)
         {
             try { await run(); } catch(CodexOAuthException e) { Check(e.Kind==kind,"reject "+kind); return; }
@@ -317,6 +375,17 @@ namespace Dafeiyu.Tests
                     "{\"status\":\"redeemed\",\"expiresAt\":\"2090-01-01T00:00:00Z\"},"+
                     "{\"status\":\"available\",\"expiresAt\":\"2090-02-01T00:00:00Z\"}]}}"));
                 Check(cards.ResetCards==2&&cards.ResetCardExpiry.Value.Month==2,"reset card expiry uses available cards while count remains authoritative");
+                var workspace=Guid.NewGuid();
+                var codexRecord=new CodexRegistration{IdToken="fixture",Email="fixture@example.com"};
+                Check(!CodexUsageConnection.HasVerifiableIdentity(codexRecord),"registration without workspace falls back to the official usage page");
+                codexRecord.WorkspaceId=workspace.ToString("D");
+                Check(CodexUsageConnection.HasVerifiableIdentity(codexRecord),"registration with matching identity can connect to Codex usage");
+                Check(CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{}"),workspace),"legacy app server relies on the forced workspace");
+                Check(CodexUsageConnection.MatchesReportedWorkspace(
+                    CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace+"\"}}"),workspace),"reported workspace matches the registered workspace");
+                Check(!CodexUsageConnection.MatchesReportedWorkspace(
+                    CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+Guid.NewGuid()+"\"}}"),workspace),"a different reported workspace prevents usage access");
+                CopilotLoginAsync().GetAwaiter().GetResult();
                 ExerciseAsync().GetAwaiter().GetResult();
                 return 0;
             }

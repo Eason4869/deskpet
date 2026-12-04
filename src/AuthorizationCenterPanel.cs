@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace Dafeiyu
 {
@@ -63,6 +64,11 @@ namespace Dafeiyu
                 deviceCode.Text=String.IsNullOrEmpty(code)?"":TextResources.Format("authorizationCenter.deviceCode",code);
             }));
         }
+
+        internal static Task CopyDeviceCodeAsync(Dispatcher dispatcher,string code)
+        {
+            return dispatcher.InvokeAsync(new Action(()=>Clipboard.SetText(code))).Task;
+        }
         void Render()
         {
             cards.Children.Clear();
@@ -72,9 +78,10 @@ namespace Dafeiyu
                 var section=new StackPanel();
                 var tools=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right };
                 tools.Children.Add(Button("addAccount",()=>RunAsync(async token=>{
-                    await accounts.LoginAsync(provider,true,Open,token);
+                    await accounts.LoginAsync(provider,true,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
                 })));
-                tools.Children.Add(Button("openOfficial",()=>{Open(AuthorizationAccounts.Help(protocol));return Task.CompletedTask;}));
+                tools.Children.Add(Button(()=>AuthorizationAccounts.OfficialLabel(protocol),
+                    ()=>{Open(AuthorizationAccounts.Help(protocol));return Task.CompletedTask;}));
                 if(protocol=="antigravity-cli" || protocol=="grok-cli")
                     tools.Children.Add(Button("runtimeHelp",()=>{
                         string url=SubscriptionCli.InstallUrl(protocol);
@@ -84,8 +91,14 @@ namespace Dafeiyu
                 var title=new DockPanel { LastChildFill=true };
                 DockPanel.SetDock(tools,Dock.Right);
                 title.Children.Add(tools);
-                var name=Ui.Text(AuthorizationAccounts.Name(protocol),16);
+                var branding=AuthorizationAccounts.DefaultProvider(protocol);
+                var logo=ProviderLogo.Create(branding.Connection.BaseUrl,branding.Name,26,branding.BrandId);
+                logo.Margin=new Thickness(0,0,9,0);
+                DockPanel.SetDock(logo,Dock.Left);
+                title.Children.Add(logo);
+                var name=Ui.Text(branding.Name,16);
                 name.FontWeight=FontWeights.SemiBold;
+                name.VerticalAlignment=VerticalAlignment.Center;
                 title.Children.Add(name);
                 section.Children.Add(title);
                 try
@@ -139,17 +152,21 @@ namespace Dafeiyu
             if(usage.RefreshedAt.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.refreshedAt",
                 Date(usage.RefreshedAt.Value))+(usage.Stale?" · "+AuthorizationAccounts.Text("staleData"):""),11,Ui.Muted));
             var actions=new WrapPanel();
+            bool codex=CodexOAuth.IsCodex(provider.Connection);
             if(account.SignedIn)
             {
-                actions.Children.Add(Button("refresh",()=>RunAsync(token=>accounts.RefreshAsync(selected,account.Id,token,true))));
+                if(!codex || account.CanVerifyCodexWorkspace)
+                    actions.Children.Add(Button("refresh",()=>RunAsync(token=>accounts.RefreshAsync(selected,account.Id,token,true))));
                 actions.Children.Add(Button("disconnect",()=> {
                     if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),AuthorizationAccounts.Text("disconnect"),
                         TextResources.Format("authorizationCenter.disconnectConfirm",account.Label))) return Task.CompletedTask;
                     return RunAsync(token=>accounts.DisconnectAsync(selected,account.Id,token));
                 }));
             }
-            actions.Children.Add(Button("reauthorize",()=>RunAsync(async token=>{await accounts.LoginAsync(selected,false,Open,token);})));
-            if(CodexOAuth.IsCodex(provider.Connection) && account.SignedIn)
+            actions.Children.Add(Button("reauthorize",()=>RunAsync(async token=>{
+                await accounts.LoginAsync(selected,false,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
+            })));
+            if(codex && account.SignedIn && account.CanVerifyCodexWorkspace)
                 actions.Children.Add(Button("connectCodexUsage",()=>RunAsync(token=>accounts.ConnectCodexUsageAsync(selected,account.Id,Open,token))));
             if(account.SignedIn && account.PlanAllowed && providers.Length!=0)
             {
@@ -208,7 +225,11 @@ namespace Dafeiyu
         static void Open(Uri uri) { Process.Start(new ProcessStartInfo(uri.AbsoluteUri){UseShellExecute=true}); }
         static Button Button(string key,Func<Task> action)
         {
-            var button=LocalizedUi.Button(()=>AuthorizationAccounts.Text(key));
+            return Button(()=>AuthorizationAccounts.Text(key),action);
+        }
+        static Button Button(Func<string> label,Func<Task> action)
+        {
+            var button=LocalizedUi.Button(label);
             button.Margin=new Thickness(0,5,6,0);
             button.MinHeight=30;
             button.Padding=new Thickness(8,4,8,4);

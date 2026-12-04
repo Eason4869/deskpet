@@ -152,7 +152,8 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         try
         {
             LocalizedUi.Set(notice,"Text",() => TextResources.Get("authorizationCenter.signInProgress"));
-            var account = await authorization.LoginAsync(snapshot, true, open, source.Token);
+            var account = await authorization.LoginAsync(snapshot, true, open, source.Token,
+                code => AuthorizationCenterView.CopyDeviceCodeAsync(this, code));
             if (account.SignedIn && account.PlanAllowed && !disposed && view.Providers.Contains(provider) && provider.Connection.Protocol == snapshot.Connection.Protocol &&
                 SameAuthorization(provider.Connection, snapshot.Connection))
                 SetAccount(provider, account);

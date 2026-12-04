@@ -42,6 +42,8 @@ internal static class SettingsLazyChecks
             var settingsSearch=Named<TextBox>(window,"SettingsCategorySearch");settingsSearch.Text="Copilot";Dispatcher.UIThread.RunJobs();
             Named<Button>(window,"SettingsSearchAuthorization").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
             Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==4,"settings search opens the four-provider authorization center");
+            foreach (var brand in new[] { "codex", "copilot", "antigravity", "grok" })
+                Check(Named<Image>(window,"ProviderLogo_"+brand).Source != null, "native authorization provider logo " + brand);
             window.SelectSection("image");Dispatcher.UIThread.RunJobs();var provider=Named<TextBox>(window,"ImageProviderName");provider.Text="unsaved image provider";var models=pages[2];
             var editors=(IList)typeof(SettingsWindow).GetField("providers",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
             Check(editors.Count==0,"direct native image route does not create text editor");

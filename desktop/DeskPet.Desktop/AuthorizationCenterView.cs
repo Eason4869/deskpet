@@ -1,7 +1,13 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Dafeiyu;
 using System.Globalization;
+using System.Text.Json;
 
 namespace DeskPet.Desktop;
 
@@ -76,6 +82,15 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
     private void RefreshView() => Dispatcher.UIThread.Post(Rebuild);
     private void DeviceCodeChanged() => Dispatcher.UIThread.Post(UpdateDeviceCode);
 
+    internal static async Task CopyDeviceCodeAsync(Control origin, string code)
+    {
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            if (TopLevel.GetTopLevel(origin)?.Clipboard is { } clipboard)
+                await clipboard.SetTextAsync(code);
+        });
+    }
+
     private void UpdateDeviceCode()
     {
         if (disposed) return;
@@ -91,18 +106,25 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         foreach (var group in Groups())
         {
             string protocol = group.Provider.Connection.Protocol;
-            var title = SettingsVisual.Text(AuthorizationAccounts.Name(protocol), 16);
-            title.FontWeight = Avalonia.Media.FontWeight.SemiBold;
-            var body = new StackPanel { Spacing = 10, Children = { title } };
+            var branding = AuthorizationAccounts.DefaultProvider(protocol);
+            var title = SettingsVisual.Text(branding.Name, 16);
+            title.FontWeight = FontWeight.SemiBold;
+            title.VerticalAlignment = VerticalAlignment.Center;
+            var heading = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 9,
+                Children = { ProviderMark(branding.BrandId), title }
+            };
+            var body = new StackPanel { Spacing = 10, Children = { heading } };
             var providerActions = new List<Control> {
                 OperationButton("addAccount", async token =>
                 {
-                    var account = await authorization.LoginAsync(group.Provider, true, open, token);
+                    var account = await authorization.LoginAsync(group.Provider, true, open, token, code => CopyDeviceCodeAsync(this, code));
                     var current = owner.Settings.TextProviders.Find(provider => provider.Id == group.Provider.Id && provider.Connection.Protocol == protocol);
                     if (account.SignedIn && account.PlanAllowed && current != null && string.IsNullOrEmpty(current.Connection.OAuthRegistrationId))
                         owner.BindSubscription(current.Id, protocol, account);
                 }),
-                SettingsVisual.Button(() => TextResources.Get("authorizationCenter.openOfficial"), () => open(AuthorizationAccounts.Help(protocol))),
+                SettingsVisual.Button(() => AuthorizationAccounts.OfficialLabel(protocol), () => open(AuthorizationAccounts.Help(protocol))),
             };
             if (Uri.TryCreate(SubscriptionCli.InstallUrl(protocol), UriKind.Absolute, out var installer))
                 providerActions.Add(SettingsVisual.Button(() => TextResources.Get("authorizationCenter.runtimeHelp"), () => open(installer)));
@@ -112,6 +134,46 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
             foreach (var account in group.Accounts) body.Children.Add(AccountRow(group, account));
             cards.Children.Add(SettingsVisual.Card(body));
         }
+    }
+
+    private static readonly Dictionary<string, IImage> ProviderMarks = new();
+
+    private static Border ProviderMark(string brand)
+    {
+        if (!ProviderMarks.TryGetValue(brand, out var source))
+        {
+            using var assets = SpriteAssets.OpenAsset("provider-logos.json");
+            using var artwork = JsonDocument.Parse(assets);
+            var icon = artwork.RootElement.GetProperty("icons").GetProperty(brand == "codex" ? "openai" : brand);
+            if (icon.TryGetProperty("bitmap", out var bitmap))
+            {
+                using var data = new MemoryStream(Convert.FromBase64String(bitmap.GetString()!));
+                source = new Bitmap(data);
+            }
+            else
+            {
+                var drawing = new DrawingGroup
+                {
+                    Children = { new GeometryDrawing { Brush = Brushes.Transparent, Geometry = new RectangleGeometry(new Rect(0, 0, 24, 24)) } }
+                };
+                foreach (var path in icon.GetProperty("paths").EnumerateArray())
+                {
+                    string fillRule = path.GetProperty("evenOdd").GetBoolean() ? "F0 " : "F1 ";
+                    drawing.Children.Add(new GeometryDrawing
+                    {
+                        Brush = path.TryGetProperty("fill", out var fill) ? DesktopTheme.Brush(fill.GetString()!) : DesktopTheme.Brush("#203754"),
+                        Geometry = StreamGeometry.Parse(fillRule + path.GetProperty("data").GetString())
+                    });
+                }
+                source = new DrawingImage { Drawing = drawing };
+            }
+            ProviderMarks.Add(brand, source);
+        }
+        return new Border
+        {
+            Background = Brushes.White, CornerRadius = new CornerRadius(6), Width = 26, Height = 26,
+            Child = new Image { Name = "ProviderLogo_" + brand, Source = source, Width = 21, Height = 21 }
+        };
     }
 
     private Control AccountRow(ProviderGroup group, AuthorizationAccount account)
@@ -128,13 +190,15 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         AppendUsage(row, usage);
         var actions = SettingsVisual.Wrap(OperationButton("reauthorize", async token =>
         {
-            await authorization.LoginAsync(provider, false, open, token);
+            await authorization.LoginAsync(provider, false, open, token, code => CopyDeviceCodeAsync(this, code));
         }));
         if (account.SignedIn)
         {
-            actions.Children.Add(OperationButton("refresh", async token => { await authorization.RefreshAsync(provider, account.Id, token, true); }));
+            bool codex = CodexOAuth.IsCodex(provider.Connection);
+            if (!codex || account.CanVerifyCodexWorkspace)
+                actions.Children.Add(OperationButton("refresh", async token => { await authorization.RefreshAsync(provider, account.Id, token, true); }));
             actions.Children.Add(OperationButton("disconnect", token => authorization.DisconnectAsync(provider, account.Id, token), true));
-            if (provider.Connection.Protocol == "codex-oauth")
+            if (codex && account.CanVerifyCodexWorkspace)
                 actions.Children.Add(OperationButton("connectCodexUsage", async token => { await authorization.ConnectCodexUsageAsync(provider, account.Id, open, token); }));
             if (account.PlanAllowed && group.Bindings.Any(binding => binding.Id == group.Provider.Id) && !IsBound(group.Provider, account))
             {
