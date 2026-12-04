@@ -125,6 +125,13 @@ jobs:
           packages=(work/macos-complete-companions/artifacts/DeskPet-Companion-e-bao-*.zip)
           [[ "${#packages[@]}" == 1 ]]
           python3 tools/prepare_bundled_ebao.py --package "${packages[0]}"
+      - name: Build preview app and verify DMG and ZIP
+        env:
+          DESKPET_COPILOT_CLIENT_ID: ${{ vars.DESKPET_COPILOT_CLIENT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash installer/macos/build.sh '${{ matrix.arch }}' preview 'work/macos-${{ matrix.arch }}' 2>&1 | tee "$REPORT_ROOT/packaging.log"
       - name: Shared business regression
         shell: bash
         run: |
@@ -228,13 +235,6 @@ jobs:
           indexes=(work/macos-complete-companions/artifacts/DeskPet-Companions-*.json)
           [[ "${#indexes[@]}" == 1 && -f "${indexes[0]}" ]]
           dotnet work/official-ava-thin/bin/DeskPet.Desktop.Tests/release/DeskPet.Desktop.Tests.dll --official-native-index "${indexes[0]}" --report "$REPORT_ROOT/complete-companions-native.json" | tee "$REPORT_ROOT/complete-companions-native.log"
-      - name: Build preview app and verify DMG and ZIP
-        env:
-          DESKPET_COPILOT_CLIENT_ID: ${{ vars.DESKPET_COPILOT_CLIENT_ID }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash installer/macos/build.sh '${{ matrix.arch }}' preview 'work/macos-${{ matrix.arch }}' 2>&1 | tee "$REPORT_ROOT/packaging.log"
       - name: Launch real bundled macOS UI in isolated smoke mode
         shell: bash
         run: |

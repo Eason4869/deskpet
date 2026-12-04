@@ -89,6 +89,29 @@ class MacPackagingTests(unittest.TestCase):
         self.assertTrue(all('runtime' not in args for args in calls))
         self.assertTrue(all('--timestamp' not in args for args in calls))
 
+    def test_macos_bundle_omits_unintegrated_copilot_plugins(self):
+        bridge = Path('runtime/copilot/DeskPet.CopilotBridge')
+        native = Path('runtime/copilot/runtimes/osx-arm64/native')
+        browser = native / 'plugins/browser-use/.plugin/plugin.json'
+        computer = native / 'plugins/computer-use/Copilot Computer Use.app/Contents/MacOS/tool'
+        for relative in [bridge, browser, computer]:
+            (self.publish / relative).parent.mkdir(parents=True, exist_ok=True)
+        (self.publish / browser).write_text('{}')
+        for relative in [bridge, native / 'copilot', computer]:
+            self.binary(self.publish / relative)
+
+        self.make()
+        payload = self.app / 'Contents/MacOS'
+        self.assertFalse((payload / native / 'plugins/browser-use').exists())
+        self.assertFalse((payload / native / 'plugins/computer-use').exists())
+        self.assertTrue((self.publish / browser).is_file())
+        self.assertTrue((self.publish / computer).is_file())
+        with patch('mac_package.run') as command:
+            sign_bundle(self.app, 'arm64', '0.5.5', 'preview')
+        signed = [call.args[0][-1] for call in command.call_args_list if '--sign' in call.args[0]]
+        self.assertIn(payload / bridge, signed)
+        self.assertIn(payload / native / 'copilot', signed)
+
     def test_managed_files_are_signed_before_bundle_executable(self):
         self.make()
         with patch('mac_package.run') as command:

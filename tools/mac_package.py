@@ -111,14 +111,29 @@ def create_bundle(publish: Path, app: Path, arch: str, version: str, mode: str, 
     if len(icon_bytes) < 8 or icon_bytes[:4] != b'icns':
         raise PackagingError('A valid ICNS icon is required')
     contents = app / 'Contents'
-    shutil.copytree(publish, contents / 'MacOS', ignore=shutil.ignore_patterns('*.pdb'))
+    payload = contents / 'MacOS'
+    rid = 'osx-arm64' if arch == 'arm64' else 'osx-x64'
+    copilot_plugins = publish / 'runtime/copilot/runtimes' / rid / 'native/plugins'
+    ignore_symbols = shutil.ignore_patterns('*.pdb')
+
+    def ignore_publish_items(directory, names):
+        ignored = ignore_symbols(directory, names)
+        # The bridge exposes DeskPet tools only. The unused CLI plugins contain
+        # a .plugin manifest directory and a nested app, which codesign treats as bundles.
+        if Path(directory) == copilot_plugins:
+            ignored.update({'browser-use', 'computer-use'}.intersection(names))
+        return ignored
+
+    shutil.copytree(publish, payload, ignore=ignore_publish_items)
     resources = contents / 'Resources'
     resources.mkdir()
     shutil.copy2(icon, resources / 'DeskPet.icns')
     shutil.copy2(ROOT / 'LICENSE', resources / 'DeskPet.LICENSE.txt')
     shutil.copy2(ROOT / 'assets/im-logos.LICENSE.txt', resources / 'im-logos.LICENSE.txt')
     for name in native:
-        (contents / 'MacOS' / name).chmod(0o755)
+        path = payload / name
+        if path.is_file():
+            path.chmod(0o755)
     info = {
         'CFBundleIdentifier': BUNDLE_ID, 'CFBundleName': 'DeskPet',
         'CFBundleDisplayName': '桌面伙伴（预览）' if mode == 'preview' else '桌面伙伴',
