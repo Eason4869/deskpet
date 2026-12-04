@@ -17,7 +17,11 @@ namespace Dafeiyu
         internal const string Protocol="codex-oauth", Issuer="https://auth.openai.com", Resource="https://api.openai.com/v1";
         internal const string PlanScope="chatgpt.tokens.use.direct", UsageUrl="https://chatgpt.com/settings/usage";
         internal static readonly CodexOAuth Default=new CodexOAuth(new CodexOAuthStore(Path.Combine(
+#if INDEPENDENT_PREVIEW
+            Program.PreviewDataDirectory,"codex-oauth")),CreateClient);
+#else
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet","codex-oauth")),CreateClient);
+#endif
         readonly CodexOAuthStore store;
         readonly Func<ConnectionSettings,HttpClient> clientFactory;
         readonly TimeSpan loginTimeout;
@@ -144,7 +148,7 @@ namespace Dafeiyu
                 throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
             var config=provider.Connection.Copy();
             using(await store.LockAsync(expected,token).ConfigureAwait(false)) {
-                var record=store.Read(provider.Id,expected);
+                var record=store.Read(AuthorizationAccounts.Owner(provider),expected);
                 RequireScope(record.Scope);
                 if(String.IsNullOrEmpty(record.AccessToken))throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
                 if(record.Expires<=Now+120 && Now>=record.EarliestRefresh) {

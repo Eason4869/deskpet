@@ -12,7 +12,7 @@ namespace Dafeiyu
 
     internal sealed class GitHubPushAuthentication
     {
-        internal string Login, CliExecutable, Token;
+        internal string Login, CliExecutable, Token, Repository;
 
         internal void Configure(List<string> options, Dictionary<string, string> environment)
         {
@@ -25,8 +25,10 @@ namespace Dafeiyu
             else if (!String.IsNullOrEmpty(Token))
             {
                 const string key = "DESKPET_GITHUB_GIT_AUTHORIZATION";
-                options.Add("--config-env=http.https://github.com/.extraHeader=" + key);
-                environment[key] = "Authorization: Basic " + Convert.ToBase64String(new UTF8Encoding(false).GetBytes(Login + ":" + Token));
+                string scope = Repository == null ? "" : Repository + ".git";
+                string username = Repository == null ? Login : "x-access-token";
+                options.Add("--config-env=http.https://github.com/" + scope + ".extraHeader=" + key);
+                environment[key] = "Authorization: Basic " + Convert.ToBase64String(new UTF8Encoding(false).GetBytes(username + ":" + Token));
             }
         }
     }
@@ -42,11 +44,13 @@ namespace Dafeiyu
         internal delegate CommandResult RunCommand(string directory, string[] arguments, bool isolated, CancellationToken token);
         readonly RunCommand run, runSource;
         readonly bool useConnectedAccount;
+        readonly string authenticatedRepository;
 
         internal GitHubAppGit(RunCommand run = null, GitHubPushAuthentication authentication = null, string proxyAddress = null)
         {
             useConnectedAccount = authentication != null &&
                 (!String.IsNullOrEmpty(authentication.CliExecutable) || !String.IsNullOrEmpty(authentication.Token));
+            authenticatedRepository = authentication == null ? null : authentication.Repository;
             Uri proxy = String.IsNullOrEmpty(proxyAddress) ? null : ProxyConfiguration.Endpoint(proxyAddress);
             this.run = run ?? ((directory, arguments, isolated, token) => RunWindows(directory, arguments, isolated, token, authentication, proxy));
             runSource = run ?? ((directory, arguments, isolated, token) =>
@@ -55,6 +59,7 @@ namespace Dafeiyu
 
         internal void CheckoutPinnedSource(string directory, GitHubSourcePin pin, CancellationToken token)
         {
+            if (authenticatedRepository != null && !Same(authenticatedRepository, pin.Repository)) throw Problem("changed");
             if(!String.Equals(WorkSummaryRepository.Normalize(pin.Repository),pin.Repository,StringComparison.OrdinalIgnoreCase) ||
                 !AgentRepositoryTools.ValidCommit(pin.Commit))throw Problem("invalidInput");
             string remote="https://github.com/"+pin.Repository+".git";
@@ -147,6 +152,7 @@ namespace Dafeiyu
 
         internal void Push(Snapshot confirmed, CancellationToken token, Action beforePush = null)
         {
+            if (authenticatedRepository != null && !Same(authenticatedRepository, confirmed.Repository)) throw Problem("changed");
             Verify(confirmed, GitHubWorkspaceAction.Push, token);
             string source = confirmed.Directory;
             string objects = GitPath(source, "objects", token);
@@ -268,7 +274,7 @@ namespace Dafeiyu
                     arguments[5].StartsWith("https://github.com/",StringComparison.OrdinalIgnoreCase);
                 if ((httpsPush||httpsSource) && proxy != null) options.AddRange(new[] { "-c", "http.https://github.com/.proxy=" + proxy.AbsoluteUri });
                 if ((httpsPush||httpsSource) && authentication != null) authentication.Configure(options, environment);
-                else if (!sourceAcquisition) options.AddRange(new[] { "-c", "credential.helper=manager" });
+                else if (!sourceAcquisition && authentication == null) options.AddRange(new[] { "-c", "credential.helper=manager" });
                 if(sourceAcquisition)
                 {
                     options.AddRange(new[] { "-c", "core.symlinks=false", "-c", "core.attributesFile=NUL",

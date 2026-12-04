@@ -17,6 +17,10 @@ namespace Dafeiyu.Tests
         {
             try {
                 string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"identity-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
+                string preview=Program.PreviewInstanceKey(root);
+                if(preview!=Program.PreviewInstanceKey(root.ToUpperInvariant()+Path.DirectorySeparatorChar)||
+                    preview==Program.PreviewInstanceKey(Path.Combine(root,"another copy")))
+                    throw new Exception("Independent preview identity did not normalize one path or separate two package paths");
                 string old=Path.Combine(root,UpdateInstall.ExecutableName),target=Path.Combine(root,"target.exe"),sha=new string('a',40),oldSha=new string('b',40);
                 Compile(old,"0.9.4-dev.2",oldSha);Compile(target,"0.9.4",sha);
                 var identity=ReleaseIdentity.Read(old);if(!identity.Version.IsPreview||identity.AssemblyVersion.ToString()!="0.9.4.0")throw new Exception("preview PE identity lost");

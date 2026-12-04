@@ -1,7 +1,7 @@
 name: Windows checks
 on:
   push:
-    branches: [main, dev, codex/macos-0.6.0, codex/release-1.0.8]
+    branches: [main, dev, codex/macos-0.6.0, codex/release-1.0.8, codex/release-1.0.11]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -53,13 +53,20 @@ jobs:
       - name: Attachment format compatibility (Framework)
         shell: powershell
         run: .\Build.ps1 -Target FileCompatibilityTests
-      - name: Verify Work directories and Codex subscription protocol
+      - name: Verify DeepSeek Web browser bridge
+        shell: powershell
+        run: |
+          node --test tests/DeepSeekWebPageTests.cjs
+          if ($LASTEXITCODE) { throw 'DeepSeek Web browser bridge checks failed' }
+      - name: Verify Work directories and subscription protocols
         shell: powershell
         run: |
           .\Build.ps1 -Target CodexOAuthTests
           if ($LASTEXITCODE) { throw 'Codex subscription authorization failed' }
           .\Build.ps1 -Target CodexWorkProtocolTests
           if ($LASTEXITCODE) { throw 'Codex stdio protocol failed' }
+          .\Build.ps1 -Target CopilotWorkProtocolTests
+          if ($LASTEXITCODE) { throw 'Copilot work protocol failed' }
           .\Build.ps1 -Target ConversationWorkspaceTests
           if ($LASTEXITCODE) { throw 'Conversation work directory tests failed' }
       - name: Verify structured Windows development and scoped playtest

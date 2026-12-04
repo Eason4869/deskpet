@@ -7,7 +7,8 @@ namespace Dafeiyu
     public sealed class PersonaPanel : Grid
     {
         readonly PetWindow pet;readonly TextBox prompt;readonly TextBlock title,description,notice;
-        public bool HasUnsavedChanges {get{return !String.Equals(prompt.Text,pet.Settings.SystemPrompt,StringComparison.Ordinal);}}
+        string promptBaseline;
+        public bool HasUnsavedChanges {get{return !String.Equals(prompt.Text,promptBaseline,StringComparison.Ordinal);}}
         public PersonaPanel(PetWindow companion,bool compact=false)
         {
             Name="GuidePersonaSection";pet=companion;Margin=new Thickness(24,22,24,20);RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});RowDefinitions.Add(new RowDefinition());RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
@@ -15,7 +16,7 @@ namespace Dafeiyu
             prompt=Ui.Field("",true);prompt.Name="PersonaPrompt";prompt.MaxLength=8000;prompt.MinHeight=120;Grid.SetRow(prompt,1);Children.Add(prompt);
             var footer=new StackPanel{Margin=new Thickness(0,16,0,0)};var row=new WrapPanel();var save=LocalizedUi.Button(()=>(TextResources.Get("personaPanel.personaPanel.text.alternativeA")),true);save.Name="SavePersona";save.Click+=async delegate {await ChangeAsync(false);};row.Children.Add(save);var reset=LocalizedUi.Button(()=>(TextResources.Get("personaPanel.personaPanel.text.alternativeB")));reset.Name="ResetPersona";reset.Click+=async delegate {await ChangeAsync(true);};row.Children.Add(reset);footer.Children.Add(row);notice=LocalizedUi.Text(()=>(TextResources.Get("personaPanel.personaPanel.text.alternativeC")),11,Ui.Muted);notice.Margin=new Thickness(0,12,0,0);footer.Children.Add(notice);Grid.SetRow(footer,2);Children.Add(footer);RefreshPersona();
         }
-        public void RefreshPersona(){LocalizedUi.Set(title,"Text",()=>(TextResources.Format("personaPanel.refreshPersona.petSkinName",pet.Skin.DisplayName)));LocalizedUi.Set(description,"Text",()=>(pet.Skin.DisplayDescription));prompt.Text=pet.Settings.SystemPrompt;}
+        public void RefreshPersona(){LocalizedUi.Set(title,"Text",()=>(TextResources.Format("personaPanel.refreshPersona.petSkinName",pet.Skin.DisplayName)));LocalizedUi.Set(description,"Text",()=>(pet.Skin.DisplayDescription));LocalizedUi.Set(prompt,"Text",()=>promptBaseline=PersonaProfiles.LocalizeDefaultPrompt(pet.Settings.SystemPrompt));}
         internal Task<bool> ChangeAsync(bool reset)
         {
             return pet.RunSettingsEditAsync(this,async delegate{

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,6 +47,15 @@ namespace Dafeiyu.Tests
                     await model.Done;await search.Done;
                     var body=(Dictionary<string,object>)json.DeserializeObject(model.Bodies[0]);var tools=(object[])body["tools"];Check(tools.Length==1&&json.Serialize(tools[0]).Contains("web_search"),"local tools exposed");Check(answer.Contains("Final answer")&&answer.Contains("https://example.com/news"),"answer/citations missing");Check(model.Bodies[1].Contains("Verified fact"),"search result not returned to model");
                 }
+            });
+            Run("DeepSeek Harness ordinary chat replies with web search enabled and unknown tool support",
+                ()=>CheckHarnessChatAsync(CapabilitySupport.Unknown,false));
+            Run("DeepSeek Harness streaming chat replies with web search enabled and advertised tool support",
+                ()=>CheckHarnessChatAsync(CapabilitySupport.Supported,true));
+            Run("DeepSeek Harness replies twice in an unassigned Work conversation",()=>CheckHarnessWorkTextAsync());
+            Run("DeepSeek Harness Work executes only approved writes and returns the tool result",async delegate{
+                await CheckHarnessWorkApprovalAsync(true);
+                await CheckHarnessWorkApprovalAsync(false);
             });
             Run("configuration copies and persists keys without plaintext",async delegate{
                 var original=new PetSettings{WebSearch=Tavily("https://api.tavily.com")};var copy=original.Copy();copy.WebSearch.Connection.ApiKey="changed";Check(original.WebSearch.Connection.ApiKey=="dummy-search-key","search settings shared across snapshots");
@@ -104,6 +115,214 @@ namespace Dafeiyu.Tests
                 }
             });
             Console.WriteLine("Web search tests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;
+        }
+        static async Task CheckHarnessChatAsync(CapabilitySupport toolSupport,bool stream)
+        {
+            const BindingFlags fields=BindingFlags.Instance|BindingFlags.NonPublic;
+            var accountStorage=typeof(AuthorizationAccounts).GetField("storageDirectory",fields);
+            var harnessHttp=typeof(DeepSeekHarnessModels).GetField("http",fields);
+            var originalStorage=accountStorage.GetValue(AuthorizationAccounts.Default);
+            var originalHttp=harnessHttp.GetValue(DeepSeekHarnessModels.Default);
+            string directory=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"dsh-"+Guid.NewGuid().ToString("N").Substring(0,12));
+            var authorization=new AuthorizationLocalRecord{Id="fixture",Protocol=DeepSeekHarnessAuth.Protocol,AccessToken="offline-fixture-grant"};
+            using(var replay=new HarnessReply())using(var http=new HttpClient(replay))using(var api=new ApiClient())
+            using(var conversation=new ConversationSession(api,new SilentSpeech(),()=>null))
+            {
+                try
+                {
+                    // Isolate the production singletons to the per-test account folder and an offline HTTP response.
+                    accountStorage.SetValue(AuthorizationAccounts.Default,directory);
+                    harnessHttp.SetValue(DeepSeekHarnessModels.Default,http);
+                    AuthorizationAccounts.Save(authorization);
+                    var cfg=new PetSettings{AgentEnabled=false,ReadReplies=false,SaveChatHistory=false,
+                        Text=new ConnectionSettings{Protocol=authorization.Protocol,Model="deepseek-flash",OAuthRegistrationId=authorization.Id,
+                            StreamReplies=stream,ToolSupport=toolSupport},WebSearch=Tavily("http://127.0.0.1:1")};
+                    await conversation.SendTextAsync("你好",cfg,"fixture");
+
+                    var reply=conversation.History.Messages.Last();
+                    Check(reply.Status=="complete"&&reply.Content=="你好！","the Harness reply did not complete");
+                    Check(replay.Requests==1&&replay.Endpoint=="https://api.deepseek.com/anthropic/v1/messages"&&replay.Grant==authorization.AccessToken,
+                        "the conversation did not use the authorized Harness chat endpoint");
+                    var body=(Dictionary<string,object>)json.DeserializeObject(replay.Body);
+                    Check((string)body["model"]=="deepseek-flash"&&replay.Body.Contains("你好"),"chat model or user input was lost");
+                    string prompt=(string)body["system"];
+                    Check(!body.ContainsKey("tools")&&prompt.IndexOf("web_search",StringComparison.Ordinal)<0,
+                        "the Harness request advertised an unavailable search tool");
+                    Check(cfg.WebSearch.Enabled,"chat modified the global web search setting");
+                    Check(String.IsNullOrEmpty(conversation.LastNotice),"ordinary chat surfaced a search notice");
+                }
+                finally
+                {
+                    harnessHttp.SetValue(DeepSeekHarnessModels.Default,originalHttp);
+                    accountStorage.SetValue(AuthorizationAccounts.Default,originalStorage);
+                    if(Directory.Exists(directory))Directory.Delete(directory,true);
+                }
+            }
+        }
+        static async Task CheckHarnessWorkTextAsync()
+        {
+            var result=new{status="complete",kind="answer",summary="Answered the Work question"};
+            var responses=new HarnessReply(
+                ToolJson("first-outcome","report_work_result",result),TextJson("First work reply"),
+                ToolEvents("second-outcome","report_work_result",result),TextEvents("Second work reply"));
+            using(var questions=new AgentQuestionController())
+            await WithHarnessWorkAsync(responses,async (conversation,cfg,replay,root)=>{
+                conversation.QuestionProvider=questions;
+                await conversation.SendTextAsync("First work question",cfg,"fixture");
+                Check(conversation.History.Messages.Last().Content=="First work reply","the first Work reply did not complete");
+                cfg.Text.StreamReplies=true;
+                cfg.WebSearch=new WebSearchSettings{Enabled=true};
+                await conversation.SendTextAsync("Second work question",cfg,"fixture");
+                var reply=conversation.History.Messages.Last();
+                Check(reply.Status=="complete"&&reply.Content=="Second work reply","the second Work reply did not complete");
+                Check(conversation.CurrentAgentTask.Workspace==cfg.AgentWorkspace&&conversation.CurrentAgentTask.Status=="complete"&&
+                    conversation.CurrentAgentTask.WorkResultStatus=="complete",
+                    "Work did not complete in its allocated workspace");
+                Check(replay.Requests==4&&replay.Bodies[2].Contains("First work reply")&&replay.Bodies[2].Contains("Second work question"),
+                    "the authorized Work transport lost the preceding reply or new input");
+                Check(replay.Bodies[0].Contains("\"stream\":false")&&replay.Bodies[2].Contains("\"stream\":true"),
+                    "Work ignored the reply streaming setting");
+                foreach(string wire in replay.Bodies)
+                {
+                    var body=(Dictionary<string,object>)json.DeserializeObject(wire);
+                    var tools=((object[])body["tools"]).Cast<Dictionary<string,object>>().ToArray();
+                    Check(Object.Equals(body["model"],"deepseek-flash")&&tools.Any(tool=>Object.Equals(tool["name"],"read_file")&&tool.ContainsKey("input_schema")),
+                        "Work did not send the selected model and native Messages tool schemas");
+                    Check(tools.Any(tool=>Object.Equals(tool["name"],"report_work_result")),"the desktop Work completion hook was unavailable");
+                    Check(!tools.Any(tool=>Object.Equals(tool["name"],"web_search")),"Work advertised unavailable native search");
+                }
+                Check(cfg.WebSearch.Enabled,"Work modified the global web search setting");
+            });
+        }
+        static Task CheckHarnessWorkApprovalAsync(bool allow)
+        {
+            const string newContent="Authorized work content";
+            string target=null;
+            var replay=new HarnessReply(request=>request==0?ToolEvents("fixture-write","write_file",new{path=target,content=newContent}):
+                TextEvents("Work handled the tool result"));
+            return WithHarnessWorkAsync(replay,async (conversation,cfg,transport,root)=>{
+                target=Path.Combine(root,"approval.txt");
+                File.WriteAllText(target,"Original content");
+                cfg.AgentApprovalMode=AgentApprovalMode.Ask;
+                cfg.Text.StreamReplies=true;
+                cfg.WebSearch=Tavily("http://127.0.0.1:1");
+                var approval=new WorkApproval(request=>{
+                    Check(request.ToolName=="write_file"&&request.Resource==target&&request.Arguments.Contains(newContent),
+                        "approval omitted the exact write request");
+                    Check(File.ReadAllText(target)=="Original content","the Work tool wrote before approval");
+                    return allow;
+                });
+                conversation.ApprovalProvider=approval;
+                await conversation.SendTextAsync("Edit the fixture file",cfg,"fixture");
+                Check(approval.Calls==1&&File.ReadAllText(target)==(allow?newContent:"Original content"),"Work failed to honor file approval");
+                Check(conversation.History.Messages.Last().Content=="Work handled the tool result"&&transport.Requests==2,
+                    "Work stopped before sending the tool observation back to the model");
+                Check(transport.Bodies[0].Contains("web_search"),"Work omitted a configured external search tool");
+                var followup=(Dictionary<string,object>)json.DeserializeObject(transport.Bodies[1]);
+                var messages=((object[])followup["messages"]).Cast<Dictionary<string,object>>().ToArray();
+                var call=(Dictionary<string,object>)((object[])messages[messages.Length-2]["content"])[0];
+                var result=(Dictionary<string,object>)((object[])messages.Last()["content"])[0];
+                Check(Object.Equals(call["type"],"tool_use")&&Object.Equals(call["id"],"fixture-write")&&
+                    Object.Equals(result["type"],"tool_result")&&Object.Equals(result["tool_use_id"],"fixture-write")&&Object.Equals(result["is_error"],!allow),
+                    "the result lost the Anthropic tool call ID or approval status");
+            });
+        }
+        static async Task WithHarnessWorkAsync(HarnessReply replay,Func<ConversationSession,PetSettings,HarnessReply,string,Task> check)
+        {
+            const BindingFlags fields=BindingFlags.Instance|BindingFlags.NonPublic;
+            var accountStorage=typeof(AuthorizationAccounts).GetField("storageDirectory",fields);
+            var harnessHttp=typeof(DeepSeekHarnessModels).GetField("http",fields);
+            var originalStorage=accountStorage.GetValue(AuthorizationAccounts.Default);
+            var originalHttp=harnessHttp.GetValue(DeepSeekHarnessModels.Default);
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"dsh-work-"+Guid.NewGuid().ToString("N").Substring(0,12));
+            var account=new AuthorizationLocalRecord{Id="fixture",Protocol=DeepSeekHarnessAuth.Protocol,AccessToken="offline-fixture-grant"};
+            using(var http=new HttpClient(replay))
+            {
+                try
+                {
+                    accountStorage.SetValue(AuthorizationAccounts.Default,Path.Combine(root,"accounts"));
+                    harnessHttp.SetValue(DeepSeekHarnessModels.Default,http);
+                    AuthorizationAccounts.Save(account);
+                    string baseWork=Directory.CreateDirectory(Path.Combine(root,"work")).FullName;
+                    var cfg=new PetSettings{ReadReplies=false,SaveChatHistory=false,AgentWorkspace=baseWork,
+                        Text=new ConnectionSettings{Protocol=account.Protocol,Model="deepseek-flash",OAuthRegistrationId=account.Id,StreamReplies=false}};
+                    var project=new ProjectDefinition{Id=ProjectCatalogStore.UnassignedProjectId,Workspace=baseWork};
+                    var definition=new ConversationDefinition{Id="harness-work",Name="Harness Work",Mode="work"};
+                    using(var workspace=ConversationWorkspace.Create(project,definition,root,"fixture",()=>new ApiClient(),()=>new SilentSpeech(),()=>null,()=>cfg,()=>false))
+                    {
+                        workspace.PrepareUnassignedWorkspace(cfg);
+                        var workSettings=workspace.EffectiveSettings();
+                        Check(workSettings.AgentEnabled&&Path.GetDirectoryName(workSettings.AgentWorkspace)==baseWork,"the fixture did not allocate an unassigned Work home");
+                        try{await check(workspace.Session,workSettings,replay,root);}
+                        finally{workspace.Session.FlushHistoryAsync().GetAwaiter().GetResult();}
+                    }
+                    Check(replay.Endpoint=="https://api.deepseek.com/anthropic/v1/messages"&&replay.Grant==account.AccessToken,
+                        "Work did not use the signed-in Harness transport");
+                }
+                finally
+                {
+                    harnessHttp.SetValue(DeepSeekHarnessModels.Default,originalHttp);
+                    accountStorage.SetValue(AuthorizationAccounts.Default,originalStorage);
+                    if(Directory.Exists(root))Directory.Delete(@"\\?\"+root,true);
+                }
+            }
+        }
+        static string TextJson(string text)
+        {
+            return json.Serialize(new{type="message",role="assistant",content=new[]{new{type="text",text}},stop_reason="end_turn"});
+        }
+        static string ToolJson(string id,string name,object input)
+        {
+            return json.Serialize(new{type="message",role="assistant",content=new[]{new{type="tool_use",id,name,input}},stop_reason="tool_use"});
+        }
+        static string TextEvents(string text)
+        {
+            return Event(new{type="content_block_start",index=0,content_block=new{type="text",text=""}})+
+                Event(new{type="content_block_delta",index=0,delta=new{type="text_delta",text}})+FinishEvents("end_turn");
+        }
+        static string ToolEvents(string id,string name,object input)
+        {
+            return Event(new{type="content_block_start",index=0,content_block=new{type="tool_use",id,name,input=new object()}})+
+                Event(new{type="content_block_delta",index=0,delta=new{type="input_json_delta",partial_json=json.Serialize(input)}})+FinishEvents("tool_use");
+        }
+        static string FinishEvents(string reason)
+        {
+            return Event(new{type="content_block_stop",index=0})+
+                Event(new{type="message_delta",delta=new{stop_reason=reason},usage=new{output_tokens=10}})+Event(new{type="message_stop"});
+        }
+        static string Event(object payload)
+        {
+            string data=json.Serialize(payload);
+            return "event: "+json.Deserialize<Dictionary<string,object>>(data)["type"]+"\ndata: "+data+"\n\n";
+        }
+        sealed class WorkApproval:IAgentApprovalProvider
+        {
+            readonly Func<AgentApprovalRequest,bool> decide;
+            internal int Calls;
+            internal WorkApproval(Func<AgentApprovalRequest,bool> decide){this.decide=decide;}
+            public Task<bool> ApproveAsync(AgentApprovalRequest request){Calls++;return Task.FromResult(decide(request));}
+        }
+        sealed class HarnessReply:HttpMessageHandler
+        {
+            readonly Func<int,string> replay;
+            internal int Requests;
+            internal string Endpoint,Grant,Body;
+            internal readonly List<string> Bodies=new List<string>();
+            internal HarnessReply(params string[] responses):this(index=>responses.Length==0?TextEvents("你好！"):responses[index]){}
+            internal HarnessReply(Func<int,string> replay){this.replay=replay;}
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+            {
+                Endpoint=request.RequestUri.AbsoluteUri;
+                Grant=request.Headers.GetValues("x-dsh-auth-token").Single();
+                Body=await request.Content.ReadAsStringAsync();
+                Bodies.Add(Body);
+                bool stream=(bool)json.Deserialize<Dictionary<string,object>>(Body)["stream"];
+                string mediaType=stream?"text/event-stream":"application/json";
+                Check(request.Method==HttpMethod.Post&&request.Headers.Accept.Single().MediaType==mediaType&&
+                    request.Headers.Authorization==null&&request.Headers.GetValues("anthropic-version").Single()=="2023-06-01",
+                    "Harness sent an incompatible Messages request");
+                return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(replay(Requests++),Encoding.UTF8,mediaType)};
+            }
         }
         sealed class SilentSpeech:IReplySpeech{public Task SpeakAsync(string text,PetSettings cfg,CancellationToken cancel){return Task.FromResult(0);}public void SetVolume(int volume){}public void Stop(){}public void Dispose(){}}
         sealed class SequenceServer:IDisposable

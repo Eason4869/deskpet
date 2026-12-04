@@ -22,6 +22,11 @@ internal static class MultilingualUiAuditChecks
     {
         if(!UiLanguages.Choices.Any(c=>c.Code==code))throw new ArgumentException("Unsupported audit locale",nameof(code));
         string output=Path.GetFullPath(captureRoot??Path.Combine("work","language-ui","full","avalonia",code));Directory.CreateDirectory(output);
+        var lessons=new[]{"language","welcome","prepare.network","prepare.channel","prepare.character","prepare.packs"}
+            .Concat(Enumerable.Range(0,5).Select(step=>"ava.legacy."+step))
+            .Append("authorization.subscriptions")
+            .Concat(Enumerable.Range(5,12).Select(step=>"ava.legacy."+step))
+            .Concat(new[]{"search.overview","finish.congratulations"}).ToArray();
         int checks=0,captures=0;var manifest=new List<string>{"capture\tpixels\tvisible_text_records"};
         void Check(bool value,string reason){if(!value)throw new Exception("Multilingual Avalonia audit: "+reason);checks++;}
         void Until(Func<bool> ready){var timer=System.Diagnostics.Stopwatch.StartNew();while(!ready()){if(timer.Elapsed.TotalSeconds>10)throw new TimeoutException("Audit UI did not settle");Dispatcher.UIThread.RunJobs();Thread.Sleep(1);}Dispatcher.UIThread.RunJobs();}
@@ -127,7 +132,6 @@ internal static class MultilingualUiAuditChecks
                 Show(new AboutWindow(owner),"about-"+mode);
                 Show(new LiveWindow(owner),"live-idle-"+mode);
                 // Saved step selection changes only guide text; OpenStep/Start/test buttons are never invoked.
-                var lessons=new[]{"language","welcome","prepare.network","prepare.channel","prepare.character","prepare.packs"}.Concat(Enumerable.Range(0,17).Select(step=>"ava.legacy."+step)).Concat(new[]{"search.overview","finish.congratulations"}).ToArray();
                 for(int step=0;step<lessons.Length;step++)
                 {
                     owner.Settings.OnboardingState="deferred";owner.Settings.OnboardingStep=step;owner.Settings.OnboardingLessonId=lessons[step];
@@ -141,7 +145,7 @@ internal static class MultilingualUiAuditChecks
             File.WriteAllLines(Path.Combine(output,"exclusions.txt"),new[]{
                 "Control-only headless top-level rendering. One startup locale per process; no screen/desktop capture.",
                 "No microphone, playback, network, downloads or destructive actions are activated by this fixture.",
-                "Captured settings: all thirteen audited SelectSection destinations in light/dark at normal/minimum width, scroll top and bottom; all 25 guide text steps.",
+                $"Captured settings: all thirteen audited SelectSection destinations in light/dark at normal/minimum width, scroll top and bottom; all {lessons.Length} guide text steps.",
                 "Excluded: native tray/file/folder/OS permission dialogs, WebView/browser, update/download/install/uninstall, API and recording/live-connected states.",
                 "Image pages cover empty generation/gallery/task states; populated images, reference editor, queue/error states and image dialogs require separate injected fixtures.",
                 "Platform-specific project/usage/plugin/approval surfaces not exposed by this Avalonia shell are covered separately by WPF where applicable.",

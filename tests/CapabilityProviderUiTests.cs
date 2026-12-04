@@ -2,6 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -211,6 +215,190 @@ namespace Dafeiyu.Tests
                 }
             }
         }
+        static void VerifySubscriptionBinding()
+        {
+            var provider=Provider("copilot","Copilot","gpt-4.1","copilot-cli");
+            var sibling=Provider("copilot","Second Copilot","gpt-4.1","copilot-cli");
+            var linked=Provider("copilot","Linked Copilot","gpt-4.1","copilot-cli");
+            var unchanged=Provider("openai","OpenAI","gpt-4.1");
+            var settings=new PetSettings();
+            settings.ApplyProviders("text",new List<TextProviderSettings>{provider,sibling,linked,unchanged},provider.Id,provider.Connection.Copy());
+            var account=new AuthorizationAccount{Id="fixture",ProviderId="owner",SignedIn=true};
+            var explicitAccount=new AuthorizationAccount{Id="fixture",ProviderId="other-owner",SignedIn=true};
+            AuthorizationAccounts.Bind(sibling,explicitAccount);
+            var store=new SettingsStore(Path.Combine(folder,"subscription-binding","settings.json"));
+            store.Save(settings);
+            var pet=new PetWindow(null,settings,store,null);
+            using(var shell=new SubscriptionDialogHost()){
+                try{
+                    var editor=new TextProviderEditor(settings);
+                    shell.Window.Content=editor;shell.Window.UpdateLayout();
+                    var draft=Find<ListBox>(editor,"TextProviderList").Items.OfType<ListBoxItem>()
+                        .Select(row=>row.Tag as TextProviderSettings).Single(item=>item!=null && item.Id==provider.Id);
+                    draft.Models.Add("unsaved-model");
+                    Action<System.Threading.Tasks.Task> wait=operation=>{
+                        var deadline=DateTime.UtcNow.AddSeconds(15);
+                        while(!operation.IsCompleted){
+                            if(DateTime.UtcNow>deadline)throw new TimeoutException("Subscription binding persistence");
+                            Pump();System.Threading.Thread.Sleep(1);
+                        }
+                        operation.GetAwaiter().GetResult();
+                    };
+                    wait(ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,editor,"copilot-cli",account));
+                    var saved=store.Load();
+                    Check(saved.Text.OAuthRegistrationId==account.Id && saved.Text.AuthorizationProviderId==account.ProviderId,
+                        "first subscription account persists into the active Windows model snapshot");
+                    Check(AuthorizationAccounts.IsBound(saved.TextProviders.Single(item=>item.Id==sibling.Id),explicitAccount) &&
+                        String.IsNullOrEmpty(saved.TextProviders.Single(item=>item.Id==unchanged.Id).Connection.OAuthRegistrationId),
+                        "Windows keeps explicit account bindings and leaves other protocols alone");
+                    editor.RefreshSaved(pet.Settings);
+                    var refreshed=editor.ReadProviders().Single(item=>item.Id==provider.Id);
+                    Check(refreshed.Connection.OAuthRegistrationId==account.Id && refreshed.Models.Contains("unsaved-model"),
+                        "open Windows model draft gets the shared binding and retains unsaved model edits");
+                    wait(ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,editor,"copilot-cli",account,remove:true));
+                    wait(ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,editor,"copilot-cli",explicitAccount));
+                    var cleared=store.Load();
+                    Check(cleared.Text.SubscriptionAccountDisconnected && String.IsNullOrEmpty(cleared.Text.OAuthRegistrationId) &&
+                        cleared.TextProviders.Single(item=>item.Id==linked.Id).Connection.SubscriptionAccountDisconnected &&
+                        AuthorizationAccounts.IsBound(cleared.TextProviders.Single(item=>item.Id==sibling.Id),explicitAccount),
+                        "removing a Windows account clears its exact bindings without switching to the remaining account");
+                    editor.RefreshSaved(pet.Settings);
+                    refreshed=editor.ReadProviders().Single(item=>item.Id==provider.Id);
+                    Check(refreshed.Connection.SubscriptionAccountDisconnected && refreshed.Models.Contains("unsaved-model"),
+                        "open Windows model draft clears the deleted account and retains unsaved models");
+                    wait(ConnectionSettingsPanel.BindAuthorizedSubscriptionAsync(pet,editor,"copilot-cli",account));
+                    Check(AuthorizationAccounts.IsBound(store.Load().TextProviders.Single(item=>item.Id==provider.Id),account),
+                        "an explicit authorization after disconnect binds Windows models again");
+                }finally{pet.Close();}
+            }
+        }
+        static void VerifySubscriptionRemoval()
+        {
+            const string protocol="copilot-cli";
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"rm-"+Guid.NewGuid().ToString("N").Substring(0,8));
+            var accountField=typeof(AuthorizationAccounts).GetField("Default",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            var original=AuthorizationAccounts.Default;
+            var revocation=new RejectedHarnessLogout();
+            var harnessAuth=new DeepSeekHarnessAuth(_=>new HttpClient(revocation,false),()=>"fixture-device");
+            var isolated=new AuthorizationAccounts(Path.Combine(root,"accounts"),harnessAuth);
+            accountField.SetValue(null,isolated);
+            try{
+                AuthorizationAccounts.Save(new AuthorizationLocalRecord{Protocol=protocol,Id="bound",Label="Bound fixture account",AccessToken="fixture"});
+                AuthorizationAccounts.Save(new AuthorizationLocalRecord{Protocol=protocol,Id="other",Label="Other fixture account",AccessToken="fixture"});
+                var provider=Provider("copilot","GitHub Copilot","gpt-4.1",protocol);
+                var account=isolated.Accounts(provider).Single(entry=>entry.Id=="bound");
+                AuthorizationAccounts.Bind(provider,account);
+                var shared=Provider("copilot","Shared Copilot","gpt-4.1",protocol);
+                AuthorizationAccounts.Bind(shared,account);
+                WithSubscriptionPanel(Path.Combine(root,"shared.json"),new[]{provider,shared},(panel,store)=>{
+                    var first=Find<ListBox>(panel,"TextProviderList").Items.OfType<ListBoxItem>().Single(item=>item.Tag is TextProviderSettings && ((TextProviderSettings)item.Tag).Id==provider.Id);
+                    DuringModal(dialog=>dialog.DialogResult=true);
+                    Click(first,"RemoveTextProvider");
+                    Check(WaitForSave(panel.SaveAsync()),"save deletion of one of two bindings to a subscription login");
+                    Check(isolated.Accounts(provider).Any(entry=>entry.Id=="bound") && AuthorizationAccounts.IsBound(store.Load().TextProviders.Single(),account),
+                        "deleting one provider keeps its login and the sibling provider binding");
+                });
+                WithSubscriptionPanel(Path.Combine(root,"settings.json"),new[]{provider},(panel,store)=>{
+                    DuringModal(dialog=>{Check(All<TextBlock>(dialog).Any(label=>label.Text.Contains(account.Label)),"provider removal disclosure names the specific login");dialog.DialogResult=false;});
+                    Click(panel,"RemoveTextProvider");
+                    Check(!panel.HasUnsavedChanges && isolated.Accounts(provider).Any(entry=>entry.Id=="bound"),"cancelling provider removal preserves both configurations");
+                    DuringModal(dialog=>dialog.DialogResult=true);
+                    Click(panel,"RemoveTextProvider");
+                    Click(panel,"UndoConnections");Pump();
+                    Check(!panel.HasUnsavedChanges && isolated.Accounts(provider).Any(entry=>entry.Id=="bound"),"undo discards the staged provider and login removal");
+                    DuringModal(dialog=>dialog.DialogResult=true);
+                    Click(panel,"RemoveTextProvider");
+                    Check(isolated.Accounts(provider).Any(entry=>entry.Id=="bound"),"staging provider removal leaves the login until Save and Activate");
+                    store.BeforeExactSave=()=>{throw new IOException("fixture settings write failure");};
+                    try{
+                        Check(!WaitForSave(panel.SaveAsync()) && isolated.Accounts(provider).Any(entry=>entry.Id=="bound"),"a failed settings save leaves the bound login intact");
+                    }finally{store.BeforeExactSave=null;}
+                    Check(WaitForSave(panel.SaveAsync()),"save deletion of the subscription provider");
+                    Check(!store.Load().TextProviders.Any(item=>item.Id==provider.Id),"save removes the configured subscription provider");
+                    Check(isolated.Accounts(provider).Select(entry=>entry.Id).SequenceEqual(new[]{"other"}),"saved subscription provider deletion removes only its bound login from Authorization Center");
+                });
+
+                const string harness=DeepSeekHarnessAuth.Protocol;
+                var deepSeek=Provider("deepseek","DeepSeek Harness","deepseek-flash",harness);
+                deepSeek.Models.Add("deepseek-pro");
+                AuthorizationAccounts.Save(new AuthorizationLocalRecord{Protocol=harness,Id=account.Id,Label="Harness fixture account",AccessToken="fixture-harness-grant"});
+                var deepSeekAccount=isolated.Accounts(deepSeek).Single();
+                AuthorizationAccounts.Bind(deepSeek,deepSeekAccount);
+                var sharedText=deepSeek.Copy();sharedText.Models.Remove("deepseek-pro");
+                WithSubscriptionPanel(Path.Combine(root,"media.json"),new[]{sharedText},(panel,store)=>{
+                    DuringModal(dialog=>dialog.DialogResult=true);
+                    Click(panel,"RemoveConfiguredModel");
+                    Check(panel.Save(),"save removal of the last text model with a shared speech model");
+                    var saved=store.Load();
+                    Check(saved.TextProviders.Single().Models.Count==0 && AuthorizationAccounts.IsBound(saved.AudioProviders["speech"].Providers.Single(),deepSeekAccount) &&
+                        isolated.Accounts(deepSeek).Length==1 && revocation.Requests==0,"deleting the last text model preserves a login shared by a speech model");
+                },settings=>{
+                    var speech=Provider("deepseek","Speech fixture","speech-model",harness);
+                    speech.Connection.AccountProviderId=sharedText.Id;
+                    AuthorizationAccounts.Bind(speech,deepSeekAccount);
+                    settings.ApplyProviders("speech",new List<TextProviderSettings>{speech},speech.Id,speech.Connection.Copy());
+                });
+                WithSubscriptionPanel(Path.Combine(root,"harness.json"),new[]{deepSeek},(panel,store)=>{
+                    DuringModal(dialog=>{Check(All<TextBlock>(dialog).All(label=>!label.Text.Contains(deepSeekAccount.Label)),"removing one of multiple models has a model-only confirmation");dialog.DialogResult=true;});
+                    Click(Find<ListBox>(panel,"TextProviderModels").Items.OfType<ListBoxItem>().Single(item=>(string)item.Tag=="deepseek-pro"),"RemoveConfiguredModel");
+                    Check(WaitForSave(panel.SaveAsync()) && AuthorizationAccounts.IsBound(store.Load().TextProviders.Single(),deepSeekAccount) && revocation.Requests==0,
+                        "deleting a model preserves the login while another configured model remains");
+                    DuringModal(dialog=>{Check(All<TextBlock>(dialog).Any(label=>label.Text.Contains(deepSeekAccount.Label)),"last-model removal disclosure names the specific login");dialog.DialogResult=true;});
+                    Click(panel,"RemoveConfiguredModel");
+                    string credentialFile=Directory.GetFiles(Path.Combine(root,"accounts",harness),"*.bin").Single();
+                    using(File.Open(credentialFile,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                        Check(!WaitForSave(panel.SaveAsync()) && panel.HasUnsavedChanges && isolated.Accounts(deepSeek).Length==1 && revocation.Requests==0,
+                            "a locked credential reports local failure and keeps cleanup pending without revoking remotely");
+                        Check(store.Load().TextProviders.Single().Models.Count==0 && Find<TextBlock>(panel,"ConnectionNotice").Text.Contains(deepSeekAccount.Label),
+                            "a local failure still reports the saved model deletion and affected login");
+                    }
+                    Check(WaitForSave(panel.SaveAsync()) && !panel.HasUnsavedChanges && isolated.Accounts(deepSeek).Length==0 && revocation.Requests==1,
+                        "retry clears the local DeepSeek login and performs one simulated remote logout");
+                    var lastSaved=store.Load();
+                    Check(lastSaved.TextProviders.Single().Connection.SubscriptionAccountDisconnected && lastSaved.Text.SubscriptionAccountDisconnected &&
+                        Find<TextBlock>(panel,"ConnectionNotice").Text==AuthorizationAccounts.LocalDisconnectNotice(harness),
+                        "unconfirmed remote revocation preserves the disconnected settings and shows the DeepSeek notice");
+                    Check(isolated.Accounts(provider).Select(entry=>entry.Id).SequenceEqual(new[]{"other"}),"DeepSeek cleanup keeps unrelated Copilot login records");
+                });
+            }finally{accountField.SetValue(null,original);}
+        }
+        sealed class RejectedHarnessLogout:HttpMessageHandler
+        {
+            internal int Requests;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                if(request.Method==HttpMethod.Post && request.RequestUri.AbsolutePath=="/auth-api/v0/users/logout")Requests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+        }
+        static void WithSubscriptionPanel(string path,TextProviderSettings[] providers,Action<ConnectionSettingsPanel,SettingsStore> run,Action<PetSettings> configure=null)
+        {
+            var settings=new PetSettings{AgentEnabled=false,ReadReplies=false,AutoUpdate=false,SaveChatHistory=false};
+            var snapshot=providers.Select(provider=>{
+                var copy=provider.Copy();copy.Connection.AccountProviderId=copy.Id;return copy;
+            }).ToList();
+            settings.ApplyProviders("text",snapshot,snapshot[0].Id,snapshot[0].Connection.Copy());
+            if(configure!=null)configure(settings);
+            var store=new SettingsStore(path);
+            store.Save(settings);
+            var pet=new PetWindow(null,settings,store,null);
+            using(var shell=new SubscriptionDialogHost()){
+                try{
+                    var panel=new ConnectionSettingsPanel(pet);
+                    shell.Window.Content=panel;shell.Window.UpdateLayout();Pump();
+                    run(panel,store);
+                }finally{pet.Close();}
+            }
+        }
+        static bool WaitForSave(Task<bool> operation)
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(15);
+            while(!operation.IsCompleted){
+                if(DateTime.UtcNow>deadline)throw new TimeoutException("Subscription removal persistence");
+                Pump();System.Threading.Thread.Sleep(1);
+            }
+            return operation.GetAwaiter().GetResult();
+        }
         sealed class SubscriptionDialogHost:IDisposable
         {
             internal readonly Window Window=new Window{Width=600,Height=560,ShowInTaskbar=false};
@@ -224,6 +412,8 @@ namespace Dafeiyu.Tests
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             Window host=null;PetWindow pet=null;
             try{
+                if(args.Contains("--subscription-bindings")){VerifySubscriptionBinding();Console.WriteLine("Subscription bindings: "+checks+" passed");return 0;}
+                if(args.Contains("--subscription-removal")){VerifySubscriptionRemoval();Console.WriteLine("Subscription removal: "+checks+" passed");return 0;}
                 if(args.Contains("--cli-dialogs")){SubscriptionDialogs();Console.WriteLine("CLI dialogs: "+checks+" passed");return 0;}
                 var settings=new PetSettings{UseCloudVoice=false,HideOnFullscreen=false,Wander=false,SaveChatHistory=false};
                 var chat=Provider("openai","OpenAI","gpt-4.1");chat.Models.Add("gpt-4.1-mini");chat.Models.Add("gpt-4.1-nano");chat.ModelContextWindows["gpt-4.1"]=1047576;
@@ -272,7 +462,7 @@ namespace Dafeiyu.Tests
                 var surface=(Border)activeRow.Template.FindName("surface",activeRow);
                 Check(surface.Background is SolidColorBrush && ((SolidColorBrush)surface.Background).Color.R<130,"dark selected provider uses a dark contrasting surface");
                 Capture(host,"chat-dark");
-                VerifySharedAccountsOnReopen();VerifySystemVoiceAtProviderLimit();Console.WriteLine("PASS "+checks+" checks; "+folder);return 0;
+                VerifySharedAccountsOnReopen();VerifySystemVoiceAtProviderLimit();VerifySubscriptionRemoval();Console.WriteLine("PASS "+checks+" checks; "+folder);return 0;
             }catch(Exception error){Console.Error.WriteLine(error);return 1;}
             finally{if(host!=null)host.Close();if(pet!=null)pet.Close();app.Shutdown();}
         }

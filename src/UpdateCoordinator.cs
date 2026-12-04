@@ -52,7 +52,7 @@ namespace Dafeiyu
             };
             readyTimer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(250)};readyTimer.Tick+=ApplyWhenReady;
         }
-        public void StartAutomaticChecks(){if(disposed)return;automaticStarted=true;if(pet.Settings.AutoUpdate)ScheduleAutomatic(TimeSpan.FromSeconds(30));}
+        public void StartAutomaticChecks(){if(disposed||Program.IsIndependentPreview)return;automaticStarted=true;if(pet.Settings.AutoUpdate)ScheduleAutomatic(TimeSpan.FromSeconds(30));}
         void ScheduleAutomatic(TimeSpan delay)
         {
             startup.Stop();if(disposed || !automaticStarted || !pet.Settings.AutoUpdate)return;
@@ -61,13 +61,14 @@ namespace Dafeiyu
         void SuccessfulCheck(){pet.Settings.LastUpdateCheckUtcTicks=DateTime.UtcNow.Ticks;pet.SaveSettings();}
         public void AutomaticChanged()
         {
+            if(Program.IsIndependentPreview){pet.Settings.AutoUpdate=false;return;}
             if(!pet.Settings.AutoUpdate && ((pending!=null && !pendingManual) || (checking && !checkingManual)))Cancel();
             if(pet.Settings.AutoUpdate){automaticStarted=true;ScheduleAutomatic(TimeSpan.FromSeconds(1));}else{startup.Stop();}
             pet.SaveSettings();Notify();
         }
         public async Task CheckAndUpdateAsync(bool manual)
         {
-            if(disposed)return;
+            if(disposed||Program.IsIndependentPreview)return;
             if(manual && IsReadyToInstall)
             {
                 await InstallPendingNowAsync();return;

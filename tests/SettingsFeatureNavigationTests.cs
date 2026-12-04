@@ -30,6 +30,59 @@ namespace Dafeiyu.Tests
         static string Hash(string file){using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(File.ReadAllBytes(file)));}
         static int HistoryCount(ChatWindow chat){var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;return ((System.Collections.ICollection)typeof(ChatWindow).GetField("appHistory",flags).GetValue(chat)).Count;}
         static void Capture(FrameworkElement element,string path){element.UpdateLayout();var image=new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth),(int)Math.Ceiling(element.ActualHeight),96,96,PixelFormats.Pbgra32);image.Render(element);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var output=File.Create(path))encoder.Save(output);}
+        static void CheckAuthorizationLayout(SettingsPage page)
+        {
+            var center=Named<FrameworkElement>(page,"AuthorizationCenter");
+            var brands=new[]{"deepseek_web","deepseek","codex","copilot","antigravity","xai","grok"};
+            var logos=brands.Select(brand=>Named<Image>(center,"ProviderLogo_"+brand)).ToArray();
+            var tops=logos.Select(logo=>logo.TranslatePoint(new Point(),center).Y).ToArray();
+            Check(tops.Zip(tops.Skip(1),(upper,lower)=>upper<lower).All(ordered=>ordered),
+                "DeepSeek Web and Harness are the first two cards, followed by the other providers in order");
+            var description=All<TextBlock>(center).Single(block=>block.Text==AuthorizationAccounts.Text("description"));
+            var firstCard=Named<FrameworkElement>(center,"DeepSeekWebAuthorization");
+            var descriptionBottom=description.TranslatePoint(new Point(0,description.ActualHeight),center).Y;
+            Check(firstCard.TranslatePoint(new Point(),center).Y-descriptionBottom<=28,
+                "idle status and device-code rows leave no blank space above the first card");
+        }
+        static async Task WaitForPersonaSave(CheckBox toggle)
+        {
+            for(int attempt=0;!toggle.IsEnabled && attempt<100;attempt++)await Task.Delay(20);
+            Check(toggle.IsEnabled,"DeepSeek Web persona toggle becomes available after saving");
+        }
+        static async Task CheckDeepSeekWebPersonaAsync(SettingsPage page,string root)
+        {
+            pet.ShowSettings();
+            page.SelectNavigation(8);
+            await Task.Delay(60);
+            var card=Named<FrameworkElement>(page,"DeepSeekWebAuthorization");
+            var toggle=Named<CheckBox>(card,"DeepSeekWebUsePersona");
+            string path=Path.Combine(root,"data","settings.json");
+            string legacyPath=Path.Combine(root,"legacy-persona.json");
+            File.WriteAllText(legacyPath,"{}");
+            Check(toggle.IsChecked==true && new SettingsStore(legacyPath).Load().DeepSeekWebUsePersona,
+                "DeepSeek Web persona sharing defaults on for new and older settings");
+            Check(AutomationProperties.GetHelpText(toggle)==TextResources.Get("deepSeekWeb.usePersonaHelp"),
+                "DeepSeek Web persona disclosure is attached to the toggle");
+            pet.Store.BeforeExactSave=()=>{throw new IOException("fixture persona save failure");};
+            try
+            {
+                toggle.IsChecked=false;
+                await WaitForPersonaSave(toggle);
+                Check(toggle.IsChecked==true && new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                    "failed persona opt-out rolls back the switch and the saved value");
+            }
+            finally { pet.Store.BeforeExactSave=null; }
+            toggle.IsChecked=false;
+            await WaitForPersonaSave(toggle);
+            Check(toggle.IsChecked==false && !new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                "DeepSeek Web persona opt-out persists after reloading settings");
+            Check(await pet.SaveSettingsAsync() && !new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                "persona opt-out survives a later settings snapshot");
+            toggle.IsChecked=true;
+            await WaitForPersonaSave(toggle);
+            Check(toggle.IsChecked==true && new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                "DeepSeek Web persona sharing can be turned on again");
+        }
         static string CreateHost(string locale)
         {
             Trace("startup");TextResources.ConfigureStartupLanguage(locale);
@@ -59,6 +112,14 @@ namespace Dafeiyu.Tests
             Check(Named<Button>(page,"GeneralClearCache").IsKeyboardFocusWithin,"first cache search focuses the real action without clicking");
             Check(!app.Windows.OfType<CacheMaintenanceWindow>().Any()&&!app.Windows.OfType<DataActionConfirmationWindow>().Any(),"search does not open cleanup or confirmation dialogs");
             search.Text=(string)((ListBoxItem)navigation.Items[0]).Content;Key(search,System.Windows.Input.Key.Enter);await Task.Delay(30);Check(chat.CurrentPage=="settings"&&page.SelectedNavigationIndex==0,"exact category title keeps ordinary companion settings route");
+            search.Text="Copilot";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
+            Check(page.SelectedNavigationIndex==8&&Named<FrameworkElement>(page,"AuthorizationCenter").IsVisible,"subscription provider search opens the authorization center");
+            CheckAuthorizationLayout(page);
+            foreach(string brand in new[]{"codex","copilot","deepseek","antigravity","grok"})
+                Check(Named<Image>(page,"ProviderLogo_"+brand).Source!=null,"authorization provider logo "+brand);
+            search.Text="DeepSeek Harness";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
+            Check(page.SelectedNavigationIndex==8&&Named<FrameworkElement>(page,"AuthorizationCenter").IsVisible,
+                "DeepSeek Harness has a direct settings search result");
             search.Text="";page.SelectAiSection(0);if(!layoutBoundary)await Task.Delay(40);var model=Named<TextProviderEditor>(page,"GuideTextProviderSection");string modelBefore=ProviderDraftModal.Name(model,"S3 unsaved provider");
             page.SelectGeneralSection(1);await Task.Delay(40);var shortcut=Named<TextBox>(page,"Hotkeytab");string shortcutBefore=shortcut.Text;shortcut.Text="Ctrl+Alt+Shift+F12";
             string[] labels={TextResources.Get("dataManagement.title"),TextResources.Get("dataManagement.clearHistory"),TextResources.Get("dataManagement.restorePreferences")};
@@ -95,6 +156,7 @@ namespace Dafeiyu.Tests
                 page.SelectNavigation(0);await Task.Delay(20);Check(Named<Button>(page,"OpenCompanionHome").IsVisible,"narrow companion settings includes actual home link");Click(Named<Button>(page,"OpenCompanionHome"));await Task.Delay(80);Check(chat.CurrentPage=="companion"&&ReferenceEquals(home,Named<CompanionHomePage>(chat,"CompanionHomePage")),"normal related link opens same home without search");Click(Named<Button>(chat,"AppBack"));await Task.Delay(40);
             }
             Click(Named<Button>(chat,"ShellHome"));await Task.Delay(40);Check(ReferenceEquals(draft,Named<MarkdownEditor>(chat,"MessageInput"))&&draft.Text=="S3 unsent composer","return retains original unsent composer");
+            await CheckDeepSeekWebPersonaAsync(page,root);
             Console.WriteLine("Settings feature navigation: "+locale+" "+checks+" passed; captures="+root);
             Console.WriteLine("Keyboard evidence: initial cache entry uses Win32 Enter key messages to the fixture's own HWND and actual keyboard focus; remaining cases use routed WPF preview key events. No user-desktop SendInput or macOS acceptance is claimed.");
         }

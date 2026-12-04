@@ -28,6 +28,8 @@ class RuntimePackageTests(unittest.TestCase):
             self.assertNotIn('CHANGELOG.en.md',destinations)
             stage=root/'runtime'
             stage_runtime(plan,stage)
+            self.assertEqual((stage/'docs/deskpet-license.md').read_text(encoding='utf-8'),
+                             (project/'LICENSE').read_text(encoding='utf-8'))
             expected={
                 'README.md':['docs/readme.en.md','docs/im-channels.md'],
                 'docs/readme.en.md':['../README.md','changelog.en.md','configuration-guide.md','im-channels.md'],

@@ -70,12 +70,18 @@ namespace Dafeiyu
 
         ServiceProviderSettings baseline;
         TextBlock feedback;
-        StackPanel modelForm;Window modelDialog;FrameworkElement providerDetail;StackPanel providerDetailHost;TextBlock emptyProviderHint;TextBlock modelDialogNotice;
+        StackPanel modelForm;Window modelDialog;FrameworkElement providerDetail;StackPanel providerDetailHost;TextBlock modelDialogNotice;
+        DockPanel modelToolbar;
+        Button customModel;
         TextBlock applied,appliedCaption,appliedState,providerCount;Border appliedBadge;string activeId;ComboBox modelVoice;
         ConnectionSettingsPanel.ConnectionEditor connection;
         TextProviderSettings selected;
         bool updating;
         internal Action<TextProviderSettings,bool> SharedAccountChanged;
+        internal Func<TextProviderSettings,string,string,bool> ConfirmSubscriptionRemoval;
+        internal Func<FrameworkElement,TextProviderSettings,Task> ReuseSubscriptionAccountAsync;
+        internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> SaveSubscriptionAccountAsync;
+        internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,System.Threading.CancellationToken,Task> DisconnectSubscriptionAccountAsync;
         public event Action Changed;
         public string SelectedProviderId {get{return activeId;}}
         public TextProviderEditor(PetSettings settings,string serviceKind="text")
@@ -107,15 +113,13 @@ namespace Dafeiyu
             ScrollViewer.SetHorizontalScrollBarVisibility(providers,ScrollBarVisibility.Disabled);rail.Children.Add(providers);
             var add=AddButton(()=>TextResources.Get("modelSettings.addProvider"));add.Name=N("AddTextProvider");add.Click+=delegate{AddProvider();};rail.Children.Add(add);
             var railCard=Glass(rail,13);railCard.Background=ThemeManager.Brush("#F7F9FC","#202A39");railCard.Margin=new Thickness(13,0,0,0);railCard.VerticalAlignment=VerticalAlignment.Top;Grid.SetColumn(railCard,1);Grid.SetRow(railCard,1);Children.Add(railCard);
-            emptyProviderHint=LocalizedUi.Text(()=>TextResources.Get("modelSettings.emptyModels"),13,Ui.Muted);
-            emptyProviderHint.Margin=new Thickness(20,30,12,20);Grid.SetRow(emptyProviderHint,1);Children.Add(emptyProviderHint);
             RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             SizeChanged+=delegate{
                 bool narrow=ActualWidth<620;
                 ColumnDefinitions[1].Width=narrow?new GridLength(0):new GridLength(Math.Max(216,Math.Min(280,ActualWidth*.31)));
                 Grid.SetColumn(railCard,narrow?0:1);railCard.Margin=narrow?new Thickness(0,0,0,10):new Thickness(13,0,0,0);
                 if(providerDetail!=null)Grid.SetRow(providerDetail,narrow?2:1);
-                Grid.SetRow(emptyProviderHint,narrow?2:1);providers.MaxHeight=Double.PositiveInfinity;
+                providers.MaxHeight=Double.PositiveInfinity;
             };
             activeId=settings.ActiveTextProviderId;
             selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];RefreshApplied();Show(selected);
@@ -146,11 +150,11 @@ namespace Dafeiyu
             var modelHeading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.models"),16);
             modelHeading.FontWeight=FontWeights.Bold;modelHeading.Margin=new Thickness(ModelInset,15,ModelInset,0);detail.Children.Add(modelHeading);
             modelCount=Ui.Text("",11,Ui.Muted);modelCount.Name=N("TextModelCount");modelCount.Margin=new Thickness(ModelInset,4,ModelInset,13);detail.Children.Add(modelCount);
-            var toolbar=new DockPanel{Margin=new Thickness(ModelInset,0,ModelInset,11)};
+            modelToolbar=new DockPanel{Margin=new Thickness(ModelInset,0,ModelInset,11)};
             refreshModels=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));
-            refreshModels.Name=N("FetchTextModels");refreshModels.Margin=new Thickness(9,0,0,0);refreshModels.MinHeight=refreshModels.Height=34;refreshModels.FontSize=13;refreshModels.Padding=new Thickness(10,3,10,3);DockPanel.SetDock(refreshModels,Dock.Right);toolbar.Children.Add(refreshModels);
+            refreshModels.Name=N("FetchTextModels");refreshModels.Margin=new Thickness(9,0,0,0);refreshModels.MinHeight=refreshModels.Height=34;refreshModels.FontSize=13;refreshModels.Padding=new Thickness(10,3,10,3);DockPanel.SetDock(refreshModels,Dock.Right);modelToolbar.Children.Add(refreshModels);
             search=Ui.Field();search.Name=N("TextModelSearch");search.MaxLength=256;
-            toolbar.Children.Add(Ui.SearchField(search,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),34));detail.Children.Add(toolbar);
+            modelToolbar.Children.Add(Ui.SearchField(search,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),34));detail.Children.Add(modelToolbar);
             loading=new ProgressBar{Name=N("TextModelsLoading"),Height=2,IsIndeterminate=true,Foreground=Ui.Blue,Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};detail.Children.Add(loading);
             models=new ListBox{Name=N("TextProviderModels"),MinHeight=42,MaxHeight=345,Background=ThemeManager.Surface,BorderThickness=new Thickness(0),Margin=new Thickness(0),SelectedValuePath="Tag",HorizontalContentAlignment=HorizontalAlignment.Stretch};ScrollViewer.SetHorizontalScrollBarVisibility(models,ScrollBarVisibility.Disabled);detail.Children.Add(models);
             emptyModels=Ui.Text("",12,Ui.Muted);emptyModels.Name=N("TextModelsEmpty");emptyModels.Margin=new Thickness(ModelInset,18,ModelInset,20);detail.Children.Add(emptyModels);
@@ -161,7 +165,7 @@ namespace Dafeiyu
             discovered=new ListBox{Name=N("DiscoveredTextModels"),MaxHeight=190,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderThickness=new Thickness(0),Background=ThemeManager.Surface,Margin=new Thickness(0,7,0,7)};ScrollViewer.SetHorizontalScrollBarVisibility(discovered,ScrollBarVisibility.Disabled);discoveryPanel.Children.Add(discovered);
             detail.Children.Add(discoveryPanel);
             var manualRow=new DockPanel{Margin=new Thickness(ModelInset,10,ModelInset,10)};
-            var customModel=AddButton(()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeG").TrimStart('＋','+',' '));
+            customModel=AddButton(()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeG").TrimStart('＋','+',' '));
             customModel.Name=N("CustomTextModel");customModel.MinHeight=30;customModel.BorderBrush=Brushes.Transparent;customModel.Background=Brushes.Transparent;customModel.BorderThickness=new Thickness(0);customModel.Foreground=Ui.Blue;customModel.Click+=delegate{OpenModelEditor(null);};DockPanel.SetDock(customModel,Dock.Right);manualRow.Children.Add(customModel);
             var manualHint=LocalizedUi.Text(()=>TextResources.Get("modelSettings.manualAdd"),11,Ui.Muted);manualHint.VerticalAlignment=VerticalAlignment.Center;manualRow.Children.Add(manualHint);
             detail.Children.Add(new Border{BorderBrush=Ui.Line,BorderThickness=new Thickness(0,1,0,0),Child=manualRow});
@@ -177,7 +181,6 @@ namespace Dafeiyu
             Loaded+=delegate{ScheduleFetch();};Unloaded+=delegate{CancelFetch();};
             IsVisibleChanged+=delegate{if(IsVisible)ScheduleFetch();else CancelFetch();};
             SettingsConstructionTrace.Mark("provider.controls.ready");
-            Show(selected);
             SettingsConstructionTrace.Mark("provider.ctor.done");
         }
 
@@ -233,12 +236,13 @@ namespace Dafeiyu
         }
         void Show(TextProviderSettings provider)
         {
-            if(providerDetail==null){selected=provider;if(IsEmptyInitial(provider)){RefreshProviders();return;}EnsureDetails();return;}
+            EnsureDetails();
             CancelFetch();
 
-            providerDetail.Visibility=Visibility.Visible;
             updating=true;selected=provider;providerName.Text=provider.Name;
-            connection=new ConnectionSettingsPanel.ConnectionEditor("",prefix,kind,provider.Connection,true);
+            bool hasProvider=!IsEmptyInitial(provider);
+            connection=hasProvider?new ConnectionSettingsPanel.ConnectionEditor("",prefix,kind,provider.Connection,true):null;
+            modelToolbar.IsEnabled=customModel.IsEnabled=hasProvider;
             connectionHost.Content=null;
             RefreshModelForm(provider.Connection.Model);feedback.Text="";refreshModels.Visibility=provider.Connection.Protocol=="system-speech"?Visibility.Collapsed:Visibility.Visible;
             SettingsConstructionTrace.Mark("provider.refresh.before");
@@ -253,46 +257,29 @@ namespace Dafeiyu
             updating=previous;
         }
         CodexConnectionPanel codexPanel;
-        readonly Dictionary<string,HashSet<string>> pendingCodexAccounts=new Dictionary<string,HashSet<string>>();
-        bool codexDisposed;
-        void RememberCodexRegistration(string providerId,string registrationId)
-        {
-            if(codexDisposed){CodexOAuth.Default.DiscardDraft(providerId,registrationId);return;}
-            HashSet<string> registrations;
-            if(!pendingCodexAccounts.TryGetValue(providerId,out registrations))pendingCodexAccounts[providerId]=registrations=new HashSet<string>();
-            registrations.Add(registrationId);
-        }
         internal void DisposeCodexDrafts()
         {
-            codexDisposed=true;if(codexPanel!=null)codexPanel.Cancel();
-            foreach(var pair in pendingCodexAccounts)
-                foreach(var registration in pair.Value)CodexOAuth.Default.DiscardDraft(pair.Key,registration);
-            pendingCodexAccounts.Clear();
-        }
-        readonly List<TextProviderSettings> removedCodex=new List<TextProviderSettings>();
-        internal async Task<bool> CompleteCodexRemovalsAsync(PetSettings saved)
-        {
-            bool revoked=true;
-            foreach(var provider in saved.TextProviders)
-                if(CodexOAuth.IsCodex(provider.Connection) && !String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId))pendingCodexAccounts.Remove(provider.Id);
-            foreach(var provider in removedCodex.ToArray()){
-                if(saved.TextProviders.Exists(p=>p.Id==provider.Id))continue;
-                revoked=await CodexOAuth.Default.RemoveProviderAsync(provider,CancellationToken.None)&&revoked;
-                removedCodex.Remove(provider);
-            }
-            return revoked;
+            if(codexPanel!=null)codexPanel.Cancel();
         }
         void RefreshModels()
         {
-            UpdateEmptyProviders();
             bool previous=updating;updating=true;models.Items.Clear();string query=search.Text.Trim();
             foreach(string id in selected.Models)
             {
                 if(query.Length>0 && id.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 && selected.DisplayName(id).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
                 models.Items.Add(new ListBoxItem{Style=ModelItemStyle,Tag=id,Content=ModelContent(id),ToolTip=id,MinHeight=57,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(ModelInset-1,8,13,8)});
             }
-            models.SelectedValue=selected.Id==activeId?selected.Connection.Model:null;LocalizedUi.Set(modelCount,"Text",()=>(query.Length==0?selected.Name+" \u00b7 "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count):models.Items.Count+" / "+selected.Models.Count));
-            LocalizedUi.Set(emptyModels,"Text",()=>(query.Length>0?TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength"):TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA")));
+            models.SelectedValue=selected.Id==activeId?selected.Connection.Model:null;
+            LocalizedUi.Set(modelCount,"Text",()=>{
+                if(connection==null)return "";
+                if(query.Length>0)return models.Items.Count+" / "+selected.Models.Count;
+                return selected.Name+" \u00b7 "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count);
+            });
+            LocalizedUi.Set(emptyModels,"Text",()=>{
+                if(connection==null)return TextResources.Get("modelSettings.emptyModels");
+                return query.Length>0?TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength"):
+                    TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA");
+            });
             emptyModels.Visibility=models.Items.Count==0?Visibility.Visible:Visibility.Collapsed;models.Visibility=models.Items.Count==0?Visibility.Collapsed:Visibility.Visible;updating=previous;
             RefreshDiscovery();
         }
@@ -316,7 +303,13 @@ namespace Dafeiyu
             remove.Padding=new Thickness(4);
             remove.Margin=new Thickness(6,0,0,0);
             LocalizedUi.Set(remove,"ToolTip",removeLabel);
-            remove.Click+=delegate{if(PermissionChangeDialog.Confirm(Window.GetWindow(this),TextResources.Get("modelSettings.removeModel"),selected.DisplayName(id)))RemoveModel(id);};
+            remove.Click+=delegate{
+                string dialogTitle=TextResources.Get("modelSettings.removeModel"),description=selected.DisplayName(id);
+                bool accepted=kind=="text" && selected.Models.Count==1
+                    ? ConfirmRemoval(selected,dialogTitle,description)
+                    : PermissionChangeDialog.Confirm(Window.GetWindow(this),dialogTitle,description);
+                if(accepted)RemoveModel(id);
+            };
             DockPanel.SetDock(remove,Dock.Right);
             row.Children.Add(remove);
             if(selected.Id!=activeId || id!=selected.Connection.Model){
@@ -343,7 +336,11 @@ namespace Dafeiyu
         }
         void RefreshModelLabels(){foreach(ListBoxItem item in models.Items)item.Content=ModelContent((string)item.Tag);}
         static bool SameCatalog(ConnectionSettings a,ConnectionSettings b)
-        {return a.BaseUrl==b.BaseUrl && a.Protocol==b.Protocol && a.ApiKey==b.ApiKey && a.UseProxy==b.UseProxy && (!a.UseProxy || a.ProxyAddress==b.ProxyAddress);}
+        {
+            return a.BaseUrl==b.BaseUrl && a.Protocol==b.Protocol && a.ApiKey==b.ApiKey &&
+                a.UseProxy==b.UseProxy && (!a.UseProxy || a.ProxyAddress==b.ProxyAddress) &&
+                a.AccountProviderId==b.AccountProviderId && AuthorizationAccounts.SameBinding(a,b);
+        }
         bool ValidCatalog(ConnectionSettings draft)
         {
             try{if(selected.Connection.Protocol=="system-speech")return false;if(IsSubscription(selected))return true;var probe=draft.Copy();probe.Model="catalog";ApiClient.ValidateConnection(probe,"models");if(probe.UseProxy)ProxyConfiguration.Endpoint(probe.ProxyAddress);return true;}
@@ -432,20 +429,28 @@ namespace Dafeiyu
             if(preset.Protocol=="system-speech")return SystemSpeechProvider();
             var draft=new ConnectionSettings{BaseUrl=preset.Url,Protocol=kind=="text"&&preset.Id=="custom"?"openai":preset.Protocol,Model=preset.Model??""};
             var added=new TextProviderSettings{BrandId=preset.BrandId,Name=ProviderIdentity.UniqueName(preset.Name,drafts),Connection=draft};
-            if(IsSubscription(added))added.Connection.AccountProviderId=added.Id;
+            if(IsSubscription(added)){
+                added.Connection.AccountProviderId=added.Id;
+                if(!CodexOAuth.IsCodex(added.Connection))
+                    added.Connection.AuthorizationProviderId=AuthorizationAccounts.DefaultProvider(added.Connection.Protocol).Id;
+            }
             return EditConnection(added)?added:null;
         }
-        internal void QueueSubscriptionRemoval(TextProviderSettings target){if(CodexOAuth.IsCodex(target.Connection))removedCodex.Add(target.Copy());}
         void RemoveProvider(TextProviderSettings target)
         {
-            if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),ProviderIdentity.DisplayName(target)))return;
+            if(!ConfirmRemoval(target,TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),ProviderIdentity.DisplayName(target)))return;
             Capture(false);
             if(IsSubscription(target) && SharedAccountChanged!=null)SharedAccountChanged(target,true);
-            QueueSubscriptionRemoval(target);
             drafts.Remove(target);
             if(drafts.Count==0){var blank=new TextProviderSettings();drafts.Add(blank);emptyInitialIds.Add(blank.Id);}
             if(activeId==target.Id)activeId=drafts[0].Id;
             Show(selected==target?drafts[0]:selected);RaiseChanged();
+        }
+        bool ConfirmRemoval(TextProviderSettings target,string title,string description)
+        {
+            return IsSubscription(target) && ConfirmSubscriptionRemoval!=null
+                ? ConfirmSubscriptionRemoval(target,title,description)
+                : PermissionChangeDialog.Confirm(Window.GetWindow(this),title,description);
         }
         bool AddModel()
         {
@@ -546,10 +551,47 @@ namespace Dafeiyu
         public bool RefreshSaved(PetSettings settings)
         {
             // Saving this draft advances the baseline; external changes only replace a clean draft.
-            settings=ViewForEditor(settings);if(MatchesView(settings)){baseline=settings.ProviderSnapshot("text");foreach(var saved in settings.TextProviders)unsavedProviders.Remove(saved.Id);RefreshApplied();ScheduleFetch();return false;}
+            settings=ViewForEditor(settings);
+            MergeSavedAuthorization(settings);
+            if(MatchesView(settings)){baseline=settings.ProviderSnapshot("text");foreach(var saved in settings.TextProviders)unsavedProviders.Remove(saved.Id);RefreshApplied();ScheduleFetch();return false;}
             if(!MatchesProviders(baseline.Providers,baseline.ActiveProviderId))return false;
             settings.EnsureTextProviders();drafts.Clear();foreach(var provider in settings.TextProviders)drafts.Add(provider.Copy());
             baseline=settings.ProviderSnapshot("text");activeId=settings.ActiveTextProviderId;selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];Show(selected);RaiseChanged();return true;
+        }
+        void MergeSavedAuthorization(PetSettings settings)
+        {
+            bool changed=false;
+            foreach(var draft in drafts){
+                if(!IsSubscription(draft))continue;
+                var saved=settings.TextProviders.Find(item=>item.Id==draft.Id && item.Connection.Protocol==draft.Connection.Protocol);
+                var original=baseline.Providers.Find(item=>item.Id==draft.Id && item.Connection.Protocol==draft.Connection.Protocol);
+                if(saved==null || original==null || AuthorizationAccounts.SameBinding(saved.Connection,original.Connection))continue;
+                if(AuthorizationAccounts.SameBinding(draft.Connection,original.Connection)){
+                    AuthorizationAccounts.CopyBinding(draft.Connection,saved.Connection);
+                    if(draft==selected && connection!=null){
+                        CancelFetch();
+                        connection.UpdateAuthorizationBinding(saved.Connection);
+                        ScheduleFetch();
+                    }
+                    changed=true;
+                }
+                AuthorizationAccounts.CopyBinding(original.Connection,saved.Connection);
+            }
+            if(changed)RefreshProviders();
+        }
+        internal void RemoveDraftSubscriptionBinding(string protocol,AuthorizationAccount account)
+        {
+            bool changed=false;
+            foreach(var draft in drafts){
+                if(!AuthorizationAccounts.RemoveBinding(draft,protocol,account))continue;
+                if(draft==selected && connection!=null){
+                    CancelFetch();
+                    connection.UpdateAuthorizationBinding(draft.Connection);
+                    ScheduleFetch();
+                }
+                changed=true;
+            }
+            if(changed)RaiseChanged();
         }
     }
 }

@@ -69,7 +69,7 @@ namespace Dafeiyu
                 case "persona.edit": lesson.Title=TextResources.Get("onboarding.compact.persona.edit.title");lesson.Text=TextResources.Get("onboarding.compact.persona.edit");break;
                 case "behavior.follow": lesson.Title=TextResources.Get("onboarding.compact.behavior.follow.title");lesson.Text=TextResources.Get("onboarding.compact.behavior.follow");break;
                 case "behavior.top": lesson.Title=TextResources.Get("onboarding.compact.behavior.top.title");lesson.Text=TextResources.Get("onboarding.compact.behavior.top");break;
-                case "text.url": lesson.Title=TextResources.Get("onboarding.compact.text.url.title");lesson.Text=TextResources.Get("onboarding.compact.text.url");break;
+                case "text.url": lesson.Title=TextResources.Get("onboarding.compact.text.url.title");lesson.Text=TextResources.Get("modelSettings.apiProviders")+"\n\n"+TextResources.Get("onboarding.compact.text.url");break;
                 case "text.fetch": lesson.Title=TextResources.Get("onboarding.compact.text.fetch.title");lesson.Text=TextResources.Get("modelSettings.guideFetchModels");break;
                 case "text.capacity": lesson.Title=TextResources.Get("onboarding.compact.text.capacity.title");lesson.Text=TextResources.Get("onboarding.compact.text.capacity");break;
                 case "text.test": lesson.Title=TextResources.Get("onboarding.compact.text.test.title");lesson.Text=TextResources.Get("onboarding.compact.text.test");break;
@@ -129,7 +129,9 @@ namespace Dafeiyu
             add(5, "gesture.wheel", TextResources.Get("onboardingLessons.build.add.alternativeAD"), TextResources.Get("onboardingLessons.build.add.alternativeAE"), "GuidePet", "gesture", "");
             add(6, "gesture.click", TextResources.Get("onboardingLessons.build.add.alternativeAF"), TextResources.Get("onboardingLessons.build.add.alternativeAG"), "GuidePet", "gesture", "");
             add(7, "gesture.quick", TextResources.Get("onboardingLessons.build.add.alternativeAH"), TextResources.Get("onboardingLessons.build.add.alternativeAI"), "GuidePet", "gesture", "");
-            add(8, "text.provider", TextResources.Get("onboardingLessons.build.add.alternativeAJ"), TextResources.Get("onboardingLessons.build.add.alternativeAK"), "AddTextProvider", "read", "");
+            add(8, "text.provider", TextResources.Get("onboardingLessons.build.add.alternativeAJ"), TextResources.Get("onboarding.modelProvider.detail"), "AddTextProvider", "read", "");
+            add(8, "authorization.subscriptions", TextResources.Get("authorizationCenter.title"), TextResources.Get("onboarding.authorization.detail"), "AuthorizationCenterRefreshAll", "read", "");
+            add(8, "authorization.deepseek-web", TextResources.Get("deepSeekWeb.name"), TextResources.Get("onboarding.deepSeekWeb.detail"), "DeepSeekWebUsePersona", "read", "");
             add(8, "text.url", TextResources.Get("onboardingLessons.build.add.alternativeAL"), TextResources.Get("onboardingLessons.build.add.alternativeAM"), "EditTextProvider", "read", "");
             add(8, "text.protocol", TextResources.Get("onboardingLessons.build.add.alternativeAN"), TextResources.Get("onboardingLessons.build.add.alternativeAO"), "EditTextProvider", "read", "");
             add(8, "text.key", TextResources.Get("onboardingLessons.build.add.alternativeAP"), TextResources.Get("onboardingLessons.build.add.alternativeAQ"), "EditTextProvider", "read", "");
@@ -140,7 +142,7 @@ namespace Dafeiyu
             add(8, "text.capacity", TextResources.Get("onboardingLessons.build.add.alternativeAZ"), TextResources.Get("onboardingLessons.build.add.alternativeBA"), "TextProviderModels", "read", "");
             add(8, "text.capabilities", TextResources.Get("onboardingLessons.build.add.alternativeBB"), TextResources.Get("onboardingLessons.build.add.alternativeBC"), "TextProviderModels", "read", "");
             add(8, "text.select", TextResources.Get("onboardingLessons.build.add.alternativeBD"), TextResources.Get("onboardingLessons.build.add.alternativeBE"), "TextProviderModels", "read", "");
-            add(8, "text.stream", TextResources.Get("onboardingLessons.build.add.alternativeBF"), TextResources.Get("onboardingLessons.build.add.alternativeBG"), "EditTextProvider", "read", "");
+            add(8, "text.stream", TextResources.Get("onboardingLessons.build.add.alternativeBF"), TextResources.Get("modelSettings.apiProviders")+"\n\n"+TextResources.Get("onboardingLessons.build.add.alternativeBG"), "EditTextProvider", "read", "");
             add(8, "text.save", TextResources.Get("onboardingLessons.build.add.alternativeBH"), TextResources.Get("onboardingLessons.build.add.alternativeBI"), "TextProviderModels", "ai0", "");
             add(8, "text.test", TextResources.Get("onboardingLessons.build.add.alternativeBJ"), TextResources.Get("onboardingLessons.build.add.alternativeBK"), "TextProviderModels", "text-test", "");
             add(8, "text.help", TextResources.Get("onboardingLessons.build.add.alternativeBL"), TextResources.Get("onboardingLessons.build.add.alternativeBM"), "TextProviderModels", "read", "");

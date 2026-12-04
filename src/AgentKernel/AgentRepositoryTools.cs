@@ -17,7 +17,7 @@ namespace Dafeiyu
         internal const string List = "github_list_repository_files";
         internal const string Read = "github_read_repository_file";
         internal const string Clone = "github_clone_repository";
-        const string RepositorySlug = @"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*";
+        const string RepositorySlug = GitHubUpdates.RepositorySlug;
         const string Terminator = @"[\s\x60""'{}\[\](),;，。！？：；、]";
         static readonly Regex Urls = new Regex(@"(?<![A-Za-z0-9])https://github\.com/(" + RepositorySlug + @")(?=[/?#]|" + Terminator + "|$)", RegexOptions.IgnoreCase);
         static readonly Regex NamedRepository = new Regex(@"(?:github|repository|repo|clone|仓库|克隆)[：:\s]+(" + RepositorySlug + @")(?=" + Terminator + "|$)", RegexOptions.IgnoreCase);
@@ -242,7 +242,10 @@ namespace Dafeiyu
                         string reference=GetString(args,"ref","");
                         // A task uses the same commit across automatic continuations and explicit resume.
                         if(pin!=null && (reference.Length==0 || reference==pin.Reference || String.Equals(reference,pin.Commit,StringComparison.OrdinalIgnoreCase)))
+                        {
+                            if (github.IsOfficialApp) await github.ConfirmRepositoryAsync(pin.Repository, deadline.Token).ConfigureAwait(false);
                             return new JavaScriptSerializer().Serialize(new{repository=pin.Repository,reference=pin.Reference,commit=pin.Commit});
+                        }
                         pin=await github.ResolveSourceAsync(repository,reference,deadline.Token).ConfigureAwait(false);
                         lock(repositoryTaskGate)
                         {
@@ -259,7 +262,8 @@ namespace Dafeiyu
                         return GitHubToolError("Resolve the selected repository with github_read_repository before using its pinned commit.");
                     if(name==AgentRepositoryTools.Clone)
                     {
-                        var authentication=pin.Private?await github.GetPushAuthenticationAsync(deadline.Token).ConfigureAwait(false):null;
+                        var authentication=pin.Private||github.IsOfficialApp
+                            ?await github.GetPushAuthenticationAsync(deadline.Token, pin.Repository).ConfigureAwait(false):null;
                         if(pin.Private&&authentication==null)return GitHubToolError("Connect the GitHub account that can read this private repository.");
                         return await Task.Run(()=>AcquireSourceCheckout(pin,authentication,beforeEffect,authorizedResource,args,deadline.Token),deadline.Token).ConfigureAwait(false);
                     }

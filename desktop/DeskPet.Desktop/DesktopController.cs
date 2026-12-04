@@ -49,6 +49,7 @@ internal sealed partial class DesktopController : IDisposable
     public DictationSession Dictation { get; }
     public GeminiLiveSession Live { get; }
     public ApiClient Api { get; }
+    internal AuthorizationAccounts Authorization { get; }
     Dafeiyu.ImChannels.ImChannelManager? imChannels;
     internal Dafeiyu.ImChannels.ImChannelManager ImChannels => imChannels ??= new Dafeiyu.ImChannels.ImChannelManager(DataDirectory,()=>Settings.Copy(),DataMaintenance);
     public GeneratedImageStore ImageStore { get; }
@@ -68,11 +69,12 @@ internal sealed partial class DesktopController : IDisposable
     public bool HasOpenPanel => ObservationBlockingPanel(false);
     internal bool ObservationBlockingPanel(bool manual)=>GuideLocked||chatHosts.Any(host=>host.IsVisible)||proactiveHistory?.IsVisible==true||(!manual&&settingsWindow?.IsVisible==true)||liveWindow?.IsVisible==true;
     public event Action? Changed;
-    public DesktopController(IClassicDesktopStyleApplicationLifetime desktop, DesktopRuntime? runtime = null, Func<GeneratedImageStore, ImageGenerationClient>? imageClientFactory = null, HolidayController? holidays = null, Func<SpriteAssets>? spriteAssetsFactory = null, Func<Func<OfficialCompanionInstallation, CancellationToken, Task>, IOfficialCompanionSource>? officialSourceFactory = null,Func<string,AgentJobApplicationService>? jobsFactory=null)
+    public DesktopController(IClassicDesktopStyleApplicationLifetime desktop, DesktopRuntime? runtime = null, Func<GeneratedImageStore, ImageGenerationClient>? imageClientFactory = null, HolidayController? holidays = null, Func<SpriteAssets>? spriteAssetsFactory = null, Func<Func<OfficialCompanionInstallation, CancellationToken, Task>, IOfficialCompanionSource>? officialSourceFactory = null,Func<string,AgentJobApplicationService>? jobsFactory=null,AuthorizationAccounts? authorization=null)
     {
         lifetime = desktop;
         runtime ??= new MacRuntime();
         this.runtime = runtime;
+        Authorization = authorization ?? AuthorizationAccounts.Default;
         DataDirectory = runtime.DataDirectory;
         Relationships=new RelationshipRuntime(DataDirectory,action=>Dispatcher.UIThread.Post(action),DataMaintenance);
         Directory.CreateDirectory(DataDirectory);
@@ -203,6 +205,67 @@ internal sealed partial class DesktopController : IDisposable
     internal ChatWindow? WorkApprovalHost(string session)=>chatHosts.FirstOrDefault(host=>host.IsVisible&&host.QuestionSessionId==session);
     private void Notify() {RefreshNotificationSounds();if(Settings.QuietMode){StopNotificationSounds();Dispatcher.UIThread.Post(()=>trayNotification?.Close());}RefreshProactiveGreetingSpeech();Observation.Invalidate(false);Dispatcher.UIThread.Post(() => { ApplyPendingCompanionAppearance(); Changed?.Invoke(); });}
     bool deferredSettingsSave;
+    internal event Action? SavedTextProvidersChanged;
+    internal event Action<string, AuthorizationAccount>? SubscriptionAccountRemoved;
+
+    internal void BindAvailableSubscription(string protocol, IEnumerable<AuthorizationAccount> accounts)
+    {
+        BindUnassignedSubscription(protocol, AuthorizationAccounts.OnlyEligibleAccount(accounts));
+    }
+
+    internal void BindUnassignedSubscription(string protocol, AuthorizationAccount? account, bool authorized = false)
+    {
+        if (account == null) return;
+        var view = Settings.ProviderSnapshot("text");
+        bool changed = false;
+        foreach (var provider in view.Providers)
+            changed |= AuthorizationAccounts.TryBindUnassigned(provider, protocol, account, authorized);
+        if (changed) SaveProviderDraft("text", view, null, false, true);
+    }
+
+    internal void BindSubscription(string providerId, string protocol, AuthorizationAccount? account)
+    {
+        var view = Settings.ProviderSnapshot("text");
+        var provider = view.Providers.Find(candidate => candidate.Id == providerId && candidate.Connection.Protocol == protocol);
+        if (provider == null) return;
+        if (account == null) AuthorizationAccounts.ClearBinding(provider);
+        else AuthorizationAccounts.Bind(provider, account);
+        SaveProviderDraft("text", view, null, false, true);
+    }
+
+    internal async Task DisconnectSubscriptionAsync(TextProviderSettings provider, AuthorizationAccount account, CancellationToken token)
+    {
+        string protocol = provider.Connection.Protocol;
+        var selected = provider.Copy();
+        AuthorizationAccounts.Bind(selected, account);
+        bool confirmed = await Authorization.DisconnectAsync(selected, account.Id, token);
+        RemoveSubscriptionBinding(protocol, account);
+        if (!confirmed) throw new ApiException(AuthorizationAccounts.LocalDisconnectNotice(protocol));
+    }
+
+    internal void RemoveSubscriptionBinding(string protocol, AuthorizationAccount account)
+    {
+        try
+        {
+            using (DataMaintenance.EnterActivity())
+            {
+                var draft = Settings.Copy();
+                if (!AuthorizationAccounts.RemoveBindings(draft, protocol, account)) return;
+                Observation.Invalidate();
+                store.Save(draft);
+                var previous = Settings.Copy();
+                AuthorizationAccounts.RemoveBindings(Settings, protocol, account);
+                Observation.Policy.RefreshConfiguration(previous, Settings);
+                ObservationReason = ObservationReason.Allowed;
+                deferredSettingsSave = false;
+                Notify();
+            }
+            SavedTextProvidersChanged?.Invoke();
+            Authorization.BindingChanged();
+        }
+        finally { SubscriptionAccountRemoved?.Invoke(protocol, account); }
+    }
+
     internal void SaveProviderDraft(string kind,ServiceProviderSettings view,ModelReference? imageModel,bool imageChanged,bool providerChanged)
     {
         Observation.Invalidate();
@@ -214,10 +277,30 @@ internal sealed partial class DesktopController : IDisposable
             if(providerChanged)Settings.ApplyProviders(kind,view.Providers.Select(p=>p.Copy()).ToList(),selected.Id,selected.Connection.Copy());
             if(imageChanged)Settings.ImageDescriptionModel=imageModel?.Copy();Observation.Policy.RefreshConfiguration(previousObservationSettings,Settings);if(kind=="text"&&(providerChanged||imageChanged))ObservationReason=ObservationReason.Allowed;deferredSettingsSave=false;ImageTasks.Concurrency=Settings.ImageGenerationConcurrency;Notify();
         }
+        if (kind == "text" && providerChanged)
+        {
+            SavedTextProvidersChanged?.Invoke();
+            Authorization.BindingChanged();
+        }
     }
     internal void SaveWebSearchDraft(WebSearchSettings search)
     {
         using(DataMaintenance.EnterActivity()){var draft=Settings.Copy();draft.WebSearch=search.Copy();store.Save(draft);Settings.WebSearch=search.Copy();Notify();}
+    }
+    internal void SaveGitHubConnection(ConnectionSettings connection, string? login, string repository)
+    {
+        using (DataMaintenance.EnterActivity())
+        {
+            var draft = Settings.Copy();
+            draft.GitHub = connection.Copy();
+            draft.GitHubLocalAccount = login;
+            draft.GitHubRepository = repository;
+            store.Save(draft);
+            Settings.GitHub = draft.GitHub;
+            Settings.GitHubLocalAccount = draft.GitHubLocalAccount;
+            Settings.GitHubRepository = draft.GitHubRepository;
+            Notify();
+        }
     }
     internal void SetThemeMode(string mode)
     {

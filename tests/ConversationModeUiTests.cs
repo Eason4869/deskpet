@@ -3,9 +3,12 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -235,14 +238,308 @@ namespace Dafeiyu.Tests
             }
             finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
         }
+        static void VerifyDeepSeekWebDefaults(PetWindow pet)
+        {
+            var web=pet.CreateDraftConversation(null,false,independent:true);
+            Check(web.UsesDeepSeekWeb&&!pet.DeepSeekWeb.Connected,"an unconfigured ordinary draft defaults to Web without requiring sign-in");
+            pet.PrepareConversationSubmission(web);pet.FinishConversationSubmission(web);
+            Check(!pet.CreateDraftConversation(null,true,independent:true).UsesDeepSeekWeb,"Work does not default to the website");
+
+            var quick=OpenQuick(pet);
+            try
+            {
+                var quickWorkspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(quickWorkspace.UsesDeepSeekWeb&&!pet.Settings.QuickChatUsesDeepSeekWeb,
+                    "quick starts on Web without saving an explicit quick preference");
+            }
+            finally {quick.Close();Pump();}
+
+            pet.Settings.EnsureTextProviders();
+            var provider=new TextProviderSettings{Name="Inactive fixture",Connection=new ConnectionSettings{
+                BaseUrl="http://127.0.0.1:1",Protocol="openai",Model="local-fixture"}};
+            provider.Models.Add("local-fixture");
+            pet.Settings.TextProviders.Add(provider);
+            pet.SaveSettings();
+            Check(pet.CreateDraftConversation(null,false,independent:true).UsesDeepSeekWeb,
+                "a model in a provider catalog does not change the default until that model is current");
+
+            Check(pet.Settings.SelectTextModel(provider.Id,"local-fixture"),"the fixture makes its keyless local text model current");
+            pet.SaveSettings();
+            Check(!pet.CreateDraftConversation(null,false,independent:true).UsesDeepSeekWeb,"an ordinary draft keeps a configured current route");
+            Check(pet.ProjectStore.Load().UnassignedConversations.Single(c=>c.Id==web.Id).UseDeepSeekWeb,
+                "making another model current does not alter the saved conversation's route");
+            quick=OpenQuick(pet);
+            try
+            {
+                var quickWorkspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(!quickWorkspace.UsesDeepSeekWeb,"a quick draft without a Web preference keeps the current route");
+            }
+            finally {quick.Close();Pump();}
+
+            pet.Settings.QuickChatUsesDeepSeekWeb=true;
+            quick=OpenQuick(pet);
+            try
+            {
+                var quickWorkspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(quickWorkspace.UsesDeepSeekWeb,"an explicit quick Web preference is retained when a model is current");
+            }
+            finally {quick.Close();Pump();}
+        }
+
+        static void VerifyDeepSeekWebMenu(PetWindow pet)
+        {
+            var chat=Open(pet);
+            var input=All<MarkdownEditor>(chat).Single(editor=>editor.Name=="MessageInput");
+            input.Text="The model selector preserves this draft";
+            SelectFirstDeepSeekModel(chat);
+            Check(input.Text=="The model selector preserves this draft"&&!pet.DeepSeekWeb.Connected,"selection keeps the draft and does not sign in");
+            var webWorkspace=pet.Workspaces.OpenWorkspaces.Single(workspace=>workspace.Id==chat.ConversationId);
+            ChatMessage prompt;
+            var reply=webWorkspace.Session.History.BeginTurn("web thread", "text",out prompt);
+            webWorkspace.Session.History.Update(reply.Id,"existing web reply","complete");
+            pet.Settings.EnsureTextProviders();
+            var provider=pet.Settings.TextProviders.First();
+            provider.Models.Add("fixture-api-route");
+            pet.SaveSettings();
+            var apiPicker=All<Button>(chat).Single(b=>b.Name=="TextModelPicker");
+            Click(apiPicker);
+            var api=apiPicker.ContextMenu.Items.OfType<MenuItem>().Single(item=>Equals(item.Tag,provider.Id+"/fixture-api-route"));
+            WithDirectoryDialog<PermissionChangeDialog>(()=>api.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)),
+                dialog=>Click(All<Button>(dialog).Single(b=>b.Name=="ConfirmPermissionChange")));
+            apiPicker.ContextMenu.IsOpen=false;
+            WaitForWebFixture(()=>chat.ConversationId!=webWorkspace.Id,"switching a web conversation to API opens a fresh ordinary draft");
+            var apiWorkspace=pet.Workspaces.OpenWorkspaces.Single(workspace=>workspace.Id==chat.ConversationId);
+            Check(!apiWorkspace.UsesDeepSeekWeb&&apiWorkspace.Session.InputDraft=="The model selector preserves this draft"&&
+                webWorkspace.Session.History.Messages.Any(message=>message.Content=="existing web reply"),
+                "source switching keeps drafts and previous messages with the appropriate conversation");
+            var quick=OpenQuick(pet);
+            SelectFirstDeepSeekModel(quick);
+            Check(new SettingsStore(Path.Combine(pet.Store.DirectoryPath,"settings.json")).Load().QuickChatUsesDeepSeekWeb,
+                "quick chat persists its own preferred route");
+            quick.Close();Pump();
+            quick=OpenQuick(pet);
+            try
+            {
+                var picker=All<Button>(quick).Single(b=>b.Name=="TextModelPicker");
+                Click(picker);var first=(MenuItem)picker.ContextMenu.Items[0];
+                Check(first.Name=="SelectDeepSeekWebModel"&&first.IsChecked,"reopened quick chat starts on its last selected route");
+                picker.ContextMenu.IsOpen=false;
+                var oldQuick=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                All<MarkdownEditor>(quick).Single(editor=>editor.Name=="QuickMessageInput").Text="draft carried to ordinary chat";
+                Click(All<Button>(quick).Single(button=>button.Name=="ExpandChat"));
+                WaitForWebFixture(()=>chat.ConversationId==oldQuick.Id&&!quick.IsVisible,"expanding reuses the current quick workspace");
+                Check(All<MarkdownEditor>(chat).Single(editor=>editor.Name=="MessageInput").Text=="draft carried to ordinary chat",
+                    "expanding quick web chat keeps its draft");
+                quick=OpenQuick(pet);
+                var newQuick=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(newQuick.Id!=oldQuick.Id&&newQuick.UsesDeepSeekWeb&&chat.ConversationId==oldQuick.Id,
+                    "quick chat opens a new web topic after expanding the previous one");
+            }
+            finally {if(quick.IsLoaded)quick.Close();Pump();}
+            Mode(chat,true);chat.Activate();Pump();
+            var workPicker=All<Button>(chat).Single(b=>b.Name=="TextModelPicker");
+            Click(workPicker);
+            Check(!workPicker.ContextMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="SelectDeepSeekWebModel"),"the work model menu excludes DeepSeek Web");
+            workPicker.ContextMenu.IsOpen=false;
+        }
+
+        static void SelectFirstDeepSeekModel(Window window)
+        {
+            var picker=All<Button>(window).Single(b=>b.Name=="TextModelPicker");
+            Click(picker);
+            var first=picker.ContextMenu.Items[0] as MenuItem;
+            Check(first!=null&&first.Name=="SelectDeepSeekWebModel"&&first.IsEnabled,"signed-out DeepSeek Web is the absolute first selectable model");
+            first.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
+            picker.ContextMenu.IsOpen=false;
+        }
+
+        static QuickChatWindow OpenQuick(PetWindow pet)
+        {
+            pet.ShowQuickChat();Pump();return Application.Current.Windows.OfType<QuickChatWindow>().Single();
+        }
+
+        static void VerifyDeepSeekWebSubmission(PetWindow pet)
+        {
+            var context=SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+            var first=pet.CreateDraftConversation(null,false,independent:true);
+            var second=pet.CreateDraftConversation(null,false,independent:true);
+            var failed=pet.CreateDraftConversation(null,false,independent:true);
+            var sent=new ConcurrentQueue<string>();
+            foreach(var workspace in new[]{first,second})
+            {
+                workspace.Definition.UseDeepSeekWeb=true;
+                workspace.Session.ConfigureDeepSeekWeb(()=>workspace.UsesDeepSeekWeb,(turn,update,cancellation)=>
+                {sent.Enqueue(turn.Text);return Task.FromResult("fixture reply");});
+            }
+            var logins=new Queue<TaskCompletionSource<bool>>();
+            Func<Window,Task<bool>> signIn=owner=>{var login=new TaskCompletionSource<bool>();logins.Enqueue(login);return login.Task;};
+            var firstInput=new MarkdownEditor();
+            var secondInput=new MarkdownEditor();
+            var host=new Window{Width=600,Height=300};
+            var other=new Window{Width=600,Height=300};
+            var source=new ConversationComposer(pet,host,firstInput,new Button(),new TextBlock(),false,false,first.Session,first.Queue,signIn);
+            var competitor=new ConversationComposer(pet,other,secondInput,new Button(),new TextBlock(),true,true,second.Session,second.Queue,signIn);
+            host.Content=source;other.Content=competitor;
+            try
+            {
+                failed.Definition.UseDeepSeekWeb=true;
+                failed.Session.ConfigureDeepSeekWeb(()=>true,(turn,update,cancellation)=>
+                    Task.FromException<string>(new ApiException("Simulated unconfirmed web turn")));
+                failed.Queue.Enqueue("Leave this failed message for manual retry",conversationOnly:true);
+                WaitForWebFixture(()=>failed.Queue.HasPending&&failed.Queue.IsPaused&&!failed.Queue.IsRunning,
+                    "a failed web submission stays paused for manual retry");
+                host.Show();host.Activate();Pump();
+                var send=All<Button>(host).Single(b=>b.Name=="SendMessage");
+                firstInput.Text="first explicit message";
+                Click(send);Click(send);
+                Check(logins.Count==1&&sent.IsEmpty&&!send.IsEnabled&&firstInput.Text=="first explicit message",
+                    "clicking send locks the action immediately and preserves the draft during login");
+                other.Show();other.Activate();Pump();
+                secondInput.Text="competitor stays a draft";
+                Click(All<Button>(other).Single(b=>b.Name=="SendQuickMessage"));
+                Check(logins.Count==1&&secondInput.Text=="competitor stays a draft","the second composer cannot reserve the same login");
+                logins.Dequeue().SetResult(true);
+                WaitForWebFixture(()=>sent.Count==1&&!first.Queue.IsRunning,"the original submission resumes after login");
+                Check(sent.Single()=="first explicit message"&&firstInput.Text==""&&failed.Queue.HasPending,
+                    "login submits the original text exactly once without replaying another conversation's paused retry");
+                var assistant=first.Session.History.Messages.Last(message=>message.Role=="assistant");
+                var webReply=new ChatMessageView(assistant,source,pet,host,first.Session,first.Queue);
+                var webMenu=All<Button>(webReply).Single(button=>button.Name=="MoreReply").ContextMenu;
+                var apiReply=new ChatMessageView(assistant,source,pet,host,pet.Conversation,pet.InputQueue);
+                var apiMenu=All<Button>(apiReply).Single(button=>button.Name=="MoreReply").ContextMenu;
+                Check(!webMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="RegenerateReply") &&
+                    apiMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="RegenerateReply"),
+                    "regeneration is offered only for the API conversation");
+
+                firstInput.Text="canceled draft";
+                firstInput.Focus();
+                firstInput.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(host),Environment.TickCount,Key.Enter)
+                    {RoutedEvent=Keyboard.PreviewKeyDownEvent});
+                firstInput.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(host),Environment.TickCount,Key.Enter)
+                    {RoutedEvent=Keyboard.PreviewKeyUpEvent});
+                Check(logins.Count==1&&!send.IsEnabled&&firstInput.Text=="canceled draft",
+                    "Enter takes the same immediate login path as clicking send");
+                logins.Dequeue().SetResult(false);Pump();
+                Check(firstInput.Text=="canceled draft"&&sent.Count==1&&send.IsEnabled,
+                    "cancel preserves the draft and reenables send");
+                Click(send);firstInput.Text="an active draft edit";firstInput.Text="canceled draft";
+                logins.Dequeue().SetResult(true);Pump();
+                Check(firstInput.Text=="canceled draft"&&sent.Count==1,"editing and restoring a draft cancels automatic submission");
+
+                Click(send);host.Close();logins.Dequeue().SetResult(true);Pump();
+                Check(first.Session.InputDraft=="canceled draft"&&sent.Count==1,"closing the original composer cancels automatic submission");
+            }
+            finally {if(host.IsLoaded)host.Close();if(other.IsLoaded)other.Close();SynchronizationContext.SetSynchronizationContext(context);}
+        }
+
+        static void WaitForWebFixture(Func<bool> done,string message)
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(6);
+            while(!done()&&DateTime.UtcNow<deadline){Pump();Thread.Sleep(5);}
+            Check(done(),message);
+        }
+
+        static void VerifyDeepSeekWebConnectionProgress(PetWindow pet)
+        {
+            var owner=new Window { Width=600,Height=300,ShowInTaskbar=false };
+            owner.Show();
+            try
+            {
+                int cancellations=0;
+                var progress=new DeepSeekWebAccount.SignInProgress(owner,()=>cancellations++);
+                progress.Show();Pump();
+                Check(progress.IsVisible&&progress.Topmost&&!progress.ShowActivated&&ReferenceEquals(progress.Owner,owner)&&
+                    All<ProgressBar>(progress).Single().IsIndeterminate,"first connection displays owner-centered animated progress without activation");
+                progress.Dismiss();Pump();
+                Check(!progress.IsVisible&&cancellations==0,"handoff closes progress without cancelling sign-in");
+                var canceled=new DeepSeekWebAccount.SignInProgress(owner,()=>cancellations++);
+                canceled.Show();canceled.Close();Pump();
+                Check(!canceled.IsVisible&&cancellations==1,"dismissing the start-up window cancels sign-in");
+            }
+            finally{owner.Close();}
+        }
+
+        static void CheckDeepSeekWebProfileRotation(bool interruptedDisconnect)
+        {
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"deepseek-rotation-"+Guid.NewGuid().ToString("N"));
+            string previous=Guid.NewGuid().ToString("N");
+            string previousMapping=Guid.NewGuid().ToString("N");
+            string profile=Path.Combine(root,"profile-"+previous);
+            Directory.CreateDirectory(profile);
+            File.WriteAllText(Path.Combine(root,"profile-id"),previous);
+            File.WriteAllText(Path.Combine(root,"mapping-id"),previousMapping);
+            if(interruptedDisconnect)File.WriteAllText(Path.Combine(root,"retiring-profile-id"),previous);
+            string locked=Path.Combine(profile,"webview-lock");
+            File.WriteAllText(locked,"held by the old browser");
+            using(var account=new DeepSeekWebAccount(root))
+            {
+                typeof(DeepSeekWebAccount).GetField("root",hidden).SetValue(account,root);
+                var owner=new Window{Width=300,Height=220,ShowInTaskbar=false};
+                owner.Show();
+                try
+                {
+                    using(var lease=new FileStream(locked,FileMode.Open,FileAccess.Read,FileShare.Read))
+                    {
+                        if(!interruptedDisconnect)
+                        {
+                            var disconnect=account.DisconnectAsync();
+                            WaitForWebFixture(()=>disconnect.IsCompleted,"disconnect completes while the old browser still owns a file");
+                            disconnect.GetAwaiter().GetResult();
+                        }
+                        CancelDeepSeekWebReconnection(account,owner);
+                        Check(File.ReadAllText(Path.Combine(root,"profile-id"))!=previous && File.Exists(locked),
+                            "the login prompt can open with a new profile while the retired profile is locked");
+                        Check(!File.Exists(Path.Combine(root,"mapping-id"))&&!File.Exists(Path.Combine(root,"retiring-profile-id")),
+                            "old website topics and the interrupted disconnect cannot block the new login");
+                        bool rejected=false;
+                        try{account.RequireCurrentTopicProfile(previousMapping);}
+                        catch(ApiException error){rejected=error.Message==TextResources.Get("deepSeekWeb.newTopic");}
+                        Check(rejected,"a conversation bound to the previous login must start a fresh website topic");
+                    }
+                    string active=Path.Combine(root,"profile-"+File.ReadAllText(Path.Combine(root,"profile-id")));
+                    Directory.CreateDirectory(active);
+                    CancelDeepSeekWebReconnection(account,owner);
+                    WaitForWebFixture(()=>!Directory.Exists(profile),"a later login reclaims the unlocked retired profile");
+                    Check(Directory.Exists(active),"cleanup preserves the active browser profile");
+                }
+                finally{owner.Close();}
+            }
+        }
+
+        static void CancelDeepSeekWebReconnection(DeepSeekWebAccount account,Window owner)
+        {
+            var signIn=account.EnsureSignedInAsync(owner);
+            var progress=Application.Current.Windows.OfType<DeepSeekWebAccount.SignInProgress>().Single();
+            progress.Close();
+            WaitForWebFixture(()=>signIn.IsCompleted,"closing reconnect progress cancels before WebView starts");
+            Check(!signIn.GetAwaiter().GetResult(),"canceling reconnect reports no successful authorization");
+        }
+
         [STAThread]public static int Main(string[] args)
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            if(args.Contains("--deepseek-web-menu"))
+            {
+                Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
+                Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
+                Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
+                Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
+                Run("DeepSeek Web can reconnect after disconnecting a locked profile",_=>CheckDeepSeekWebProfileRotation(false),false);
+                Run("DeepSeek Web repairs a previously interrupted disconnect",_=>CheckDeepSeekWebProfileRotation(true),false);
+                app.Shutdown();return failed==0?0:1;
+            }
             if(args.Contains("--project-picker-appearance-only"))
             {
                 Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
                 app.Shutdown();return failed==0?0:1;
             }
+            Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
+            Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
+            Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
+            Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
+            Run("DeepSeek Web can reconnect after disconnecting a locked profile",_=>CheckDeepSeekWebProfileRotation(false),false);
+            Run("DeepSeek Web repairs a previously interrupted disconnect",_=>CheckDeepSeekWebProfileRotation(true),false);
             Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
             Run("Work directory edits preserve the scope of sidebar and draft picker actions",VerifyWorkDirectoryEntries,true);
             if(args.Contains("--work-directories-only")){app.Shutdown();return failed==0?0:1;}

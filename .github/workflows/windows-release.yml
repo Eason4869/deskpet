@@ -40,6 +40,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: desktop/global.json
       - name: Verify tag and source identity
         shell: pwsh
         env:
@@ -122,10 +125,13 @@ jobs:
         shell: pwsh
         env:
           DESKPET_GMAIL_OAUTH_CLIENT_JSON: ${{ secrets.DESKPET_GMAIL_OAUTH_CLIENT_JSON }}
+          DESKPET_COPILOT_CLIENT_ID: ${{ vars.DESKPET_COPILOT_CLIENT_ID }}
           SIGN_WINDOWS: ${{ inputs.sign_windows }}
           SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
         run: |
           $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
+          $env:DESKPET_COPILOT_ARCHIVE = Join-Path $env:RUNNER_TEMP 'deskpet-copilot-runtime.zip'
+          ./tools/BuildCopilotRuntime.ps1 -OutputFile $env:DESKPET_COPILOT_ARCHIVE
           $appBuild = @{ Target = 'App'; OutputDirectory = (Join-Path $artifacts 'DafeiyuDeskPet') }
           $gmailManifest = $null
           try {

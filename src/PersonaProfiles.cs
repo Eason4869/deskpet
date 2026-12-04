@@ -13,30 +13,34 @@ namespace Dafeiyu
     }
     public static class PersonaProfiles
     {
-        public static string Dafeiyu { get { return TextResources.Get("personaProfiles.defaultsUpdated.dafeiyu"); } }
-        public static string Ebao { get { return TextResources.Get("personaProfiles.defaultsUpdated.ebao"); } }
-        public static string Marfu { get { return TextResources.Get("personaProfiles.defaultsUpdated.marfu"); } }
-        public static string Generic(string name) { return TextResources.Get("personaProfiles.defaultsUpdated.generic").Replace("{pet_name}",name??""); }
+        public static string Dafeiyu { get { return TextResources.Get("personaProfiles.conversationDefaults.dafeiyu"); } }
+        public static string Ebao { get { return TextResources.Get("personaProfiles.conversationDefaults.ebao"); } }
+        public static string Marfu { get { return TextResources.Get("personaProfiles.conversationDefaults.marfu"); } }
+        public static string Generic(string name) { return TextResources.Get("personaProfiles.conversationDefaults.generic").Replace("{pet_name}",name??""); }
 #if !PORTABLE
         public static void Activate(PetSettings settings,SkinDefinition skin) { Activate(settings,skin.Id,skin.SystemPrompt,skin.Manifest==null?null:skin.Manifest.VoicePresets,skin.BuiltinCharacterId); }
         public static void Save(PetSettings settings,SkinDefinition skin,string prompt) { Save(settings,skin.Id,skin.SystemPrompt,prompt,skin.Manifest==null?null:skin.Manifest.VoicePresets,skin.BuiltinCharacterId); }
         public static void Reset(PetSettings settings,SkinDefinition skin) { Reset(settings,skin.Id,skin.SystemPrompt,skin.Manifest==null?null:skin.Manifest.VoicePresets,skin.BuiltinCharacterId); }
 #endif
-        static readonly string[] DefaultKeys={"personaProfiles.defaultsUpdated.ebao","personaProfiles.defaultsUpdated.dafeiyu","personaProfiles.defaultsUpdated.marfu","personaProfiles.defaultsUpdated.xiaobei","personaProfiles.defaultsUpdated.gugugaga","personaProfiles.defaultsUpdated.agent","personaProfiles.defaultsUpdated.generic"};
+        const string WorkDefaultKey="personaProfiles.workInstructions";
+        static readonly string[] DefaultKeys={"personaProfiles.defaultsUpdated.ebao","personaProfiles.defaultsUpdated.dafeiyu","personaProfiles.defaultsUpdated.marfu","personaProfiles.defaultsUpdated.xiaobei","personaProfiles.defaultsUpdated.gugugaga",WorkDefaultKey,"personaProfiles.defaultsUpdated.generic"};
         // Only exact known defaults/templates can be localized. A user edit is never inferred from keywords.
         static bool RecognizeDefault(string prompt,out string key,out string name)
         {
             key=null;name=null;if(prompt==null)return false;
             foreach(var choice in UiLanguages.Choices){
+                if(choice.Code==UiLanguages.FollowSystem)continue;
                 var catalog=TextResources.CatalogFor(choice.Code);string access=TextResources.Get("personaProfiles.screenAccess",catalog);
                 foreach(string candidate in DefaultKeys){
-                    string current=catalog.Get(candidate);
+                    string current=CurrentDefault(candidate,catalog);
                     // Exact old templates remain recognizable in saved settings and older skin packs.
                     // Never infer a user-edited prompt from a matching sentence alone.
-                    string legacy=current.EndsWith("\n\n"+access,StringComparison.Ordinal)
-                        ?current.Substring(0,current.Length-access.Length-2)
-                        :current.Replace(access,LegacyScreenAccess(candidate,catalog));
-                    foreach(string template in new[]{current,legacy,OriginalDefault(candidate,catalog)}){
+                    bool work=candidate==WorkDefaultKey;
+                    string previous=PreviousDefault(candidate,catalog);
+                    string legacy=previous.EndsWith("\n\n"+access,StringComparison.Ordinal)
+                        ?previous.Substring(0,previous.Length-access.Length-2)
+                        :work?previous:previous.Replace(access,LegacyScreenAccess(candidate,catalog));
+                    foreach(string template in new[]{current,previous,legacy,OriginalDefault(candidate,catalog)}){
                         if(prompt==template){key=candidate;return true;}
                         if(candidate!="personaProfiles.defaultsUpdated.generic")continue;
                         const string marker="{pet_name}";int split=template.IndexOf(marker,StringComparison.Ordinal);if(split<0)continue;
@@ -47,6 +51,19 @@ namespace Dafeiyu
                 }
             }
             return false;
+        }
+        static string PreviousDefault(string key,TextCatalog catalog)
+        {
+            switch(key){
+                case "personaProfiles.defaultsUpdated.ebao":return TextResources.Get("personaProfiles.defaultsUpdated.ebao",catalog);
+                case "personaProfiles.defaultsUpdated.dafeiyu":return TextResources.Get("personaProfiles.defaultsUpdated.dafeiyu",catalog);
+                case "personaProfiles.defaultsUpdated.marfu":return TextResources.Get("personaProfiles.defaultsUpdated.marfu",catalog);
+                case "personaProfiles.defaultsUpdated.xiaobei":return TextResources.Get("personaProfiles.defaultsUpdated.xiaobei",catalog);
+                case "personaProfiles.defaultsUpdated.gugugaga":return TextResources.Get("personaProfiles.defaultsUpdated.gugugaga",catalog);
+                case WorkDefaultKey:return TextResources.Get("personaProfiles.defaultsUpdated.agent",catalog);
+                case "personaProfiles.defaultsUpdated.generic":return TextResources.Get("personaProfiles.defaultsUpdated.generic",catalog);
+                default:throw new ArgumentException("Unknown prior default persona key.","key");
+            }
         }
         static string LegacyScreenAccess(string key,TextCatalog catalog)
         {
@@ -66,33 +83,30 @@ namespace Dafeiyu
                 case "personaProfiles.defaultsUpdated.marfu":return TextResources.Get("personaProfiles.defaults.marfu",catalog);
                 case "personaProfiles.defaultsUpdated.xiaobei":return TextResources.Get("personaProfiles.defaults.xiaobei",catalog);
                 case "personaProfiles.defaultsUpdated.gugugaga":return TextResources.Get("personaProfiles.defaults.gugugaga",catalog);
-                case "personaProfiles.defaultsUpdated.agent":return TextResources.Get("personaProfiles.defaults.agent",catalog);
+                case WorkDefaultKey:return TextResources.Get("personaProfiles.defaults.agent",catalog);
                 case "personaProfiles.defaultsUpdated.generic":return TextResources.Get("personaProfiles.defaults.generic",catalog);
                 default:throw new ArgumentException("Unknown original default persona key.","key");
             }
         }
         public static string LocalizeDefaultPrompt(string prompt)
-        {
-            string key,name;if(!RecognizeDefault(prompt,out key,out name))return prompt;
-            string result=CurrentDefault(key);return name==null?result:result.Replace("{pet_name}",name);
-        }
+        {return LocalizeDefaultPrompt(prompt,TextResources.CaptureLanguage());}
         public static string LocalizeDefaultPrompt(string prompt,LanguageSelection language)
         {
             if(language==null)throw new ArgumentNullException("language");
             string key,name;if(!RecognizeDefault(prompt,out key,out name))return prompt;
-            string result=language.Get(key);return name==null?result:result.Replace("{pet_name}",name);
+            string result=CurrentDefault(key,TextResources.CatalogFor(language.Code));return name==null?result:result.Replace("{pet_name}",name);
         }
-        static string CurrentDefault(string key)
+        static string CurrentDefault(string key,TextCatalog catalog)
         {
             switch(key)
             {
-                case "personaProfiles.defaultsUpdated.ebao":return TextResources.Get("personaProfiles.defaultsUpdated.ebao");
-                case "personaProfiles.defaultsUpdated.dafeiyu":return TextResources.Get("personaProfiles.defaultsUpdated.dafeiyu");
-                case "personaProfiles.defaultsUpdated.marfu":return TextResources.Get("personaProfiles.defaultsUpdated.marfu");
-                case "personaProfiles.defaultsUpdated.xiaobei":return TextResources.Get("personaProfiles.defaultsUpdated.xiaobei");
-                case "personaProfiles.defaultsUpdated.gugugaga":return TextResources.Get("personaProfiles.defaultsUpdated.gugugaga");
-                case "personaProfiles.defaultsUpdated.agent":return TextResources.Get("personaProfiles.defaultsUpdated.agent");
-                case "personaProfiles.defaultsUpdated.generic":return TextResources.Get("personaProfiles.defaultsUpdated.generic");
+                case "personaProfiles.defaultsUpdated.ebao":return TextResources.Get("personaProfiles.conversationDefaults.ebao",catalog);
+                case "personaProfiles.defaultsUpdated.dafeiyu":return TextResources.Get("personaProfiles.conversationDefaults.dafeiyu",catalog);
+                case "personaProfiles.defaultsUpdated.marfu":return TextResources.Get("personaProfiles.conversationDefaults.marfu",catalog);
+                case "personaProfiles.defaultsUpdated.xiaobei":return TextResources.Get("personaProfiles.conversationDefaults.xiaobei",catalog);
+                case "personaProfiles.defaultsUpdated.gugugaga":return TextResources.Get("personaProfiles.conversationDefaults.gugugaga",catalog);
+                case WorkDefaultKey:return TextResources.Get("personaProfiles.workInstructions",catalog);
+                case "personaProfiles.defaultsUpdated.generic":return TextResources.Get("personaProfiles.conversationDefaults.generic",catalog);
                 default:throw new ArgumentException("Unknown default persona key.","key");
             }
         }
@@ -100,7 +114,7 @@ namespace Dafeiyu
         {
             string key;
             switch(officialId){case "e-bao":key="personaProfiles.defaultsUpdated.ebao";break;case "dafeiyu":key="personaProfiles.defaultsUpdated.dafeiyu";break;case "marfu":key="personaProfiles.defaultsUpdated.marfu";break;case "xiaobei":key="personaProfiles.defaultsUpdated.xiaobei";break;case "gugugaga":key="personaProfiles.defaultsUpdated.gugugaga";break;default:return LocalizeDefaultPrompt(prompt);}
-            return CurrentDefault(key);
+            return CurrentDefault(key,TextResources.CatalogFor(TextResources.CurrentLanguage));
         }
         public static void Activate(PetSettings settings,string skinId,string defaultPrompt,VoiceRecommendations voices=null,string officialId=null)
         {
@@ -126,7 +140,7 @@ namespace Dafeiyu
         }
         public static void Save(PetSettings settings,string skinId,string defaultPrompt,string prompt,VoiceRecommendations voices=null,string officialId=null)
         {
-            prompt=(prompt ?? "").Trim(); if(prompt.Length==0 || prompt.Length>8000) throw new InvalidOperationException(TextResources.Get("personaProfiles.save.text"));
+            if(String.IsNullOrWhiteSpace(prompt) || prompt.Length>8000) throw new InvalidOperationException(TextResources.Get("personaProfiles.save.text"));
             Activate(settings,skinId,defaultPrompt,voices,officialId); settings.PersonaOverrides[skinId]=prompt; settings.SystemPrompt=prompt;
         }
         public static void Reset(PetSettings settings,string skinId,string defaultPrompt,VoiceRecommendations voices=null,string officialId=null) { Activate(settings,skinId,defaultPrompt,voices,officialId); settings.PersonaOverrides.Remove(skinId); settings.SystemPrompt=DefaultPrompt(defaultPrompt,officialId); }

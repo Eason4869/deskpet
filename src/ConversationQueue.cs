@@ -92,7 +92,7 @@ namespace Dafeiyu
             using(var stream=new MemoryStream(plain))contents=(Dictionary<string,List<QueuedMessage>>)new DataContractJsonSerializer(typeof(Dictionary<string,List<QueuedMessage>>)).ReadObject(stream);
             if(contents==null||contents.Any(p=>p.Value==null))throw new SerializationException();return contents.Any(p=>p.Value.Count!=0);
         }
-        static string Validate(string text){text=(text??"").Trim();if(text.Length==0 || text.Length>8000)throw new ApiException(TextResources.Get("conversationQueue.validate.text"));return text;}
+        static string Validate(string text,bool preserveWhitespace=false){text=preserveWhitespace?text??"":(text??"").Trim();if(String.IsNullOrWhiteSpace(text) || text.Length>8000)throw new ApiException(TextResources.Get("conversationQueue.validate.text"));return text;}
         void Writable(){if(!ownerAllowed())throw new InvalidOperationException(TextResources.Get("desktopObservation.switchCompanion"));if(!persistenceAdmitted())throw new InvalidOperationException(TextResources.Get("desktopObservation.reason.busy"));if(disposed)throw new ObjectDisposedException("ConversationQueue");if(loadFailed)throw new InvalidOperationException(Notice);}
         void Save()
         {
@@ -172,7 +172,8 @@ namespace Dafeiyu
         void EnqueueCore(string text,IList<ChatAttachment> attachments,bool conversationOnly,PluginActionRequest pluginRequest,WorkToolReference toolReference,string skill,bool syncPluginInput)
         {using(session.EnterRequestActivity()){
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.enqueue.text");
-            text=Validate(text);var snapshot=settings();session.ValidateTextRoute(snapshot);if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,session.ImageConversationId,snapshot.AgentWorkspace,out ignored);if(!snapshot.AgentEnabled||session.SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
+            if(session.UsesDeepSeekWeb && files.Count!=0)throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
+            text=Validate(text,session.UsesDeepSeekWeb);var snapshot=settings();session.ValidateTextRoute(snapshot);if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,session.ImageConversationId,snapshot.AgentWorkspace,out ignored);if(!snapshot.AgentEnabled||session.SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
             lock(gate){Writable();if(Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.enqueue.text.alternativeA"));bool fresh=Current.Count==0 && !running && !session.IsBusy;var entry=CreateEntry(text,files,conversationOnly);entry.PluginRequest=pluginRequest==null?null:pluginRequest.Copy();entry.ToolReference=conversationOnly?WorkToolReference.None:toolReference;entry.ToolSkill=entry.ToolReference==WorkToolReference.Skill?skill:null;entry.SyncPluginInput=syncPluginInput;if(syncPluginInput)entry.PluginRequest.Input=text;Current.Add(entry);try{Save();}catch{Current.Remove(entry);throw;}if(fresh)paused.Remove(session.PersonaId);Notice="";}
             Announce();Kick();
         }}
@@ -180,7 +181,7 @@ namespace Dafeiyu
         {
             using(session.EnterRequestActivity())
             {
-                text=Validate(text);
+                text=Validate(text,session.UsesDeepSeekWeb);
                 lock(gate)
                 {
                     Writable();

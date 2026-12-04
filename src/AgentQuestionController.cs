@@ -12,13 +12,14 @@ namespace Dafeiyu
         public string[] OptionDescriptions;
         public int? RecommendedOptionIndex;
         public bool AllowFreeInput=true;
+        internal string GitHubDeviceCode;
         internal AgentQuestionRequest Copy()
         {
             return new AgentQuestionRequest{
                 SessionId=SessionId,TaskId=TaskId,CallId=CallId,Question=Question,
                 Options=Options==null?new string[0]:(string[])Options.Clone(),
                 OptionDescriptions=OptionDescriptions==null?new string[0]:(string[])OptionDescriptions.Clone(),
-                RecommendedOptionIndex=RecommendedOptionIndex,AllowFreeInput=AllowFreeInput
+                RecommendedOptionIndex=RecommendedOptionIndex,AllowFreeInput=AllowFreeInput,GitHubDeviceCode=GitHubDeviceCode
             };
         }
     }

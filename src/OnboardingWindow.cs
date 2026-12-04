@@ -170,6 +170,11 @@ namespace Dafeiyu
             if (a == "network") ready = settings.ValidateGuideNetwork(out reason); if (Completed && !new[] { "nonempty", "url", "greeting", "hotkey", "network" }.Contains(a) && !a.StartsWith("ai")) ready = true;
             if(a=="approval-demo"&&approvalDemo!=null&&!approvalDemo.IsCancellationRequested&&highlight==null)Locate();
             next.IsEnabled = ready; if (!ready) status.Text = reason; else if (String.IsNullOrEmpty(status.Text) || status.Text.StartsWith(TextResources.Get("onboardingWindow.refreshReadiness.statusStartsWith")) || status.Text.StartsWith(TextResources.Get("onboardingWindow.refreshReadiness.statusStartsWith.alternativeA"))) LocalizedUi.Set(status,"Text",()=>(Completed ? TextResources.Get("onboardingWindow.refreshReadiness.statusCompleted") : TextResources.Get("onboardingWindow.refreshReadiness.statusCompleted.alternativeA")));
+            if (AuthorizationLesson && (target==null || target.Name!=TargetName))
+            {
+                var replacement=FindTarget(TargetName);
+                if(replacement!=null && replacement.IsVisible)Locate();
+            }
             if (Step == 14 && target == null) { var found = FindTarget(TargetName); if (found != null && found.IsVisible) { target = found; AddHighlight(); PositionNearTarget(); } }
         }
         void Navigate(){NavigateCore(true);}
@@ -229,9 +234,11 @@ namespace Dafeiyu
             }
         }
         bool McpLesson {get{return Current.Id.StartsWith("mcp.",StringComparison.Ordinal);}}
+        bool AuthorizationLesson {get{return Current.Id.StartsWith("authorization.",StringComparison.Ordinal);}}
         bool ConversationPreferenceLesson{get{return Current.Id=="work.process"||Current.Id.StartsWith("editor.",StringComparison.Ordinal);}}
         void SelectSettingsPage()
         {
+            if(AuthorizationLesson){settings.SelectNavigation(8);return;}
             if(Current.Id=="search.overview"){settings.RestoreNavigation(7,0,null);return;}
             if(Current.Id=="update.channel"){settings.SelectPage(6);return;}
             if(Current.Id.StartsWith("network.",StringComparison.Ordinal)){settings.SelectPage(6);networkPreview=settings.FindControl("UpdateNetwork") as Expander;if(networkPreview!=null){networkWasExpanded=networkPreview.IsExpanded;networkPreview.IsExpanded=true;}return;}
@@ -260,6 +267,7 @@ namespace Dafeiyu
         }
         string CurrentScope()
         {
+            if(AuthorizationLesson)return "AuthorizationCenter";
             if(Current.Id=="search.overview")return "ToolsSettingsPanel";
             if(Current.Id=="update.channel")return "UpdateChannel";
             if(Current.Id.StartsWith("network.",StringComparison.Ordinal))return "UpdateNetwork";
@@ -292,7 +300,19 @@ namespace Dafeiyu
             else
             {
                 settings.ShowGuideTarget(TargetName); string scope = CurrentScope();
-                target = settings.FindControl(TargetName); var allowed = settings.FindControl(scope); if (target == null || !target.IsVisible) { target = allowed; LocalizedUi.Set(status,"Text",()=>(TextResources.Get("onboardingWindow.locate.status"))); }
+                target = settings.FindControl(TargetName); var allowed = settings.FindControl(scope);
+                if(Step==8 && !AuthorizationLesson && (target==null || !target.IsVisible || !target.IsEnabled))
+                {
+                    var addProvider=settings.FindControl("AddTextProvider");
+                    var providers=settings.FindControl("TextProviderList") as ListBox;
+                    if(addProvider!=null && addProvider.IsVisible && TargetName!="AddTextProvider" &&
+                        providers!=null && providers.Items.Count==0)
+                    {
+                        target=addProvider;
+                        settings.ShowGuideTarget(addProvider.Name);
+                    }
+                }
+                if (target == null || !target.IsVisible) { target = allowed; LocalizedUi.Set(status,"Text",()=>(TextResources.Get("onboardingWindow.locate.status"))); }
                 focusScope = new GuideFocusScope((UIElement)settings.Content, allowed, settings.FindControl("ConnectionNotice"));
             }
             if (!PetLesson) petScope = new GuideFocusScope((UIElement)pet.Content); AddHighlight(); UpdateLayout(); PositionNearTarget(); Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate { if (!finished) { if (highlight != null) highlight.InvalidateVisual(); PositionNearTarget(); } }));

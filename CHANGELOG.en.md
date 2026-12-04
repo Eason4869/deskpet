@@ -2,6 +2,25 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.11
+
+- **Authorization Center.** Sign in, sign in again, or disconnect Codex, GitHub Copilot, Google Antigravity, Grok Build, and DeepSeek Harness from settings on Windows and macOS. Model settings can bind accounts that are already signed in. xAI API device sign-in requires a configured OAuth client ID. xAI API usage is billed separately.
+- **Subscription usage and sign-in recovery.** See the quotas, reset times, and refresh status your provider reports. A verified connection to the official Codex workspace can show remaining reset cards. Browser and device-code sign-in give clearer feedback when you cancel or retry, and sign-in and disconnect controls stay available when credentials cannot be read.
+- **DeepSeek Web on Windows.** Sign in to the official DeepSeek website from Authorization Center, then choose DeepSeek Web from the model menu in regular chat or Quick Chat to send text and see replies as they arrive. DeepSeek Web has its own connection alongside DeepSeek Harness. By default, DeskPet sends your current companion persona with the first message and after persona changes. You can turn this off in the authorization card. Messages and any persona text sent appear in the DeepSeek web conversation.
+- **DeepSeek Web reconnection on Windows.** An active reply can continue when you close the sign-in window. After disconnecting, you can sign in with a fresh browser profile even if the old one is still locked. DeskPet retries cleanup in the background. Your chat history remains available, and conversations linked to the previous sign-in prompt you to start a new one.
+- **Windows model settings.** Chat, recognition, speech, Live, and images use a common layout. Search provider presets, add multiple connections for the same provider, and fetch or manually add models. Edit context and capabilities, restore automatic detection, or set a voice per speech or Live model. Choose system speech as a local provider and find automatic reading volume under Companion → Proactive greetings.
+- **Model protocols and images.** Add OpenAI Responses, native Gemini chat and Work tools, and Live connection presets for OpenAI, Qwen, Grok, and Doubao. Set size, quality, and reference limits and test each image model individually. Multiple references carry through tasks, history, and gallery links when the provider supports them.
+- **Work conversations on Windows.** Type @ to find project references and tools by category. Answer clarification questions in the conversation while retaining input focus and unsent drafts. Completion cards show verification results and follow-up actions. GitHub Copilot Work sessions use isolated runtime state. DeepSeek Harness supports regular chat and Work tool calls with approval.
+- **GitHub and the Windows workspace.** Connect the DeskPet GitHub App from Extensions → Apps → GitHub or Work Summary. Complete browser authorization and choose the repositories DeskPet may access. The agent can read repository directories and files at a pinned commit. Commits, pushes, and pull request creation still require confirmation in the workspace.
+- **Setup and languages.** The first-run and detailed guides cover Authorization Center, DeepSeek Web sign-in on Windows, and updated provider, model, and voice testing steps. Interface and error text received updates in all 13 languages. Default Work instructions and companion personas follow the interface language, and customized text is preserved.
+- **Cloud sync and interface.** Choose a provider before entering the fields for a new cloud sync connection, with an option to show or hide credentials. Cloud write failures provide clearer feedback, and side chats and provider cards have refinements for light and dark themes.
+
+## 1.0.11-dev.3 · Development preview
+
+- **Authorization Center.** Sign in to and manage Codex, GitHub Copilot, Google Antigravity, and Grok Build in Windows and macOS settings. Model settings reuse the same authorizations.
+- **Subscription usage.** View available quota, reset times, and refresh status. A verified Codex usage connection can show the remaining reset cards.
+- **Work instructions and companion personas.** Work defaults adapt the built-in Codex instructions. Unedited defaults follow the interface language. Customized text is preserved.
+
 ## [1.0.11-dev.2](https://github.com/Eason4869/deskpet/releases/tag/v1.0.11-dev.2) · Development preview
 
 - **Rebuilt Windows model settings.** Chat, recognition, speech, Live, and images share a layout with an active-model banner. Wide windows place providers beside models; narrow windows place providers above them. Light/dark themes, category icons, removal buttons, and subscription sections follow the same design.

@@ -185,10 +185,10 @@ namespace Dafeiyu
             persona=new PersonaPanel(pet,true){Margin=new Thickness(0,4,0,4),Height=310};root.Children.Add(persona);companionPage=new CompanionConfigurationPanel(SettingsSurface.Scroll(root),SettingsSurface.Scroll(behaviorPage),SettingsSurface.Scroll(greetingPage),notice);workEditingProject=pet.CurrentEditingProject;content=new ContentControl{Name="SettingsContentHost",MaxWidth=Ui.PageContentWidth,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,ClipToBounds=true};
             navigation=new ListBox{Name="SettingsNavigation",BorderThickness=new Thickness(0),Background=Brushes.Transparent,Margin=new Thickness(10,0,10,0),Padding=new Thickness(0)};
             ScrollViewer.SetHorizontalScrollBarVisibility(navigation,ScrollBarVisibility.Disabled);
-            int[] routeIds={0,1,6,2,7,3};
-            Func<string[]> navigationLabels=()=>new[]{TextResources.Get("settingsPage.settingsPage.navigationLabels"),TextResources.Get("settingsLayout.modelTitle"),TextResources.Get("settingsLayout.conversationTitle"),TextResources.Get("settingsLayout.workTitle"),TextResources.Get("settingsLayout.toolsTitle"),TextResources.Get("settingsPage.settingsPage.navigationLabels.alternativeC")};
-            string[] navigationNames={"CompanionNavigation","AiNavigation","ConversationNavigation","WorkNavigation","ToolsNavigation","QuietNavigation"};
-            string[] navigationIcons={"people","keys","feedback","terminal","mcp","settings"};
+            int[] routeIds={0,8,1,6,2,7,3};
+            Func<string[]> navigationLabels=()=>new[]{TextResources.Get("settingsPage.settingsPage.navigationLabels"),AuthorizationAccounts.Text("title"),TextResources.Get("settingsLayout.modelTitle"),TextResources.Get("settingsLayout.conversationTitle"),TextResources.Get("settingsLayout.workTitle"),TextResources.Get("settingsLayout.toolsTitle"),TextResources.Get("settingsPage.settingsPage.navigationLabels.alternativeC")};
+            string[] navigationNames={"CompanionNavigation","AuthorizationNavigation","AiNavigation","ConversationNavigation","WorkNavigation","ToolsNavigation","QuietNavigation"};
+            string[] navigationIcons={"people","authorization","keys","feedback","terminal","mcp","settings"};
             for(int index=0;index<routeIds.Length;index++){
                 int labelIndex=index;var item=new ListBoxItem{Name=navigationNames[index],Uid=routeIds[index].ToString(System.Globalization.CultureInfo.InvariantCulture),Content=navigationLabels()[index],Tag=ShellIcons.Image(navigationIcons[index],Ui.PageInk,16),Style=Ui.NavigationItemStyle,Padding=new Thickness(10,9,10,9),Margin=new Thickness(0,0,0,5),FontSize=13,Foreground=Ui.PageInk,ContentTemplate=NavigationTemplate(false)};
                 LocalizedUi.Set(item,"Content",()=>navigationLabels()[labelIndex]);LocalizedUi.Set(item,"ToolTip",()=>navigationLabels()[labelIndex]);LiveTextBindings.Bind(item,"AutomationName",()=>navigationLabels()[labelIndex],value=>System.Windows.Automation.AutomationProperties.GetName((DependencyObject)value),(value,text)=>System.Windows.Automation.AutomationProperties.SetName((DependencyObject)value,(string)text));navigation.Items.Add(item);
@@ -220,6 +220,7 @@ namespace Dafeiyu
         }
         // Only routes and explicit guide actions materialize secondary pages.
         // State/dirty queries and background refreshes must never call this method.
+        ScrollViewer authorizationCenter;
         private void EnsureCategory(int category,int section=-1)
         {
             if(disposed)throw new ObjectDisposedException("SettingsPage");
@@ -229,11 +230,12 @@ namespace Dafeiyu
             else if(category==4 && about==null)about=new AboutPanel(pet);
             else if(category==6 && conversationSettings==null){conversationSettings=new ConversationSettingsPanel(pet);conversationSettings.SelectionChanged+=delegate{SecondaryChanged(6);};}
             else if((category==7||category==5)&&toolsSettings==null){toolsSettings=new ToolsSettingsPanel(pet);toolsSettings.SelectionChanged+=delegate{SecondaryChanged(7);};}
+            else if(category==8 && authorizationCenter==null)authorizationCenter=SettingsSurface.Scroll(new AuthorizationCenterPanel(pet));
         }
         private void ActivateCategory(int category)
         {
             if(category<0)return;if(category==5){RestoreNavigation(7,2,null);return;}EnsureCategory(category);activeCategory=category;if(aboutNavigation!=null)aboutNavigation.Background=category==4?Ui.Pale:Brushes.Transparent;
-            switch(category){case 0:content.Content=companionPage;break;case 1:content.Content=aiConfiguration;break;case 2:content.Content=work;break;case 3:content.Content=quiet;break;case 4:content.Content=about;break;case 6:content.Content=conversationSettings;break;case 7:content.Content=toolsSettings;break;}
+            switch(category){case 0:content.Content=companionPage;break;case 1:content.Content=aiConfiguration;break;case 2:content.Content=work;break;case 3:content.Content=quiet;break;case 4:content.Content=about;break;case 6:content.Content=conversationSettings;break;case 7:content.Content=toolsSettings;break;case 8:content.Content=authorizationCenter;break;}
             RefreshActiveCategory();
         }
         private void RefreshActiveCategory()
@@ -323,6 +325,8 @@ namespace Dafeiyu
                 artwork.Margin=new Thickness(artworkMargin.Left,artworkMargin.Top,artworkMargin.Right,bottom);
         }
         public void RefreshTextProviders(){if(connections!=null)connections.RefreshTextProviders();}
+        internal void RemoveDraftSubscriptionBinding(string protocol,AuthorizationAccount account)
+        {if(connections!=null)connections.RemoveDraftSubscriptionBinding(protocol,account);}
         void RefreshRestoredPreferences()
         {
             greetingInterval.Text=pet.Settings.GreetingInterval.ToString();greetingJitter.Text=pet.Settings.GreetingJitter.ToString();if(work!=null)work.RefreshRestoredPreferences();if(conversationSettings!=null)conversationSettings.RefreshRestoredPreferences();RefreshState();
@@ -354,7 +358,7 @@ namespace Dafeiyu
         private void RefreshAutoStart()
         {
             refreshing=true;
-            try{autoStart.IsChecked=startup.IsEnabled;}
+            try{autoStart.IsChecked=startup.IsEnabled;if(Program.IsIndependentPreview)autoStart.IsEnabled=false;}
             catch(Exception e){if(!(e is UnauthorizedAccessException || e is System.Security.SecurityException || e is IOException))throw;autoStart.IsEnabled=false;ShowNotice(()=>(TextResources.Get("settingsPage.refreshAutoStart.showNotice")));}
             finally{refreshing=false;}
         }
@@ -396,7 +400,7 @@ namespace Dafeiyu
         public void SelectWorkSettings(){TrySelectWorkSettings();}
         public void SelectNavigation(int index)
         {
-            if(index<0 || index>7)throw new ArgumentOutOfRangeException("index");
+            if(index<0 || index>8)throw new ArgumentOutOfRangeException("index");
             if(index==2){SelectWorkSettings();return;}RestoreNavigation(index,-1,null);
         }
         public void Dispose()

@@ -51,6 +51,17 @@ namespace Dafeiyu.Tests
         }
         [STAThread]public static int Main(string[] args){var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"feature-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);try{
             ProviderThemeSurfaces();if(args.Contains("--theme-only")){Console.WriteLine("Model theme checks: "+checks+" passed; screenshots: "+folder);return 0;}var blank=new TextProviderEditor(new PetSettings());var window=new Window();Ui.Window(window,"模型配置",900,780);window.Content=Ui.Scroll(blank);window.Show();Pump();Check(Find<ListBox>(blank,"TextProviderList").Items.Count==0&&blank.ReadProviders().Count==0,"first configuration has an empty provider list");Save(window,"empty-providers");window.Close();
+            foreach(string kind in new[]{"text","asr","speech","live"})
+            {
+                string prefix=kind=="text"?"Text":kind=="asr"?"Asr":kind=="speech"?"Speech":"Live";
+                var empty=new TextProviderEditor(new PetSettings{UseCloudVoice=true,Live=new ConnectionSettings()},kind);
+                window=new Window{Content=empty,Width=900,Height=640};window.Show();Pump();
+                Check(All<TextBlock>(empty).Any(element=>element.Name==prefix+"ModelsEmpty" && element.IsVisible),kind+" keeps an empty model card visible");
+                Check(!Find<TextBox>(empty,prefix+"ModelSearch").IsEnabled && !Find<Button>(empty,"Custom"+prefix+"Model").IsEnabled &&
+                    Find<Button>(empty,"Add"+prefix+"Provider").IsEnabled && empty.ReadProviders().Count==0,
+                    kind+" leaves adding a provider available without creating a model draft");
+                window.Close();
+            }
             using(var server=new ApiTests.Fixture("{\"data\":[{\"id\":\"catalog-model\",\"context_length\":262144}]}")){
                 var cfg=new PetSettings{Text=new ConnectionSettings{BaseUrl=server.Url,Model="configured",ApiKey="fixture",UseProxy=false}};var editor=new TextProviderEditor(cfg);window=new Window();Ui.Window(window,"模型配置",960,830);window.Content=Ui.Scroll(editor);window.Show();Pump();Check(!All<TextBox>(editor).Any(field=>field.Name=="TextServiceModel"),"connection settings omit current model ID");
                 var until=DateTime.UtcNow.AddSeconds(8);while(!All<Button>(editor).Any(b=>b.Name=="AddDiscoveredModel")&&DateTime.UtcNow<until)Pump();Check(All<Button>(editor).Any(b=>b.Name=="AddDiscoveredModel"),"model catalog renders a direct add action");Save(window,"model-catalog");

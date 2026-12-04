@@ -11,6 +11,7 @@
     <EmbeddedResource Include="../../work/bundled-ebao/e-bao.inventory.json" LogicalName="Dafeiyu.BundledEbao.inventory.json" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Condition="'$(DeskPetCopilotClientFile)' != ''" Include="$(DeskPetCopilotClientFile)" LogicalName="Dafeiyu.CopilotOAuthClient" />
     <Compile Include="../../src/Extensions/*.cs" Link="Shared/Extensions/%(Filename)%(Extension)" />
     <Compile Include="../../src/CloudSync/*.cs" Link="Shared/CloudSync/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../examples/plugins/composer-companion/plugin.json" LogicalName="Dafeiyu.PluginSample.plugin.json" />
@@ -58,6 +59,7 @@
     <Compile Include="../../src/ConversationImageGeneration.cs" Link="Shared/ConversationImageGeneration.cs" />
     <Compile Include="../../src/AgentQuestionController.cs;../../src/AgentProjectTools.cs;../../src/AgentImageInspection.cs;../../src/AgentGitTools.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/GitHubCliTransport.cs;../../src/GitHubCredentialManager.cs;../../src/GitHubAgentLocal.cs;../../src/GitHubAppGit.cs;../../src/WorkSummaryRepository.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../../src/GitHubOfficialApp.cs" Link="Shared/GitHubOfficialApp.cs" />
     <Compile Include="../../src/WebPValidation.cs" Link="Shared/WebPValidation.cs" />
     <Compile Include="../../src/ImageGenerationProvider.cs;../../src/GeneratedImage.cs;../../src/GeneratedImageStore.cs;../../src/ImageGenerationClient.cs;../../src/ImageDownloadSecurity.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/OfficialCompanion*.cs;../../src/GitHubAssetTransport.cs" Exclude="../../src/OfficialCompanionProgressWindow.cs" Link="Shared/%(Filename)%(Extension)" />
@@ -66,6 +68,7 @@
     <Compile Include="../../src/WebSearch.cs;../../src/WebSearchProviders.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/ScheduledTaskRule.cs;../../src/ScheduledTaskStore.cs;../../src/ScheduledTaskService.cs;../../src/ScheduledTaskAi.cs;../../src/ScheduledTaskRuntime.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/ChatAttachment.cs" Link="Shared/ChatAttachment.cs" />
+    <Compile Include="../../src/AuthorizationAccounts.cs;../../src/AuthorizationAvatar.cs;../../src/AuthorizationCopilot.cs;../../src/CodexOAuth*.cs;../../src/CodexRpcPeer.cs;../../src/CodexRuntimeLocator.cs;../../src/CodexUsageConnection.cs;../../src/DeepSeekHarness*.cs;../../src/SubscriptionCli*.cs;../../src/XaiDeviceOAuth.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/Files/**/*.cs" Link="Shared/Files/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/MarkdownContent.cs" Link="Shared/MarkdownContent.cs" />
     <Compile Include="../../src/AgentToolCatalog.cs;../../src/AgentFileTools.cs;../../src/AgentChanges.cs;../../src/AgentDiff.cs;../../src/AgentLineChanges.cs;../../src/DocumentFormats.cs;../../src/AgentCommand.cs;../../src/WindowsCommandRunner.cs;../../src/WindowsAgentJobProcess.cs;../../src/AgentTaskState.cs;../../src/AgentTaskStore.cs;../../src/AgentContextBudget.cs;../../src/AgentWorkspace.cs;../../src/NativeAgentClient.cs;../../src/AgentTaskProgressText.cs" Link="Shared/%(Filename)%(Extension)" />

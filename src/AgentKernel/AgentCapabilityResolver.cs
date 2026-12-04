@@ -19,7 +19,9 @@ namespace Dafeiyu
             var connection=settings.Text??new ConnectionSettings();var legacy=new AgentProviderRegistry().Resolve(ProviderIdentity.Brand(connection.BaseUrl)+" "+connection.Protocol,connection.Model);
             CapabilitySupport tools=Valid(connection.ToolSupport),images=Valid(connection.ImageSupport);string toolSource=tools==CapabilitySupport.Unknown?"legacy-unverified":"user";if(tools==CapabilitySupport.Unknown&&Valid(connection.MetadataToolSupport)!=CapabilitySupport.Unknown){tools=Valid(connection.MetadataToolSupport);toolSource="server-metadata";}if(images==CapabilitySupport.Unknown)images=Valid(connection.MetadataImageSupport);
             if(images==CapabilitySupport.Unknown)images=KnownImageSupport(connection.Model);
-            return new AgentCapabilitySnapshot(tools,images,tools==CapabilitySupport.Supported || tools==CapabilitySupport.Unknown&&legacy.SupportsTools,images==CapabilitySupport.Supported || images==CapabilitySupport.Unknown&&legacy.SupportsImages,ModelContextCapacity.Budget(connection,project==null?settings.AgentContextTokenLimit:project.ContextTokenLimit),connection.ContextWindowTokens>0?"configured":"fallback",toolSource);
+            bool copilotWork=WindowsCommandRunner.IsWindowsHost&&AuthorizationCopilot.IsBound(connection);
+            bool harnessWork=connection.Protocol==DeepSeekHarnessAuth.Protocol&&DeepSeekHarnessModels.IsBundledModel(connection.Model);
+            return new AgentCapabilitySnapshot(tools,images,tools==CapabilitySupport.Supported || tools==CapabilitySupport.Unknown&&(legacy.SupportsTools||copilotWork||harnessWork),images==CapabilitySupport.Supported || images==CapabilitySupport.Unknown&&legacy.SupportsImages,ModelContextCapacity.Budget(connection,project==null?settings.AgentContextTokenLimit:project.ContextTokenLimit),connection.ContextWindowTokens>0?"configured":"fallback",toolSource);
         }
         static CapabilitySupport KnownImageSupport(string model)
         {

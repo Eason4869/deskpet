@@ -9,11 +9,16 @@ using System.Threading.Tasks;
 
 namespace Dafeiyu
 {
-    internal static class SubscriptionCli
+    internal static partial class SubscriptionCli
     {
+#if INDEPENDENT_PREVIEW
+        static readonly string AccountDirectory=Program.PreviewDataDirectory;
+#else
+        static readonly string AccountDirectory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet");
+#endif
         internal static string ChatDirectory()
         {
-            return Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet","cli-chat")).FullName;
+            return Directory.CreateDirectory(Path.Combine(AccountDirectory,"cli-chat")).FullName;
         }
 
         internal static bool IsCli(string protocol)
@@ -35,8 +40,14 @@ namespace Dafeiyu
             Guid owner;
             if(settings.Protocol=="grok-cli" && !string.IsNullOrEmpty(settings.AccountProviderId)) {
                 if(!Guid.TryParse(settings.AccountProviderId,out owner))throw new ApiException(TextResources.Get("modelSettings.subscription.invalidAccount"));
-                var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet","grok-accounts",owner.ToString("N"));
-                start.EnvironmentVariables["GROK_HOME"]=Directory.CreateDirectory(dir).FullName;
+                var dir=Path.Combine(AccountDirectory,"grok-accounts",owner.ToString("N"));
+#if PORTABLE
+                if (!OperatingSystem.IsWindows())
+                    Directory.CreateDirectory(dir,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
+                else
+#endif
+                    Directory.CreateDirectory(dir);
+                start.EnvironmentVariables["GROK_HOME"]=dir;
             }
             if(settings.UseProxy) {
                 string address=ProxyConfiguration.Endpoint(settings.ProxyAddress).AbsoluteUri;
@@ -46,24 +57,58 @@ namespace Dafeiyu
         }
 
         internal static ProcessStartInfo StartInfo(string protocol, string workspace,bool login=false)
+        { return StartInfo(protocol,workspace,login?"login":"session"); }
+
+        static ProcessStartInfo StartInfo(string protocol, string workspace,string action)
         {
             string name,args,package=null,entry=null;
             switch(protocol)
             {
-                case "copilot-cli": name="copilot"; args=login?"login":"--acp --stdio"; package="@github/copilot"; entry="npm-loader.js"; break;
-                case "antigravity-cli": name="agy"; args=login?"acp --login":"acp"; break;
-                case "grok-cli": name="grok"; args=login?"login":"agent stdio"; package="@xai-official/grok"; entry="bin/grok"; break;
+                case "copilot-cli": name="copilot"; args=action=="login"?"login":"--acp --stdio"; package="@github/copilot"; entry="npm-loader.js"; break;
+                case "antigravity-cli":
+                    name="agy";
+                    switch (action) {
+                        case "login": args="acp --login"; break;
+                        case "version": args="--version"; break;
+                        case "usage": args="usage --output-format json"; break;
+                        default: args="acp --sandbox"; break;
+                    }
+                    break;
+                case "grok-cli":
+                    name="grok";package="@xai-official/grok";entry="bin/grok";
+                    switch(action) {
+                        case "login": args="login";break;
+                        case "login-help": args="login --help";break;
+                        case "login-device": args="login --device-auth";break;
+                        case "login-device-code": args="login --device-code";break;
+                        case "logout": args="logout";break;
+                        default: args="agent stdio";break;
+                    }
+                    break;
                 default: throw new ArgumentException("Unknown subscription protocol");
             }
-            // Only absolute Windows PATH entries. Never execute the npm batch shim.
+            bool windows=WindowsCommandRunner.IsWindowsHost;
+            // Only absolute PATH entries. Never execute the Windows npm batch shim.
             var dirs=(Environment.GetEnvironmentVariable("PATH")??"").Split(Path.PathSeparator)
-                .Select(d=>d.Trim().Trim('"')).Where(d=>d.Length>=3 && char.IsLetter(d[0]) && d[1]==':' &&
-                d[2]=='\\' && d.IndexOfAny(Path.GetInvalidPathChars())<0).ToList();
-            if(protocol=="antigravity-cli")dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"agy","bin"));
+                .Select(d=>d.Trim().Trim('"')).Where(d=>d.IndexOfAny(Path.GetInvalidPathChars())<0 &&
+                (windows?d.Length>=3 && char.IsLetter(d[0]) && d[1]==':' && d[2]=='\\':d.StartsWith("/",StringComparison.Ordinal))).ToList();
+            if(windows && protocol=="antigravity-cli")
+                dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"agy","bin"));
+            if(!windows) {
+                string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if(home.StartsWith("/",StringComparison.Ordinal)) {
+                    dirs.Add(Path.Combine(home,".local","bin"));
+                    if(protocol=="antigravity-cli")dirs.Add(Path.Combine(home,".antigravity","bin"));
+                    if(protocol=="grok-cli")dirs.Add(Path.Combine(home,".grok","bin"));
+                }
+                dirs.Add("/opt/homebrew/bin");
+                dirs.Add("/usr/local/bin");
+            }
             foreach(var dir in dirs)
             {
-                var exe=Path.Combine(dir,name+".exe");
+                var exe=Path.Combine(dir,name+(windows?".exe":""));
                 if(File.Exists(exe)) return new ProcessStartInfo(exe,args){WorkingDirectory=workspace,UseShellExecute=false};
+                if(!windows)continue;
                 if(package==null || !File.Exists(Path.Combine(dir,name+".cmd")))continue;
                 string script=Path.GetFullPath(Path.Combine(dir,"node_modules",package,entry));
                 if(!File.Exists(script))continue;
@@ -73,6 +118,21 @@ namespace Dafeiyu
                 if(node!=null)return new ProcessStartInfo(node,WindowsCommandRunner.Quote(script)+" "+args){WorkingDirectory=workspace,UseShellExecute=false};
             }
             throw new ApiException(TextResources.Format("modelSettings.subscription.cliMissing",name));
+        }
+
+        static ProcessStartInfo ManagedStart(ConnectionSettings settings,string workspace,string action)
+        {
+            var start=StartInfo(settings.Protocol,workspace,action);
+            start.EnvironmentVariables.Clear();
+            var runtimeKeys=WindowsCommandRunner.IsWindowsHost
+                ?new[]{"SystemRoot","WINDIR","PATH","PATHEXT","TEMP","TMP","LOCALAPPDATA","APPDATA","USERPROFILE","ProgramFiles","ProgramData"}
+                :new[]{"HOME","PATH","TMPDIR","USER","LOGNAME","LANG","LC_CTYPE","XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_CACHE_HOME"};
+            foreach(var key in runtimeKeys) {
+                string value=Environment.GetEnvironmentVariable(key);
+                if(!String.IsNullOrEmpty(value))start.EnvironmentVariables[key]=value;
+            }
+            ConfigureAccount(start,settings);
+            return start;
         }
         internal sealed class AudioBlock
         {
@@ -109,11 +169,12 @@ namespace Dafeiyu
             Action<string> delta, string workspace, CancellationToken cancel, object[] mediaPrompt=null, string outputType="text", ICancellableAgentApprovalProvider approval=null,string taskId=null)
         {
             cancel.ThrowIfCancellationRequested();
-            var start=StartInfo(settings.Protocol,workspace);
-            // StartStdioRaw supplies the Windows runtime environment. The official CLI
-            // should use its own signed-in account, never ambient API keys or PATs.
-            start.EnvironmentVariables.Clear();
-            ConfigureAccount(start,settings);
+#if INDEPENDENT_PREVIEW
+            if(string.IsNullOrEmpty(settings.OAuthRegistrationId))throw new ApiException(AuthorizationAccounts.Text("signedOut"));
+#endif
+            settings=AuthorizationAccounts.Default.RuntimeConnection(settings);
+            string expectedGrok=settings.Protocol=="grok-cli"?AuthorizationAccounts.ExpectedRuntimeIdentity(settings):null;
+            var start=ManagedStart(settings,workspace,"session");
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel))
             using(var peer=new CodexRpcPeer(start,true))
             {
@@ -121,6 +182,10 @@ namespace Dafeiyu
                 var token=timeout.Token;
                 try {
                     var initialized=await peer.CallAsync("initialize",new {protocolVersion=1,clientCapabilities=new {}},token).ConfigureAwait(false);
+                    if (!String.IsNullOrEmpty(expectedGrok)) {
+                        var profile=await peer.CallAsync("_x.ai/auth/info",new {},token).ConfigureAwait(false);
+                        if (!MatchesGrokAccount(profile,expectedGrok)) throw new ApiException(AuthorizationAccounts.Text("differentAccount"));
+                    }
                     if(mediaPrompt!=null && mediaPrompt.Any(block=>block is AudioBlock)) {
                         var capabilities=CodexRpcPeer.Object(CodexRpcPeer.Object(initialized,"agentCapabilities"),"promptCapabilities");
                         if(!object.Equals(CodexRpcPeer.Value(capabilities,"audio"),true)) throw new ApiException(TextResources.Get("modelSettings.subscription.noAudio"));

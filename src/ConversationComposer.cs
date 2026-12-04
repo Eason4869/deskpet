@@ -31,6 +31,10 @@ namespace Dafeiyu
         readonly System.Windows.Threading.DispatcherTimer meter=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(80)};
         readonly System.Diagnostics.Stopwatch recordingTime=new System.Diagnostics.Stopwatch();bool finishing;
         string signature="",editingId,lastDictationNotice="";TextBox editor;bool resumeAfterEdit,closed,subscribed;int editRevision;
+        int webSubmissionRevision;
+        bool webSubmissionPending;
+        bool webSourceShown;
+        readonly Func<Window,System.Threading.Tasks.Task<bool>> deepSeekWebSignIn;
         PetSettings WorkSettings {get{return pet.ConversationSettings(session);}}
         internal Func<Action> PrepareSubmission;internal Action Submitted;
         readonly Grid inputSurface=new Grid();
@@ -75,11 +79,12 @@ namespace Dafeiyu
         string triggerQuery="";int triggerIndex;
         public bool HasEdit {get{return editingId!=null || Attachments.Count>0 || loadingAttachments;}}
         internal bool DismissPrediction(){return predictionSuggestions!=null && predictionSuggestions.DismissGhost();}
-        public ConversationComposer(PetWindow pet,Window host,MarkdownEditor input,Button record,TextBlock status,bool compact,bool conversationOnly=false,ConversationSession sessionOverride=null,ConversationQueue queueOverride=null)
+        public ConversationComposer(PetWindow pet,Window host,MarkdownEditor input,Button record,TextBlock status,bool compact,bool conversationOnly=false,ConversationSession sessionOverride=null,ConversationQueue queueOverride=null,Func<Window,System.Threading.Tasks.Task<bool>> deepSeekWebSignIn=null)
         {
             this.pet=pet;this.host=host;this.input=input;this.status=status;queue=queueOverride??pet.InputQueue;session=sessionOverride??pet.Conversation;dictation=pet.Dictation;this.record=record;this.conversationOnly=conversationOnly;
+            this.deepSeekWebSignIn=deepSeekWebSignIn??(owner=>pet.DeepSeekWeb.EnsureSignedInAsync(owner));
             predictionSuggestions=new PredictionSuggestions(pet,sessionOverride,queueOverride,input,host){
-                AdditionalBlocker=()=>HasEdit||ComposerWorkMode.Length>0||CodexSelection()!=null,DefaultPlaceholder=ComposerPlaceholderText};Children.Add(predictionSuggestions);
+                AdditionalBlocker=()=>session.UsesDeepSeekWeb||HasEdit||ComposerWorkMode.Length>0||CodexSelection()!=null,DefaultPlaceholder=ComposerPlaceholderText};Children.Add(predictionSuggestions);
             // The running task's real change count sits directly above the queue
             // rows and the input box, and collapses outside a running task.
             if(!(host is ChatWindow)){changeStatus=new AgentChangeStatus(pet,host,sessionOverride);Children.Add(changeStatus);}
@@ -89,7 +94,7 @@ namespace Dafeiyu
             rows=new StackPanel();var list=Ui.Scroll(rows);list.MaxHeight=compact?112:160;queueBody.Children.Add(list);
             reorder=new QueueReorderController(rows,list,(id,before)=>queue.MoveBefore(id,before),Error);
             Unloaded+=delegate{reorder.Cancel();};
-            IsVisibleChanged+=delegate{if(!IsVisible){reorder.Cancel();CloseTrigger();}};
+            IsVisibleChanged+=delegate{if(!IsVisible){webSubmissionRevision++;reorder.Cancel();CloseTrigger();}};
             queueBox=new Border{Child=queueBody,BorderBrush=Ui.Line,BorderThickness=new Thickness(1,1,1,0),CornerRadius=new CornerRadius(14,14,0,0),Margin=new Thickness(10,0,10,-10),Padding=new Thickness(0,0,0,14),Background=Ui.Brush("#FAFBFD")};Children.Add(queueBox);
             var controls=new StackPanel{Orientation=Orientation.Horizontal};record.Margin=new Thickness(0);record.Width=32;record.Height=32;record.MinHeight=32;
             options=UiIcons.Button("down",()=>(TextResources.Get("conversationComposer.conversationComposer.uiIcons")));options.Name="SendOptions";options.Width=22;options.MinWidth=0;options.Margin=new Thickness(0,0,3,0);options.Padding=new Thickness(2);controls.Children.Add(options);
@@ -98,9 +103,10 @@ namespace Dafeiyu
             primary=ChatUi.Action("send",()=>(TextResources.Get("conversationComposer.conversationComposer.chatUiAction")));primary.Name=compact?"SendQuickMessage":"SendMessage";primary.Width=primary.Height=primary.MinHeight=32;primary.Background=Ui.Brush("#357FF5");primary.BorderBrush=primary.Background;controls.Children.Add(primary);
             primary.Click+=async delegate
             {
+                if(session.UsesDeepSeekWeb&&(session.IsBusy||queue.IsRunning)){try{await queue.PauseAsync();}catch(Exception error){Error(error);}return;}
                 if(!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0){Submit();return;}
                 if(session.IsBusy || queue.IsRunning){try{await queue.PauseAsync();}catch(Exception e){Error(e);}return;}
-                pet.ShowLiveCall(host);
+                if(!session.UsesDeepSeekWeb)pet.ShowLiveCall(host);
             };
             modelLabel=Ui.InlineText("",12,Ui.Muted);modelLabel.Name="CurrentTextModel";modelLabel.TextWrapping=TextWrapping.NoWrap;modelLabel.TextTrimming=TextTrimming.CharacterEllipsis;modelLabel.VerticalAlignment=VerticalAlignment.Center;
             var modelContent=new DockPanel();var arrow=UiIcons.Image("down",Ui.Muted);arrow.Width=arrow.Height=12;arrow.Margin=new Thickness(7,0,0,0);arrow.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(arrow,Dock.Right);modelContent.Children.Add(arrow);modelContent.Children.Add(modelLabel);
@@ -154,7 +160,7 @@ namespace Dafeiyu
             status.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=status});
             aiNotice=Ui.Text("",10,Ui.Brush("#969BA2"));aiNotice.Name="AiAccuracyNotice";aiNotice.TextAlignment=TextAlignment.Right;aiNotice.TextWrapping=TextWrapping.NoWrap;aiNotice.TextTrimming=TextTrimming.CharacterEllipsis;aiNotice.LineHeight=12;aiNotice.Margin=new Thickness(8,0,0,0);aiNotice.VerticalAlignment=VerticalAlignment.Center;aiNotice.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=aiNotice});Grid.SetColumn(aiNotice,1);if(!conversationOnly)footer.Children.Add(aiNotice);Children.Add(footer);
             footer.SizeChanged+=delegate{status.MaxWidth=Math.Max(80,footer.ActualWidth*(conversationOnly?1:.4));};
-            Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{Try(delegate{dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
+            Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(!session.UsesDeepSeekWeb)Try(delegate{dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
             meter.Tick+=async delegate{if(!dictation.Owns(this)){meter.Stop();return;}waveform.Push(dictation.InputLevel);if(dictation.Stage==DictationStage.Recording && recordingTime.Elapsed.TotalSeconds>=60)await FinishDictation(false);};
             host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}};
             LocalizedUi.Set(input,"ToolTip",()=>(TextResources.Get("conversationComposer.conversationComposer.inputToolTip")));
@@ -173,7 +179,7 @@ namespace Dafeiyu
                 // Only a plain Enter confirms the ghost; Ctrl+Enter keeps its
                 // dedicated steer / stop-and-send meaning.
                 if((Keyboard.Modifiers&ModifierKeys.Control)==0 && predictionSuggestions!=null && predictionSuggestions.TryAcceptGhost())return;
-                if(control&&session.IsBusy&&session.DraftWorkReference==null&&!session.IsPluginAuthoring){if(pet.Settings.FollowUpBehavior=="steer")Submit(true);else await InterruptDraft();}else Submit();
+                if(control&&session.IsBusy&&!session.UsesDeepSeekWeb&&session.DraftWorkReference==null&&!session.IsPluginAuthoring){if(pet.Settings.FollowUpBehavior=="steer")Submit(true);else await InterruptDraft();}else Submit();
             };
             CommandManager.AddPreviewExecutedHandler(input,async delegate(object sender,ExecutedRoutedEventArgs e)
             {
@@ -213,10 +219,10 @@ namespace Dafeiyu
         internal void Rebind(ConversationSession nextSession,ConversationQueue nextQueue)
         {
             if(nextSession==null || nextQueue==null)throw new ArgumentNullException("session");
-            if(!ReferenceEquals(session,nextSession)&&attachmentRead!=null)attachmentRead.Cancel();
+            if(!ReferenceEquals(session,nextSession)){webSubmissionRevision++;if(attachmentRead!=null)attachmentRead.Cancel();}
             CloseContextPreview();session.InputDraftChanged-=RestoreDraft;if(subscribed){queue.Changed-=Refresh;session.ContextUsageChanged-=Refresh;}session=nextSession;queue=nextQueue;session.InputDraftChanged+=RestoreDraft;if(subscribed){queue.Changed+=Refresh;session.ContextUsageChanged+=Refresh;}predictionSuggestions.Rebind(nextSession,nextQueue);if(changeStatus!=null)changeStatus.Rebind(nextSession);RestoreDraft();BindApprovals();RefreshModels();Refresh();
         }
-        void InputChanged(object sender,TextChangedEventArgs args){if(closed)return;if(session.InputDraft!=input.Text)pet.NoteProactiveDraftChanged(session);session.InputDraft=input.Text;RefreshAction();RefreshTrigger();}
+        void InputChanged(object sender,TextChangedEventArgs args){if(closed)return;webSubmissionRevision++;if(session.InputDraft!=input.Text)pet.NoteProactiveDraftChanged(session);session.InputDraft=input.Text;RefreshAction();RefreshTrigger();}
         void RestoreDraft()
         {
             if(closed)return;
@@ -241,17 +247,36 @@ namespace Dafeiyu
         }
         public void RefreshModels()
         {
+            bool webSourceChanged=webSourceShown!=session.UsesDeepSeekWeb;
+            if(webSourceChanged){webSubmissionRevision++;webSourceShown=session.UsesDeepSeekWeb;}
             LocalizedUi.Set(aiNotice,"Text",()=>(TextResources.Format("conversationComposer.refreshModels.petSkinName",pet.Skin.DisplayName)));
             if(predictionSuggestions!=null)predictionSuggestions.RefreshState();
             input.PlainTextMode=pet.Settings.PlainTextEditor;input.ToolTip=TextResources.Format("conversationComposer.refreshModels.toolTipChatUiSendHint",ChatUi.SendHint(pet.Settings));if(status.Text.StartsWith(TextResources.Get("conversationComposer.refreshModels.statusStartsWith")) || status.Text.StartsWith(TextResources.Get("conversationComposer.refreshModels.statusStartsWith.alternativeA")))status.Text=ChatUi.SendHint(pet.Settings);RefreshAction();
-            RefreshContextUsage();pet.Settings.EnsureTextProviders();var binding=CodexSelection();
+            RefreshComposerContextUsage();
+            if(session.UsesDeepSeekWeb)
+            {
+                LocalizedUi.Set(modelLabel,"Text",DeepSeekWebName);
+                LocalizedUi.Set(modelPicker,"ToolTip",()=>TextResources.Get("deepSeekWeb.privacy"));
+                LocalizedUi.Automation(modelPicker,()=>TextResources.Format("conversation.modelPicker.accessibleName",DeepSeekWebName()));
+                if(webSourceChanged)LocalizedUi.Set(status,"Text",()=>TextResources.Get("deepSeekWeb.privacy"));
+                return;
+            }
+            pet.Settings.EnsureTextProviders();var binding=CodexSelection();
             var provider=binding==null?pet.Settings.TextProviders.FirstOrDefault(p=>p.Id==pet.Settings.ActiveTextProviderId)
                 :session.SelectedSubscription(pet.Settings,binding);
             string model=binding==null?pet.Settings.Text.Model:provider==null?"":binding.Model;
-            modelLabel.Text=String.IsNullOrWhiteSpace(model)?TextResources.Get("conversation.modelPicker.choose"):provider==null?model:provider.DisplayName(model);
-            if(binding!=null&&provider!=null)modelLabel.Text=TextResources.Format("codexWork.modelUsingPlan",modelLabel.Text);
-            string description=provider==null||String.IsNullOrWhiteSpace(model)?modelLabel.Text:provider.Name+" · "+modelLabel.Text;
-            modelPicker.ToolTip=TextResources.Format("conversationComposer.refreshModels.modelPickerToolTipDescription",description,(String.IsNullOrWhiteSpace(model) || modelLabel.Text==model?"":"\n"+model));LocalizedUi.Automation(modelPicker,()=>(TextResources.Format("conversation.modelPicker.accessibleName",description)));
+            string label=String.IsNullOrWhiteSpace(model)?TextResources.Get("conversation.modelPicker.choose"):provider==null?model:provider.DisplayName(model);
+            if(binding!=null&&provider!=null)label=TextResources.Format("codexWork.modelUsingPlan",label);
+            LocalizedUi.Set(modelLabel,"Text",()=>label);
+            string description=provider==null||String.IsNullOrWhiteSpace(model)?label:provider.Name+" · "+label;
+            LocalizedUi.Set(modelPicker,"ToolTip",()=>TextResources.Format("conversationComposer.refreshModels.modelPickerToolTipDescription",description,(String.IsNullOrWhiteSpace(model) || label==model?"":"\n"+model)));LocalizedUi.Automation(modelPicker,()=>(TextResources.Format("conversation.modelPicker.accessibleName",description)));
+        }
+        static string DeepSeekWebName(){return TextResources.Get("deepSeekWeb.name");}
+        void RefreshComposerContextUsage()
+        {
+            if(!session.UsesDeepSeekWeb){RefreshContextUsage();return;}
+            if(contextPreview!=null)contextPreview.Visibility=Visibility.Collapsed;
+            if(contextTip!=null)contextTip.IsOpen=false;
         }
         void RefreshMode()
         {
@@ -269,6 +294,23 @@ namespace Dafeiyu
             var selectionSession=session;
             bool chooseCodex=CanSelectCodex();
             bool work=WorkSettings.AgentEnabled&&!conversationOnly;
+            if(!work&&pet.CanSelectDeepSeekWeb(session))
+            {
+                var web=LocalizedUi.With(new MenuItem{Name="SelectDeepSeekWebModel",IsCheckable=true,IsChecked=session.UsesDeepSeekWeb},"Header",DeepSeekWebName);
+                web.Click+=delegate
+                {
+                    if(!ReferenceEquals(selectionSession,session))return;
+                    Try(delegate
+                    {
+                        if(loadingAttachments)throw new ApiException(TextResources.Get("deepSeekWeb.busy"));
+                        if(!pet.ConfirmDeepSeekWebSource(session,host,true))return;
+                        pet.SelectDeepSeekWebSource(session,host,true);
+                        pet.RefreshChatAppearance();
+                        if(!closed){RefreshModels();input.Focus();}
+                    });
+                };
+                modelMenu.Items.Add(web);
+            }
             foreach(var provider in pet.Settings.TextProviders)
             {
                 bool subscription=provider.Connection.Protocol=="codex-oauth";
@@ -281,7 +323,7 @@ namespace Dafeiyu
                     string providerId=provider.Id,selectedModel=model;
                     string displayName=provider.DisplayName(model);
                     var label=Ui.Text(displayName,12);label.MaxWidth=360;label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;
-                    bool selected=binding!=null?binding.ProviderId==provider.Id&&binding.Model==model:provider.Id==pet.Settings.ActiveTextProviderId&&model==pet.Settings.Text.Model;
+                    bool selected=!session.UsesDeepSeekWeb&&(binding!=null?binding.ProviderId==provider.Id&&binding.Model==model:provider.Id==pet.Settings.ActiveTextProviderId&&model==pet.Settings.Text.Model);
                     var item=new MenuItem{Name="SelectTextModel",Header=label,ToolTip=provider.Name+" · "+displayName+(displayName==model?"":"\n"+model),IsCheckable=true,IsChecked=selected,Tag=provider.Id+"/"+model};
                     System.Windows.Automation.AutomationProperties.SetName(item,provider.Name+" · "+displayName+"，"+model);
                     item.Click+=async delegate
@@ -292,6 +334,14 @@ namespace Dafeiyu
                             var currentProvider=pet.Settings.TextProviders.Find(p=>p.Id==providerId&&p.Models.Contains(selectedModel));
                             if(currentProvider==null||(currentProvider.Connection.Protocol=="codex-oauth")!=subscription)
                                 throw new ApiException(TextResources.Get("conversation.modelPicker.choose"));
+                            bool leaveWeb=selectionSession.UsesDeepSeekWeb;
+                            if(leaveWeb&&!pet.ConfirmDeepSeekWebSource(selectionSession,host,false))return;
+                            if(leaveWeb&&subscription)
+                            {
+                                pet.SelectDeepSeekWebSource(selectionSession,host,false).SetCodexChatBinding(currentProvider,selectedModel);
+                                pet.RefreshChatAppearance();
+                                return;
+                            }
                             if(subscription||binding!=null)
                             {
                                 if(queue.IsRunning||session.IsBusy)throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
@@ -306,7 +356,16 @@ namespace Dafeiyu
                                 if(!target.SelectTextModel(providerId,selectedModel))
                                     throw new ApiException(TextResources.Get("conversation.modelPicker.choose"));
                             }),"select-model");
-                            if(saved){pet.RefreshChatAppearance();RefreshModels();}else status.Text=pet.Notice;
+                            if(saved)
+                            {
+                                if(leaveWeb&&!closed&&ReferenceEquals(selectionSession,session))
+                                {
+                                    var next=pet.SelectDeepSeekWebSource(selectionSession,host,false);
+                                    if(next.SubscriptionBinding(false)!=null)next.SetCodexChatBinding(null,selectedModel);
+                                }
+                                pet.RefreshChatAppearance();if(!closed)RefreshModels();
+                            }
+                            else status.Text=pet.Notice;
                         }
                         catch(Exception error){Error(error);}
                     };modelMenu.Items.Add(item);
@@ -319,7 +378,7 @@ namespace Dafeiyu
             var route=ImageModelResolver.Resolve(cfg,null).Route;imageMenu.Items.Add(LocalizedUi.With(new MenuItem{IsEnabled=false},"Header",()=>route==ImageRouteKind.Direct?TextResources.Get("imageDescription.direct"):route==ImageRouteKind.Described?TextResources.Get("imageDescription.described"):TextResources.Get("imageDescription.unavailable")));
             var candidates=ImageModelResolver.Candidates(cfg);foreach(var candidate in candidates){var provider=cfg.TextProviders.Find(p=>p.Id==candidate.ProviderId);if(provider==null)continue;var captured=candidate.Copy();string label=provider.Name+" · "+provider.DisplayName(candidate.ModelId);var item=new MenuItem{Header=new TextBlock{Text=label,MaxWidth=320,TextTrimming=TextTrimming.CharacterEllipsis},ToolTip=label+"\n"+candidate.ModelId,IsCheckable=true,IsChecked=mode=="selected"&&current.Model!=null&&current.Model.ProviderId==candidate.ProviderId&&current.Model.ModelId==candidate.ModelId};item.Click+=delegate{Try(delegate{pet.SetConversationImageDescription(menuSession,menuWorkspace,menuPersona,new ImageDescriptionOverride{Mode="selected",Model=captured});});};imageMenu.Items.Add(item);}
             if(mode=="selected"&&(current.Model==null||!candidates.Any(c=>c.ProviderId==current.Model.ProviderId&&c.ModelId==current.Model.ModelId)))imageMenu.Items.Add(LocalizedUi.With(new MenuItem{IsEnabled=false,IsCheckable=true,IsChecked=true,ToolTip=current.Model==null?null:current.Model.ProviderId+" / "+current.Model.ModelId},"Header",()=>TextResources.Get("imageDescription.invalid")));
-            modelMenu.Items.Add(imageMenu);
+            if(!session.UsesDeepSeekWeb)modelMenu.Items.Add(imageMenu);
             if(binding!=null)
             {
                 var usage=LocalizedUi.With(new MenuItem{Name="CodexManageUsage"},"Header",()=>TextResources.Get("codexWork.usage"));
@@ -331,11 +390,12 @@ namespace Dafeiyu
         }
 
         bool CanSelectCodex(){return session.KernelSession!=null;}
-        CodexWorkBinding CodexSelection(){return CanSelectCodex()?session.SubscriptionBinding(WorkSettings.AgentEnabled&&!conversationOnly):null;}
+        CodexWorkBinding CodexSelection(){return CanSelectCodex()&&!session.UsesDeepSeekWeb?session.SubscriptionBinding(WorkSettings.AgentEnabled&&!conversationOnly):null;}
         async void Submit(bool opposite=false)
         {
             if((String.IsNullOrWhiteSpace(input.Text) && Attachments.Count==0) || loadingAttachments || pet.LiveActive || pet.IsUpdating)return;
             if(!pet.ProactiveSessionOwnerCurrent(session)){status.Text=TextResources.Get("desktopObservation.switchCompanion");return;}
+            if(session.UsesDeepSeekWeb){await SubmitDeepSeekWebAsync();return;}
             if(TryOpenGmailCommand(input.Text))return;
             if(pet.IsProactiveTransient(session))
             {
@@ -350,32 +410,61 @@ namespace Dafeiyu
             if(!SaveInitialComposerGoal())return;
             var reference=conversationOnly?null:session.DraftWorkReference;
             if(reference==null&&!session.IsPluginAuthoring&&session.IsBusy && !opposite && pet.Settings.FollowUpBehavior=="steer"){await InterruptDraft();return;}
-            Try(delegate{
-                using(session.EnterRequestActivity())
+            Try(()=>EnqueueDraft(input.Text,reference));
+        }
+        async System.Threading.Tasks.Task SubmitDeepSeekWebAsync()
+        {
+            if(webSubmissionPending)return;
+            var source=session;
+            string text=input.Text,persona=session.PersonaId;
+            int revision=webSubmissionRevision;
+            try
+            {
+                if(Attachments.Count!=0)throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
+                if(session.IsBusy||queue.IsRunning||queue.HasPending)throw new ApiException(TextResources.Get("deepSeekWeb.busy"));
+                webSubmissionPending=true;
+                primary.IsEnabled=false;
+                await pet.ResumeDeepSeekWebSubmissionAsync(()=>deepSeekWebSignIn(host),delegate
                 {
-                    Action rollback=PrepareSubmission==null?null:PrepareSubmission();
-                    try
-                    {
-                        if(reference==null)queue.Enqueue(input.Text,Attachments,conversationOnly);
-                        else queue.EnqueueWithToolReference(input.Text,Attachments,conversationOnly,
-                            PrepareWorkReference(reference,input.Text),reference.Tool,reference.Skill);
-                    }
-                    catch{if(rollback!=null)rollback();throw;}
-                    if(Submitted!=null)Submitted();
-                    if(reference!=null)
-                    {
-                        session.DraftWorkReference=null;
-                        input.SetInlinePrefix(session.IsPluginAuthoring?TextResources.Get("plugins.work.tool"):null,
-                            session.IsPluginAuthoring?"mcp":null);
-                    }
-                    Attachments.Clear();RefreshAttachments();input.Clear();input.Focus();
+                    if(closed||!IsVisible||!host.IsVisible||!ReferenceEquals(source,session)||!session.UsesDeepSeekWeb||
+                        persona!=session.PersonaId||revision!=webSubmissionRevision||text!=input.Text||Attachments.Count!=0||
+                        pet.LiveActive||pet.IsUpdating||!pet.ProactiveSessionOwnerCurrent(session))return;
+                    if(session.IsBusy||queue.IsRunning||queue.HasPending||pet.DeepSeekWeb.Busy)
+                        throw new ApiException(TextResources.Get("deepSeekWeb.busy"));
+                    pet.ValidateDeepSeekWebContinuation(session);
+                    EnqueueDraft(text,null);
+                });
+            }
+            catch(Exception error){if(!closed)Error(error);}
+            finally {webSubmissionPending=false;if(!closed)RefreshAction();}
+        }
+        void EnqueueDraft(string text,ComposerWorkReference reference)
+        {
+            using(session.EnterRequestActivity())
+            {
+                Action rollback=PrepareSubmission==null?null:PrepareSubmission();
+                try
+                {
+                    if(reference==null)queue.Enqueue(text,Attachments,conversationOnly);
+                    else queue.EnqueueWithToolReference(text,Attachments,conversationOnly,
+                        PrepareWorkReference(reference,text),reference.Tool,reference.Skill);
                 }
-            });
+                catch{if(rollback!=null)rollback();throw;}
+                if(Submitted!=null)Submitted();
+                if(reference!=null)
+                {
+                    session.DraftWorkReference=null;
+                    input.SetInlinePrefix(session.IsPluginAuthoring?TextResources.Get("plugins.work.tool"):null,
+                        session.IsPluginAuthoring?"mcp":null);
+                }
+                Attachments.Clear();RefreshAttachments();input.Clear();input.Focus();
+            }
         }
         internal System.Collections.Generic.List<ChatAttachment> SnapshotPendingAttachments(){return ChatAttachment.Snapshot(Attachments);}
         internal void ReplacePendingAttachments(System.Collections.Generic.IEnumerable<ChatAttachment> files){Attachments.Clear();Attachments.AddRange(ChatAttachment.Snapshot(files));RefreshAttachments();RefreshAction();}
         internal void AddAttachments(System.Collections.Generic.IEnumerable<ChatAttachment> files)
         {
+            if(session.UsesDeepSeekWeb){Error(new ApiException(TextResources.Get("deepSeekWeb.textOnly")));return;}
             var combined=ChatAttachment.Snapshot(Attachments.Concat(files));Attachments.Clear();Attachments.AddRange(combined);pet.NoteProactiveDraftChanged(session);RefreshAttachments();RefreshAction();
         }
         void OpenAddMenu()
@@ -432,7 +521,7 @@ namespace Dafeiyu
             if(!CanAdd())return;
             try{var paths=AttachmentPicker.Show(new System.Windows.Interop.WindowInteropHelper(host).Handle);if(paths.Length>0)await AddPathsAsync(paths);}catch(Exception e){Error(e);}
         }
-        bool CanAdd(){return !closed && !loadingAttachments && !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy;}
+        bool CanAdd(){return !closed && !session.UsesDeepSeekWeb && !loadingAttachments && !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy;}
         internal async System.Threading.Tasks.Task<bool> ImportDataObjectAsync(IDataObject data)
         {
             if(data.GetDataPresent(DataFormats.FileDrop)){var paths=data.GetData(DataFormats.FileDrop) as string[];if(paths==null)return false;await AddPathsAsync(paths);return true;}
@@ -563,6 +652,7 @@ namespace Dafeiyu
         }
         async System.Threading.Tasks.Task InterruptDraft(bool force=false)
         {
+            if(session.UsesDeepSeekWeb)return;
             if(session.DraftWorkReference!=null||session.IsPluginAuthoring){Submit(true);return;}
             if((String.IsNullOrWhiteSpace(input.Text) && Attachments.Count==0) || loadingAttachments || pet.LiveActive || pet.IsUpdating)return;
             if(TryOpenGmailCommand(input.Text))return;
@@ -574,6 +664,7 @@ namespace Dafeiyu
         void RefreshTrigger()
         {
             if(closed || triggerPopup==null)return;
+            if(session.UsesDeepSeekWeb){CloseTrigger();return;}
             // Shared drafts also update hidden composers. Only the focused,
             // visible editor may own a command popup.
             if(!host.IsVisible || !input.IsVisible || !input.IsKeyboardFocusWithin){CloseTrigger();return;}
@@ -818,16 +909,17 @@ namespace Dafeiyu
         {
             RefreshPluginCompanion();
             if(attachmentPersona!=AttachmentKey)RefreshAttachments();
-            input.PlainTextMode=pet.Settings.PlainTextEditor;RefreshMode();RefreshContextUsage();RefreshComposerWorkMode();RefreshPlanExecutionOffer();
-            bool text=!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0,busy=session.IsBusy || queue.IsRunning;string action=text?"send":busy?"stop":"live";
-            bool steering=busy&&pet.Settings.FollowUpBehavior=="steer",queued=busy||queue.Items.Count>0;
-            Func<string> label=()=>text?(steering?TextResources.Get("conversationComposer.refreshAction.labelText"):queued?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeA"):TextResources.Get("conversationComposer.refreshAction.labelText.alternativeB")):busy?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeC"):TextResources.Get("conversationComposer.refreshAction.labelText.alternativeD");
+            input.PlainTextMode=pet.Settings.PlainTextEditor;RefreshMode();RefreshComposerContextUsage();RefreshComposerWorkMode();RefreshPlanExecutionOffer();
+            bool web=session.UsesDeepSeekWeb;
+            bool text=!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0,busy=session.IsBusy || queue.IsRunning;string action=web&&busy?"stop":text?"send":busy?"stop":web?"send":"live";
+            bool steering=!web&&busy&&pet.Settings.FollowUpBehavior=="steer",queued=!web&&(busy||queue.Items.Count>0);
+            Func<string> label=()=>action=="stop"?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeC"):action=="live"?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeD"):steering?TextResources.Get("conversationComposer.refreshAction.labelText"):queued?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeA"):TextResources.Get("conversationComposer.refreshAction.labelText.alternativeB");
             primary.Tag=action;Hint(primary,label);
             primary.Content=UiIcons.Image(action=="stop"?"stop-solid":action,Brushes.White);((FrameworkElement)primary.Content).Width=18;((FrameworkElement)primary.Content).Height=18;
-            primary.IsEnabled=!loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || !dictation.IsBusy);options.Visibility=text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
-            addAttachment.IsEnabled=!loadingAttachments && !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy;
+            primary.IsEnabled=!(web && webSubmissionPending) && !loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || !web && !dictation.IsBusy);options.Visibility=!web && text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
+            addAttachment.IsEnabled=CanAdd();
             Hint(addAttachment,()=> (TextResources.Get("conversationComposer.refreshAction.hint")+(conversationOnly || !WorkSettings.AgentPlanMode?"":TextResources.Get("conversationComposer.refreshAction.hint.alternativeA"))));
-            record.IsEnabled=!pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy && session.Stage!=ConversationStage.Recording;
+            record.IsEnabled=!web && !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy && session.Stage!=ConversationStage.Recording;
         }
         async void ReloadPluginCompanion()
         {

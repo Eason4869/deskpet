@@ -86,8 +86,15 @@ namespace Dafeiyu.Tests
                 Check(Field(connection,"address")==null,"collapsed valid connection allocates no detail fields");
                 ProviderDraftModal.Open(()=>textEditor.ExpandConnection(),dialog=>{Check(ProviderDraftModal.Find<TextBox>(dialog,"TextServiceUrl").IsVisible,"connection fields materialize in the visible editor");dialog.DialogResult=false;});
                 var emptySettings=new PetSettings();var emptyEditor=new TextProviderEditor(emptySettings);
-                Check(Field(emptyEditor,"providerDetail")==null&&Field(emptyEditor,"connection")==null,"empty provider page allocates no hidden detail controls");
-                Check(emptyEditor.Matches(emptySettings)&&emptyEditor.ReadProviders().Count==0&&Field(emptyEditor,"providerDetail")==null,"empty dirty query and reads do not construct detail controls");
+                var emptyDetail=(FrameworkElement)Field(emptyEditor,"providerDetail");
+                Check(emptyDetail!=null&&emptyDetail.Visibility==Visibility.Visible&&
+                    ((FrameworkElement)Field(emptyEditor,"emptyModels")).Visibility==Visibility.Visible&&
+                    !((UIElement)Field(emptyEditor,"modelToolbar")).IsEnabled&&!((Button)Field(emptyEditor,"customModel")).IsEnabled,
+                    "the empty provider page keeps its model placeholder and disables model actions");
+                Check(emptyEditor.Matches(emptySettings)&&emptyEditor.ReadProviders().Count==0&&
+                    ReferenceEquals(Field(emptyEditor,"providerDetail"),emptyDetail)&&
+                    Field(emptyEditor,"connection")==null&&Field(emptyEditor,"modelForm")==null,
+                    "empty dirty queries and reads keep the placeholder without constructing connection or model forms");
                 foreach(string field in new[]{"recognition","synthesis","live","images"})Check(Field(ai,field)==null,"text AI route does not create "+field);
                 cfg.Transcription.Model="external-asr-change";
                 Check(((ConnectionSettingsPanel)ai).Save()&&cfg.Transcription.Model=="external-asr-change","saving visited AI editor preserves unopened service settings");

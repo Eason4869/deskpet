@@ -57,6 +57,7 @@ namespace Dafeiyu.Maintenance
                 foreach(string owner in owners){
                     string history=Path.Combine(owner,"history");historyDirectories.Add(history);
                     AddFiles(history,"*.history",2,targets,pins,result);AddFiles(Path.Combine(history,"agent-tasks"),"*.task",0,targets,pins,result);AddFiles(Path.Combine(owner,"kernel-sessions"),"*.session",0,targets,pins,result);
+                    AddFiles(owner,ConversationWorkspace.DeepSeekWebTopicFileName,0,targets,pins,result);
                     foreach(string journal in Children(HistoryStore.AgentTurnsDirectory(history),pins))
                         if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(journal),"^[0-9a-f]{64}$"))
                             AddAgentTurnJournal(journal,targets,pins,result);

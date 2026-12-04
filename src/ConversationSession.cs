@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +10,33 @@ using System.Threading.Tasks;
 namespace Dafeiyu
 {
     public enum ConversationStage { Idle, Recording, Recognizing, Thinking, Speaking }
+
+    internal sealed class DeepSeekWebTurn
+    {
+        internal const int MaxPromptLength = 8000;
+        internal readonly string Text, Persona;
+        private readonly LanguageSelection language;
+
+        internal DeepSeekWebTurn(string text,string persona,LanguageSelection language)
+        { Text=text;Persona=persona;this.language=language; }
+
+        internal string ForSite(string previousFingerprint,out string fingerprint)
+        {
+            fingerprint=previousFingerprint;
+            if(String.IsNullOrWhiteSpace(Persona))return Text;
+
+            string currentFingerprint;
+            using(var sha=SHA256.Create())
+                currentFingerprint=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Persona))).Replace("-","").ToLowerInvariant();
+            if(currentFingerprint==previousFingerprint)return Text;
+
+            string prompt=Persona+"\n\n"+TextResources.Get("deepSeekWeb.personaSuffix",language)+"\n"+Text;
+            if(prompt.Length>MaxPromptLength)throw new ApiException(TextResources.Get("deepSeekWeb.personaMessageTooLong",language));
+            fingerprint=currentFingerprint;
+            return prompt;
+        }
+    }
+
     public sealed partial class ConversationSession : IDisposable
     {
         string inputDraft="";
@@ -113,6 +141,7 @@ namespace Dafeiyu
         string lastNotice;
         LocalizedMessage localizedNotice;
         public string LastNotice { get{var notice=localizedNotice;return notice==null?lastNotice:notice.Value;} private set{lastNotice=value;localizedNotice=null;} }
+        internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
         void SetLocalizedNotice(LocalizedMessage message){localizedNotice=message;lastNotice=null;}
         string imageHistoryWarning="";
         public string HistoryWarning { get { return String.Join(" ",new[]{store==null?"":store.Warning,kernelWarning,imageHistoryWarning,draftStore==null?"":draftStore.Warning}.Where(s=>!String.IsNullOrEmpty(s))); } }
@@ -136,6 +165,7 @@ namespace Dafeiyu
             public WorkToolReference ToolReference;public string ToolSkill;
             public PluginActionRequest PluginRequest;public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
             public CodexWorkBinding Codex;
+            public Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> WebReply;
             internal bool ReportedContext;
             public string ManagedGoal,GoalRevision;
             public AgentTurnRecording TurnRecording;public bool TurnRecordingDisabled;
@@ -143,6 +173,20 @@ namespace Dafeiyu
             public readonly List<AgentToolEvent> ToolEvents=new List<AgentToolEvent>();public bool Regenerating;
             public readonly HashSet<string> PresentedGuidance=new HashSet<string>();
         }
+        private Func<bool> deepSeekWebSelected;
+        private Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> deepSeekWebReply;
+        private Action<bool> resetDeepSeekWebTopic;
+
+        internal bool UsesDeepSeekWeb { get { return deepSeekWebSelected != null && deepSeekWebSelected(); } }
+
+        internal void ConfigureDeepSeekWeb(Func<bool> selected, Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> reply,
+            Action<bool> resetTopic=null)
+        {
+            deepSeekWebSelected = selected;
+            deepSeekWebReply = reply;
+            resetDeepSeekWebTopic = resetTopic;
+        }
+
         public ConversationSession(IConversationApi transport,IReplySpeech output,Func<IAudioRecorder> recorderFactory,HistoryStore historyStore=null,Func<bool> persistenceEnabled=null,string imageConversationId=null,Dafeiyu.Maintenance.DataMaintenanceGate maintenance=null)
         { Maintenance=maintenance??new Dafeiyu.Maintenance.DataMaintenanceGate();using(Maintenance.EnterActivity()){maintenanceRegistration=Maintenance.Register(DrainMaintenanceAsync,owner:this);ImageConversationId=String.IsNullOrWhiteSpace(imageConversationId)?CreateImageConversationId(historyStore):imageConversationId;api=transport;speech=output;microphone=recorderFactory;store=historyStore;taskStore=store==null?null:new AgentTaskStore(System.IO.Path.Combine(store.DirectoryPath,"agent-tasks"));if(taskStore!=null)taskStore.WarningChanged+=OnWarningChanged;saveEnabled=persistenceEnabled??delegate{return true;};History=new ConversationLog();histories[""]=History;LastNotice="";if(store!=null)store.WarningChanged+=OnWarningChanged; }}
         private void OnWarningChanged() { if(!disposed && StateChanged!=null)StateChanged(); }
@@ -278,14 +322,17 @@ namespace Dafeiyu
             // Operation completion must remain runnable after a host stops its UI dispatcher.
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationSession.sendTextAsync.text");
 
-            text=(text??"").Trim(); if(text.Length==0 || text.Length>8000) throw new ApiException(TextResources.Get("conversationSession.sendTextAsync.text.alternativeB"));
+            text=UsesDeepSeekWeb?text??"":(text??"").Trim(); if(String.IsNullOrWhiteSpace(text) || text.Length>8000) throw new ApiException(TextResources.Get("conversationSession.sendTextAsync.text.alternativeB"));
             Operation op=Begin(settings,ConversationStage.Thinking,delegate
             {
                 ValidateTextRoute(settings);
+                if (UsesDeepSeekWeb && (files.Count != 0 || pluginRequest != null || toolReference != WorkToolReference.None))
+                    throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
                 if(checkAdmission!=null)checkAdmission();
                 if(resumeTask!=null&&!CanResumeAgentTask(resumeTask))
                     throw new InvalidOperationException(GoalTaskUnavailableNotice());
             });
+            if (UsesDeepSeekWeb) op.WebReply = deepSeekWebReply;
             if(op.Snapshot.AgentEnabled&&pluginRequest==null)
             {
                 if(toolReference==WorkToolReference.None&&resumeTask!=null)
@@ -329,7 +376,10 @@ namespace Dafeiyu
             Task.Run(delegate { End(op); });
         }
         private void ValidateVoice(PetSettings settings)
-        { ValidateTextRoute(settings); var connection=settings.TranscriptionConnection(); ApiClient.ValidateConnection(connection,ApiClient.AsrPath(connection)); }
+        {
+            if (UsesDeepSeekWeb) throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
+            ValidateTextRoute(settings); var connection=settings.TranscriptionConnection(); ApiClient.ValidateConnection(connection,ApiClient.AsrPath(connection));
+        }
         internal CodexWorkBinding SubscriptionBinding(bool work)
         {
             lock(gate)
@@ -340,6 +390,12 @@ namespace Dafeiyu
         }
         internal void ValidateTextRoute(PetSettings settings)
         {
+            if (UsesDeepSeekWeb)
+            {
+                if (settings.AgentEnabled) throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
+                if (deepSeekWebReply == null) throw new ApiException(TextResources.Get("deepSeekWeb.unavailable"));
+                return;
+            }
             var subscription=SubscriptionBinding(settings.AgentEnabled);
             if(subscription!=null)
             {
@@ -385,6 +441,12 @@ namespace Dafeiyu
             string text;try{text=await api.TranscribeAsync(op.Snapshot.TranscriptionConnection(),wav,op.Cancel.Token).ConfigureAwait(false);}catch(ApiException e){throw new ApiException(TextResources.Format("conversationSession.recognizeAndReply.template",e.Message));}
             op.Cancel.Token.ThrowIfCancellationRequested();op.Source="asr";await RequestReply(op,text,petName).ConfigureAwait(false);
         }
+        Task<string> RunAgentConversationAsync(Operation op,IAgentConversationApi agent,IList<ChatMessage> request,CancellationToken token)
+        {
+            return AgentTaskRunner.RunConversationAsync(agent,new AgentRunRequest{Model=op.Snapshot.Text,Messages=request,
+                Workspace=op.Workspace,Text=delta=>AppendDelta(op,delta),Reasoning=delta=>AppendReasoning(op,delta),
+                Tool=item=>AppendToolEvent(op,item),Stream=op.Snapshot.Text.StreamReplies},token);
+        }
         private void StartInputStep(Operation op,string text){if(kernelSession==null)return;kernelSession.Enqueue(new AgentSessionInput{IdempotencyId=String.IsNullOrWhiteSpace(op.KernelInputId)?Guid.NewGuid().ToString("N"):op.KernelInputId,Kind=op.ResumeTask==null?"prompt":"resume",Text=text,Resume=op.ResumeTask!=null});kernelSession.DeliverNext();kernelSession.StartStep();op.KernelStarted=true;}
         private async Task RequestReply(Operation op,string text,string petName)
         {using(LanguageRequestScope.Enter(op.Language))await RequestReplyCore(op,text,petName).ConfigureAwait(false);}
@@ -394,9 +456,19 @@ namespace Dafeiyu
                 tokens=>PublishReportedContext(op,tokens,op.Snapshot.Text.ContextWindowTokens)))
             {
             CancellationToken token=op.Cancel.Token; token.ThrowIfCancellationRequested();
+            List<ChatMessage> request = null;
+            string toolInstruction = "";
+            bool preprocessing = false;
+            var search=op.Snapshot.WebSearch;
+            bool harness=op.Snapshot.Text.Protocol==DeepSeekHarnessAuth.Protocol;
+            // Harness chat has no tool loop. Work can use configured external search through its DeskPet tools.
+            bool searchEnabled=search!=null && search.Enabled &&
+                (!harness || op.Snapshot.AgentEnabled&&WebSearchProviders.IsExternal(search.Provider));
+            if (op.WebReply == null)
+            {
             string persona=PersonaProfiles.LocalizeDefaultPrompt(op.Snapshot.AgentEnabled?op.Snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt:op.Snapshot.SystemPrompt??"",op.Language).Replace("{pet_name}",op.Snapshot.AgentEnabled?TextResources.Get("conversationSession.requestReply.text",op.Language):petName??TextResources.Get("app.displayName",op.Language));
             if(op.Snapshot.AgentEnabled)persona+="\n若最终交付本地文件，请在最终回复使用 [文件名](<文件完整绝对路径>) 链接，路径尽量使用正斜杠，便于用户打开交付卡片。只列明确交付的文件，不把所有改动或读取的文件当作附件，不虚构文件。";
-            if(!op.Snapshot.AgentEnabled && op.Codex==null && op.Snapshot.WebSearch!=null && op.Snapshot.WebSearch.Enabled)
+            if(!op.Snapshot.AgentEnabled && op.Codex==null && searchEnabled)
                 persona+="\n"+TextResources.Get("webSearch.conversationPrompt");
             else
             {
@@ -407,11 +479,11 @@ namespace Dafeiyu
             if(op.ResumeTask!=null)persona+="\n"+op.ResumeTask.CheckpointText();
             if(Relationships!=null){var context=await Task.Run(()=>Relationships.StageContext(op.RelationshipCompanionId)).ConfigureAwait(false);if(!String.IsNullOrEmpty(context))persona+="\n"+context;}
             if(op.PluginRequest!=null)persona+=PluginActionRuntime.Instructions(op.PluginRequest,ImageConversationId,op.Snapshot.AgentWorkspace);
-            var toolInstruction=op.Snapshot.AgentEnabled?
+            toolInstruction=op.Snapshot.AgentEnabled?
                 WorkToolReferences.Instruction(op.ToolReference,op.ToolSkill,op.Codex!=null,op.Snapshot.AgentPlanMode):"";
             if(toolInstruction.Length>0&&op.Codex==null)persona+="\n"+toolInstruction;
             persona=ReplyLanguagePolicy.Apply(persona);
-            var request=op.Regenerating?op.History.ForRegeneration(op.ReplyId,persona):op.History.ForRequest(persona,text);
+            request=op.Regenerating?op.History.ForRegeneration(op.ReplyId,persona):op.History.ForRequest(persona,text);
             if(!op.Regenerating)request.Last().SetAttachments(op.Attachments);
             var automaticRevisions=op.Snapshot.AgentEnabled?new Dictionary<string,string>():ProjectProactiveContext(request,op.PersonaId,op.Snapshot);
             if(op.SteeringContext!=null)request.InsertRange(request.Count-1,op.SteeringContext.Select(m=>m.Copy()));
@@ -422,12 +494,13 @@ namespace Dafeiyu
                 bool present=request.Any(m=>m.Role=="user" && m.Content==guide.Text && SameAttachments(m.Attachments,guide.Attachments));
                 if(!present){var message=new ChatMessage("user",guide.Text);message.SetAttachments(guide.Attachments);request.Insert(request.Count-1,message);}
             }
-            bool preprocessing=request.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage));if(preprocessing&&op.ImagePreprocessing!=null)op.ImagePreprocessing(true);
+            preprocessing=request.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage));if(preprocessing&&op.ImagePreprocessing!=null)op.ImagePreprocessing(true);
             if(op.Codex==null)
             {
                 var automaticStore=ProactiveEvents;var projection=await ImageInput.PrepareAsync(ImageModelResolver.Resolve(op.Snapshot,null),request,token,(message,image,description)=>{if(automaticStore==null || !message.TurnId.StartsWith("proactive-",StringComparison.Ordinal))return false;string eventId=message.TurnId.Substring("proactive-".Length),revision;return automaticRevisions.TryGetValue(eventId,out revision) && automaticStore.TrySetDescription(eventId,op.PersonaId,revision,Convert.FromBase64String(image.Data),description);}).ConfigureAwait(false);
                 if(!projection.Available)throw new ApiException(ImageInputFailure(projection.Notice),projection.Notice);
                 request=projection.Messages.ToList();ConversationLog.BudgetRequest(request);
+            }
             }
             token.ThrowIfCancellationRequested();
             var admission=BeforeUserTurnAcceptedAsync;
@@ -455,6 +528,7 @@ namespace Dafeiyu
                 if(op.Snapshot.AgentEnabled && Environment.OSVersion.Platform==PlatformID.Win32NT && agent!=null){
                     var approval=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
                     op.Workspace=OpenAgentWorkspace(op.Snapshot,approval,McpConnections,text);
+                    if(op.PluginRequest==null)op.Workspace.ConfigureGitHubConnectionRequest(GitHubConnectionRequest);
                     if(op.PluginRequest!=null)op.Workspace.ConfigurePlugin(op.PluginRequest);
                     var mail=InteractiveWorkMail;
                     if(mail!=null)op.Workspace.ConfigureWorkMail(mail);
@@ -486,6 +560,16 @@ namespace Dafeiyu
                     lock(gate){if(!disposed&&active==op)BeginAgentTurnSegment(op,state.Id);}
                     await ConfigureJobToolsAsync(op,token).ConfigureAwait(false);ConfigureInteractiveTools(op);if(op.AgentStarted!=null)op.AgentStarted();op.Workspace.TakeGuidanceAsync=ct=>ApplyGuidance(op,ct);
                 }
+                if (op.WebReply != null)
+                {
+                    string webPersona=op.Snapshot.DeepSeekWebUsePersona ?
+                        PersonaProfiles.LocalizeDefaultPrompt(op.Snapshot.SystemPrompt??"",op.Language)
+                            .Replace("{pet_name}",petName??TextResources.Get("app.displayName",op.Language)).Trim() : "";
+                    var webTurn=new DeepSeekWebTurn(text,webPersona,op.Language);
+                    answer = await op.WebReply(webTurn,snapshot=>PublishWebReply(op,snapshot),token).ConfigureAwait(false);
+                }
+                else
+                {
 #if !PORTABLE
                 if(op.Codex==null && op.Snapshot.AgentEnabled && CodexOAuth.IsCodex(op.Snapshot.Text))
                     op.Codex=BindDefaultCodex(op.Snapshot);
@@ -494,6 +578,19 @@ namespace Dafeiyu
                         ? await RunCodexWorkAsync(op,op.Codex,toolInstruction.Length==0?text:
                             text+"\n\n[DeskPet tool reference] "+toolInstruction,request,token).ConfigureAwait(false)
                         : await RunCodexChatAsync(op, request, token).ConfigureAwait(false);
+                else if(AuthorizationCopilot.IsBound(op.Snapshot.Text))
+                {
+                    if(op.Snapshot.AgentEnabled)
+                    {
+                        if(op.Workspace==null)throw new ApiException(TextResources.Get("agentWorkspace.agentWorkspace.text"));
+                        answer=await RunAgentConversationAsync(op,AuthorizationCopilot.Default,request,token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await PreparePlainContextAsync(op,request).ConfigureAwait(false);
+                        answer=await AuthorizationCopilot.Default.ChatAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false);
+                    }
+                }
                 else if(SubscriptionCli.IsCli(op.Snapshot.Text.Protocol))
                 {
                     if(op.Workspace==null) await PreparePlainContextAsync(op,request).ConfigureAwait(false);
@@ -509,10 +606,17 @@ namespace Dafeiyu
                     answer=await GenerateWorkPluginAsync(op,request,token).ConfigureAwait(false);
                 else
                 {
-                var searchable=api as IWebSearchConversationApi;var search=op.Snapshot.WebSearch;
-                if(search!=null&&search.Enabled&&searchable!=null){search.Validate(op.Snapshot.Text);if(!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools)throw new ApiException(TextResources.Get("webSearch.toolsUnsupported"));if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);}
+                var searchable=api as IWebSearchConversationApi;
+                bool useSearch=searchEnabled && searchable!=null;
+                if(useSearch)
+                {
+                    search.Validate(op.Snapshot.Text);
+                    if(!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools)throw new ApiException(TextResources.Get("webSearch.toolsUnsupported"));
+                    if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);
+                }
                 if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
-                answer=op.Workspace!=null?await AgentTaskRunner.RunConversationAsync(agent,new AgentRunRequest{Model=op.Snapshot.Text,Messages=request,Workspace=op.Workspace,Text=delta=>AppendDelta(op,delta),Reasoning=delta=>AppendReasoning(op,delta),Tool=item=>AppendToolEvent(op,item),Stream=op.Snapshot.Text.StreamReplies},token).ConfigureAwait(false):searchable!=null&&search!=null&&search.Enabled?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                answer=op.Workspace!=null?await RunAgentConversationAsync(op,agent,request,token).ConfigureAwait(false):useSearch?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                }
                 }
                 }
                 bool firstRelationshipSuccess=!op.RelationshipSucceeded;
@@ -536,7 +640,7 @@ namespace Dafeiyu
                 UpdateReply(op,op.Partial.ToString(),token.IsCancellationRequested || e is OperationCanceledException?"cancelled":interrupted?"interrupted":"error",true);
                 if(apiError!=null)throw new ApiException(TextResources.Format("conversationSession.requestReply.template",e.Message),apiError.Code);throw;
             }
-            if(!op.SuppressSpeech && op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
+            if(op.WebReply==null && !op.SuppressSpeech && op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
             {
                 SetStage(ConversationStage.Speaking);
                 try { await speech.SpeakAsync(MarkdownContent.PlainText(answer),op.Live.Copy(),token).ConfigureAwait(false); }
@@ -622,6 +726,20 @@ namespace Dafeiyu
                 var recording=ActiveAgentTurnRecording(op);
                 if(recording!=null){recording.Text(delta);op.History.MarkAgentTurn(op.ReplyId,recording.StreamId,recording.Revision);}
                 UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);
+            }
+        }
+        private void PublishWebReply(Operation op,string snapshot)
+        {
+            if (String.IsNullOrEmpty(snapshot)) return;
+            lock (gate)
+            {
+                if (disposed || active != op || op.Cancel.IsCancellationRequested) return;
+                if (snapshot.Length > 50000) throw new ApiException(TextResources.Get("conversationSession.appendDelta.text"));
+                if (op.Partial.ToString() == snapshot) return;
+                op.ThinkingTime.Stop();
+                op.Partial.Clear();
+                op.Partial.Append(snapshot);
+                UpdateReply(op,snapshot,"pending",op.Checkpoint.ElapsedMilliseconds>=1000);
             }
         }
         private void UpdateReply(Operation op,string content,string status,bool persist,bool relationshipSuccess=false,bool generatedPlan=false)
@@ -788,6 +906,7 @@ namespace Dafeiyu
             Operation op=Begin(settings,ConversationStage.Thinking,delegate
             {
                 ValidateTextRoute(settings);
+                if (UsesDeepSeekWeb) throw new ApiException(TextResources.Get("deepSeekWeb.newTopic"));
                 if(kernelSession!=null&&kernelSession.Codex!=null)throw new ApiException(TextResources.Get("codexWork.retryAsNewTurn"));
                 History.ForRegeneration(id,"");
             });op.Regenerating=true;op.ReplyId=id;
@@ -848,6 +967,7 @@ namespace Dafeiyu
         public Task<bool> ClearWithCompletion()
         {
             Task<bool> result;using(Maintenance.EnterActivity()){lock(gate){if(active!=null)throw new InvalidOperationException(TextResources.Get("conversationSession.clear.text"));History.Clear();if(imageInputRouter!=null)imageInputRouter.Clear();contextUsage.Remove(personaId);CancelPredictions();LastNotice="";bool kernelOk=true;
+                if(resetDeepSeekWebTopic!=null)try{resetDeepSeekWebTopic(true);}catch(System.IO.IOException){kernelOk=false;}catch(UnauthorizedAccessException){kernelOk=false;}
                 if(kernelSession!=null){kernelSession.Pending.Clear();kernelSession.Delivered.Clear();kernelSession.Events.Clear();kernelSession.Step=0;kernelSession.Sequence=0;kernelSession.RecoveryState="idle";}
                 if(kernelStore!=null)try{kernelStore.Clear();kernelWarning="";kernelReadFailed=false;}catch(Exception e){if(!AgentSessionStore.StorageError(e))throw;kernelWarning=TextResources.Get("conversationSession.clear.kernelWarning");kernelOk=false;}
                 if(store!=null){var cleared=History;bool accepted=kernelOk;result=store.ClearAsync(personaId).ContinueWith(t=>{bool historyOk=t.Status==TaskStatus.RanToCompletion&&String.IsNullOrEmpty(store.Warning);if(historyOk)cleared.ReconcileImageUsage();return historyOk&&accepted;});}else{History.ReconcileImageUsage();result=Task.FromResult(kernelOk);}
