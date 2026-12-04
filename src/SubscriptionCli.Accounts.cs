@@ -347,11 +347,14 @@ namespace Dafeiyu
                     }
                     lifetime.Token.ThrowIfCancellationRequested();
                     if (!process.Start()) throw new ApiException(TextResources.Get("modelSettings.subscription.requestRejected"));
-                    process.StandardInput.Close();
-                    if (!capture) process.BeginOutputReadLine();
-                    var output=capture?ReadAccountOutputAsync(process.StandardOutput):Task.FromResult("");
-                    process.BeginErrorReadLine();
+                    bool stopTree=settings.Protocol=="grok-cli" && action.StartsWith("login",StringComparison.Ordinal);
+                    // The npm launcher starts a child that otherwise keeps polling after cancellation.
+                    using (var job=stopTree?WindowsCommandRunner.TryCreateCancellationJob(process):null)
                     using (lifetime.Token.Register(()=>cancelled.TrySetResult(true))) {
+                        process.StandardInput.Close();
+                        if (!capture) process.BeginOutputReadLine();
+                        var output=capture?ReadAccountOutputAsync(process.StandardOutput):Task.FromResult("");
+                        process.BeginErrorReadLine();
                         try {
                             var done=Task.WhenAll(exited.Task,output);
                             await Task.WhenAny(done,cancelled.Task).ConfigureAwait(false);
@@ -360,7 +363,7 @@ namespace Dafeiyu
                             if (process.ExitCode!=0) throw new ApiException(TextResources.Get("modelSettings.subscription.requestRejected"));
                             return await output.ConfigureAwait(false);
                         } catch (OperationCanceledException) {
-                            StopAccountCommand(process,settings.Protocol=="grok-cli" && action.StartsWith("login",StringComparison.Ordinal));
+                            if(!WindowsCommandRunner.CancelProcessJob(job))StopAccountCommand(process,stopTree);
                             cancel.ThrowIfCancellationRequested();
                             throw new ApiException(TextResources.Get("modelSettings.subscription.timeout"));
                         }
@@ -373,24 +376,11 @@ namespace Dafeiyu
         {
             try {
                 if(process.HasExited)return;
-                if(stopTree) {
 #if PORTABLE
-                    process.Kill(entireProcessTree:true);
-                    return;
+                process.Kill(entireProcessTree:stopTree);
 #else
-                    // The official npm launcher delegates login to a child process.
-                    try {
-                        using(var taskkill=Process.Start(new ProcessStartInfo {
-                            FileName=Path.Combine(Environment.SystemDirectory,"taskkill.exe"),
-                            Arguments="/PID "+process.Id.ToString(CultureInfo.InvariantCulture)+" /T /F",
-                            UseShellExecute=false,CreateNoWindow=true
-                        })) {
-                            if(taskkill!=null)taskkill.WaitForExit(2000);
-                        }
-                    } catch(System.ComponentModel.Win32Exception) { }
+                process.Kill();
 #endif
-                }
-                if(!process.HasExited)process.Kill();
             } catch(InvalidOperationException) { }
             catch(System.ComponentModel.Win32Exception) { }
         }

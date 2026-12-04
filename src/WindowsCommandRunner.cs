@@ -15,6 +15,23 @@ namespace Dafeiyu
         [System.Runtime.Versioning.SupportedOSPlatformGuard("windows")]
 #endif
         internal static bool IsWindowsHost {get{return Environment.OSVersion.Platform==PlatformID.Win32NT;}}
+        internal static SafeFileHandle TryCreateCancellationJob(Process process)
+        {
+            if(!IsWindowsHost)return null;
+            var job=new SafeFileHandle(CreateJobObject(IntPtr.Zero,null),true);
+            try {
+                if(!job.IsInvalid && AssignProcessToJobObject(job.DangerousGetHandle(),process.Handle))return job;
+            } catch(InvalidOperationException) { }
+            catch(Win32Exception) { }
+            job.Dispose();
+            return null;
+        }
+
+        internal static bool CancelProcessJob(SafeFileHandle job)
+        {
+            return job!=null && TerminateJobObject(job.DangerousGetHandle(),130);
+        }
+
         // Suspended creation closes the spawn/assign race: no project code runs
         // until it belongs to a kill-on-close Job, including all descendants.
         internal static CommandResult Run(AgentCommand command,int timeoutSeconds,CancellationToken token,bool cleanEnvironment=false,WindowsSandboxLease sandbox=null,System.Collections.Generic.IDictionary<string,string> environmentOverrides=null,bool labelOutput=true,bool stdoutOnly=false)
