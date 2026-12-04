@@ -460,6 +460,62 @@ namespace Dafeiyu.Tests
             finally{owner.Close();}
         }
 
+        static void CheckDeepSeekWebProfileRotation(bool interruptedDisconnect)
+        {
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"deepseek-rotation-"+Guid.NewGuid().ToString("N"));
+            string previous=Guid.NewGuid().ToString("N");
+            string previousMapping=Guid.NewGuid().ToString("N");
+            string profile=Path.Combine(root,"profile-"+previous);
+            Directory.CreateDirectory(profile);
+            File.WriteAllText(Path.Combine(root,"profile-id"),previous);
+            File.WriteAllText(Path.Combine(root,"mapping-id"),previousMapping);
+            if(interruptedDisconnect)File.WriteAllText(Path.Combine(root,"retiring-profile-id"),previous);
+            string locked=Path.Combine(profile,"webview-lock");
+            File.WriteAllText(locked,"held by the old browser");
+            using(var account=new DeepSeekWebAccount(root))
+            {
+                typeof(DeepSeekWebAccount).GetField("root",hidden).SetValue(account,root);
+                var owner=new Window{Width=300,Height=220,ShowInTaskbar=false};
+                owner.Show();
+                try
+                {
+                    using(var lease=new FileStream(locked,FileMode.Open,FileAccess.Read,FileShare.Read))
+                    {
+                        if(!interruptedDisconnect)
+                        {
+                            var disconnect=account.DisconnectAsync();
+                            WaitForWebFixture(()=>disconnect.IsCompleted,"disconnect completes while the old browser still owns a file");
+                            disconnect.GetAwaiter().GetResult();
+                        }
+                        CancelDeepSeekWebReconnection(account,owner);
+                        Check(File.ReadAllText(Path.Combine(root,"profile-id"))!=previous && File.Exists(locked),
+                            "the login prompt can open with a new profile while the retired profile is locked");
+                        Check(!File.Exists(Path.Combine(root,"mapping-id"))&&!File.Exists(Path.Combine(root,"retiring-profile-id")),
+                            "old website topics and the interrupted disconnect cannot block the new login");
+                        bool rejected=false;
+                        try{account.RequireCurrentTopicProfile(previousMapping);}
+                        catch(ApiException error){rejected=error.Message==TextResources.Get("deepSeekWeb.newTopic");}
+                        Check(rejected,"a conversation bound to the previous login must start a fresh website topic");
+                    }
+                    string active=Path.Combine(root,"profile-"+File.ReadAllText(Path.Combine(root,"profile-id")));
+                    Directory.CreateDirectory(active);
+                    CancelDeepSeekWebReconnection(account,owner);
+                    WaitForWebFixture(()=>!Directory.Exists(profile),"a later login reclaims the unlocked retired profile");
+                    Check(Directory.Exists(active),"cleanup preserves the active browser profile");
+                }
+                finally{owner.Close();}
+            }
+        }
+
+        static void CancelDeepSeekWebReconnection(DeepSeekWebAccount account,Window owner)
+        {
+            var signIn=account.EnsureSignedInAsync(owner);
+            var progress=Application.Current.Windows.OfType<DeepSeekWebAccount.SignInProgress>().Single();
+            progress.Close();
+            WaitForWebFixture(()=>signIn.IsCompleted,"closing reconnect progress cancels before WebView starts");
+            Check(!signIn.GetAwaiter().GetResult(),"canceling reconnect reports no successful authorization");
+        }
+
         [STAThread]public static int Main(string[] args)
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
@@ -469,6 +525,8 @@ namespace Dafeiyu.Tests
                 Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
                 Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
                 Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
+                Run("DeepSeek Web can reconnect after disconnecting a locked profile",_=>CheckDeepSeekWebProfileRotation(false),false);
+                Run("DeepSeek Web repairs a previously interrupted disconnect",_=>CheckDeepSeekWebProfileRotation(true),false);
                 app.Shutdown();return failed==0?0:1;
             }
             if(args.Contains("--project-picker-appearance-only"))
@@ -480,6 +538,8 @@ namespace Dafeiyu.Tests
             Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
             Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
             Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
+            Run("DeepSeek Web can reconnect after disconnecting a locked profile",_=>CheckDeepSeekWebProfileRotation(false),false);
+            Run("DeepSeek Web repairs a previously interrupted disconnect",_=>CheckDeepSeekWebProfileRotation(true),false);
             Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
             Run("Work directory edits preserve the scope of sidebar and draft picker actions",VerifyWorkDirectoryEntries,true);
             if(args.Contains("--work-directories-only")){app.Shutdown();return failed==0?0:1;}

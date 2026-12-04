@@ -884,6 +884,11 @@ namespace Dafeiyu
             }
             finally {deepSeekWebSubmissionPending=false;}
         }
+        internal void ValidateDeepSeekWebContinuation(ConversationSession session)
+        {
+            var workspace=ConversationModeWorkspace(session);
+            if(workspace!=null)workspace.ValidateDeepSeekWebContinuation(DeepSeekWeb);
+        }
         internal string ConversationWorkMode(ConversationSession session)
         {
             var workspace=ConversationModeWorkspace(session);

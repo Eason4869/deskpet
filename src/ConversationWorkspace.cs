@@ -136,6 +136,12 @@ namespace Dafeiyu
         private DeepSeekWebTopic CurrentDeepSeekWebTopic()
         { return webTopicLoaded ? webTopic : saveHistory() ? ReadDeepSeekWebTopic() : null; }
 
+        internal void ValidateDeepSeekWebContinuation(DeepSeekWebAccount account)
+        {
+            var topic=CurrentDeepSeekWebTopic();
+            if(topic!=null)account.RequireCurrentTopicProfile(topic.ProfileId);
+        }
+
         internal void ConfigureDeepSeekWeb(DeepSeekWebAccount account)
         {
             if (account == null || (Definition.Mode != "chat" && Definition.Mode != "quick")) return;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -40,6 +41,7 @@ namespace Dafeiyu
         private Task<bool> titleHomeLoad;
         private Task<DeepSeekWebReply> generation;
         private Task websiteObserver;
+        private Task retiredProfileCleanup;
         private CancellationTokenSource signInCancellation;
         private CancellationTokenSource generationCancellation;
         private string profileId, mappingId, uncertainId, uncertainTopic;
@@ -76,6 +78,12 @@ namespace Dafeiyu
         internal Task<string> ReadTopicTitleAsync(string profileId,string topic)
         { return Dispatch(()=>ReadTopicTitleCoreAsync(profileId,topic)); }
 
+        internal void RequireCurrentTopicProfile(string requestedProfile)
+        {
+            if(!String.Equals(requestedProfile,GetMappingId(),StringComparison.Ordinal))
+                throw new ApiException(TextResources.Get("deepSeekWeb.newTopic"));
+        }
+
         private Task<T> Dispatch<T>(Func<Task<T>> action)
         { return dispatcher.CheckAccess()?action():dispatcher.InvokeAsync(action).Task.Unwrap(); }
 
@@ -108,13 +116,19 @@ namespace Dafeiyu
         private void CheckProfileAvailable()
         {
             CheckAvailable();
-            if(identityWriteFailed || File.Exists(Marker("retiring-profile-id")))throw Notice("unavailable");
+            if(File.Exists(Marker("retiring-profile-id")))
+            {
+                try { CompleteProfileRotation(); }
+                catch(Exception error){if(!BrowserFailure(error))throw;throw Notice("unavailable");}
+            }
+            if(identityWriteFailed)throw Notice("unavailable");
         }
 
         private Task<bool> EnsureCoreAsync(Window owner)
         {
             CheckProfileAvailable();
             if(busy)throw Notice("busy");
+            ScheduleRetiredProfileCleanup();
             if(signIn==null || signIn.IsCompleted)signIn=SignInCoreAsync(owner);
             return signIn;
         }
@@ -180,6 +194,7 @@ namespace Dafeiyu
         {
             CheckProfileAvailable();
             if(busy)throw Notice("busy");
+            ScheduleRetiredProfileCleanup();
             try
             {
                 if(titleHomeLoad!=null)await WithinAsync(titleHomeLoad,InitializationTimeout+PageTimeout,shutdown.Token);
@@ -248,9 +263,10 @@ namespace Dafeiyu
         {
             try
             {
-                while(!shutdown.IsCancellationRequested && page.UserVisible && !busy && !disconnecting)
+                while(!shutdown.IsCancellationRequested && ReferenceEquals(browser,page) && page.UserVisible && !busy && !disconnecting)
                 {
                     var reading=await ReadProbeAsync(page,shutdown.Token);
+                    if(!ReferenceEquals(browser,page) || disconnecting)return;
                     if(reading!=null && reading.signedIn && uncertainId!=null && !reading.busy && reading.path==page.CurrentPath)
                     {
                         var turn=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(uncertainId)+")",shutdown.Token));
@@ -271,7 +287,7 @@ namespace Dafeiyu
             catch(Exception error)
             {
                 if(!BrowserFailure(error) && !(error is OperationCanceledException))throw;
-                if(!disposed && !disconnecting && !busy)SetConnected(false);
+                if(!disposed && !disconnecting && !busy && ReferenceEquals(browser,page))SetConnected(false);
             }
         }
 
@@ -304,7 +320,7 @@ namespace Dafeiyu
             if(String.IsNullOrWhiteSpace(prompt) || prompt.Length>DeepSeekWebTurn.MaxPromptLength)throw Notice("textOnly");
             if(uncertainId!=null)throw Notice("unconfirmed");
             if(!connected)throw Notice("unavailable");
-            if(!fresh && !String.Equals(requestedProfile,GetMappingId(),StringComparison.Ordinal))throw Notice("unconfirmed");
+            if(!fresh)RequireCurrentTopicProfile(requestedProfile);
             if((signIn!=null && !signIn.IsCompleted) || !Generation.Wait(0))throw Notice("busy");
 
             busy=true;
@@ -468,6 +484,8 @@ namespace Dafeiyu
         {
             if(!page.OnOfficialSite)return null;
             var result=json.Deserialize<Reading>(await ScriptAsync(page,"probe()",token));
+            if(disposed || !ReferenceEquals(browser,page))return null;
+            if(disconnecting)return result;
             if(result!=null && result.signedOut)RecordSignedOut();
             else if(result!=null && result.signedIn && result.path==page.CurrentPath)
             {
@@ -619,28 +637,13 @@ namespace Dafeiyu
                 string current=GetProfileId();
                 string retiring=ReadMarker("retiring-profile-id");
                 if(retiring==null)retiring=WriteMarker("retiring-profile-id",current);
-                string old=ProfilePath(retiring);
-                SetConnected(false);
-                if(browser!=null)
+                if(retiring==current && browser!=null && browser.Ready)
                 {
-                    if(retiring==current && browser.Ready)
-                    {
-                        try { await WithinAsync(browser.ClearDataAsync(),ScriptTimeout,shutdown.Token); }
-                        catch(Exception error) { if(!BrowserFailure(error))throw; }
-                    }
-                    browser.Dispose();
+                    try { await WithinAsync(browser.ClearDataAsync(),ScriptTimeout,shutdown.Token); }
+                    catch(Exception error) { if(!BrowserFailure(error))throw; }
                 }
-                browser=null;
-                initialization=null;
-                if(!await Task.Run(()=>DeleteProfile(old)))throw Notice("unavailable");
-                if(retiring==current)profileId=WriteMarker("profile-id",Guid.NewGuid().ToString("N"));
-                File.Delete(Marker("mapping-id"));
-                mappingId=null;
-                identityLost=false;
-                identityWriteFailed=false;
-                uncertainId=null;
-                uncertainTopic=null;
-                File.Delete(Marker("retiring-profile-id"));
+                CompleteProfileRotation();
+                ScheduleRetiredProfileCleanup();
             }
             catch(Exception error)
             {
@@ -648,6 +651,70 @@ namespace Dafeiyu
                 throw Notice("unavailable");
             }
             finally { disconnecting=false;ChangedState(); }
+        }
+
+        private const string CleanupMarkerPrefix="cleanup-profile-";
+
+        private void CompleteProfileRotation()
+        {
+            string retiring=ReadMarker("retiring-profile-id");
+            if(retiring==null)throw new IOException();
+            CloseBrowser();
+            // Persist cleanup first so a restart can finish the rotation without reopening the old profile.
+            WriteMarker(CleanupMarkerPrefix+retiring,retiring);
+            if(GetProfileId()==retiring)profileId=WriteMarker("profile-id",Guid.NewGuid().ToString("N"));
+            File.Delete(Marker("mapping-id"));
+            mappingId=null;
+            identityLost=false;
+            identityWriteFailed=false;
+            uncertainId=null;
+            uncertainTopic=null;
+            File.Delete(Marker("retiring-profile-id"));
+            SetConnected(false);
+        }
+
+        private void CloseBrowser()
+        {
+            var page=browser;
+            browser=null;
+            initialization=null;
+            websiteObserver=null;
+            if(page==null)return;
+            page.SignedOut-=RecordSignedOut;
+            page.Dispose();
+        }
+
+        private void ScheduleRetiredProfileCleanup()
+        {
+            if(retiredProfileCleanup!=null && !retiredProfileCleanup.IsCompleted)return;
+            var pending=new List<string>();
+            try
+            {
+                if(!Directory.Exists(root))return;
+                string active=ReadMarker("profile-id");
+                if(active==null)return;
+                foreach(string marker in Directory.EnumerateFiles(root,CleanupMarkerPrefix+"*"))
+                {
+                    string name=Path.GetFileName(marker);
+                    Guid id;
+                    if(!Guid.TryParseExact(name.Substring(CleanupMarkerPrefix.Length),"N",out id))continue;
+                    string retired=id.ToString("N");
+                    if(retired!=active && ReadMarker(name)==retired)pending.Add(retired);
+                }
+            }
+            catch(Exception error) { if(!BrowserFailure(error))throw;return; }
+            if(pending.Count==0)return;
+            retiredProfileCleanup=Task.Run(()=>{
+                foreach(string retired in pending)
+                {
+                    try
+                    {
+                        if(DeleteProfile(ProfilePath(retired)))File.Delete(Marker(CleanupMarkerPrefix+retired));
+                    }
+                    catch(Exception error){if(!BrowserFailure(error))throw;}
+                }
+            });
+            ObserveFault(retiredProfileCleanup);
         }
 
         private bool DeleteProfile(string profile)
@@ -694,9 +761,7 @@ namespace Dafeiyu
             if(disposed)return;
             disposed=true;
             shutdown.Cancel();
-            if(browser!=null)browser.Dispose();
-            browser=null;
-            initialization=null;
+            CloseBrowser();
             connected=false;
         }
 

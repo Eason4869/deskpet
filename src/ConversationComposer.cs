@@ -431,6 +431,7 @@ namespace Dafeiyu
                         pet.LiveActive||pet.IsUpdating||!pet.ProactiveSessionOwnerCurrent(session))return;
                     if(session.IsBusy||queue.IsRunning||queue.HasPending||pet.DeepSeekWeb.Busy)
                         throw new ApiException(TextResources.Get("deepSeekWeb.busy"));
+                    pet.ValidateDeepSeekWebContinuation(session);
                     EnqueueDraft(text,null);
                 });
             }
