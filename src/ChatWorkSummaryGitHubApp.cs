@@ -86,13 +86,14 @@ namespace Dafeiyu
             string workspacePath = project.Workspace;
             string projectId = project.Id;
             string configuredLink = project.GitHubRepositoryLink;
-            bool usesCredentialManagerForPush=action==GitHubWorkspaceAction.Push&&GitHubClient.UsesCredentialManager(pet.Settings);
-            bool requiresGitHub = action == GitHubWorkspaceAction.PullRequest||usesCredentialManagerForPush;
+            bool usesOfficialApp = GitHubClient.UsesOfficialApp(pet.Settings);
+            bool requiresConnectedPush = action == GitHubWorkspaceAction.Push && (usesOfficialApp || GitHubClient.UsesCredentialManager(pet.Settings));
+            bool requiresGitHub = action == GitHubWorkspaceAction.PullRequest || requiresConnectedPush;
             var connection = requiresGitHub ? pet.Settings.Copy() : null;
             if (requiresGitHub && !GitHubAppConnection.IsConnected(connection))
             {
                 CloseTransientSummary();
-                ReportGitHubNotice(sourceSession, TextResources.Get("workSummary.gitHub.noToken"));
+                ReportGitHubNotice(sourceSession, usesOfficialApp ? TextResources.Get("gitHubApp.officialReauthorize") : TextResources.Get("workSummary.gitHub.noToken"));
                 return;
             }
 
@@ -130,13 +131,12 @@ namespace Dafeiyu
                             }
 
                             cancel.CancelAfter(TimeSpan.FromSeconds(action == GitHubWorkspaceAction.Push ? 95 : 25));
-                            if(usesCredentialManagerForPush)
+                            if (requiresConnectedPush)
                             {
-                                var authentication=await client.GetPushAuthenticationAsync(cancel.Token);
+                                var authentication=await client.GetPushAuthenticationAsync(cancel.Token, snapshot.Repository);
                                 if(authentication==null)throw new ApiException(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
                                 git=new GitHubAppGit(authentication:authentication,proxyAddress:GitHubClient.ConfiguredProxyAddress(connection.GitHub));
                             }
-                            attemptedMutation = true;
                             if (action == GitHubWorkspaceAction.Commit)
                             {
                                 await Task.Run(() => git.Commit(snapshot, confirmation.Title, cancel.Token), cancel.Token);
@@ -144,13 +144,14 @@ namespace Dafeiyu
                             }
                             else if (action == GitHubWorkspaceAction.Push)
                             {
-                                await Task.Run(() => git.Push(snapshot, cancel.Token), cancel.Token);
+                                await Task.Run(() => git.Push(snapshot, cancel.Token, () => attemptedMutation = true), cancel.Token);
                                 ReportGitHubNotice(sourceSession, TextResources.Get("workSummary.gitHub.pushed"));
                             }
                             else
                             {
                                 await Task.Run(() => git.Verify(snapshot, action, cancel.Token), cancel.Token);
-                                Uri page = await client.CreateAppPullRequestAsync(confirmation.Title, confirmation.Body, snapshot.Branch, confirmation.Base, cancel.Token);
+                                Uri page = await client.CreateAppPullRequestAsync(confirmation.Title, confirmation.Body, snapshot.Branch, confirmation.Base, cancel.Token,
+                                    () => attemptedMutation = true);
                                 ReportGitHubNotice(sourceSession, TextResources.Get("workSummary.gitHub.pullCreated"));
                                 if (!closed) MarkdownLinkMenu.OpenExternally(page);
                             }
@@ -158,6 +159,7 @@ namespace Dafeiyu
                     }
                 }
                 catch (GitHubAppGitException error) { ReportGitHubNotice(sourceSession, error.LocalizedMessage()); }
+                catch (ApiException error) { ReportGitHubNotice(sourceSession, usesOfficialApp && !attemptedMutation ? error.Message : MutationFailure(action, attemptedMutation)); }
                 catch (OperationCanceledException) { ReportGitHubNotice(sourceSession, MutationFailure(action, attemptedMutation)); }
                 catch (Exception error)
                 {

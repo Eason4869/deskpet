@@ -67,6 +67,7 @@ namespace Dafeiyu
         [DataMember] public string Id="",Name=TextResources.Get("projectCatalog.id.name"),Status="idle";[DataMember] public bool NameEdited,Archived,HasUnreadCompletion,Pinned;
         [DataMember] public string Mode="work",PetId="";
         [DataMember(EmitDefaultValue=false)] internal volatile ConversationWorkOptions WorkOptions;
+        [DataMember(EmitDefaultValue=false)] internal bool UseDeepSeekWeb;
         [DataMember(EmitDefaultValue=false)] public string Origin;
         [DataMember(EmitDefaultValue=false)] internal string UnassignedWorkspace;
         [DataMember(EmitDefaultValue=false)] public string WorkDirectory;

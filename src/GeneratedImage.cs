@@ -20,6 +20,7 @@ namespace Dafeiyu
         [DataMember] public int Width {get;set;}
         [DataMember] public int Height {get;set;}
         [DataMember] public long Bytes {get;set;}
+        [DataMember(EmitDefaultValue=false)] public string[] AdditionalReferenceIds {get;set;}
         [DataMember] public string ReferenceImageId {get;set;}
         [DataMember] public bool Temporary {get;set;}
         [DataMember] public bool IsReference {get;set;}
@@ -27,7 +28,7 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)] public ImageGenerationSource Source {get;set;}
         [DataMember(EmitDefaultValue=false)] public bool IsFavorite {get;set;}
         [DataMember(EmitDefaultValue=false)] public DateTime? TrashedUtc {get;set;}
-        public GeneratedImage Copy(){return (GeneratedImage)MemberwiseClone();}
+        public GeneratedImage Copy(){var copy=(GeneratedImage)MemberwiseClone();copy.AdditionalReferenceIds=AdditionalReferenceIds==null?null:(string[])AdditionalReferenceIds.Clone();return copy;}
     }
     public sealed class ImageGenerationRequest
     {
@@ -37,6 +38,8 @@ namespace Dafeiyu
         public string Prompt {get;set;}
         public string Size {get;set;}
         public string Quality {get;set;}
+        public string[] AdditionalReferenceIds {get;set;}
+        public byte[][] AdditionalReferences {get;set;}
         public byte[] ReferenceImageBytes {get;set;}
         public string ReferenceMediaType {get;set;}
         public string ReferenceImageId {get;set;}
@@ -45,6 +48,6 @@ namespace Dafeiyu
         public string MessageId {get;set;}
         public bool Persistent {get;set;}
         public ImageGenerationRequest(){Persistent=true;}
-        public ImageGenerationRequest Copy(){var copy=(ImageGenerationRequest)MemberwiseClone();copy.Provider=Provider==null?null:Provider.Copy();copy.ReferenceImageBytes=ReferenceImageBytes==null?null:(byte[])ReferenceImageBytes.Clone();return copy;}
+        public ImageGenerationRequest Copy(){var copy=(ImageGenerationRequest)MemberwiseClone();copy.AdditionalReferenceIds=AdditionalReferenceIds==null?null:(string[])AdditionalReferenceIds.Clone();copy.AdditionalReferences=AdditionalReferences==null?null:Array.ConvertAll(AdditionalReferences,b=>(byte[])b.Clone());copy.Provider=Provider==null?null:Provider.Copy();copy.ReferenceImageBytes=ReferenceImageBytes==null?null:(byte[])ReferenceImageBytes.Clone();return copy;}
     }
 }

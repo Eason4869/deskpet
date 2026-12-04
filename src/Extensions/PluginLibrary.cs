@@ -68,8 +68,32 @@ namespace Dafeiyu
         public InstalledPlugin Install(PluginPreview preview){return Commit(preview,false,"local");}
         public InstalledPlugin Install(PluginPreview preview,string origin){return Commit(preview,false,origin);}
         internal InstalledPlugin InstallNewDraft(PluginPreview preview){return Commit(preview,false,"ai",true);}
+        internal InstalledPlugin InstallRevision(PluginPreview preview, InstalledPlugin expected)
+        {
+            if(expected==null)throw new ArgumentNullException("expected");
+            return Commit(preview,false,"ai",false,expected);
+        }
+        internal InstalledPlugin InstallFromPreview(PluginPreview preview, InstalledPlugin expected)
+        {
+            return Commit(preview,false,"local",expected==null,expected);
+        }
+        internal PluginPreview SnapshotRevision(InstalledPlugin selected)
+        {
+            lock(Gate)
+            {
+                var existing=Read().Plugins.FirstOrDefault(plugin=>plugin.Id==selected.Id);
+                RequireRevision(existing,selected);
+                return PluginDraftService.Snapshot(Info(existing),CancellationToken.None);
+            }
+        }
+        static void RequireRevision(Entry current, InstalledPlugin expected)
+        {
+            if(current==null||current.Id!=expected.Id||current.Generation!=expected.Generation||
+                current.Digest!=expected.Digest||current.Version!=expected.Version)
+                throw new InvalidOperationException("The selected plugin changed. Preview it again.");
+        }
         public void RegisterBundled(PluginPreview preview){Commit(preview,true,"bundled");}
-        InstalledPlugin Commit(PluginPreview preview,bool bundled,string origin,bool requireNew=false)
+        InstalledPlugin Commit(PluginPreview preview,bool bundled,string origin,bool requireNew=false,InstalledPlugin expected=null)
         {
             InstalledPlugin result;
             string previousFolder=null;
@@ -80,6 +104,13 @@ namespace Dafeiyu
                 var state=Read();string id=verified.Manifest.name;
                 if(bundled&&state.Bundled.Contains(id))return state.Plugins.Any(p=>p.Id==id)?Info(state.Plugins.First(p=>p.Id==id)):null;
                 var existing=state.Plugins.FirstOrDefault(p=>p.Id==id);
+                if(expected!=null)
+                {
+                    RequireRevision(existing,expected);
+                    if(origin=="ai"&&Info(existing).Error!=null)throw new InvalidOperationException("The selected plugin files changed. Preview it again.");
+                    if(origin=="ai"&&new Version(verified.Manifest.version)<=new Version(expected.Version))
+                        throw new InvalidOperationException("A newer version is required.");
+                }
                 if(requireNew&&existing!=null)throw new InvalidOperationException("A plugin with this ID is already installed. Use a new plugin ID.");
                 if(existing!=null){int order=new Version(verified.Manifest.version).CompareTo(new Version(existing.Version));bool samePackage=order==0&&existing.Digest==verified.Digest;if(samePackage){var installed=Info(existing);if(installed.Error==null)return installed;}if(order<=0&&!samePackage)throw new InvalidOperationException("A newer version is required; conflicting package already installed.");}
                 if(existing==null&&state.Plugins.Count>=128)throw new InvalidOperationException("Plugin library is full.");

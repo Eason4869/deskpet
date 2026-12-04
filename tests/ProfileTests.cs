@@ -62,7 +62,7 @@ namespace Dafeiyu.Tests
                 Check(true,"all non-running actions keep their original timing");
                 PersonaProfiles.Activate(settings,catalog.Find("marfu"));Check(catalog.Skins.Count(s=>s.Embedded)==3 && settings.SystemPrompt.Contains("马尔芙") && settings.SystemPrompt.Contains("魔法少女") && settings.SystemPrompt.Contains("性转马尔福") && settings.SystemPrompt.Contains("哈利波特"),"Marfu default includes the requested gender-swapped Malfoy background");
                 PersonaProfiles.Save(settings,catalog.Find("marfu"),"自定义马尔芙人格");PersonaProfiles.Activate(settings,catalog.Find("e-bao"));PersonaProfiles.Activate(settings,catalog.Find("marfu"));Check(settings.SystemPrompt=="自定义马尔芙人格","Marfu default update preserves an explicit user override");PersonaProfiles.Reset(settings,catalog.Find("marfu"));Check(settings.SystemPrompt==PersonaProfiles.Marfu,"Marfu reset restores the updated default");
-                PersonaProfiles.Activate(settings,catalog.Find("e-bao"));string exact=TextResources.Get("personaProfiles.defaultsUpdated.ebao");
+                PersonaProfiles.Activate(settings,catalog.Find("e-bao"));string exact=PersonaProfiles.Ebao;
                 Check(settings.SystemPrompt==exact && !settings.SystemPrompt.Contains("鲸鱼"),"Ebao uses the updated default persona");
                 PersonaProfiles.Save(settings,catalog.Find("e-bao"),"自定义E包");PersonaProfiles.Activate(settings,catalog.Find("dafeiyu"));PersonaProfiles.Activate(settings,catalog.Find("e-bao"));Check(settings.SystemPrompt=="自定义E包","per-pet override survives a round trip");
                 PersonaProfiles.Reset(settings,catalog.Find("e-bao"));Check(settings.SystemPrompt==exact,"reset restores only the current pet preset");

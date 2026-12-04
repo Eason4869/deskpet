@@ -17,7 +17,11 @@ namespace Dafeiyu
         internal const string Protocol="codex-oauth", Issuer="https://auth.openai.com", Resource="https://api.openai.com/v1";
         internal const string PlanScope="chatgpt.tokens.use.direct", UsageUrl="https://chatgpt.com/settings/usage";
         internal static readonly CodexOAuth Default=new CodexOAuth(new CodexOAuthStore(Path.Combine(
+#if INDEPENDENT_PREVIEW
+            Program.PreviewDataDirectory,"codex-oauth")),CreateClient);
+#else
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet","codex-oauth")),CreateClient);
+#endif
         readonly CodexOAuthStore store;
         readonly Func<ConnectionSettings,HttpClient> clientFactory;
         readonly TimeSpan loginTimeout;
@@ -115,6 +119,27 @@ namespace Dafeiyu
         internal static string Str(Dictionary<string,object> obj,string key) { return Field(obj,key) as string ?? ""; }
         static long Number(Dictionary<string,object> obj,string key)
         { var value=Field(obj,key); return value is int?(int)value:value is long?(long)value:0; }
+        internal static TextProviderSettings Account(ConnectionSettings connection)
+        {
+            if(connection==null || string.IsNullOrWhiteSpace(connection.AccountProviderId))
+                throw new ApiException(Text("account"));
+            return new TextProviderSettings{Id=connection.AccountProviderId,Connection=connection};
+        }
+
+        internal static Task AuthorizeMediaAsync(ConnectionSettings settings,HttpRequestMessage request,CancellationToken token)
+        {return Default.SignMediaAsync(settings,request,token);}
+
+        internal async Task SignMediaAsync(ConnectionSettings settings,HttpRequestMessage request,CancellationToken token)
+        {
+            var uri=request.RequestUri;
+            if(uri==null || !uri.IsAbsoluteUri || uri.Scheme!="https" || uri.Host!="api.openai.com" || !uri.IsDefaultPort ||
+                request.Method!=HttpMethod.Post || uri.Query.Length!=0 || uri.Fragment.Length!=0 || uri.UserInfo.Length!=0 || !(uri.AbsolutePath=="/v1/images/generations" || uri.AbsolutePath=="/v1/images/edits" ||
+                uri.AbsolutePath=="/v1/audio/speech" || uri.AbsolutePath=="/v1/audio/transcriptions" || uri.AbsolutePath=="/v1/realtime/client_secrets"))
+                throw new ApiException(TextResources.Get("modelSettings.subscription.officialEndpoint"));
+            var lease=await LeaseAsync(Account(settings),settings.OAuthRegistrationId,token).ConfigureAwait(false);
+            request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",lease.AccessToken);
+        }
+
         internal static Task<CodexAccessLease> AcquireAsync(TextProviderSettings savedProvider,string expectedRegistrationId,CancellationToken cancel)
         { return Default.LeaseAsync(savedProvider,expectedRegistrationId,cancel); }
         internal async Task<CodexAccessLease> LeaseAsync(TextProviderSettings provider,string expected,CancellationToken token)
@@ -123,7 +148,7 @@ namespace Dafeiyu
                 throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
             var config=provider.Connection.Copy();
             using(await store.LockAsync(expected,token).ConfigureAwait(false)) {
-                var record=store.Read(provider.Id,expected);
+                var record=store.Read(AuthorizationAccounts.Owner(provider),expected);
                 RequireScope(record.Scope);
                 if(String.IsNullOrEmpty(record.AccessToken))throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
                 if(record.Expires<=Now+120 && Now>=record.EarliestRefresh) {
@@ -227,12 +252,15 @@ namespace Dafeiyu
             using(var req=new HttpRequestMessage(HttpMethod.Get,Resource+"/models")) {
                 req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",lease.AccessToken);
                 using(var res=await SendAsync(client,req,config,"models",token).ConfigureAwait(false)) {
-                    var rows=Field(Parse(await res.Content.ReadAsStringAsync().ConfigureAwait(false)),"models") as object[];
+                    var catalog=Parse(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
+                    var rows=Field(catalog,"models") as object[];
+                    bool standard=rows==null;
+                    if(standard)rows=Field(catalog,"data") as object[];
                     if(rows==null)throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"models");
                     var models=new List<KeyValuePair<string,string>>(); var seen=new HashSet<string>();
                     foreach(var item in rows) {
-                        var row=item as Dictionary<string,object>; string slug=Str(row,"slug");
-                        if(Str(row,"visibility")=="list" && slug.Length>0 && slug.Length<=256 && seen.Add(slug))
+                        var row=item as Dictionary<string,object>; string slug=Str(row,standard?"id":"slug");
+                        if((standard||Str(row,"visibility")=="list") && slug.Length>0 && slug.Length<=256 && seen.Add(slug))
                         {
                             models.Add(new KeyValuePair<string,string>(slug,Str(row,"display_name")));
                             int capacity=ModelContextCapacity.Read(row);

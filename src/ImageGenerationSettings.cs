@@ -12,15 +12,43 @@ namespace Dafeiyu
     // Uses the same provider rail, cards and picker as the text model editor.
     internal sealed class ImageGenerationSettings:Grid,IDisposable
     {
+        readonly TextBlock applied=Ui.Text("",13,Ui.Blue);
+        readonly StackPanel modelRows=new StackPanel();readonly DockPanel toolbar=new DockPanel();
+        readonly TextBlock modelCount=Ui.Text("",12,Ui.Muted),providerCount=Ui.Text("",11,Ui.Muted);
+        readonly TextBlock appliedHint=Ui.Text("",11.5,Ui.Muted);
+        readonly Border appliedLogo=new Border{Width=36,Height=36,Margin=new Thickness(0,0,12,0),CornerRadius=new CornerRadius(9),BorderThickness=new Thickness(1),BorderBrush=ThemeManager.Brush("#DCE6FB","#42516E"),Background=ThemeManager.Brush("#EDF2FD","#2C3954")};
+        readonly TextBlock appliedState=Ui.Text("",11,ThemeManager.Brush("#247453","#A4D7BB"));
+        readonly Border stateBadge=new Border{CornerRadius=new CornerRadius(6),Padding=new Thickness(8,4,8,4),VerticalAlignment=VerticalAlignment.Center};
+
+
+        readonly Dictionary<string,IList<string>> discoveries=new Dictionary<string,IList<string>>();
+        internal event Action DraftChanged;
+        string activeId;
         readonly PetWindow pet;readonly List<ImageGenerationProvider> draft;
         readonly ListBox providers=new ListBox{Name="ImageProviderPicker",BorderThickness=new Thickness(0),Background=Brushes.Transparent,MinHeight=76,MaxHeight=340,HorizontalContentAlignment=HorizontalAlignment.Stretch,Margin=new Thickness(0,12,0,10)};
-        readonly TextBox name=Ui.Field(""),address=Ui.Field(""),model=Ui.Field(""),proxy=Ui.Field(""),timeout=Ui.Field("300");
-        readonly PasswordBox key=new PasswordBox{MinHeight=38,Padding=new Thickness(10,7,10,7),BorderBrush=Ui.Line,Background=ThemeManager.FieldSurface};
-        readonly ComboBox size=DefaultChoices(new[]{"1024x1024","1536x1024","1024x1536"}),quality=DefaultChoices(new[]{"auto","low","medium","high"});
-        readonly ComboBox presets=new ComboBox{Name="ImageServicePreset",MinHeight=38,Padding=new Thickness(8)},protocol=new ComboBox{Name="ImageServiceProtocol",MinHeight=38,Padding=new Thickness(8),SelectedValuePath="Tag"};
-        readonly CheckBox useProxy,edits;readonly TextBlock notice,endpoint,empty;readonly Border railCard,detailCard;readonly Button remove;
-        readonly StackPanel result=new StackPanel();readonly Expander connection;
-        ImageGenerationProvider selected;CancellationTokenSource cancellation;string imageJobId;bool loading,disposed;string saved;
+        readonly TextBox search=Ui.Field();
+        readonly Grid searchHost;
+        readonly TextBlock notice=Ui.Text("",11,Ui.Muted),empty=LocalizedUi.Text(()=>TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeR"),13,Ui.Muted);
+        readonly StackPanel result=new StackPanel{Name="ImageTestResult",Margin=new Thickness(17,0,17,0),HorizontalAlignment=HorizontalAlignment.Stretch,Visibility=Visibility.Collapsed};
+        readonly TextBlock testStatus=Ui.Text("",11,Ui.Muted);
+        bool testing;
+        IEnumerable<TextProviderSettings> sharedAccounts;
+        public Action<TextProviderSettings> EditSharedAccount {get;set;}
+        public Action<TextProviderSettings> RemoveSharedAccount {get;set;}
+        public Func<ServicePreset,TextProviderSettings> CreateSharedAccount {get;set;}
+        public void SetSharedAccounts(IEnumerable<TextProviderSettings> accounts){
+            sharedAccounts=(accounts??Enumerable.Empty<TextProviderSettings>()).ToList();
+            foreach(var entry in draft.Where(p=>!String.IsNullOrEmpty(p.Connection.AccountProviderId)).ToList()){
+                var account=sharedAccounts.FirstOrDefault(a=>a.Id==entry.Connection.AccountProviderId);
+                if(account==null){draft.Remove(entry);continue;}
+                string model=entry.Connection.Model;entry.Connection=account.Connection.Copy();entry.Connection.AccountProviderId=account.Id;entry.Connection.Model=model;
+                if(CodexOAuth.IsCodex(entry.Connection))entry.Connection.BaseUrl="https://api.openai.com/v1";entry.Name=account.Name;
+            }
+            if(!draft.Any(e=>e.Id==activeId))activeId=draft.Count==0?"":draft[0].Id;
+            var visibleAccount=selected==null?null:sharedAccounts.FirstOrDefault(a=>a.Id==selected.Connection.AccountProviderId);
+            if(visibleAccount!=null)UseAccount(visibleAccount);else Reload(selected==null?activeId:selected.Id);
+        }
+        ImageGenerationProvider selected;bool loading,disposed;string saved;
         sealed class ServiceDefaultChoice{public override string ToString(){return TextResources.Get("imageGenerationSettings.defaultChoices.text");}}
         internal static ComboBox DefaultChoices(string[] choices){var box=new ComboBox{IsEditable=true,MinHeight=38,Padding=new Thickness(8)};ConfigureChoices(box,choices);return box;}
         static void ConfigureChoices(ComboBox box,string[] choices)
@@ -32,54 +60,250 @@ namespace Dafeiyu
         internal static string Optional(ComboBox box){return box.SelectedIndex==0?"":box.Text.Trim();}
         internal ImageGenerationSettings(PetWindow owner)
         {
-            pet=owner;pet.Settings.EnsureImageProviders();draft=pet.Settings.ImageProviders.Select(p=>p.Copy()).ToList();Name="ImageGenerationSettings";
-            ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(138)});ColumnDefinitions.Add(new ColumnDefinition());RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            var rail=new StackPanel();var title=LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text")),15);title.FontWeight=FontWeights.SemiBold;rail.Children.Add(title);rail.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeA")),10,Ui.Muted));
+            pet=owner;pet.Settings.EnsureImageProviders();activeId=pet.Settings.ActiveImageProviderId;draft=pet.Settings.ImageProviders.Select(p=>p.Copy()).ToList();Name="ImageGenerationSettings";
+            sharedAccounts=pet.Settings.TextProviders??new List<TextProviderSettings>();
+            ColumnDefinitions.Add(new ColumnDefinition());ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(218)});
+            for(int i=0;i<3;i++)RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            applied.Name="ImageAppliedModel";applied.FontSize=14;applied.Foreground=Ui.Ink;applied.FontWeight=FontWeights.SemiBold;
+            var current=new DockPanel();stateBadge.Child=appliedState;DockPanel.SetDock(stateBadge,Dock.Right);current.Children.Add(stateBadge);
+            appliedLogo.Child=Glyph(0xEB9F,17,ThemeManager.Brush("#3454AC","#A9BFFF"));DockPanel.SetDock(appliedLogo,Dock.Left);current.Children.Add(appliedLogo);var currentText=new StackPanel();
+            currentText.Children.Add(appliedHint);currentText.Children.Add(applied);current.Children.Add(currentText);
+            var banner=Card(current,13);banner.Background=ThemeManager.Brush("#F3F6FF","#26384F");banner.BorderBrush=ThemeManager.Brush("#D6E2FC","#40506D");banner.Margin=new Thickness(0,0,0,13);Grid.SetColumnSpan(banner,2);Children.Add(banner);
+            var rail=new StackPanel();var serviceHeading=new DockPanel();DockPanel.SetDock(providerCount,Dock.Right);serviceHeading.Children.Add(providerCount);
+            var title=LocalizedUi.Text(()=>TextResources.Get("textProviderEditor.textProviderEditor.text"),15);title.FontWeight=FontWeights.SemiBold;serviceHeading.Children.Add(title);rail.Children.Add(serviceHeading);
             ScrollViewer.SetHorizontalScrollBarVisibility(providers,ScrollBarVisibility.Disabled);rail.Children.Add(providers);
-            var add=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeB")));add.Name="AddImageProvider";add.FontSize=11;add.Margin=new Thickness(0,0,0,7);add.Padding=new Thickness(6);add.Click+=delegate{ChooseProvider();};rail.Children.Add(add);
-            remove=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeC")));remove.Name="RemoveImageProvider";remove.FontSize=11;remove.Margin=new Thickness(0);remove.Padding=new Thickness(6);remove.HorizontalContentAlignment=HorizontalAlignment.Stretch;remove.Content=LocalizedUi.With(new TextBlock{Text=TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeC"),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center},"Text",()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeC")));remove.Click+=async delegate{if(selected==null)return;var deleting=selected;int count=pet.ImageTasks.List().Count(t=>t.ProviderId==deleting.Id&&!t.IsTerminal);if(!ConfirmRemoveProvider(count))return;await pet.ImageTasks.CancelProviderAsync(deleting.Id);int index=draft.IndexOf(deleting);draft.Remove(deleting);Reload(draft.Count==0?null:draft[Math.Min(index,draft.Count-1)].Id);};rail.Children.Add(remove);rail.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeD")),10,Ui.Muted));
-            railCard=TextProviderEditor.Glass(rail,10);railCard.Name="ImageProviderRail";railCard.Margin=new Thickness(0,0,12,0);railCard.VerticalAlignment=VerticalAlignment.Top;Children.Add(railCard);
-            var detail=new StackPanel();name.Name="ImageProviderName";address.Name="ImageProviderAddress";model.Name="ImageProviderModel";key.Name="ImageProviderKey";timeout.Name="ImageProviderTimeout";size.Name="ImageProviderSize";quality.Name="ImageProviderQuality";
-            LocalizedUi.Label(detail,()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeE")),name);
-            var fields=new StackPanel();var connectionTitle=LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeF")),17);connectionTitle.FontWeight=FontWeights.SemiBold;fields.Children.Add(connectionTitle);fields.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeG")),12,Ui.Muted));
-            presets.ItemsSource=ImageServicePresets.All;presets.SelectionChanged+=delegate{if(!loading&&presets.SelectedItem is ImageServicePreset)ApplyPreset((ImageServicePreset)presets.SelectedItem);};
-            foreach(string id in ImageServicePresets.Protocols)protocol.Items.Add(new ComboBoxItem{Tag=id,Content=ProtocolName(id)});
-            protocol.SelectionChanged+=delegate{if(loading)return;var item=protocol.SelectedItem as ComboBoxItem;RefreshParameters(item==null?"openai":item.Tag as string??"openai");size.SelectedIndex=quality.SelectedIndex=0;};
-            fields.Children.Add(Pair(()=> (TextResources.Get("imageGenerationSettings.imageGenerationSettings.pair")),presets,()=> (TextResources.Get("imageGenerationSettings.imageGenerationSettings.pair.alternativeA")),protocol));LocalizedUi.Label(fields,()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeH")),address);LocalizedUi.Label(fields,()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeI")),new SecretField(key));
-            useProxy=SettingsSurface.Toggle(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.toggle")),false,v=>proxy.IsEnabled=v);fields.Children.Add(useProxy);LocalizedUi.Label(fields,()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeJ")),proxy);LocalizedUi.Label(fields,()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeK")),timeout);
-            endpoint=Ui.Text("",10,Ui.Muted);endpoint.TextWrapping=TextWrapping.NoWrap;endpoint.TextTrimming=TextTrimming.CharacterEllipsis;var summary=new StackPanel();var caption=LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeF")),12);caption.FontWeight=FontWeights.SemiBold;summary.Children.Add(caption);summary.Children.Add(endpoint);
-            connection=new Expander{Name="ImageConnectionDetails",Header=summary,Content=fields,IsExpanded=true,Margin=new Thickness(0,14,0,12)};SettingsSurface.StyleExpander(connection);detail.Children.Add(connection);
-            var modelHeading=LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeL")),16);modelHeading.FontWeight=FontWeights.SemiBold;detail.Children.Add(modelHeading);detail.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeM")),11,Ui.Muted));LocalizedUi.Label(detail,()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeN")),model);
-            detail.Children.Add(Pair(()=> (TextResources.Get("imageGenerationSettings.imageGenerationSettings.pair.alternativeB")),size,()=> (TextResources.Get("imageGenerationSettings.imageGenerationSettings.pair.alternativeC")),quality));edits=SettingsSurface.Toggle(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.toggle.alternativeA")),false,delegate{});detail.Children.Add(edits);
-            var actions=new WrapPanel{Margin=new Thickness(0,12,0,0)};var save=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeO")),true);save.Name="SaveImageProvider";save.Click+=async delegate{await SaveAsync();};actions.Children.Add(save);
-            var test=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeP")));test.Name="TestImageGeneration";test.Click+=async delegate{if(cancellation!=null||preparingTest)return;preparingTest=true;bool configured;try{configured=await SaveAsync();}finally{preparingTest=false;}if(!configured)return;var c=new CancellationTokenSource();cancellation=c;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.notice")));test.IsEnabled=false;try{var handle=await pet.ImageTasks.EnqueueAsync(new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),new ImageGenerationRequest{Provider=selected.Copy(),Prompt="A simple blue ceramic cup on a clean white background, soft natural light.",Size=selected.Size,Quality=selected.Quality,SessionId="settings-test",Persistent=pet.Settings.SaveChatHistory},new ImageTaskOrigin{Source=ImageGenerationSource.SettingsTest}) { BeforeStart = id => { imageJobId=id; result.Children.Clear();result.Children.Add(ImageGenerationPendingCard.Create(pet,Window.GetWindow(this),id)); return Task.FromResult(0); } },CancellationToken.None);var image=await handle.Completion;if(!disposed){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.notice.alternativeA")));}}catch(OperationCanceledException){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.notice.alternativeB")));}catch(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is ApiException||e is InvalidOperationException||e is TimeoutException||e is IOException?e.Message:TextResources.Get("imageGenerationSettings.imageGenerationSettings.iOExceptionEMessage")));}finally{if(ReferenceEquals(cancellation,c))cancellation=null;c.Dispose();test.IsEnabled=true;}};actions.Children.Add(test);
-            var stop=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeQ")));stop.Click+=delegate{if(imageJobId!=null)pet.ImageTasks.CancelAsync(imageJobId);};actions.Children.Add(stop);detail.Children.Add(actions);notice=Ui.Text("",11,Ui.Muted);notice.Name="ImageProviderNotice";notice.Margin=new Thickness(0,10,0,0);detail.Children.Add(notice);detail.Children.Add(result);
-            detailCard=TextProviderEditor.Glass(detail,14);detailCard.Name="ImageProviderDetails";Grid.SetColumn(detailCard,1);Children.Add(detailCard);empty=LocalizedUi.Text(()=>(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeR")),13,Ui.Muted);empty.Name="ImageProvidersEmpty";empty.Margin=new Thickness(20,30,12,20);Grid.SetColumn(empty,1);Children.Add(empty);
-            providers.SelectionChanged+=delegate{if(loading)return;var item=providers.SelectedItem as ListBoxItem;if(item==null)return;try{Capture();selected=(ImageGenerationProvider)item.Tag;Load();}catch(Exception e){notice.Text=e.Message;}};
-            name.TextChanged+=delegate{if(loading||selected==null)return;selected.Name=name.Text;RefreshProviderRows();};
-            string keyOrigin="";key.PasswordChanged+=delegate{keyOrigin=address.Text;};address.TextChanged+=delegate{if(loading)return;if(key.Password.Length>0&&!ServicePresets.SameOrigin(keyOrigin,address.Text))key.Clear();endpoint.Text=address.Text;};
-            SizeChanged+=delegate{bool narrow=ActualWidth<480;ColumnDefinitions[0].Width=narrow?new GridLength(1,GridUnitType.Star):new GridLength(138);ColumnDefinitions[1].Width=narrow?new GridLength(0):new GridLength(1,GridUnitType.Star);Grid.SetColumnSpan(railCard,narrow?2:1);railCard.Margin=narrow?new Thickness(0,0,0,12):new Thickness(0,0,12,0);Grid.SetColumn(detailCard,narrow?0:1);Grid.SetRow(detailCard,narrow?1:0);Grid.SetColumnSpan(detailCard,narrow?2:1);Grid.SetColumn(empty,narrow?0:1);Grid.SetRow(empty,narrow?1:0);Grid.SetColumnSpan(empty,narrow?2:1);providers.MaxHeight=narrow?120:340;};
-            Reload(pet.Settings.ActiveImageProviderId);saved=Signature();
+            var add=PlusButton(TextResources.Get("modelSettings.addProvider"),"AddImageProvider");add.Click+=delegate{ChooseProvider();};rail.Children.Add(add);
+            var railCard=Card(rail,13);railCard.Name="ImageProviderRail";railCard.VerticalAlignment=VerticalAlignment.Top;Children.Add(railCard);
+            var detail=new StackPanel();var head=new StackPanel{Margin=new Thickness(17,14,17,11)};
+            var heading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.models"),15);heading.FontWeight=FontWeights.SemiBold;head.Children.Add(heading);head.Children.Add(modelCount);detail.Children.Add(head);
+            search.Name="ImageModelSearch";searchHost=Ui.SearchField(search,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),34);
+            LocalizedUi.Set(search,"ToolTip",()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"));
+            search.TextChanged+=delegate{RefreshImageModels();};toolbar.Margin=new Thickness(17,0,17,11);detail.Children.Add(toolbar);detail.Children.Add(modelRows);
+            empty.Name="ImageProvidersEmpty";empty.Margin=new Thickness(17,0,17,0);detail.Children.Add(empty);
+            notice.Name="ImageProviderNotice";notice.Margin=new Thickness(17,0,17,0);detail.Children.Add(notice);
+            testStatus.Margin=new Thickness(0);testStatus.TextAlignment=TextAlignment.Center;testStatus.TextWrapping=TextWrapping.Wrap;detail.Children.Add(result);
+            var detailCard=Card(detail,0);detailCard.Name="ImageProviderDetails";detailCard.VerticalAlignment=VerticalAlignment.Top;Children.Add(detailCard);
+            providers.SelectionChanged+=delegate{if(loading)return;var item=providers.SelectedItem as ListBoxItem;var account=item==null?null:item.Tag as TextProviderSettings;if(account!=null){UseAccount(account);return;}var provider=item==null?null:item.Tag as ImageGenerationProvider;if(provider!=null){selected=provider;notice.Text="";Load();}};
+            SizeChanged+=delegate{bool narrow=ActualWidth<620;ColumnDefinitions[1].Width=narrow?new GridLength(0):new GridLength(0.45,GridUnitType.Star);
+                Grid.SetColumn(railCard,narrow?0:1);Grid.SetRow(railCard,1);railCard.Margin=narrow?new Thickness(0,0,0,10):new Thickness(12,0,0,0);
+                Grid.SetRow(detailCard,narrow?2:1);providers.MaxHeight=narrow?Double.PositiveInfinity:480;ScrollViewer.SetVerticalScrollBarVisibility(providers,narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto);};
+            Grid.SetColumn(railCard,1);Grid.SetRow(railCard,1);Grid.SetRow(detailCard,1);
+            Reload(activeId);saved=Signature();
         }
-        static Grid Pair(System.Func<string> leftLabel,UIElement left,System.Func<string> rightLabel,UIElement right)
-        {var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition());grid.ColumnDefinitions.Add(new ColumnDefinition());grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});grid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});var a=new StackPanel{Margin=new Thickness(0,0,8,0)};LocalizedUi.Label(a,leftLabel,left);grid.Children.Add(a);var b=new StackPanel{Margin=new Thickness(8,0,0,0)};LocalizedUi.Label(b,rightLabel,right);Grid.SetColumn(b,1);grid.Children.Add(b);grid.SizeChanged+=delegate{bool narrow=grid.ActualWidth<340;grid.ColumnDefinitions[1].Width=narrow?new GridLength(0):new GridLength(1,GridUnitType.Star);Grid.SetColumn(b,narrow?0:1);Grid.SetRow(b,narrow?1:0);a.Margin=narrow?new Thickness(0):new Thickness(0,0,8,0);b.Margin=narrow?new Thickness(0):new Thickness(8,0,0,0);};return grid;}
-        void ChooseProvider(){try{Capture();if(draft.Count>=32)throw new InvalidOperationException(TextResources.Get("imageGenerationSettings.chooseProvider.text"));var picker=new ProviderPickerWindow(Window.GetWindow(this),"image");if(picker.ShowDialog()==true)AddProvider(picker.SelectedImageProvider);}catch(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is InvalidOperationException?e.Message:TextResources.Get("imageGenerationSettings.chooseProvider.invalidOperationExceptionEMessage")));}}
-        void AddProvider(ImageServicePreset preset){if(preset==null)return;var next=preset.CreateProvider();draft.Add(next);Reload(next.Id);notice.Text=preset.Notes;connection.IsExpanded=true;}
-        void ApplyPreset(ImageServicePreset preset){if(selected==null)return;if(!ServicePresets.SameOrigin(address.Text,preset.BaseUrl))key.Clear();name.Text=preset.Name;address.Text=preset.BaseUrl;model.Text=preset.Model;protocol.SelectedValue=preset.Protocol;edits.IsChecked=preset.SupportsEdits;RefreshParameters(preset.Protocol);size.SelectedIndex=quality.SelectedIndex=0;notice.Text=preset.Notes;}
-        void Reload(string id){selected=draft.FirstOrDefault(p=>p.Id==id)??draft.FirstOrDefault();RefreshProviderRows();Load();}
-        void RefreshProviderRows(){bool previous=loading;loading=true;providers.Items.Clear();foreach(var p in draft){var row=new DockPanel();var logo=ProviderLogo.Create(p.Connection.BaseUrl,p.Name,22);logo.Margin=new Thickness(0,0,7,0);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);var label=Ui.Text(String.IsNullOrWhiteSpace(p.Name)?TextResources.Get("imageGenerationSettings.refreshProviderRows.text"):p.Name,11);label.TextWrapping=TextWrapping.NoWrap;label.TextTrimming=TextTrimming.CharacterEllipsis;label.VerticalAlignment=VerticalAlignment.Center;row.Children.Add(label);var item=new ListBoxItem{Style=TextProviderEditor.ProviderItemStyle,Tag=p,Content=row,ToolTip=p.Name,Padding=new Thickness(6,9,6,9),Margin=new Thickness(0,0,0,4)};providers.Items.Add(item);if(ReferenceEquals(p,selected))item.IsSelected=true;}loading=previous;}
-        static string ProtocolName(string id){switch(id){case "gemini":return TextResources.Get("imageGenerationSettings.protocolName.text");case "doubao":return TextResources.Get("imageGenerationSettings.protocolName.text.alternativeA");case "minimax":return TextResources.Get("imageGenerationSettings.protocolName.text.alternativeB");case "qwen":return TextResources.Get("imageGenerationSettings.protocolName.text.alternativeC");case "grok":return "Grok Images";default:return TextResources.Get("imageGenerationSettings.protocolName.text.alternativeD");}}
-        void RefreshParameters(string id){ConfigureChoices(size,ImageServicePresets.Sizes(id));ConfigureChoices(quality,ImageServicePresets.Qualities(id));}
-        void Load(){loading=true;bool exists=selected!=null;detailCard.Visibility=exists?Visibility.Visible:Visibility.Collapsed;empty.Visibility=exists?Visibility.Collapsed:Visibility.Visible;remove.IsEnabled=exists;presets.SelectedItem=null;if(exists){protocol.SelectedValue=selected.Protocol;RefreshParameters(selected.Protocol);name.Text=selected.Name;address.Text=selected.Connection.BaseUrl;endpoint.Text=address.Text;model.Text=selected.Connection.Model;key.Password=selected.Connection.ApiKey;timeout.Text=selected.TimeoutSeconds.ToString();if(String.IsNullOrEmpty(selected.Size))size.SelectedIndex=0;else size.Text=selected.Size;if(String.IsNullOrEmpty(selected.Quality))quality.SelectedIndex=0;else quality.Text=selected.Quality;useProxy.IsChecked=selected.Connection.UseProxy;proxy.Text=selected.Connection.ProxyAddress;proxy.IsEnabled=useProxy.IsChecked==true;edits.IsChecked=selected.SupportsEdits;connection.IsExpanded=String.IsNullOrEmpty(address.Text)||String.IsNullOrEmpty(model.Text);}LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageGenerationSettings.load.notice")));loading=false;}
-        void Capture(){if(loading||selected==null)return;int seconds;if(!Int32.TryParse(timeout.Text,out seconds)||seconds<1||seconds>3600)throw new InvalidOperationException(TextResources.Get("imageGenerationSettings.capture.text"));selected.Name=name.Text.Trim();selected.Protocol=protocol.SelectedValue as string??"openai";selected.Connection.BaseUrl=address.Text.Trim();selected.Connection.ApiKey=key.Password;selected.Connection.Model=model.Text.Trim();selected.Connection.UseProxy=useProxy.IsChecked==true;selected.Connection.ProxyAddress=proxy.Text.Trim();selected.TimeoutSeconds=seconds;selected.Size=Optional(size);selected.Quality=Optional(quality);selected.SupportsEdits=edits.IsChecked==true;selected.Normalize();}
-        string Signature(){return String.Join("|",draft.Select(p=>p.Id+":"+p.Name+":"+p.Protocol+":"+p.Connection.BaseUrl+":"+p.Connection.Model+":"+p.Connection.ApiKey+":"+p.Connection.UseProxy+":"+p.Connection.ProxyAddress+":"+p.Size+":"+p.Quality+":"+p.TimeoutSeconds+":"+p.SupportsEdits))+"/"+(selected==null?"":selected.Id);}
-        internal bool HasUnsavedChanges{get{try{Capture();return Signature()!=saved;}catch(InvalidOperationException){return true;}}}
+        static Border Card(UIElement child,double inset){return new Border{Child=child,Padding=new Thickness(inset),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(10),Background=ThemeManager.CardSurface,BorderBrush=Ui.Line};}
+        static ListBoxItem ProviderRow(DockPanel row,object tag,string name){
+            var card=Card(row,5);card.CornerRadius=new CornerRadius(8);card.MinHeight=51;card.Margin=new Thickness(0,0,0,6);
+            var style=new Style(typeof(Border));card.ClearValue(Border.BackgroundProperty);card.ClearValue(Border.BorderBrushProperty);
+            style.Setters.Add(new Setter(Border.BackgroundProperty,ThemeManager.CardSurface));style.Setters.Add(new Setter(Border.BorderBrushProperty,Ui.Line));
+            var chosen=new DataTrigger{Binding=new System.Windows.Data.Binding("IsSelected"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(ListBoxItem),1)},Value=true};
+            chosen.Setters.Add(new Setter(Border.BackgroundProperty,ThemeManager.Brush("#EDF2FF","#2D415F")));chosen.Setters.Add(new Setter(Border.BorderBrushProperty,ThemeManager.Brush("#CCDBFF","#48648B")));
+            style.Triggers.Add(chosen);card.Style=style;
+            var factory=new FrameworkElementFactory(typeof(ContentPresenter));factory.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Stretch);
+            return new ListBoxItem{Content=card,Tag=tag,ToolTip=name,HorizontalContentAlignment=HorizontalAlignment.Stretch,Template=new ControlTemplate(typeof(ListBoxItem)){VisualTree=factory}};
+        }
+        static StackPanel ProviderLabel(string title,string subtitle){
+            var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,0,0)};
+            var name=Ui.Text(title,13);name.FontWeight=FontWeights.SemiBold;name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;stack.Children.Add(name);
+            if(!String.IsNullOrEmpty(subtitle))stack.Children.Add(Ui.Text(subtitle,10.5,Ui.Muted));return stack;
+        }
+        void ChooseProvider(){try{if(draft.Select(p=>p.GroupId).Distinct().Count()>=32)throw new InvalidOperationException(TextResources.Get("imageGenerationSettings.chooseProvider.text"));var picker=new ProviderPickerWindow(Window.GetWindow(this),"image");if(picker.ShowDialog()==true){if(picker.SelectedImageProvider!=null)AddProvider(picker.SelectedImageProvider);else if(picker.SelectedProvider!=null)AddAccount(picker.SelectedProvider);}}catch(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is InvalidOperationException?e.Message:TextResources.Get("imageGenerationSettings.chooseProvider.invalidOperationExceptionEMessage")));}}
+        IEnumerable<TextProviderSettings> Peers(){return draft.GroupBy(p=>p.GroupId??p.Id).Select(g=>new TextProviderSettings{Id=g.Key,Name=g.First().Name,Connection=g.First().Connection});}
+        void AddProvider(ImageServicePreset preset){
+            var next=preset.CreateProvider();next.Normalize();
+            var editor=new TextProviderSettings{Id=next.GroupId,Name=ProviderIdentity.UniqueName(next.Name,Peers(),next.GroupId),Connection=next.Connection.Copy()};
+            editor.Connection.Protocol=next.Protocol;
+            if(!TextProviderEditor.EditProviderConnection(Window.GetWindow(this),editor,"image","ImageService",Peers()))return;
+            next.Connection=editor.Connection;next.Name=editor.Name;next.Protocol=editor.Connection.Protocol;
+            draft.Add(next);if(String.IsNullOrEmpty(activeId))activeId=next.Id;Reload(next.Id);notice.Text=preset.Notes;
+        }
+        void AddAccount(ServicePreset preset){
+            var account=sharedAccounts.FirstOrDefault(p=>p.Connection.Protocol==preset.Protocol);
+            if(account==null && CreateSharedAccount!=null)account=CreateSharedAccount(preset);
+            if(account==null)return;
+            UseAccount(account);
+        }
+        void UseAccount(TextProviderSettings account){
+            var existing=draft.FirstOrDefault(p=>p.Connection.AccountProviderId==account.Id);
+            if(existing==null){
+                var connection=account.Connection.Copy();connection.AccountProviderId=account.Id;connection.BaseUrl=CodexOAuth.IsCodex(connection)?"https://api.openai.com/v1":connection.BaseUrl;
+                connection.Model="";
+                existing=new ImageGenerationProvider{Name=account.Name,GroupId=account.Id,Protocol="openai",Connection=connection,AutoReferenceSupport=true,AutoReferenceLimit=true};
+                existing.Normalize();
+            }
+            selected=existing;notice.Text="";RefreshProviderRows();Load();
+        }
+        void Reload(string id){selected=draft.FirstOrDefault(p=>p.Id==id)??draft.FirstOrDefault();RefreshProviderRows();Load();if(DraftChanged!=null)DraftChanged();}
+        void RefreshProviderRows(){
+            loading=true;
+            try{
+                providers.Items.Clear();
+                providerCount.Text=TextResources.Format("modelSettings.count",draft.Where(p=>String.IsNullOrEmpty(p.Connection.AccountProviderId)).Select(p=>p.GroupId).Distinct().Count()+sharedAccounts.Count(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol)));
+                foreach(var group in draft.Where(p=>String.IsNullOrEmpty(p.Connection.AccountProviderId)).GroupBy(p=>p.GroupId)){
+                    var first=group.First();var row=new DockPanel();
+                    var minus=Icon("trash",TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),"RemoveImageProvider");
+                    minus.Click+=async delegate{var ids=group.Select(x=>x.Id).ToList();int count=pet.ImageTasks.List().Count(t=>ids.Contains(t.ProviderId)&&!t.IsTerminal);if(!ConfirmRemoveProvider(count))return;foreach(var id in ids)await pet.ImageTasks.CancelProviderAsync(id);draft.RemoveAll(x=>ids.Contains(x.Id));if(ids.Contains(activeId))activeId=draft.Count==0?"":draft[0].Id;Reload(activeId);};DockPanel.SetDock(minus,Dock.Right);
+                    var edit=Icon("settings",TextResources.Get("textProviderEditor.show.text.alternativeA"),"EditImageConnection");
+                    edit.Click+=delegate{var temp=new TextProviderSettings{Id=first.GroupId,Name=first.Name,Connection=first.Connection.Copy()};temp.Connection.Protocol=first.Protocol;
+                        if(!TextProviderEditor.EditProviderConnection(Window.GetWindow(this),temp,"image","ImageService",Peers()))return;
+                        foreach(var entry in group){string model=entry.Connection.Model;entry.Connection=temp.Connection.Copy();entry.Connection.Model=model;entry.Name=temp.Name;entry.Protocol=temp.Connection.Protocol;entry.Normalize();}Reload(first.Id);};
+                    DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(minus);var logo=ProviderLogo.Create(first.Connection.BaseUrl,first.Name,22);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);string status=group.Any(p=>p.Id==pet.Settings.ActiveImageProviderId)?TextResources.Get("modelSettings.inUse"):group.Any(p=>p.Id==activeId)?TextResources.Get("modelSettings.pending"):String.IsNullOrEmpty(first.Connection.EncryptedKey)?TextResources.Get("modelSettings.media.pendingConnection"):"";
+                    row.Children.Add(ProviderLabel(first.Name,status));var item=ProviderRow(row,first,first.Name);providers.Items.Add(item);if(selected!=null && selected.GroupId==group.Key)item.IsSelected=true;
+                }
+                if(sharedAccounts.Any(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol)))providers.Items.Add(new ListBoxItem{Content=new Border{BorderThickness=new Thickness(0,1,0,0),BorderBrush=Ui.Line,Padding=new Thickness(0,9,0,5),Child=LocalizedUi.Text(()=>TextResources.Get("modelSettings.subscriptions"),12,Ui.Muted)},IsEnabled=false,Focusable=false});
+                foreach(var account in sharedAccounts.Where(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol))){
+                    var row=new DockPanel();var remove=Icon("trash",TextResources.Get("modelSettings.media.removeAccount"),"RemoveImageAccount");
+                    remove.Click+=delegate{if(ConfirmRemoveProvider(0)&&RemoveSharedAccount!=null)RemoveSharedAccount(account);};
+                    DockPanel.SetDock(remove,Dock.Right);var edit=Icon("settings",TextResources.Get("modelSettings.media.accountSettings"),"EditImageAccount");edit.Click+=delegate{if(EditSharedAccount!=null)EditSharedAccount(account);};
+                    DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(remove);
+                    var logo=ProviderLogo.Create(account.Connection.BaseUrl,account.Name,22,String.IsNullOrWhiteSpace(account.BrandId)?null:account.BrandId);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);
+                    row.Children.Add(ProviderLabel(account.Name,TextResources.Get("modelSettings.subscriptions")));var item=ProviderRow(row,account,account.Name);providers.Items.Add(item);
+                    if(selected!=null&&selected.Connection.AccountProviderId==account.Id)item.IsSelected=true;
+                }
+            }finally{loading=false;}
+        }
+        static TextBlock Glyph(int code,double size,Brush color){return new TextBlock{Text=Char.ConvertFromUtf32(code),FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=size,Foreground=color,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};}
+        static Button Icon(string icon,string title,string name){
+            var button=Ui.Button("");button.Name=name;button.ToolTip=title;button.Content=Glyph(icon=="trash"?0xE74D:icon=="more"?0xE712:0xE713,14,Ui.Muted);
+            button.Background=Brushes.Transparent;button.BorderBrush=Brushes.Transparent;button.Width=button.Height=button.MinHeight=29;button.Padding=new Thickness(0);button.Margin=new Thickness(2,0,0,0);return button;
+        }
+        static Button PlusButton(string text,string name){
+            var button=Ui.Button("");button.Name=name;var line=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+            line.Children.Add(Glyph(0xE710,13,Ui.Blue));var caption=Ui.Text(text,13);caption.Margin=new Thickness(6,0,0,0);line.Children.Add(caption);button.Content=line;return button;
+        }
+        void RefreshImageModels(){
+            modelRows.Children.Clear();
+            var current=pet.Settings.ImageProviders.FirstOrDefault(p=>p.Id==pet.Settings.ActiveImageProviderId);
+            appliedHint.Text=TextResources.Get("modelSettings.applied")+(current==null?"":" · "+current.Name);
+            applied.Text=current==null?TextResources.Get("modelSettings.unset"):String.IsNullOrEmpty(current.ModelDisplayName)?current.Connection.Model:current.ModelDisplayName;
+            stateBadge.Background=current==null?ThemeManager.FieldSurface:ThemeManager.Brush("#EAF6EF","#233E35");appliedState.Text=current==null?"●  "+TextResources.Get("modelSettings.unset"):"●  "+TextResources.Get("modelSettings.inUse");
+            appliedState.Foreground=current==null?Ui.Muted:ThemeManager.Brush("#247453","#A4D7BB");
+            bool restoreFocus=search.IsKeyboardFocusWithin;int caret=search.CaretIndex;toolbar.Children.Clear();modelCount.Text=selected==null?"":selected.Name+" · "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",draft.Count(p=>p.GroupId==selected.GroupId&&p.Connection.Model.Length>0));
+            empty.Visibility=selected==null?Visibility.Visible:Visibility.Collapsed;
+            if(selected==null)return;
+            var pending=draft.Find(p=>p.Id==activeId);if(pending!=null&&(current==null||current.Id!=pending.Id||current.Connection.Model!=pending.Connection.Model)){stateBadge.Background=Ui.Pale;appliedState.Foreground=Ui.Blue;appliedState.Text=TextResources.Get("modelSettings.pending")+" · "+pending.Connection.Model;}
+            foreach(var entry in draft.Where(p=>p.GroupId==selected.GroupId && p.Connection.Model.Length>0 && (p.Connection.Model.IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0||(p.ModelDisplayName??"").IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0))){
+                var row=new DockPanel{LastChildFill=true};var choose=LocalizedUi.Button(()=>TextResources.Get("modelSettings.use"));choose.MinHeight=25;choose.FontSize=11;choose.Padding=new Thickness(6,2,6,2);choose.VerticalAlignment=VerticalAlignment.Center;
+                choose.Click+=delegate{activeId=entry.Id;Reload(entry.Id);};
+                var remove=Icon("trash",TextResources.Get("common.delete"),"RemoveImageModel");remove.Click+=delegate{
+                    if(!ConfirmModelRemoval(entry))return;
+                    if(draft.Count(p=>p.GroupId==entry.GroupId)==1){entry.Connection.Model="";entry.ModelDisplayName="";}else draft.Remove(entry);
+                    if(activeId==entry.Id)activeId=draft.FirstOrDefault(p=>p.Connection.Model.Length>0)==null?"":draft.First(p=>p.Connection.Model.Length>0).Id;
+                    Reload(draft.First(p=>p.GroupId==entry.GroupId).Id);
+                };
+                var edit=Icon("more",TextResources.Get("modelSettings.modelOptions"),"EditImageModel");edit.Click+=delegate{Reload(entry.Id);EditModel(entry,false);};DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);var test=TestImageButton(entry,testStatus);DockPanel.SetDock(test,Dock.Right);row.Children.Add(test);if(entry.Id!=activeId){DockPanel.SetDock(choose,Dock.Right);row.Children.Add(choose);}
+                var info=new StackPanel();var titleRow=new DockPanel();
+                if(entry.Id==activeId){var badge=new Border{Child=Ui.Text(entry.Id==pet.Settings.ActiveImageProviderId?TextResources.Get("modelSettings.applied"):TextResources.Get("modelSettings.pending"),10,Ui.Blue),Background=ThemeManager.Brush("#EAF0FF","#304768"),CornerRadius=new CornerRadius(4),Padding=new Thickness(5,2,5,2),Margin=new Thickness(6,0,6,0)};DockPanel.SetDock(badge,Dock.Right);titleRow.Children.Add(badge);}
+                var title=Ui.Text(String.IsNullOrWhiteSpace(entry.ModelDisplayName)?entry.Connection.Model:entry.ModelDisplayName,13);
+                title.FontWeight=FontWeights.SemiBold;title.TextTrimming=TextTrimming.CharacterEllipsis;title.TextWrapping=TextWrapping.NoWrap;title.ToolTip=entry.Connection.Model;titleRow.Children.Add(title);info.Children.Add(titleRow);
+                string sizeLabel=String.IsNullOrEmpty(entry.Size)?TextResources.Get("modelSettings.media.defaultSize"):entry.Size;
+                string qualityLabel=String.IsNullOrEmpty(entry.Quality)?TextResources.Get("modelSettings.media.defaultQuality"):entry.Quality;
+                string reference=entry.SupportsEdits?TextResources.Format("modelSettings.media.maxRefs",entry.ReferenceLimit):entry.AutoReferenceSupport?TextResources.Get("modelSettings.media.unknownRefs"):TextResources.Get("modelSettings.media.noRefs");
+                var caption=Ui.Text(sizeLabel+" · "+qualityLabel+" · "+reference,11,Ui.Muted);caption.TextWrapping=TextWrapping.Wrap;info.Children.Add(caption);row.Children.Add(info);
+                modelRows.Children.Add(new Border{Child=row,MinHeight=57,Background=entry.Id==activeId?ThemeManager.Brush("#F5F7FF","#26374C"):ThemeManager.CardSurface,BorderThickness=new Thickness(0,1,0,0),BorderBrush=Ui.Line,Padding=new Thickness(16,8,13,8)});
+            }
+            var commands=new DockPanel{Margin=new Thickness(17,10,17,11)};
+            var add=PlusButton(TextResources.Get("modelConfigurationUi.openModelEditor.text"),"AddImageModel");add.BorderBrush=Brushes.Transparent;add.Background=Brushes.Transparent;add.Click+=delegate{EditModel(NewModel(selected,""),true);};DockPanel.SetDock(add,Dock.Right);commands.Children.Add(add);
+            var fetch=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));fetch.Name="FetchImageModels";fetch.Click+=async delegate{
+                var target=selected;fetch.IsEnabled=false;
+                try{using(var api=new ApiClient(TimeSpan.FromSeconds(20))){
+                    var models=await api.ListModelsAsync(target.Connection.Copy(),CancellationToken.None);
+                    discoveries[target.GroupId]=models;RefreshImageModels();notice.Text=TextResources.Format("modelSettings.media.fetched",models.Count);
+                }}catch(Exception ex){notice.Text=ex.Message;}finally{fetch.IsEnabled=true;}
+            };fetch.MinHeight=34;fetch.Padding=new Thickness(8,3,8,3);fetch.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(fetch,Dock.Right);toolbar.Children.Add(fetch);
+            toolbar.Children.Add(searchHost);if(restoreFocus){search.Focus();search.CaretIndex=caret;}
+            IList<string> found;if(discoveries.TryGetValue(selected.GroupId,out found)){
+                var available=found.Where(id=>!draft.Any(p=>p.GroupId==selected.GroupId&&p.Connection.Model==id) && id.IndexOf(search.Text,StringComparison.OrdinalIgnoreCase)>=0).ToList();
+                if(available.Count>0){
+                    var choices=new ComboBox{ItemsSource=available,SelectedIndex=0,MinWidth=130};var discovery=new DockPanel{Name="ImageDiscovery",Margin=new Thickness(17,8,17,0)};
+                    var import=Ui.Button(TextResources.Get("modelConfigurationUi.discoveryModelRow.uiIcons"));import.Click+=delegate{string id=choices.SelectedItem as string;if(String.IsNullOrEmpty(id))return;
+                        EditModel(NewModel(selected,id),true);};DockPanel.SetDock(import,Dock.Right);discovery.Children.Add(import);discovery.Children.Add(choices);modelRows.Children.Add(discovery);
+                }
+            }
+            var footer=LocalizedUi.Text(()=>TextResources.Get("modelSettings.manualAdd"),11,Ui.Muted);footer.VerticalAlignment=VerticalAlignment.Center;commands.Children.Add(footer);modelRows.Children.Add(commands);
+        }
+        Button TestImageButton(ImageGenerationProvider model,TextBlock feedback,Func<ImageGenerationProvider> readForm=null){
+            var test=Ui.Button(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeP"));test.Name="TestImageGeneration";test.Tag=model.Id;test.IsEnabled=!testing&&!String.IsNullOrWhiteSpace(model.Connection.Model);
+            test.MinHeight=26;test.FontSize=11;test.Padding=new Thickness(6,2,6,2);test.VerticalAlignment=VerticalAlignment.Center;
+            test.Click+=async delegate{
+                if(testing)return;
+                var target=readForm==null?model.Copy():readForm();if(target==null)return;
+                testing=true;test.IsEnabled=false;RefreshImageModels();
+                result.Children.Clear();testStatus.Text="";feedback.Text="";result.Children.Add(testStatus);result.Visibility=Visibility.Visible;
+                try{
+                    var submission=new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),new ImageGenerationRequest{Provider=target,Prompt="A blue ceramic cup.",SessionId="settings-test",Persistent=pet.Settings.SaveChatHistory},new ImageTaskOrigin{Source=ImageGenerationSource.SettingsTest});
+                    var handle=await pet.ImageTasks.EnqueueAsync(submission,CancellationToken.None);
+                    if(!disposed){
+                        var card=ImageGenerationPendingCard.Create(pet,Window.GetWindow(this),handle.Id);
+                        card.CenterPreview();result.Children.Insert(0,card);card.BringIntoView();
+                    }
+                    await handle.Completion;if(!disposed)testStatus.Text=feedback.Text=TextResources.Get("modelSettings.media.imageSuccess");
+                }catch(OperationCanceledException){}catch(Exception ex){if(!disposed)testStatus.Text=feedback.Text=ex.Message;}
+                finally{testing=false;if(!disposed){test.IsEnabled=true;RefreshImageModels();}}
+            };
+            return test;
+        }
+        static ImageGenerationProvider NewModel(ImageGenerationProvider provider,string id){
+            var model=new ImageGenerationProvider{GroupId=provider.GroupId,Name=provider.Name,Protocol=provider.Protocol,Connection=provider.Connection.Copy(),TimeoutSeconds=provider.TimeoutSeconds,AutoReferenceLimit=true,AutoReferenceSupport=true};
+            model.Connection.Model=id;model.Normalize();return model;
+        }
+        static Grid FieldsPair(string first,UIElement firstControl,string second,UIElement secondControl){
+            var grid=new Grid();grid.ColumnDefinitions.Add(new ColumnDefinition());grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(12)});grid.ColumnDefinitions.Add(new ColumnDefinition());
+            var left=new StackPanel();Ui.Label(left,first,firstControl);grid.Children.Add(left);var right=new StackPanel();Ui.Label(right,second,secondControl);Grid.SetColumn(right,2);grid.Children.Add(right);return grid;
+        }
+        static StackPanel AddModelSection(StackPanel host,string heading){
+            var section=new StackPanel();var title=Ui.Text(heading,13);title.FontWeight=FontWeights.SemiBold;section.Children.Add(title);
+            var card=Card(section,13);card.Background=ThemeManager.Brush("#F8FAFC","#253142");card.Margin=new Thickness(0,10,0,0);host.Children.Add(card);return section;
+        }
+        void EditModel(ImageGenerationProvider target,bool adding){
+            var dialog=new Window{Name="ImageModelOptionsDialog",Owner=Window.GetWindow(this)};Ui.Window(dialog,adding?TextResources.Get("modelSettings.media.customModel"):TextResources.Get("modelSettings.modelOptions"),560,614);
+            var fields=new StackPanel();var id=Ui.Field(target.Connection.Model);id.Name="ImageProviderModel";id.Height=38;id.FontSize=13;id.Padding=new Thickness(9,4,9,4);id.IsReadOnly=!adding;var display=Ui.Field(target.ModelDisplayName??"");display.Name="ImageModelDisplayName";display.Height=38;display.FontSize=13;display.Padding=new Thickness(9,4,9,4);
+            fields.Children.Add(FieldsPair(TextResources.Get("imageGenerationSettings.imageGenerationSettings.text.alternativeN"),id,TextResources.Get("modelSettings.displayName"),display));
+            var generation=AddModelSection(fields,TextResources.Get("modelSettings.media.generationDefaults"));
+            var dimensions=DefaultChoices(ImageServicePresets.Sizes(target.Protocol));if(target.Size.Length>0)dimensions.Text=target.Size;dimensions.Name="ImageProviderSize";
+            var fidelity=DefaultChoices(ImageServicePresets.Qualities(target.Protocol));if(target.Quality.Length>0)fidelity.Text=target.Quality;fidelity.Name="ImageProviderQuality";fidelity.IsEnabled=ImageServicePresets.Qualities(target.Protocol).Length>0;generation.Children.Add(FieldsPair(TextResources.Get("imageGenerationSettings.imageGenerationSettings.pair.alternativeB"),dimensions,TextResources.Get("imageGenerationSettings.imageGenerationSettings.pair.alternativeC"),fidelity));
+            var references=AddModelSection(fields,TextResources.Get("modelSettings.media.refs"));
+            var support=new ComboBox{ItemsSource=new[]{TextResources.Get("modelSettings.media.auto"),TextResources.Get("modelCapabilityUi.capabilityField.itemsSource.alternativeA"),TextResources.Get("modelCapabilityUi.capabilityField.itemsSource.alternativeB")},SelectedIndex=target.AutoReferenceSupport?0:target.SupportsEdits?1:2};Ui.Label(references,TextResources.Get("modelSettings.media.refSupport"),support);
+            var limit=Ui.Field(target.AutoReferenceLimit?"":target.ReferenceLimit.ToString());limit.Name="ImageReferenceLimit";limit.Height=38;limit.FontSize=13;limit.Padding=new Thickness(9,4,9,4);var limitGroup=new StackPanel();Ui.Label(limitGroup,TextResources.Get("modelSettings.media.refLimit"),limit);references.Children.Add(limitGroup);
+            var hint=Ui.Text("",12,Ui.Muted);references.Children.Add(hint);
+            Action detection=delegate{
+                int known=ImageGenerationProvider.DetectedLimit(target.Protocol,id.Text);
+                bool supported=ImageGenerationProvider.DetectedSupport(target.Protocol,id.Text);
+                hint.Text=known>0?TextResources.Format("modelSettings.media.refsDetectedLimit",known):supported?TextResources.Get("modelSettings.media.refsDetected"):TextResources.Get("modelSettings.media.refInfoMissing");
+                limit.IsEnabled=support.SelectedIndex==1 || support.SelectedIndex==0 && supported;limitGroup.Visibility=limit.IsEnabled?Visibility.Visible:Visibility.Collapsed;
+            };
+            support.SelectionChanged+=delegate{detection();};id.TextChanged+=delegate{detection();};detection();
+            var status=Ui.Text("",12,Ui.Muted);fields.Children.Add(status);
+            Func<ImageGenerationProvider> readForm=delegate{
+                string modelId=id.Text.Trim();if(modelId.Length==0 || draft.Any(x=>x.Id!=target.Id && x.GroupId==target.GroupId && x.Connection.Model==modelId)){status.Text=TextResources.Get("modelSettings.media.uniqueModel");return null;}
+                int count=0;int maximum=ImageGenerationProvider.DetectedLimit(target.Protocol,modelId);bool auto=String.IsNullOrWhiteSpace(limit.Text);
+                if(!auto && (!Int32.TryParse(limit.Text,out count)||count<1||count>(maximum==0?16:maximum))){status.Text=TextResources.Get("modelSettings.media.invalidRefCount");return null;}
+                var model=target.Copy();model.Connection.Model=modelId;model.ModelDisplayName=display.Text.Trim();model.AutoReferenceSupport=support.SelectedIndex==0;model.SupportsEdits=support.SelectedIndex==1;
+                model.AutoReferenceLimit=auto;model.ReferenceLimit=count;model.Size=Optional(dimensions);model.Quality=Optional(fidelity);model.Normalize();return model;
+            };
+            var test=TestImageButton(target,status,readForm);
+            test.IsEnabled=!testing && !String.IsNullOrWhiteSpace(id.Text);
+            id.TextChanged+=delegate{test.IsEnabled=!testing && !String.IsNullOrWhiteSpace(id.Text);};
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};actions.Children.Add(test);var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;cancel.Margin=new Thickness(6,0,6,0);cancel.Click+=delegate{dialog.DialogResult=false;};actions.Children.Add(cancel);var save=Ui.Button(adding?TextResources.Get("modelConfigurationUi.discoveryModelRow.uiIcons"):TextResources.Get("modelSettings.applyEdits"),true);save.Name="SaveImageModel";actions.Children.Add(save);
+            ImageGenerationProvider edited=null;
+            save.Click+=delegate{edited=readForm();if(edited!=null)dialog.DialogResult=true;};
+            var body=new DockPanel();DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);body.Children.Add(Ui.Scroll(fields));
+            DialogUi.ApplyTitled(dialog,body,true);if(dialog.ShowDialog()!=true)return;
+            if(adding){
+                var placeholder=draft.FirstOrDefault(p=>p.GroupId==target.GroupId && p.Connection.Model.Length==0);
+                if(placeholder!=null){edited.Id=placeholder.Id;draft.Remove(placeholder);}draft.Add(edited);
+                if(String.IsNullOrEmpty(activeId))activeId=edited.Id;
+            }else draft[draft.IndexOf(target)]=edited;
+            Reload(edited.Id);
+        }
+        void Load(){RefreshImageModels();}
+        string Signature(){return String.Join("|",draft.Select(p=>p.Id+":"+p.Name+":"+p.Protocol+":"+p.Connection.BaseUrl+":"+p.Connection.Model+":"+p.Connection.ApiKey+":"+p.Connection.UseProxy+":"+p.Connection.ProxyAddress+":"+p.Size+":"+p.Quality+":"+p.TimeoutSeconds+":"+p.SupportsEdits+":"+p.ReferenceLimit+":"+p.AutoReferenceSupport+":"+p.AutoReferenceLimit+":"+p.ModelDisplayName)) +"/"+activeId;}
+        internal bool HasUnsavedChanges{get{try{return Signature()!=saved;}catch(InvalidOperationException){return true;}}}
         internal Action<PetSettings> PrepareSave(out Action acknowledge)
         {
-            Capture();var submitted=draft.Select(p=>p.Copy()).ToList();string active=selected==null?"":selected.Id;string submittedSignature=Signature();acknowledge=()=>{saved=submittedSignature;RefreshProviderRows();LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageGenerationSettings.save.notice")));};
+            var submitted=draft.Select(p=>p.Copy()).ToList();string active=activeId;string submittedSignature=Signature();acknowledge=()=>{saved=submittedSignature;RefreshProviderRows();RefreshImageModels();LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageGenerationSettings.save.notice")));};
             return target=>{target.ImageProviders=submitted.Select(p=>p.Copy()).ToList();target.ActiveImageProviderId=active;target.EnsureImageProviders();};
         }
-        bool preparingTest;
+
         internal System.Threading.Tasks.Task<bool> SaveAsync(){return pet.RunSettingsEditAsync(this,()=>SaveCoreAsync());}
         async System.Threading.Tasks.Task<bool> SaveCoreAsync()
         {
@@ -87,6 +311,14 @@ namespace Dafeiyu
             catch(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is InvalidOperationException||e is ApiException||e is TimeoutException||e is IOException?e.Message:TextResources.Get("imageGenerationSettings.save.iOExceptionEMessage")));return false;}
         }
 
+        bool ConfirmModelRemoval(ImageGenerationProvider entry){
+            var dialog=new Window{Name="RemoveImageModelDialog",Owner=Window.GetWindow(this)};Ui.Window(dialog,TextResources.Get("modelSettings.removeModel"),460,225);
+            var body=new StackPanel();body.Children.Add(Ui.Text(entry.Connection.Model,15));body.Children.Add(Ui.Text(TextResources.Get("modelSettings.media.removeOnSave"),12,Ui.Muted));
+            var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,14,0,0)};
+            var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;cancel.Click+=delegate{dialog.DialogResult=false;};actions.Children.Add(cancel);
+            var remove=Ui.Button(TextResources.Get("modelSettings.removeModel"));remove.Click+=delegate{dialog.DialogResult=true;};actions.Children.Add(remove);body.Children.Add(actions);
+            DialogUi.ApplyTitled(dialog,body);return dialog.ShowDialog()==true;
+        }
         bool ConfirmRemoveProvider(int count)
         {
             var dialog=new Window{Owner=Window.GetWindow(this),SizeToContent=SizeToContent.Height,Name="RemoveImageProviderDialog"};LocalizedUi.Window(dialog,()=>(TextResources.Get("imageGenerationSettings.confirmRemoveProvider.window")),480,210);

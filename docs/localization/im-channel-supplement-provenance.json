@@ -4,7 +4,7 @@
     {
       "locale": "zh_CN",
       "baseline_sha256": "a75cfd5acacb9bf5674b8685a9e1b00658777ec435934eac45cde8943070a132",
-      "sha256": "4447a34999fcf6e06d63c4a85bb621dcfa15bae1a146d7cf00fc05aad303efe2",
+      "sha256": "f5a2e85a0bf3e07db1dfb95cb93fd5d5c3669f2f3720a94a3f379328c52f189e",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -64,7 +64,7 @@
     {
       "locale": "zh_TW",
       "baseline_sha256": "5713f84239adab0f32ff20d7d94b7c1e993abfe33e1c086e7b1c1b2e9867b6e5",
-      "sha256": "e7c907fcdc5e13e02b72d2da1fc569cd1da1edff39ef606ec5ec53bb58c76ec2",
+      "sha256": "fb4bbb7e549ec2f93f8b0d9a0fbc3d788b0cc441f821e888f17aed605fa9fdf6",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -124,7 +124,7 @@
     {
       "locale": "en_US",
       "baseline_sha256": "b78cda9e30a87b97db20a18513ffd48335fb8ed972128d440a5d8891d68232cc",
-      "sha256": "074b9a705efc8d647067e7ede336ef8988cc6675042e98abded54eff225facb4",
+      "sha256": "b2aade8133561a94bfbc3c72d65220073f2384c21383820f624a22acb9ec8be9",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -184,7 +184,7 @@
     {
       "locale": "ja_JP",
       "baseline_sha256": "fde787dcb49ba9a98f3ca1e0112338ddf27391e82b76bcb62cc90b6531dbfb51",
-      "sha256": "c2c0a937fd36c8e2dbe301d7d68ca05cae80e9adea24e903314404cc608b4edc",
+      "sha256": "3345e88a870cb760a087f0db5d0cde674e1c34d9ffa87396031d7605749f2c85",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -244,7 +244,7 @@
     {
       "locale": "ko_KR",
       "baseline_sha256": "46710d66b210932aced9afc3dcb1c183f23201dee243ef19c8b5fdd754c36d5d",
-      "sha256": "98a00f986ac9b6d808d54dee3066073cf6904ce770320e207eca623a044191f3",
+      "sha256": "bdd07be36ed84179231e57bad7366eee4a0458476d1b1e11b7a602c8af0f78fc",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -304,7 +304,7 @@
     {
       "locale": "fr_FR",
       "baseline_sha256": "4c5389a313829b5ab68c96e1776c6e6149065a41a38f2cc3e50d1e51874653ec",
-      "sha256": "3e0b69f3465cb96b6529579457e61868d1b57892656e204948f90abd786d8e45",
+      "sha256": "d39ec041b77fe4277e8b9e0f7609d3627277dd4a937fc6f738d9c2f8bca851d3",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -364,7 +364,7 @@
     {
       "locale": "de_DE",
       "baseline_sha256": "9b81e9d415ff60c0ddfec2577d78da8a3afe85a689823f641af1f47691ec787c",
-      "sha256": "cf1686758184546fd2fe59453d0288b4471daa4c0165f8bf0a392ed3d6873164",
+      "sha256": "27d9b6794124d6e80ce38a474b3d50202fabfbae31d94795131e574884cb1b80",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -424,7 +424,7 @@
     {
       "locale": "hi_IN",
       "baseline_sha256": "580d2d9e3dad5620ae0b3c1cb7d88812fab5ced2feb1a80da097d9b24940acf7",
-      "sha256": "6b8a810d7719ba03e3497dc21c09c83dfaca65b96ac684ac34bc1aef1172629a",
+      "sha256": "249cc7074d82c27d8d1636134584dd28a644600a989a8159a90d5e3cbdcfb056",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -484,7 +484,7 @@
     {
       "locale": "id_ID",
       "baseline_sha256": "c9cc6d1a2f472df3acbbee583c198000950cf42445b6fda0fd5f3cb7ed796edc",
-      "sha256": "c4f5a632fc66763dffb1d0837e8a84efef0a1a1938bf4a1a8334896492171b1a",
+      "sha256": "be5354eb4f958bef1ccc6bb63087195b204a049f4ec2290f0cda5dc85c842bad",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -544,7 +544,7 @@
     {
       "locale": "it_IT",
       "baseline_sha256": "da394e95dbeb8b58d0c808656b600e6f22f74b149c9672590ec4d989f8885a10",
-      "sha256": "5bd936078d32298e4a5433e665fba75df5b88e7db52c327c1cecb47a81d84b91",
+      "sha256": "4f7b3cbc245455e78e330a52da09f8b3fb6f3b24928c237bea7c3030c7023acd",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -604,7 +604,7 @@
     {
       "locale": "pt_BR",
       "baseline_sha256": "33566c96fe9efd514afe668996222619517637c6b1fe45b9513a1e55a8c313fc",
-      "sha256": "a812c0bc079af5603eb8b8dba3b8d1cd40f69828483fa624453c144b37205c87",
+      "sha256": "730b0a5220acd19040b32ea96d04f41980fb288fb40300bfa63eb4e609e5afc0",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -664,7 +664,7 @@
     {
       "locale": "es_419",
       "baseline_sha256": "26f8dcd6aea9dfccf9d217565f06fca2c17a4b9453ae555ea3acc871593b00d8",
-      "sha256": "8e6bd002cf0847f7c17c79970a83d06addb09402c9e9753a18384d1a1ffc8a36",
+      "sha256": "0fb52bbe1ad17c598f60f8aaddb1bd7f8477cfd9526000561b519bcdbe35ac05",
       "added_keys": [
         "im.add",
         "im.allowHint",
@@ -724,7 +724,7 @@
     {
       "locale": "es_ES",
       "baseline_sha256": "51f687835ef358dff505bf613f0c45137066b163307bd4faa976bbe9e1eb409c",
-      "sha256": "176497486472ad970dd0ea805c50ee5e26be1a2b43986553b4b3d50ef8f665e6",
+      "sha256": "d3e02eb91c371fc7c902b98aad80339f7c285c4a6c8290137e3cfb2b4817a4bf",
       "added_keys": [
         "im.add",
         "im.allowHint",

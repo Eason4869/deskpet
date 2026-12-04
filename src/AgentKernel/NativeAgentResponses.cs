@@ -12,6 +12,7 @@ namespace Dafeiyu
     {
         static bool UseAgentResponses(ConnectionSettings settings, object[] tools)
         {
+            if(ResponsesProtocol(settings))return true;
             if (tools.Length == 0 || settings.Model != "gpt-6.2-sol" && settings.Model != "gpt-6.2-astra") return false;
             if (!String.IsNullOrEmpty(settings.Protocol) && settings.Protocol != "auto" && settings.Protocol != "openai") return false;
             try { return Endpoint(settings, "responses").AbsoluteUri == "https://api.openai.com/v1/responses"; }

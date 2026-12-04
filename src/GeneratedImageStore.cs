@@ -89,6 +89,7 @@ namespace Dafeiyu
                     string currentId=pending.Dequeue();if(!visited.Add(currentId))continue;ValidateId(currentId);
                     var current=images.Find(i=>i.Id==currentId);if(current==null)throw new FileNotFoundException(TextResources.Get("generatedImageStore.promoteCore.text.alternativeA"));
                     if(!String.IsNullOrEmpty(current.ReferenceImageId))pending.Enqueue(current.ReferenceImageId);
+                    foreach(var referenceId in current.AdditionalReferenceIds??new string[0])if(ValidId(referenceId))pending.Enqueue(referenceId);
                     if(current.Temporary){var durable=current.Copy();durable.Temporary=false;promoted.Add(currentId,durable);sources.Add(currentId,ExistingPath(current));}
                 }
                 if(promoted.Count==0)return original.Copy();

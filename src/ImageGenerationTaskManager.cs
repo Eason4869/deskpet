@@ -50,7 +50,7 @@ namespace Dafeiyu
             public ImageGenerationTaskRecord Record;public ImageGenerationRequest Request;
             public readonly TaskCompletionSource<GeneratedImage> Completion=new TaskCompletionSource<GeneratedImage>();
             public readonly CancellationTokenSource Cancel=new CancellationTokenSource();
-            public CancellationTokenRegistration Owner;public IDisposable Lease;
+            public CancellationTokenRegistration Owner;public IDisposable Lease;public List<IDisposable> AdditionalLeases=new List<IDisposable>();
             public bool Ready,Running,Prepared;
             public readonly SemaphoreSlim Commit=new SemaphoreSlim(1,1);
             public readonly TaskCompletionSource<bool> AssetsReady=new TaskCompletionSource<bool>();
@@ -105,6 +105,12 @@ namespace Dafeiyu
                     if(request.ReferenceImageBytes==null)request.ReferenceImageBytes=assets.Read(request.ReferenceImageId);
                     lock(gate){job.Record.ReferenceImageIds.Add(request.ReferenceImageId);Save();}
                 }
+                if(request.AdditionalReferences!=null)foreach(var bytes in request.AdditionalReferences){
+                    var reference=assets.SaveReferenceDeferred(bytes,new GeneratedImage{Source=origin.Source},request.Persistent,inputNotifications);
+                    job.AdditionalLeases.Add(usage.Acquire(reference.Id,job.Record.Id));
+                    lock(gate){job.Record.ReferenceImageIds.Add(reference.Id);Save();}
+                }
+                request.AdditionalReferenceIds=job.Record.ReferenceImageIds.Skip(1).ToArray();
                 bool canceled;lock(gate){job.Prepared=true;canceled=job.Record.IsTerminal;}
                 job.AssetsReady.TrySetResult(true);
                 foreach(var notify in inputNotifications)notify();inputNotifications.Clear();
@@ -177,7 +183,7 @@ namespace Dafeiyu
         {
             lock(gate){if(!j.Running || j.Record.IsTerminal)return;var state=(ImageGenerationTaskState)((int)phase+1);if(state<=j.Record.State || state>ImageGenerationTaskState.Saving)return;j.Record.State=state;j.Record.UpdatedUtc=DateTime.UtcNow;TrySave();Notify(j);}
         }
-        void Release(Job j){j.Owner.Dispose();var lease=Interlocked.Exchange(ref j.Lease,null);if(lease!=null)lease.Dispose();lock(gate){if(j.Record.IsTerminal)j.Request=null;}}
+        void Release(Job j){j.Owner.Dispose();var lease=Interlocked.Exchange(ref j.Lease,null);if(lease!=null)lease.Dispose();var extra=Interlocked.Exchange(ref j.AdditionalLeases,null);if(extra!=null)foreach(var item in extra)item.Dispose();lock(gate){if(j.Record.IsTerminal)j.Request=null;}}
         public Task<bool> CancelAsync(string id)
         {
             Job j;bool queued;
@@ -191,6 +197,7 @@ namespace Dafeiyu
         {
             ImageGenerationTaskRecord record;lock(gate){var j=Find(id);if(j==null || !j.Record.IsTerminal || j.Record.State==ImageGenerationTaskState.Succeeded)throw new InvalidOperationException(TextResources.Get("imageGenerationTaskManager.retryAsync.text"));record=j.Record.Copy();}
             var request=new ImageGenerationRequest{Provider=currentProvider,Prompt=record.Prompt,Size=record.Size,Quality=record.Quality,Persistent=record.Persistent,SessionId=record.Origin==null?null:record.Origin.KernelSessionId,TaskId=record.Origin==null?null:record.Origin.AgentTaskId,MessageId=record.Origin==null?null:record.Origin.MessageId,ReferenceImageId=record.ReferenceImageIds==null?null:record.ReferenceImageIds.FirstOrDefault()};
+            if(record.ReferenceImageIds!=null)request.AdditionalReferences=record.ReferenceImageIds.Skip(1).Select(assetId=>assets.Read(assetId)).ToArray();
             return await EnqueueCore(new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),request,record.Origin),token,id).ConfigureAwait(false);
         }
         public Task RestoreAsync(CancellationToken token)

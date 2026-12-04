@@ -72,7 +72,7 @@ def checked_files(directory: Path):
             yield path
 
 
-def validate_publish(publish: Path, arch: str):
+def validate_publish(publish: Path, arch: str, *, omitted=()):
     if arch not in ARCH_CPUS.values():
         raise PackagingError('Unsupported architecture')
     files = list(checked_files(publish))
@@ -84,12 +84,14 @@ def validate_publish(publish: Path, arch: str):
         raise PackagingError('A self-contained .NET publish is required')
     native = {}
     for path in files:
+        if any(path.is_relative_to(root) for root in omitted):
+            continue
         architectures = macho_architectures(path)
         if path.suffix == '.dylib' and not architectures:
             raise PackagingError(f'Native library has no valid Mach-O header: {path.name}')
         if architectures:
             if arch not in architectures:
-                raise PackagingError(f'Wrong architecture in {path.name}: expected {arch}, got {sorted(architectures)}')
+                raise PackagingError(f'Wrong architecture in {path.relative_to(publish)}: expected {arch}, got {sorted(architectures)}')
             native[path.relative_to(publish).as_posix()] = sorted(architectures)
     if 'DeskPet' not in native:
         raise PackagingError('Application executable has no Mach-O architecture')
@@ -106,18 +108,34 @@ def create_bundle(publish: Path, app: Path, arch: str, version: str, mode: str, 
         raise PackagingError('Invalid mode or version')
     version_key(version)
     numeric_version = '.'.join(str(n) for n in version_key(version)[:3])
-    native = validate_publish(publish, arch)
+    target, other_target = ('arm64', 'x64') if arch == 'arm64' else ('x64', 'arm64')
+    copilot_native = publish / 'runtime/copilot/runtimes' / f'osx-{target}' / 'native'
+    # The bridge uses DeskPet tools. Copy only the search helpers for the bundle's architecture.
+    omitted = (
+        copilot_native / 'plugins/browser-use',
+        copilot_native / 'plugins/computer-use',
+        copilot_native / 'ripgrep/bin' / f'darwin-{other_target}',
+        copilot_native / 'tgrep/bin' / f'darwin-{other_target}',
+    )
+    native = validate_publish(publish, arch, omitted=omitted)
     icon_bytes = Path(icon).read_bytes()
     if len(icon_bytes) < 8 or icon_bytes[:4] != b'icns':
         raise PackagingError('A valid ICNS icon is required')
     contents = app / 'Contents'
-    shutil.copytree(publish, contents / 'MacOS', ignore=shutil.ignore_patterns('*.pdb'))
+    payload = contents / 'MacOS'
+    ignore_symbols = shutil.ignore_patterns('*.pdb')
+
+    def ignore_publish_items(directory, names):
+        return ignore_symbols(directory, names) | {path.name for path in omitted if path.parent == Path(directory)}
+
+    shutil.copytree(publish, payload, ignore=ignore_publish_items)
     resources = contents / 'Resources'
     resources.mkdir()
     shutil.copy2(icon, resources / 'DeskPet.icns')
+    shutil.copy2(ROOT / 'LICENSE', resources / 'DeskPet.LICENSE.txt')
     shutil.copy2(ROOT / 'assets/im-logos.LICENSE.txt', resources / 'im-logos.LICENSE.txt')
     for name in native:
-        (contents / 'MacOS' / name).chmod(0o755)
+        (payload / name).chmod(0o755)
     info = {
         'CFBundleIdentifier': BUNDLE_ID, 'CFBundleName': 'DeskPet',
         'CFBundleDisplayName': '桌面伙伴（预览）' if mode == 'preview' else '桌面伙伴',

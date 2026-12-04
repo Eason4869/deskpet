@@ -5,6 +5,8 @@
 Run `桌面伙伴.exe`. Windows requires .NET Framework 4.8.
 Keep the updater helper and configuration files alongside the application in both installed and portable editions.
 
+Windows model settings cover chat, recognition, speech, Live, and images. Enter keys, protocols, and proxies when adding providers, then discover or manually add a model, make it current, and save. A model row's “…” menu edits capabilities, voices, or image defaults. Codex uses browser authorization. Copilot, Antigravity, and Grok Build require their respective official CLIs to be installed and authorized; actual model access depends on the service.
+
 - Settings, credentials, chat history, and imported skins are stored in the adjacent `data` folder. Keep a backup.
 - See the [configuration guide](configuration-guide.md) for setup and the [daily use guide](daily-use.md) for everyday operations. These detailed guides are currently in Chinese.
 - Choose the stable (`main`) or preview (`dev`) update channel in About. Preview builds may contain unfinished features.

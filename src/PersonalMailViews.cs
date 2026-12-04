@@ -78,7 +78,7 @@ namespace Dafeiyu
             authorizationCode.Name = appId + "AuthorizationCode";
             LocalizedUi.Label(credentials, () => TextResources.Get("apps.personalMail.email"), email);
             LocalizedUi.Automation(email, () => TextResources.Get("apps.personalMail.email"));
-            LocalizedUi.Label(credentials, () => TextResources.Get("apps.personalMail.authorizationCode"), authorizationCode);
+            LocalizedUi.Label(credentials, () => TextResources.Get("apps.personalMail.authorizationCode"), new SecretField(authorizationCode));
             LocalizedUi.Automation(authorizationCode, () => TextResources.Get("apps.personalMail.authorizationCode"));
             connect = GmailConnectionRow.AppButton(() => TextResources.Get("apps.personalMail.connect"), appId + "Connect",
                 async () => await ConnectAsync(), true);

@@ -41,7 +41,10 @@ namespace Dafeiyu
         [DataMember] public CapabilitySupport MetadataImageSupport {get;set;}
         [DataMember] public string EncryptedKey { get; set; }
         [DataMember] public string Protocol { get; set; }
+        [DataMember(EmitDefaultValue=false)] public string AccountProviderId { get; set; }
+        [DataMember(EmitDefaultValue=false)] public string AuthorizationProviderId { get; set; }
         [DataMember(EmitDefaultValue=false)] public string OAuthRegistrationId { get; set; }
+        [DataMember(EmitDefaultValue=false)] public bool SubscriptionAccountDisconnected { get; set; }
         [DataMember(EmitDefaultValue=false)] public string OAuthProxyMode { get; set; }
         [DataMember] public bool StreamReplies { get; set; }
         [OnDeserializing] private void BeforeDeserialize(StreamingContext context) { StreamReplies=true; }
@@ -65,7 +68,7 @@ namespace Dafeiyu
         }
         public ConnectionSettings Copy()
         {
-            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, OAuthRegistrationId=OAuthRegistrationId, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
+            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, AccountProviderId=AccountProviderId, AuthorizationProviderId=AuthorizationProviderId, OAuthRegistrationId=OAuthRegistrationId, SubscriptionAccountDisconnected=SubscriptionAccountDisconnected, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
         }
         public void Normalize() { BaseUrl = (BaseUrl ?? "").Trim(); Model = (Model ?? "").Trim(); EncryptedKey = EncryptedKey ?? ""; Protocol = String.IsNullOrWhiteSpace(Protocol) ? "auto" : Protocol; ProxyAddress=ProxyConfiguration.Normalize(ProxyAddress); }
     }
@@ -75,9 +78,12 @@ namespace Dafeiyu
         public static string Brand(string address)
         {
             Uri uri;if(!Uri.TryCreate(address,UriKind.Absolute,out uri))return "";string host=uri.Host.ToLowerInvariant();
-            string[,] domains={{"openai.com","openai"},{"anthropic.com","anthropic"},{"googleapis.com","gemini"},{"deepseek.com","deepseek"},{"xiaomimimo.com","xiaomimimo"},{"volces.com","doubao"},{"volcengine.com","doubao"},{"moonshot.cn","moonshot"},{"moonshot.ai","moonshot"},{"kimi.com","moonshot"},{"minimax.io","minimax"},{"minimaxi.com","minimax"},{"minimax.chat","minimax"},{"bigmodel.cn","zhipu"},{"dashscope.aliyuncs.com","qwen"},{"dashscope-intl.aliyuncs.com","qwen"},{"ollama.com","ollama"}};
+            string[,] domains={{"openai.com","openai"},{"anthropic.com","anthropic"},{"googleapis.com","gemini"},{"deepseek.com","deepseek"},{"xiaomimimo.com","xiaomimimo"},{"volces.com","doubao"},{"volcengine.com","doubao"},{"moonshot.cn","moonshot"},{"moonshot.ai","moonshot"},{"kimi.com","moonshot"},{"minimax.cn","minimax"},{"minimax.io","minimax"},{"minimaxi.com","minimax"},{"minimax.chat","minimax"},{"bigmodel.cn","zhipu"},{"dashscope.aliyuncs.com","qwen"},{"dashscope-intl.aliyuncs.com","qwen"},{"ollama.com","ollama"}};
             for(int i=0;i<domains.GetLength(0);i++)if(host==domains[i,0] || host.EndsWith("."+domains[i,0],StringComparison.Ordinal))return domains[i,1];
-            return uri.IsLoopback && uri.Port==11434?"ollama":"";
+            if(uri.IsLoopback)return uri.Port==11434?"ollama":uri.Port==1234?"lmstudio":"";
+            string[,] extra={{"x.ai","xai"},{"longcat.chat","longcat"},{"openrouter.ai","openrouter"},{"nvidia.com","nvidia"},{"azure.com","azure"},{"groq.com","groq"},{"302.ai","ai302"},{"siliconflow.cn","siliconflow"},{"ppio.com","ppio"},{"ppinfra.com","ppio"},{"tokenpony.cn","tokenpony"},{"modelverse.cn","compshare"},{"modelscope.cn","modelscope"}};
+            for(int i=0;i<extra.GetLength(0);i++)if(host==extra[i,0]||host.EndsWith("."+extra[i,0],StringComparison.Ordinal))return extra[i,1];
+            return "";
         }
         public static string Name(ConnectionSettings settings)
         {
@@ -88,7 +94,8 @@ namespace Dafeiyu
         {
             switch(brand)
             {
-                case "codex":return "Codex";
+                case "system":return TextResources.CatalogFor("zh_CN").Get("modelSettings.systemVoice");case "codex":return "Codex";
+                case "xai":return "xAI";case "longcat":return "LongCat";case "openrouter":return "OpenRouter";case "nvidia":return "NVIDIA";case "azure":return "Azure OpenAI";case "lmstudio":return "LM Studio";case "groq":return "Groq";case "ai302":return "302.AI";case "siliconflow":return "SiliconFlow";case "ppio":return "PPIO";case "tokenpony":return "TokenPony";case "compshare":return "Compshare";case "modelscope":return "ModelScope";case "fastgpt":return "FastGPT";case "copilot":return "GitHub Copilot";case "antigravity":return "Google Antigravity";case "grok":return "Grok Build";
                 case "openai":return "OpenAI";case "anthropic":return "Anthropic";case "gemini":return "Gemini";case "deepseek":return "DeepSeek";case "xiaomimimo":return "MiMo";case "doubao":return "火山方舟";case "moonshot":return "Kimi";case "minimax":return "MiniMax";case "zhipu":return "智谱";case "qwen":return "千问";case "ollama":return "Ollama";
             }
             return "";
@@ -97,11 +104,19 @@ namespace Dafeiyu
         public static string DisplayName(string name,string brand)
         {
             if(name==TextResources.CatalogFor("zh_CN").Get("settings.name.text.alternativeA"))return TextResources.Get("settings.name.text.alternativeA");
-            if(name==NameForBrand(brand))switch(brand){case "doubao":return TextResources.Get("providers.brands.doubao");case "zhipu":return TextResources.Get("providers.brands.zhipu");case "qwen":return TextResources.Get("providers.brands.qwen");}
+            if(name==NameForBrand(brand))switch(brand){case "system":return TextResources.Get("modelSettings.systemVoice");case "doubao":return TextResources.Get("providers.brands.doubao");case "zhipu":return TextResources.Get("providers.brands.zhipu");case "qwen":return TextResources.Get("providers.brands.qwen");}
             return name;
         }
         public static string DisplayName(TextProviderSettings provider){return DisplayName(provider.Name,provider.BrandId);}
         public static string Name(TextProviderSettings provider){string name=NameForBrand(provider.BrandId);return name.Length>0?name:Name(provider.Connection);}
+        public static string UniqueName(string proposed,IEnumerable<TextProviderSettings> providers,string excludeId=null)
+        {
+            string value=(proposed??"").Trim();if(value.Length>80)value=value.Substring(0,80);
+            var taken=new HashSet<string>(providers.Where(p=>p!=null&&p.Id!=excludeId).Select(p=>p.Name??""),StringComparer.OrdinalIgnoreCase);
+            if(!taken.Contains(value))return value;
+            string root=System.Text.RegularExpressions.Regex.Replace(value,@"_\d+$","");
+            for(int suffix=2;;suffix++){string tail="_"+suffix;string name=root.Substring(0,Math.Min(root.Length,80-tail.Length))+tail;if(!taken.Contains(name))return name;}
+        }
         public static bool AutomaticName(string name,TextProviderSettings provider)
         {int number;bool generated=name.StartsWith("自定义服务 ",StringComparison.Ordinal) && Int32.TryParse(name.Substring(6),out number);return name=="默认服务" || name=="自定义服务" || generated || name==Name(provider);}
     }
@@ -117,6 +132,7 @@ namespace Dafeiyu
         [DataMember] public Dictionary<string,string> ModelDisplayNames { get; set; }
         [DataMember] public Dictionary<string,int> ModelContextWindows=new Dictionary<string,int>();
         [DataMember] public Dictionary<string,int> ModelContextOverrides=new Dictionary<string,int>();
+        [DataMember] public Dictionary<string,string> ModelVoices=new Dictionary<string,string>();
         [DataMember] public string CapabilityEndpoint="";
         [DataMember] public Dictionary<string,ModelCapabilitySetting> ServerCapabilities=new Dictionary<string,ModelCapabilitySetting>();
         [DataMember] public Dictionary<string,ModelCapabilitySetting> ModelCapabilities=new Dictionary<string,ModelCapabilitySetting>();
@@ -130,6 +146,7 @@ namespace Dafeiyu
         {
             if(String.IsNullOrWhiteSpace(Id) || Id.Length>128)Id=Guid.NewGuid().ToString("N");
             Connection=Connection ?? new ConnectionSettings();Connection.Normalize();
+            if(Connection.Protocol=="codex-oauth"&&String.IsNullOrEmpty(Connection.AccountProviderId))Connection.AccountProviderId=Id;
             if(String.IsNullOrWhiteSpace(BrandId)){BrandId=ProviderIdentity.Brand(Connection.BaseUrl);if(BrandId.Length==0)BrandId="custom";}
             else if(BrandId!="custom" && ProviderIdentity.NameForBrand(BrandId).Length==0)BrandId="custom";
             Name=String.IsNullOrWhiteSpace(Name) || Name=="默认服务"?ProviderIdentity.Name(this):Name.Trim();if(Name.Length>80)Name=Name.Substring(0,80);
@@ -139,12 +156,13 @@ namespace Dafeiyu
             if(selected.Length>0 && selected.Length<=256 && !clean.Contains(selected)) { if(clean.Count>=MaximumModels)clean.RemoveAt(clean.Count-1);clean.Add(selected); }
             if(!clean.Contains(selected))Connection.Model=clean.Count>0?clean[0]:"";
             Models=clean;
+            ModelVoices=(ModelVoices??new Dictionary<string,string>()).Where(p=>clean.Contains(p.Key)&&!String.IsNullOrWhiteSpace(p.Value)).ToDictionary(p=>p.Key,p=>p.Value.Trim());
             string endpoint=Connection.BaseUrl.TrimEnd('/')+"|"+(Connection.Protocol=="auto"?"openai":Connection.Protocol);
             if(!String.IsNullOrEmpty(CapabilityEndpoint)&&CapabilityEndpoint.EndsWith("|auto",StringComparison.Ordinal))CapabilityEndpoint=CapabilityEndpoint.Substring(0,CapabilityEndpoint.Length-4)+"openai";
             if(!String.IsNullOrEmpty(CapabilityEndpoint) && CapabilityEndpoint!=endpoint){ServerCapabilities=new Dictionary<string,ModelCapabilitySetting>();ModelCapabilities=new Dictionary<string,ModelCapabilitySetting>();ModelContextWindows=new Dictionary<string,int>();ModelContextOverrides=new Dictionary<string,int>();}
             CapabilityEndpoint=endpoint;
-            ModelCapabilities=(ModelCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>clean.Contains(p.Key)&&p.Value!=null).ToDictionary(p=>p.Key,p=>new ModelCapabilitySetting{Tools=AgentCapabilityResolver.Valid(p.Value.Tools),Images=AgentCapabilityResolver.Valid(p.Value.Images)});
-            ServerCapabilities=(ServerCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).Take(1000).ToDictionary(p=>p.Key,p=>new ModelCapabilitySetting{Tools=AgentCapabilityResolver.Valid(p.Value.Tools),Images=AgentCapabilityResolver.Valid(p.Value.Images)});
+            ModelCapabilities=(ModelCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>clean.Contains(p.Key)&&p.Value!=null).ToDictionary(p=>p.Key,p=>new ModelCapabilitySetting{Tools=AgentCapabilityResolver.Valid(p.Value.Tools),Images=AgentCapabilityResolver.Valid(p.Value.Images),Text=AgentCapabilityResolver.Valid(p.Value.Text),Audio=AgentCapabilityResolver.Valid(p.Value.Audio)});
+            ServerCapabilities=(ServerCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).Take(1000).ToDictionary(p=>p.Key,p=>new ModelCapabilitySetting{Tools=AgentCapabilityResolver.Valid(p.Value.Tools),Images=AgentCapabilityResolver.Valid(p.Value.Images),Text=AgentCapabilityResolver.Valid(p.Value.Text),Audio=AgentCapabilityResolver.Valid(p.Value.Audio)});
             ApplyModelCapabilities(Connection);
             var labels=new Dictionary<string,string>(StringComparer.Ordinal);
             if(ModelDisplayNames!=null)foreach(var pair in ModelDisplayNames){string label=(pair.Value ?? "").Trim();if(clean.Contains(pair.Key) && label.Length>0){if(label.Length>80)label=label.Substring(0,80);labels[pair.Key]=label;}}
@@ -152,7 +170,7 @@ namespace Dafeiyu
             ModelContextWindows=ModelContextCapacity.Clean(ModelContextWindows,clean);ModelContextOverrides=ModelContextCapacity.Clean(ModelContextOverrides,clean);Connection.ContextWindowTokens=ContextCapacity(Connection.Model);
         }
         public string DisplayName(string model) {string label;return ModelDisplayNames!=null && model!=null && ModelDisplayNames.TryGetValue(model,out label) && !String.IsNullOrWhiteSpace(label)?label:model ?? "";}
-        public TextProviderSettings Copy() { return new TextProviderSettings {Id=Id,Name=Name,BrandId=BrandId,CapabilityEndpoint=CapabilityEndpoint,ServerCapabilities=(ServerCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),ModelCapabilities=(ModelCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),ModelContextWindows=ModelContextCapacity.Copy(ModelContextWindows),ModelContextOverrides=ModelContextCapacity.Copy(ModelContextOverrides),ModelDisplayNames=ModelDisplayNames==null?new Dictionary<string,string>():new Dictionary<string,string>(ModelDisplayNames),Connection=(Connection ?? new ConnectionSettings()).Copy(),Models=Models==null?new List<string>():new List<string>(Models)}; }
+        public TextProviderSettings Copy() { return new TextProviderSettings {Id=Id,Name=Name,BrandId=BrandId,ModelVoices=new Dictionary<string,string>(ModelVoices??new Dictionary<string,string>()),CapabilityEndpoint=CapabilityEndpoint,ServerCapabilities=(ServerCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),ModelCapabilities=(ModelCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),ModelContextWindows=ModelContextCapacity.Copy(ModelContextWindows),ModelContextOverrides=ModelContextCapacity.Copy(ModelContextOverrides),ModelDisplayNames=ModelDisplayNames==null?new Dictionary<string,string>():new Dictionary<string,string>(ModelDisplayNames),Connection=(Connection ?? new ConnectionSettings()).Copy(),Models=Models==null?new List<string>():new List<string>(Models)}; }
         public override string ToString() {return ProviderIdentity.DisplayName(this);}
     }
 
@@ -194,6 +212,8 @@ namespace Dafeiyu
         [DataMember] public int OnboardingVersion { get; set; }
         [DataMember] public string LastOnboardingSeries { get; set; }
         [DataMember] public bool SaveChatHistory { get; set; }
+        [DataMember(EmitDefaultValue=false)] public bool QuickChatUsesDeepSeekWeb { get; set; }
+        [DataMember] public bool DeepSeekWebUsePersona { get; set; }
         [DataMember(EmitDefaultValue=false)] public double ChatWindowWidth {get;set;}
         [DataMember(EmitDefaultValue=false)] public double ChatWindowHeight {get;set;}
         [DataMember(EmitDefaultValue=false)] public bool ChatWindowMaximized {get;set;}
@@ -314,7 +334,7 @@ namespace Dafeiyu
         [DataMember] public bool AutoUpdate { get; set; }
         [DataMember] public long LastUpdateCheckUtcTicks { get; set; }
         [DataMember] public string VoiceName { get; set; }
-        public static string DefaultAgentSystemPrompt {get{return TextResources.Get("personaProfiles.defaultsUpdated.agent");}}
+        public static string DefaultAgentSystemPrompt {get{return TextResources.Get("personaProfiles.workInstructions");}}
         [DataMember] public string AgentSystemPrompt {get;set;}
         [DataMember] public string SystemPrompt { get; set; }
         [DataMember] public ConnectionSettings Text { get; set; }
@@ -336,6 +356,7 @@ namespace Dafeiyu
             UiLanguage=UiLanguages.Default;
             OnboardingLessonId="";OnboardingCompletedLessons=new List<string>();OnboardingSkippedLessons=new List<string>();OnboardingVerifiedLessons=new List<string>();AgentSystemPrompt=DefaultAgentSystemPrompt;OnboardingState="new";OnboardingStep=0;OnboardingVersion=1;LastOnboardingSeries="";
             SaveChatHistory=true; QuietMode=false; NotificationSoundsEnabled=true; CompanionOperationSoundVolume=50; HideOnFullscreen=true; ClickThrough=false; LockPosition=false;
+            DeepSeekWebUsePersona=true;
             AgentFullAccess=true;AgentBackupFiles=true;AgentContextTokenLimit=32768;AgentDetailedProcess=false;ShowPredictedMessages=true;PlainTextEditor=false;ShowContextUsage=true;SendOnEnter=true;FollowUpBehavior="queue";
             // Full conversation defaults to work mode; quick chat is always
             // conversation-only and switches its own requests regardless.
@@ -443,7 +464,7 @@ namespace Dafeiyu
         public void EnsureImageProviders()
         {
             var clean=new List<ImageGenerationProvider>();var ids=new HashSet<string>(StringComparer.Ordinal);
-            if(ImageProviders!=null)foreach(var provider in ImageProviders){if(provider==null || clean.Count>=32)continue;provider.Normalize();if(!ids.Add(provider.Id)){provider.Id=Guid.NewGuid().ToString("N");ids.Add(provider.Id);}clean.Add(provider);}
+            if(ImageProviders!=null)foreach(var provider in ImageProviders){if(provider==null || clean.Count>=3200)continue;provider.Normalize();if(!ids.Add(provider.Id)){provider.Id=Guid.NewGuid().ToString("N");ids.Add(provider.Id);}clean.Add(provider);}
             ImageProviders=clean;
             if(!clean.Exists(p=>p.Id==ActiveImageProviderId))ActiveImageProviderId=clean.Count==0?"":clean[0].Id;
         }
@@ -458,16 +479,20 @@ namespace Dafeiyu
         {
             Text=Text ?? new ConnectionSettings();Text.Normalize();
             var clean=new List<TextProviderSettings>();var ids=new HashSet<string>(StringComparer.Ordinal);
+            int ordinaryCount=0;bool systemVoice=false;
             if(TextProviders!=null)foreach(var provider in TextProviders) {
-                if(provider==null || clean.Count>=32)continue;
+                if(provider==null)continue;
+                bool local=provider.Connection!=null && provider.Connection.Protocol=="system-speech";
+                if(local?systemVoice:ordinaryCount>=32)continue;
+                if(local)systemVoice=true;else ordinaryCount++;
                 provider.Normalize();if(!ids.Add(provider.Id)){provider.Id=Guid.NewGuid().ToString("N");ids.Add(provider.Id);}clean.Add(provider);
             }
-            if(String.IsNullOrEmpty(ActiveTextProviderId)&&Text.Protocol!="codex-oauth"&&
+            if(String.IsNullOrEmpty(ActiveTextProviderId)&&
                 (clean.Count==0||Text.BaseUrl.Length>0&&Text.Model.Length>0))
             {
                 var legacy=clean.Find(p=>p.Connection.Protocol==Text.Protocol&&p.Connection.BaseUrl.TrimEnd('/')==Text.BaseUrl.TrimEnd('/')&&
-                    p.Connection.EncryptedKey==Text.EncryptedKey&&p.Models.Contains(Text.Model));
-                if(legacy==null&&clean.Count<32)
+                    p.Connection.EncryptedKey==Text.EncryptedKey&&p.Connection.OAuthRegistrationId==Text.OAuthRegistrationId&&p.Models.Contains(Text.Model));
+                if(legacy==null&&(Text.Protocol=="system-speech"?!systemVoice:ordinaryCount<32))
                 {
                     legacy=new TextProviderSettings{Name=ProviderIdentity.Name(Text),Connection=Text.Copy()};
                     legacy.Normalize();clean.Add(legacy);
@@ -475,12 +500,12 @@ namespace Dafeiyu
                 if(legacy!=null)ActiveTextProviderId=legacy.Id;
             }
             TextProviders=clean;
-            var active=clean.Find(p=>p.Id==ActiveTextProviderId&&p.Connection.Protocol!="codex-oauth");
+            var active=clean.Find(p=>p.Id==ActiveTextProviderId);
             if(active==null)
             {
-                active=clean.Find(p=>p.Connection.Protocol!="codex-oauth"&&
+                active=clean.Find(p=>
                     !String.IsNullOrWhiteSpace(p.Connection.BaseUrl)&&!String.IsNullOrWhiteSpace(p.Connection.Model))
-                    ??clean.Find(p=>p.Connection.Protocol!="codex-oauth");
+                    ??clean.FirstOrDefault();
                 if(active==null)
                 {
                     active=new TextProviderSettings();
@@ -512,7 +537,7 @@ namespace Dafeiyu
         {
             EnsureTextProviders();
             var provider=TextProviders.Find(p=>p.Id==providerId);
-            if(provider==null || provider.Connection.Protocol=="codex-oauth" || !provider.Models.Contains(model ?? ""))return false;
+            if(provider==null || !provider.Models.Contains(model ?? ""))return false;
             provider.Connection.Model=model;provider.Connection.ContextWindowTokens=provider.ContextCapacity(model);provider.ApplyModelCapabilities(provider.Connection);Text=provider.Connection.Copy();ActiveTextProviderId=provider.Id;return true;
         }
         public PetSettings ProviderView(string kind)
@@ -540,6 +565,25 @@ namespace Dafeiyu
         {
             return Transcription.Copy();
         }
+        public string ModelVoice(string kind)
+        {
+            ServiceProviderSettings group;
+            if(AudioProviders!=null && AudioProviders.TryGetValue(kind,out group) && group!=null && group.Providers!=null)
+            {
+                var provider=group.Providers.Find(p=>p!=null && p.Id==group.ActiveProviderId);
+                var connection=kind=="live"?Live:Speech;
+                string voice;
+                if(provider!=null && provider.ModelVoices!=null && connection!=null && provider.ModelVoices.TryGetValue(connection.Model??"",out voice) && !String.IsNullOrWhiteSpace(voice))return voice;
+            }
+            if(kind!="live")return VoiceName;
+            if(Live!=null && (Live.Protocol??"").EndsWith("-realtime",StringComparison.Ordinal) && (LiveVoice=="Kore"||LiveVoice=="Puck")){
+                if(Live.Protocol=="grok-realtime")return "Ara";
+                if(Live.Protocol=="qwen-realtime")return "Cherry";
+                if(Live.Protocol=="openai-realtime")return "marin";
+                return "";
+            }
+            return LiveVoice;
+        }
         public ConnectionSettings SpeechConnection()
         {
             return Speech.Copy();
@@ -560,7 +604,7 @@ namespace Dafeiyu
             return new PetSettings { WebSearch=(WebSearch??new WebSearchSettings()).Copy(),ImageDescriptionModel=ImageDescriptionModel==null?null:ImageDescriptionModel.Copy(),ImageDescriptionOverride=ImageDescriptionOverride==null?null:ImageDescriptionOverride.Copy(),DesktopObservationEnabled=DesktopObservationEnabled,DesktopObservationCaptureScope=DesktopObservationCaptureScope,DesktopObservationConsentVersion=DesktopObservationConsentVersion,DesktopObservationConsentDestination=DesktopObservationConsentDestination,DesktopObservationExcludedApps=new List<string>(DesktopObservationExcludedApps??new List<string>()),ThemeMode=ThemeMode,ThemeTransitionEffect=ThemeTransitionEffect,CompanionTransitionEffect=CompanionTransitionEffect,UiLanguage=UiLanguage,ShowProjectSidebar=ShowProjectSidebar,OnboardingLessonId=OnboardingLessonId,OnboardingCompletedLessons=new List<string>(OnboardingCompletedLessons??new List<string>()),OnboardingSkippedLessons=new List<string>(OnboardingSkippedLessons??new List<string>()),OnboardingVerifiedLessons=new List<string>(OnboardingVerifiedLessons??new List<string>()),AgentSystemPrompt=AgentSystemPrompt,AgentCommandTimeoutSeconds=AgentCommandTimeoutSeconds,AgentBackgroundJobTimeoutSeconds=AgentBackgroundJobTimeoutSeconds,AgentTerminalPolicy=AgentTerminalPolicy,AgentApprovalMode=AgentApprovalMode,AgentSandboxEnabled=AgentSandboxEnabled,AgentSandboxReadDirectories=AgentSandboxReadDirectories,AgentTrustProjectInstructions=AgentTrustProjectInstructions,AgentGlobalInstructions=AgentGlobalInstructions,AgentSkillsDirectory=AgentSkillsDirectory,McpServers=(McpServers??new List<McpServerConfiguration>()).Where(s=>s!=null).Take(16).Select(s=>s.Copy()).ToList(),AgentFullAccess=AgentFullAccess,AgentBackupFiles=AgentBackupFiles,AgentContextTokenLimit=AgentContextTokenLimit,GitHubRepository=GitHubRepository,GitHub=GitHub==null?null:GitHub.Copy(),GitHubLocalAccount=GitHubLocalAccount,ShowPredictedMessages=ShowPredictedMessages,PlainTextEditor=PlainTextEditor,ShowContextUsage=ShowContextUsage,SendOnEnter=SendOnEnter,FollowUpBehavior=FollowUpBehavior,AgentDetailedProcess=AgentDetailedProcess,AgentPlanMode=AgentPlanMode,AgentGoal=AgentGoal,AgentEnabled=AgentEnabled,AgentWorkspace=AgentWorkspace,AudioProviders=audioProviders,TextProviders=providers,ActiveTextProviderId=ActiveTextProviderId,OnboardingState=OnboardingState,OnboardingStep=OnboardingStep,OnboardingVersion=OnboardingVersion,LastOnboardingSeries=LastOnboardingSeries,SaveChatHistory=SaveChatHistory,QuietMode=QuietMode,NotificationSoundsEnabled=NotificationSoundsEnabled,CompanionOperationSoundVolume=CompanionOperationSoundVolume,ThemeTransitionSoundEnabled=ThemeTransitionSoundEnabled,ThemeTransitionSoundVolume=ThemeTransitionSoundVolume,HideOnFullscreen=HideOnFullscreen,ClickThrough=ClickThrough,LockPosition=LockPosition,LocalShortcuts=new Dictionary<string,string>(LocalShortcuts??ShortcutCatalog.Defaults()),Hotkeys=new Dictionary<string,string>(Hotkeys),Scale=Scale,Volume=Volume,Topmost=Topmost,FollowCursor=FollowCursor,Wander=Wander,SkinId=SkinId,SelectedCompanionKey=OfficialCompanionIdentity.NormalizePickerKey(SelectedCompanionKey),LastCompanionUpgradeVersion=LastCompanionUpgradeVersion,PendingOfficialCompanionId=OfficialCompanionProfiles.IsOfficialId(PendingOfficialCompanionId)?PendingOfficialCompanionId:"",X=X,Y=Y,
                 ImageGenerationConcurrency=ImageGenerationConcurrency,ImageGenerationMotionEnabled=ImageGenerationMotionEnabled,ImageGalleryLayout=ImageGalleryLayout,ImageProviders=images,ActiveImageProviderId=ActiveImageProviderId,AutoSleepEnabled=AutoSleepEnabled,StumbleEnabled=StumbleEnabled,GreetingEnabled=GreetingEnabled,GreetingAutoReadEnabled=GreetingAutoReadEnabled,AiGreetingEnabled=AiGreetingEnabled,GreetingMinMinutes=GreetingMinMinutes,GreetingMaxMinutes=GreetingMaxMinutes,GreetingIntervalMinutes=GreetingIntervalMinutes,GreetingJitterMinutes=GreetingJitterMinutes,
                 ReadReplies=ReadReplies,UseCloudVoice=UseCloudVoice,VoiceUsesTextService=VoiceUsesTextService,VoiceName=VoiceName,SystemPrompt=SystemPrompt,
-                ChatArtworkOpacity=ChatArtworkOpacity,ChatWindowWidth=ChatWindowWidth,ChatWindowHeight=ChatWindowHeight,ChatWindowMaximized=ChatWindowMaximized,
+                ChatArtworkOpacity=ChatArtworkOpacity,ChatWindowWidth=ChatWindowWidth,ChatWindowHeight=ChatWindowHeight,ChatWindowMaximized=ChatWindowMaximized,QuickChatUsesDeepSeekWeb=QuickChatUsesDeepSeekWeb,DeepSeekWebUsePersona=DeepSeekWebUsePersona,
                 SpeechUsesTextService=SpeechUsesTextService,VoiceMode=VoiceMode,LiveVoice=LiveVoice,Live=Live.Copy(),PersonaProfileVersion=PersonaProfileVersion,VoiceProfileVersion=VoiceProfileVersion,VoiceProfiles=voiceProfiles,
                 PersonaOverrides=new Dictionary<string,string>(PersonaOverrides),RepositoryUrl=RepositoryUrl,UpdateUseProxy=UpdateUseProxy,UpdateProxyAddress=UpdateProxyAddress,UpdateUseMirror=UpdateUseMirror,UpdateMirrorAddress=UpdateMirrorAddress,UpdateChannel=UpdateChannel,AutoUpdate=AutoUpdate,LastUpdateCheckUtcTicks=LastUpdateCheckUtcTicks,Text=Text.Copy(),Transcription=Transcription.Copy(),Speech=Speech.Copy() };
         }
@@ -742,6 +786,7 @@ namespace Dafeiyu
             target.CompanionTransitionEffect=source.CompanionTransitionEffect;
             target.ClickThrough=source.ClickThrough;target.LockPosition=source.LockPosition;
             target.SaveChatHistory=source.SaveChatHistory;target.ShowPredictedMessages=source.ShowPredictedMessages;
+            target.DeepSeekWebUsePersona=source.DeepSeekWebUsePersona;
             target.PlainTextEditor=source.PlainTextEditor;target.ShowContextUsage=source.ShowContextUsage;
             target.SendOnEnter=source.SendOnEnter;target.FollowUpBehavior=source.FollowUpBehavior;
             target.ImageGenerationConcurrency=source.ImageGenerationConcurrency;target.ImageGenerationMotionEnabled=source.ImageGenerationMotionEnabled;

@@ -6,6 +6,15 @@ namespace Dafeiyu
 {
     internal static class CloudSyncPresentation
     {
+        internal static string SetupHelp(string id){
+            switch(id){
+                case "nextcloud":return TextResources.Format("cloudSync.help.nextcloud","https://cloud.example.com/remote.php/dav/files/alex/");
+                case "nutstore":return TextResources.Get("cloudSync.help.nutstore");
+                case "s3":return TextResources.Format("cloudSync.help.s3","deskpet-sync", "us-east-1");
+                case "r2":return TextResources.Format("cloudSync.help.r2","https://<account-id>.r2.cloudflarestorage.com", "deskpet-sync");
+                default:return TextResources.Format("cloudSync.help.webdav","https://dav.example.com/files/");
+            }
+        }
         internal static readonly string[] Providers={"nextcloud","nutstore","webdav","s3","r2"};
         internal static string Provider(string provider)
         {

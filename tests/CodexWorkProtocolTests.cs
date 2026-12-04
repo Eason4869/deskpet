@@ -13,13 +13,125 @@ namespace Dafeiyu.Tests
     {
         public static int Main(string[] args)
         {
+            if(args.Length==3 && Path.GetFileName(args[0])=="npm-loader.js" && args[1]=="--acp" && args[2]=="--stdio")return AcpFixture();
+            if (args.Length > 0 && args[0] == "--acp") return AcpFixture();
             if (args.Length > 0 && args[0] == "--codex-fixture") return Fixture();
+            if (args.Length > 0 && args[0] == "--codex-continuation-fixture") return ContinuationFixture();
             try { Run().GetAwaiter().GetResult(); Console.WriteLine("Codex work protocol: passed"); return 0; }
             catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         }
 
+        static int AcpFixture()
+        {
+            var serializer=new JavaScriptSerializer();
+            string line;
+            while((line=Console.ReadLine())!=null) {
+                var call=serializer.Deserialize<Dictionary<string,object>>(line);
+                if(Convert.ToString(call["jsonrpc"])!="2.0") return 3;
+                object result=new {};
+                switch(Convert.ToString(call["method"])) {
+                    case "session/new": result=new {sessionId="test",models=new {currentModelId="fixture",availableModels=new[]{new {modelId="fixture"}}}}; break;
+                    case "session/set_model": Thread.Sleep(5000); break;
+                    case "session/prompt":
+                        string output="fixture reply";
+                        if(line.Contains("review-example")) {
+                            Console.WriteLine(serializer.Serialize(new {jsonrpc="2.0",id="approval",method="session/request_permission",
+                                @params=new {sessionId="test",toolCall=new {toolCallId="tool1",title="Write example",kind="edit",rawInput=new {path="test.txt"}},
+                                options=new[]{new {optionId="once",kind="allow_once"},new {optionId="always",kind="allow_always"}}}}));
+                            var reply=serializer.Deserialize<Dictionary<string,object>>(Console.ReadLine());
+                            var outcome=CodexRpcPeer.Object(CodexRpcPeer.Object(reply,"result"),"outcome");
+                            output=CodexRpcPeer.String(outcome,"outcome")+" "+CodexRpcPeer.String(outcome,"optionId");
+                        }
+                        Console.WriteLine(serializer.Serialize(new {jsonrpc="2.0",method="session/update",@params=new {sessionId="test",update=new {sessionUpdate="agent_message_chunk",content=new {type="text",text=output}}}}));
+                        string stop="end_turn";
+                        foreach(var reason in new[]{"cancelled","refusal","max_tokens","max_turn_requests","unknown"})
+                            if(line.Contains("finish-"+reason))stop=reason;
+                        result=line.Contains("finish-missing")?(object)new {}:new {stopReason=stop}; break;
+                }
+                Console.WriteLine(serializer.Serialize(new {jsonrpc="2.0",id=call["id"],result}));
+            }
+            return 0;
+        }
+
+        sealed class AcpApproval:ICancellableAgentApprovalProvider
+        {
+            internal bool Allow,Asked;
+            public Task<bool> ApproveAsync(AgentApprovalRequest review){throw new Exception("Expected cancellable review");}
+            public Task<bool> ApproveAsync(AgentApprovalRequest review,CancellationToken cancel)
+            {
+                Asked=true;
+                if(review.CallId!="tool1" || review.ToolName!="Write example" || !review.Arguments.Contains("test.txt"))
+                    throw new Exception("ACP approval omitted operation details");
+                return Task.FromResult(Allow);
+            }
+        }
+
+        static async Task AcpRequests()
+        {
+            var dir=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"deskpet ACP & fixtures "+Guid.NewGuid().ToString("N")));
+            string path=Environment.GetEnvironmentVariable("PATH");
+            try {
+                var shimDir=Directory.CreateDirectory(Path.Combine(dir.FullName,"npm prefix"));
+                var package=Directory.CreateDirectory(Path.Combine(shimDir.FullName,"node_modules","@github","copilot"));
+                string loader=Path.Combine(package.FullName,"npm-loader.js");
+                File.WriteAllText(loader,"fixture");
+                File.WriteAllText(Path.Combine(shimDir.FullName,"copilot.cmd"),"exit /b 99");
+                File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(shimDir.FullName,"node.exe"));
+                Environment.SetEnvironmentVariable("PATH",shimDir.FullName+Path.PathSeparator+path);
+                var login=SubscriptionCli.StartInfo("copilot-cli",dir.FullName,true);
+                if(login.FileName!=Path.Combine(shimDir.FullName,"node.exe") || login.Arguments!=WindowsCommandRunner.Quote(loader)+" login" || login.UseShellExecute)
+                    throw new Exception("npm login entry point");
+                var npmModels=await SubscriptionCli.RunAsync(new ConnectionSettings{Protocol="copilot-cli"},null,null,dir.FullName,CancellationToken.None);
+                if(npmModels.Count!=1 || npmModels[0]!="fixture")throw new Exception("npm ACP launcher");
+                File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(dir.FullName,"copilot.exe"));
+                Environment.SetEnvironmentVariable("PATH",dir.FullName+Path.PathSeparator+path);
+                var settings=new ConnectionSettings{Protocol="copilot-cli",Model="fixture"};
+                var models=await SubscriptionCli.RunAsync(settings,null,null,dir.FullName,CancellationToken.None);
+                if(models.Count!=1 || models[0]!="fixture") throw new Exception("ACP model discovery");
+                var text=await SubscriptionCli.RunAsync(settings,new[]{new ChatMessage("user","hello")},null,dir.FullName,CancellationToken.None);
+                if(text[0]!="fixture reply") throw new Exception("ACP prompt");
+                foreach(string reason in new[]{"cancelled","refusal","max_tokens","max_turn_requests","unknown","missing"}) {
+                    string partial="";
+                    try {
+                        await SubscriptionCli.RunAsync(settings,new[]{new ChatMessage("user","finish-"+reason)},chunk=>partial+=chunk,dir.FullName,CancellationToken.None);
+                        throw new Exception("ACP accepted incomplete reply: "+reason);
+                    }
+                    catch(OperationCanceledException) {if(reason!="cancelled")throw;}
+                    catch(ApiException error) {
+                        string expected=reason=="unknown" || reason=="missing"?"acp_invalid_completion":"acp_"+reason;
+                        if(reason=="cancelled" || error.Code!=expected)throw;
+                    }
+                    if(partial!="fixture reply")throw new Exception("Fixture failed to stream partial text before "+reason);
+                }
+                try {
+                    await SubscriptionCli.RunAsync(settings,null,null,dir.FullName,CancellationToken.None,
+                        new object[]{new SubscriptionCli.AudioBlock{data="AA=="}});
+                    throw new Exception("Unadvertised ACP audio input accepted");
+                }
+                catch(ApiException error) {if(!error.Message.Contains("ACP"))throw;}
+                try {
+                    await SubscriptionCli.RunAsync(settings,null,null,dir.FullName,CancellationToken.None,
+                        new object[]{new {type="text",text="audio"}},"audio");
+                    throw new Exception("Text acknowledged as synthesized audio");
+                }
+                catch(ApiException error) {if(!error.Message.Contains("audio"))throw;}
+                foreach(bool allow in new[]{false,true}) {
+                    var review=new AcpApproval{Allow=allow};
+                    var result=await SubscriptionCli.RunAsync(settings,new[]{new ChatMessage("user","review-example")},null,dir.FullName,CancellationToken.None,approval:review);
+                    if(!review.Asked || result[0]!=(allow?"selected once":"cancelled ")) throw new Exception("ACP permission round trip");
+                }
+                settings.Model="pending";
+                using(var stop=new CancellationTokenSource(400)) {
+                    try {await SubscriptionCli.RunAsync(settings,new[]{new ChatMessage("user","cancel")},null,dir.FullName,stop.Token); throw new Exception("ACP cancellation ignored");}
+                    catch(OperationCanceledException) {if(!stop.IsCancellationRequested)throw;}
+                }
+            }
+            finally {Environment.SetEnvironmentVariable("PATH",path); dir.Delete(true);}
+        }
+
         static async Task Run()
         {
+            await AcpRequests();
             var payload = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(
                 "{\"tokenUsage\":{\"last\":{\"totalTokens\":12500},\"total\":{\"totalTokens\":999999},\"modelContextWindow\":258400}}");
             int used, capacity;
@@ -31,6 +143,7 @@ namespace Dafeiyu.Tests
                 CodexWorkRun.TryReadContextUsage(new Dictionary<string,object>(), out used, out capacity))
                 throw new Exception("Missing capacity preserves measured usage, and missing usage does not become zero.");
             string scratch = Path.Combine(Directory.GetCurrentDirectory(), "work", "codex-protocol-" + Guid.NewGuid().ToString("N"));
+            await ResumePreparedWork(scratch);
             var savedDirectory=new CodexWorkBinding{ThreadId="remembered-thread",WorkDirectory=scratch};
             if(!CodexWorkRun.ThreadMatchesDirectory(savedDirectory,scratch+Path.DirectorySeparatorChar)||
                 CodexWorkRun.ThreadMatchesDirectory(savedDirectory,Path.Combine(scratch,"other"))||
@@ -176,6 +289,107 @@ namespace Dafeiyu.Tests
                     await Task.WhenAll(known.Task, cleared.Task);
                 if (String.Join(",", notifications) != "item/started,serverRequest/resolved,turn/completed") throw new Exception("Notifications must be received in wire order.");
             }
+        }
+
+        static async Task ResumePreparedWork(string scratch)
+        {
+            Directory.CreateDirectory(scratch);
+            var model=new AgentSessionModel("continue-session","continue-project","continue-conversation");
+            var start=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,"--codex-continuation-fixture") {
+                WorkingDirectory=scratch,UseShellExecute=false
+            };
+            using(var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(25)))
+            using(var controller=new AgentQuestionController())
+            using(var workspace=new AgentWorkspace(scratch))
+            using(var peer=new CodexRpcPeer(start))
+            {
+                workspace.ConfigureDesktopSession();
+                workspace.ConfigureWorkCompletion();
+                string skills=Path.Combine(scratch,"skills"),fixtureSkill=Path.Combine(skills,"fixture-ref");
+                Directory.CreateDirectory(fixtureSkill);
+                File.WriteAllText(Path.Combine(fixtureSkill,"SKILL.md"),
+                    "---\nname: fixture-ref\ndescription: Trusted fixture skill\n---\nVerifiable fixture skill body.");
+                workspace.ConfigureInstructions(true,"",skills);
+                if(!new JavaScriptSerializer().Serialize(workspace.DevelopmentToolsForCodex()).Contains("deskpet_load_skill"))
+                    throw new Exception("Codex must expose the registered trusted skill loader.");
+                var task=new AgentTaskState{Workspace=scratch,Goal="Keep the same work goal"};
+                workspace.BeginTask(task);
+                int skipped=0;
+                controller.Changed+=delegate {
+                    foreach(var question in controller.Requests)
+                        if(controller.Submit(question.SessionId,question.TaskId,question.CallId,new AgentQuestionAnswer{Skipped=true}))
+                            Interlocked.Increment(ref skipped);
+                };
+                var run=new CodexWorkRun(workspace,model,new CodexAccessLease(),null,controller,new PetSettings(),_=>{},_=>{},null);
+                var inputs=new object[]{new{type="text",text=task.Goal}};
+                string text;
+                try
+                {
+                    text=await run.RunPreparedTurnsAsync(peer,"resume-fixture",new CodexWorkBinding{Model="fixture"},
+                        inputs,"never",_=>{},cancel.Token);
+                }
+                catch(Exception error)
+                {
+                    string trace=Path.Combine(scratch,"continuation-fixture.log");
+                    throw new InvalidOperationException(File.Exists(trace)?File.ReadAllText(trace):"Continuation fixture produced no trace.",error);
+                }
+                if(!text.Trim().EndsWith("DONE",StringComparison.Ordinal)||skipped!=1||
+                    workspace.TaskState.Id!=task.Id||workspace.TaskState.ModelRequests!=3||workspace.TaskState.WorkResultStatus!="complete")
+                    throw new Exception("Codex should continue twice in the original task and complete after a skipped native question.");
+            }
+            Console.WriteLine("PASS Codex continued twice and returned a skipped question to the original work turn");
+        }
+
+        static int ContinuationFixture()
+        {
+            var encoding=new System.Text.UTF8Encoding(false,true);
+            using(var input=new StreamReader(Console.OpenStandardInput(),encoding,false))
+            using(var output=new StreamWriter(Console.OpenStandardOutput(),encoding){AutoFlush=true})
+                return ExchangeContinuations(input,output);
+        }
+
+        static int ExchangeContinuations(TextReader input,TextWriter output)
+        {
+            var codec=new JavaScriptSerializer();
+            const string thread="resume-fixture";
+            const string trace="continuation-fixture.log";
+            File.AppendAllText(trace,"Started the continuation fixture.\n");
+            for(int index=1;index<=3;index++)
+            {
+                string turn="fixture-turn-"+index;
+                string line=input.ReadLine();
+                var request=codec.DeserializeObject(line) as IDictionary<string,object>;
+                File.AppendAllText(trace,"Turn "+index+" "+CodexRpcPeer.String(request,"method")+" "+line+"\n");
+                if(CodexRpcPeer.String(request,"method")!="turn/start"||!codec.Serialize(request).Contains("Keep the same work goal"))return 21;
+                if(index==3)output.WriteLine(codec.Serialize(new {method="turn/completed",@params=new{threadId=thread,
+                    turn=new{id="fixture-turn-1",status="failed"}}}));
+                output.WriteLine(codec.Serialize(new {method="turn/started",@params=new{threadId=thread,turn=new{id=turn}}}));
+                output.WriteLine(codec.Serialize(new {id=request["id"],result=new{turn=new{id=turn}}}));
+                if(index==3)
+                {
+                    output.WriteLine(codec.Serialize(new{id="question",method="item/tool/requestUserInput",@params=new{
+                        threadId=thread,turnId=turn,itemId="question-item",questions=new[]{new{id="decision",question="Which option?",
+                            options=new[]{new{label="A"},new{label="B"}}}}}}));
+                    string skipped=input.ReadLine();
+                    File.AppendAllText(trace,"Question reply: "+skipped+"\n");
+                    if(String.IsNullOrWhiteSpace(skipped)||!skipped.Contains("\"decision\":{\"answers\":[]}"))return 22;
+                    output.WriteLine(codec.Serialize(new{id="skill",method="item/tool/call",@params=new{
+                        threadId=thread,turnId=turn,callId="skill",tool="deskpet_load_skill",arguments=new{name="fixture-ref"}}}));
+                    string skill=input.ReadLine();
+                    if(String.IsNullOrWhiteSpace(skill)||!skill.Contains("Verifiable fixture skill body."))return 24;
+                    output.WriteLine(codec.Serialize(new{id="result",method="item/tool/call",@params=new{
+                        threadId=thread,turnId=turn,callId="result",tool="deskpet_report_work_result",
+                        arguments=new{status="complete",kind="answer",summary="Answered"}}}));
+                    string result=input.ReadLine();
+                    File.AppendAllText(trace,"Result reply: "+result+"\n");
+                    if(String.IsNullOrWhiteSpace(result)||!result.Contains("\"success\":true"))return 23;
+                }
+                output.WriteLine(codec.Serialize(new {method="item/agentMessage/delta",@params=new{threadId=thread,turnId=turn,
+                    itemId="answer-"+index,delta=index==3?"DONE":"checking"}}));
+                output.WriteLine(codec.Serialize(new {method="turn/completed",@params=new{threadId=thread,turn=new{id=turn,status="completed"}}}));
+                File.AppendAllText(trace,"Completed fixture turn "+index+"\n");
+            }
+            return 0;
         }
 
         static int Fixture()

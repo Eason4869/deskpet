@@ -26,6 +26,7 @@ namespace Dafeiyu.Tests
             DeferredUpdateDoesNotOverrideConflict().GetAwaiter().GetResult();
             CancelledRoundCannotPublishCompanion().GetAwaiter().GetResult();
             RecoverConfirmedCloudChoice().GetAwaiter().GetResult();
+            ConnectionWriteFailureKeepsActiveSettings().GetAwaiter().GetResult();
             return 0;
         }
 
@@ -348,6 +349,47 @@ namespace Dafeiyu.Tests
         static CloudSyncService Client(SettingsStore store,PetSettings settings,SharedCloud cloud,Func<bool> canApply=null)
         {
             return new CloudSyncService(store,settings,canApply??(()=>true),_=>true,(_,token)=>Task.FromResult(0),_=>cloud.Open());
+        }
+
+        static async Task ConnectionWriteFailureKeepsActiveSettings()
+        {
+            string directory=Path.Combine(Path.GetTempPath(),"DeskPet-CloudSync-"+Guid.NewGuid().ToString("N"));
+            try
+            {
+                var settings=new PetSettings();
+                var store=new SettingsStore(Path.Combine(directory,"settings.json"));
+                store.Save(settings);
+                using(var client=Client(store,settings,new SharedCloud()))
+                {
+                    await client.ActivateAsync(await client.PrepareAsync(DavProfile("Active"),NoCancellation),true,false,NoCancellation);
+                    var active=client.Active;
+                    Check(active!=null&&client.Automatic,"the starting connection is active and automatic");
+                    string syncDirectory=Path.Combine(store.DirectoryPath,"cloud-sync");
+                    string savedDirectory=syncDirectory+".saved";
+                    Directory.Move(syncDirectory,savedDirectory);
+                    File.WriteAllText(syncDirectory,"");
+                    try
+                    {
+                        bool saveFailed=false;
+                        try{client.SetAutomatic(false);}catch(IOException){saveFailed=true;}
+                        Check(saveFailed&&client.Automatic,"a failed automatic setting write leaves the active sync configuration in use");
+                        saveFailed=false;
+                        try{client.Remove(active.Id);}catch(IOException){saveFailed=true;}
+                        Check(saveFailed&&client.Active==active&&client.Automatic&&client.Profiles.Count==1,
+                            "a failed removal keeps the active profile and automatic setting");
+                    }
+                    finally
+                    {
+                        File.Delete(syncDirectory);
+                        Directory.Move(savedDirectory,syncDirectory);
+                    }
+                    var persisted=CloudSyncJson.Load<CloudSyncConnections>(Path.Combine(syncDirectory,"connections.json"));
+                    Check(persisted.Automatic&&persisted.ActiveId==active.Id&&persisted.Profiles.Count==1,
+                        "failed writes preserve the stored active connection");
+                }
+            }
+            finally {if(Directory.Exists(directory))Directory.Delete(directory,true);}
+            Console.WriteLine("PASS: Failed connection writes keep the active sync configuration");
         }
 
         sealed class ConditionalDav : HttpMessageHandler

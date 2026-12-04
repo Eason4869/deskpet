@@ -96,9 +96,10 @@ namespace Dafeiyu
         public void RefreshState()
         {
             if(archives!=null)archives.RefreshState();RefreshContextInfo();if(HasUnsavedChanges)return;
-            loadingPermissions=true;permissionsEdited=false;fullAccessConfirmed=false;workPrompt.Text=PersonaProfiles.LocalizeDefaultPrompt(pet.Settings.AgentSystemPrompt);promptBaseline=workPrompt.Text;project=pet.CurrentEditingProject;baseline=project==null?pet.Settings.Copy():ProjectSettings(project);projectName.Text=project==null?TextResources.Get("workSettingsPanel.refreshState.nullProjectName.alternativeA"):project.Name;projectName.IsEnabled=project!=null;workspace.Text=baseline.AgentWorkspace??"";
+            loadingPermissions=true;permissionsEdited=false;fullAccessConfirmed=false;BindWorkPrompt();project=pet.CurrentEditingProject;baseline=project==null?pet.Settings.Copy():ProjectSettings(project);projectName.Text=project==null?TextResources.Get("workSettingsPanel.refreshState.nullProjectName.alternativeA"):project.Name;projectName.IsEnabled=project!=null;workspace.Text=baseline.AgentWorkspace??"";
             FillWorkControls(baseline);RefreshScope();DraftChanged();
         }
+        void BindWorkPrompt(){LocalizedUi.Set(workPrompt,"Text",()=>promptBaseline=PersonaProfiles.LocalizeDefaultPrompt(pet.Settings.AgentSystemPrompt));}
         void FillWorkControls(PetSettings value)
         {
             loadingPermissions=true;
@@ -118,9 +119,9 @@ namespace Dafeiyu
 
         async Task<bool> SavePromptAsync(Func<Action<PetSettings>,Task<bool>> commit)
         {
-            string submitted=workPrompt.Text,value=submitted.Trim();if(value.Length<1 || value.Length>16000){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("workSettingsPanel.savePrompt.notice")));return false;}
+            string submitted=workPrompt.Text,value=submitted;if(String.IsNullOrWhiteSpace(value) || value.Length>16000){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("workSettingsPanel.savePrompt.notice")));return false;}
             if(!await commit(target=>target.AgentSystemPrompt=value)){notice.Text=pet.Notice;return false;}
-            if(workPrompt.Text==submitted)workPrompt.Text=value;promptBaseline=value;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("workSettingsPanel.savePrompt.notice.alternativeA")));return true;
+            if(workPrompt.Text==submitted)BindWorkPrompt();else promptBaseline=value;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("workSettingsPanel.savePrompt.notice.alternativeA")));return true;
         }
         public bool Save(){return SaveCoreAsync(change=>Task.FromResult(pet.CommitSettingsNow(change)),false).GetAwaiter().GetResult();}
         public Task<bool> SaveAsync(){return pet.RunSettingsEditAsync(this,()=>SaveCoreAsync(change=>pet.PersistSettingsAsync(change),true));}

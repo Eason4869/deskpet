@@ -1,7 +1,7 @@
 name: macOS preview checks
 on:
   push:
-    branches: [main, dev, codex/macos-0.6.0, codex/release-1.0.8]
+    branches: [main, dev, codex/macos-0.6.0, codex/release-1.0.8, codex/release-1.0.11]
     paths:
       - 'desktop/**'
       - 'src/**'
@@ -125,6 +125,13 @@ jobs:
           packages=(work/macos-complete-companions/artifacts/DeskPet-Companion-e-bao-*.zip)
           [[ "${#packages[@]}" == 1 ]]
           python3 tools/prepare_bundled_ebao.py --package "${packages[0]}"
+      - name: Build preview app and verify DMG and ZIP
+        env:
+          DESKPET_COPILOT_CLIENT_ID: ${{ vars.DESKPET_COPILOT_CLIENT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash installer/macos/build.sh '${{ matrix.arch }}' preview 'work/macos-${{ matrix.arch }}' 2>&1 | tee "$REPORT_ROOT/packaging.log"
       - name: Shared business regression
         shell: bash
         run: |
@@ -176,6 +183,8 @@ jobs:
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --proactive-reply-only | tee "$REPORT_ROOT/proactive-reply-only.log"
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --proactive-settings-only | tee "$REPORT_ROOT/proactive-settings-only.log"
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --feature-navigation-ui=zh_CN | tee "$REPORT_ROOT/feature-navigation-ui-zh_CN.log"
+          dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --authorization-disconnect | tee "$REPORT_ROOT/authorization-disconnect.log"
+          dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --authorization-corrupt | tee "$REPORT_ROOT/authorization-corrupt.log"
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --agent-task-progress | tee "$REPORT_ROOT/agent-task-progress.log"
           # The default headless suite includes feedback motion and placement checks.
           dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll | tee "$REPORT_ROOT/headless-ui.log"
@@ -226,11 +235,6 @@ jobs:
           indexes=(work/macos-complete-companions/artifacts/DeskPet-Companions-*.json)
           [[ "${#indexes[@]}" == 1 && -f "${indexes[0]}" ]]
           dotnet work/official-ava-thin/bin/DeskPet.Desktop.Tests/release/DeskPet.Desktop.Tests.dll --official-native-index "${indexes[0]}" --report "$REPORT_ROOT/complete-companions-native.json" | tee "$REPORT_ROOT/complete-companions-native.log"
-      - name: Build preview app and verify DMG and ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash installer/macos/build.sh '${{ matrix.arch }}' preview 'work/macos-${{ matrix.arch }}' 2>&1 | tee "$REPORT_ROOT/packaging.log"
       - name: Launch real bundled macOS UI in isolated smoke mode
         shell: bash
         run: |

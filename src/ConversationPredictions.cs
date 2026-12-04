@@ -116,7 +116,7 @@ namespace Dafeiyu
         void NotifyPredictions(){var changed=PredictionsChanged;if(!disposed && changed!=null)changed();}
         string PredictionKey(PetSettings settings)
         {
-            if(disposed || active!=null || settings==null || !settings.ShowPredictedMessages || settings.Text==null)return null;
+            if(disposed || active!=null || UsesDeepSeekWeb || settings==null || !settings.ShowPredictedMessages || settings.Text==null)return null;
             var latest=History.Messages.LastOrDefault();if(latest==null || latest.Role!="assistant" || latest.Status!="complete" || String.IsNullOrWhiteSpace(latest.Content))return null;
             var text=settings.Text;
             string identity=new JavaScriptSerializer().Serialize(new[]{personaId,latest.Id,latest.Content,settings.SystemPrompt,settings.ActiveTextProviderId,text.BaseUrl,text.Protocol,text.Model,text.EncryptedKey,text.UseProxy.ToString(),text.ProxyAddress});

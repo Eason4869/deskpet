@@ -19,6 +19,8 @@ namespace Dafeiyu
         internal static SettingsFeatureDestination[] Destinations()
         {
             return new[]{
+                new SettingsFeatureDestination(8,-1,"AuthorizationCenter",TextResources.Get("authorizationCenter.title"),"OAuth","Codex","Copilot","Antigravity","Grok","DeepSeek Harness","额度","订阅"),
+                new SettingsFeatureDestination(8,-1,"DeepSeekWebAuthorization",TextResources.Get("deepSeekWeb.name"),"DeepSeek Web","DeepSeek web chat"),
                 new SettingsFeatureDestination(1,0,"TextServiceUrl",TextResources.Get("settingsLayout.modelAddress"),"API","base url","服务地址"),
                 new SettingsFeatureDestination(1,0,"TextServiceProxyAddress",TextResources.Get("settingsLayout.modelProxy"),"proxy","代理"),
                 new SettingsFeatureDestination(1,1,"TranscriptionModel",TextResources.Get("aiConfigurationPanel.aiConfigurationPanel.headerSettingsPageHeader.alternativeC")),

@@ -13,6 +13,10 @@ namespace Dafeiyu
     {
         [DataMember] public string Id {get;set;}
         [DataMember(EmitDefaultValue=false)] public PluginActionRequest PluginRequest {get;set;}
+        [DataMember(EmitDefaultValue=false)] internal WorkToolReference ToolReference {get;set;}
+        [DataMember(EmitDefaultValue=false)] internal string ToolSkill {get;set;}
+        [DataMember(EmitDefaultValue=false)] internal bool SyncPluginInput {get;set;}
+        internal bool RequiresOwnTurn {get{return ToolReference!=WorkToolReference.None||PluginRequest!=null;}}
         [DataMember(EmitDefaultValue=false)] public string RelationshipCompanionId {get;set;}
         [DataMember] public string Text {get;set;}
         [DataMember] public bool IsGuidance {get;set;}
@@ -22,7 +26,7 @@ namespace Dafeiyu
         [DataMember] public int Revision {get;set;}
         [DataMember] public List<ChatMessage> Context {get;set;}
         [DataMember] public List<ChatAttachment> Attachments {get;set;}
-        public QueuedMessage Copy(){return new QueuedMessage{Id=Id,PluginRequest=PluginRequest==null?null:PluginRequest.Copy(),RelationshipCompanionId=RelationshipCompanionId,Text=Text,IsGuidance=IsGuidance,ConversationOnly=ConversationOnly,WorkOptions=WorkOptions,Workspace=Workspace,Revision=Revision,Attachments=ChatAttachment.Snapshot(Attachments),Context=Context==null?null:Context.Select(m=>m.Copy()).ToList()};}
+        public QueuedMessage Copy(){return new QueuedMessage{Id=Id,ToolReference=ToolReference,ToolSkill=ToolSkill,SyncPluginInput=SyncPluginInput,PluginRequest=PluginRequest==null?null:PluginRequest.Copy(),RelationshipCompanionId=RelationshipCompanionId,Text=Text,IsGuidance=IsGuidance,ConversationOnly=ConversationOnly,WorkOptions=WorkOptions,Workspace=Workspace,Revision=Revision,Attachments=ChatAttachment.Snapshot(Attachments),Context=Context==null?null:Context.Select(m=>m.Copy()).ToList()};}
     }
     // One queue belongs to the shared session, so closing or expanding a chat
     // window cannot duplicate requests. Only explicit Resume restarts disk queues.
@@ -88,7 +92,7 @@ namespace Dafeiyu
             using(var stream=new MemoryStream(plain))contents=(Dictionary<string,List<QueuedMessage>>)new DataContractJsonSerializer(typeof(Dictionary<string,List<QueuedMessage>>)).ReadObject(stream);
             if(contents==null||contents.Any(p=>p.Value==null))throw new SerializationException();return contents.Any(p=>p.Value.Count!=0);
         }
-        static string Validate(string text){text=(text??"").Trim();if(text.Length==0 || text.Length>8000)throw new ApiException(TextResources.Get("conversationQueue.validate.text"));return text;}
+        static string Validate(string text,bool preserveWhitespace=false){text=preserveWhitespace?text??"":(text??"").Trim();if(String.IsNullOrWhiteSpace(text) || text.Length>8000)throw new ApiException(TextResources.Get("conversationQueue.validate.text"));return text;}
         void Writable(){if(!ownerAllowed())throw new InvalidOperationException(TextResources.Get("desktopObservation.switchCompanion"));if(!persistenceAdmitted())throw new InvalidOperationException(TextResources.Get("desktopObservation.reason.busy"));if(disposed)throw new ObjectDisposedException("ConversationQueue");if(loadFailed)throw new InvalidOperationException(Notice);}
         void Save()
         {
@@ -155,26 +159,41 @@ namespace Dafeiyu
         }
 
         public void Enqueue(string text,IList<ChatAttachment> attachments=null,bool conversationOnly=false,PluginActionRequest pluginRequest=null)
+        {
+            EnqueueCore(text,attachments,conversationOnly,pluginRequest,WorkToolReference.None,null,false);
+        }
+
+        internal void EnqueueWithToolReference(string text,IList<ChatAttachment> attachments,bool conversationOnly,PluginActionRequest pluginRequest,WorkToolReference toolReference,string skill)
+        {
+            EnqueueCore(text,attachments,conversationOnly,pluginRequest,toolReference,skill,
+                pluginRequest!=null&&String.IsNullOrEmpty(pluginRequest.DeliveryId));
+        }
+
+        void EnqueueCore(string text,IList<ChatAttachment> attachments,bool conversationOnly,PluginActionRequest pluginRequest,WorkToolReference toolReference,string skill,bool syncPluginInput)
         {using(session.EnterRequestActivity()){
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.enqueue.text");
-            text=Validate(text);var snapshot=settings();session.ValidateTextRoute(snapshot);if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,session.ImageConversationId,snapshot.AgentWorkspace,out ignored);if(!snapshot.AgentEnabled||session.SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
-            lock(gate){Writable();if(Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.enqueue.text.alternativeA"));bool fresh=Current.Count==0 && !running && !session.IsBusy;var entry=CreateEntry(text,files,conversationOnly);entry.PluginRequest=pluginRequest==null?null:pluginRequest.Copy();Current.Add(entry);try{Save();}catch{Current.Remove(entry);throw;}if(fresh)paused.Remove(session.PersonaId);Notice="";}
+            if(session.UsesDeepSeekWeb && files.Count!=0)throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
+            text=Validate(text,session.UsesDeepSeekWeb);var snapshot=settings();session.ValidateTextRoute(snapshot);if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,session.ImageConversationId,snapshot.AgentWorkspace,out ignored);if(!snapshot.AgentEnabled||session.SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
+            lock(gate){Writable();if(Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.enqueue.text.alternativeA"));bool fresh=Current.Count==0 && !running && !session.IsBusy;var entry=CreateEntry(text,files,conversationOnly);entry.PluginRequest=pluginRequest==null?null:pluginRequest.Copy();entry.ToolReference=conversationOnly?WorkToolReference.None:toolReference;entry.ToolSkill=entry.ToolReference==WorkToolReference.Skill?skill:null;entry.SyncPluginInput=syncPluginInput;if(syncPluginInput)entry.PluginRequest.Input=text;Current.Add(entry);try{Save();}catch{Current.Remove(entry);throw;}if(fresh)paused.Remove(session.PersonaId);Notice="";}
             Announce();Kick();
         }}
         public void Edit(string id,string text)
         {
             using(session.EnterRequestActivity())
             {
-                text=Validate(text);
+                text=Validate(text,session.UsesDeepSeekWeb);
                 lock(gate)
                 {
                     Writable();
                     var entry=Current.SingleOrDefault(m=>m.Id==id);
                     if(entry==null)throw new InvalidOperationException(TextResources.Get("conversationQueue.edit.text"));
                     string previous=entry.Text;
+                    bool syncPluginInput=entry.SyncPluginInput&&entry.PluginRequest!=null&&String.IsNullOrEmpty(entry.PluginRequest.DeliveryId);
+                    string previousPluginInput=syncPluginInput?entry.PluginRequest.Input:null;
                     int revision=entry.Revision;
                     var before=GoalBlocked(entry)?entry.Copy():null;
                     entry.Text=text;
+                    if(syncPluginInput)entry.PluginRequest.Input=text;
                     if(entry.IsGuidance)entry.Revision++;
                     if(before!=null)
                     {
@@ -186,7 +205,7 @@ namespace Dafeiyu
                     try{Save();}
                     catch
                     {
-                        if(before==null){entry.Text=previous;entry.Revision=revision;}
+                        if(before==null){entry.Text=previous;entry.Revision=revision;if(syncPluginInput)entry.PluginRequest.Input=previousPluginInput;}
                         else Current[Current.IndexOf(entry)]=before;
                         throw;
                     }
@@ -223,6 +242,7 @@ namespace Dafeiyu
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationQueue.steerAsync.text");text=Validate(text);var cfg=settings();session.ValidateTextRoute(cfg);QueuedMessage receipt;string persona;
             lock(gate){Writable();var entry=queuedId==null?CreateEntry(text,files,conversationOnly):Current.SingleOrDefault(m=>m.Id==queuedId);if(entry==null)throw new InvalidOperationException(TextResources.Get("conversationQueue.steerAsync.text.alternativeA"));if(queuedId==null && Current.Count>=20)throw new InvalidOperationException(TextResources.Get("conversationQueue.steerAsync.text.alternativeB"));
                 RequireCurrentGoal(entry);
+                if(entry.RequiresOwnTurn)throw new InvalidOperationException(TextResources.Get("workReference.turnRequired"));
                 int index=Current.IndexOf(entry);bool previous=entry.IsGuidance;string project=entry.Workspace;entry.IsGuidance=true;entry.Workspace=session.ActiveAgentWorkspace??(cfg.AgentEnabled?cfg.AgentWorkspace:null);
                 if(index>=0)Current.RemoveAt(index);int position=Current.TakeWhile(m=>m.IsGuidance).Count();Current.Insert(position,entry);
                 try{Save();}catch{Current.Remove(entry);entry.IsGuidance=previous;entry.Workspace=project;if(index>=0)Current.Insert(index,entry);throw;}
@@ -307,7 +327,7 @@ namespace Dafeiyu
                     try{if(!ownerAllowed())throw new InvalidOperationException(TextResources.Get("desktopObservation.switchCompanion"));var cfg=RequestSettings(entry);if(entry.IsGuidance && !String.IsNullOrEmpty(entry.Workspace) && (!cfg.AgentEnabled || !SameProject(entry.Workspace,cfg.AgentWorkspace)))throw new ApiException(TextResources.Get("conversationQueue.runAsync.text"));AgentTaskState resume=null;if(entry.IsGuidance && cfg.AgentEnabled && SameProject(entry.Workspace,cfg.AgentWorkspace)){var current=session.CurrentAgentTask;if(current!=null && SameProject(current.Workspace,cfg.AgentWorkspace) && session.CanResumeAgentTask(current)){resume=current;if(resume.Guidance==null)resume.Guidance=new List<AgentGuidance>();if(!resume.Guidance.Any(g=>g.Id==entry.Id && g.Revision==entry.Revision))resume.Guidance.Add(new AgentGuidance{Id=entry.Id,Text=entry.Text,Revision=entry.Revision,Attachments=ChatAttachment.Snapshot(entry.Attachments)});if(!AgentTaskStore.FitsCheckpoint(resume))throw new ApiException(TextResources.Get("conversationQueue.runAsync.text.alternativeA"));}}
                         await session.SendQueuedTextAsync(entry.Text,cfg,name(),entry.Context,entry.Attachments,resume,entry.Id,
                             entry.IsGuidance?entry.Id:null,()=>agentStarted=true,entry.RelationshipCompanionId??"",
-                            value=>imagePreprocessing=value,()=>RequireCurrentGoal(entry),entry.PluginRequest);}
+                            value=>imagePreprocessing=value,()=>RequireCurrentGoal(entry),entry.PluginRequest,entry.ToolReference,entry.ToolSkill);}
                     catch(OperationCanceledException){lock(gate){if(imagePreprocessing){queues[persona].Insert(0,entry);try{Save();}catch(IOException){Notice=TextResources.Get("conversationQueue.runAsync.notice.alternativeD");}catch(UnauthorizedAccessException){Notice=TextResources.Get("conversationQueue.runAsync.notice.alternativeE");}}if(!GoalBlocked(entry))paused.Add(persona);}return;}
                     catch(Exception e)
                     {

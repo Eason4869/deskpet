@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -18,6 +20,74 @@ namespace Dafeiyu.Tests
         {
             if (!value) throw new Exception(description);
             Console.WriteLine("PASS " + description);
+        }
+
+        sealed class CopilotLoginFixture : HttpMessageHandler
+        {
+            internal int Polls, Profiles;
+            internal HttpStatusCode? ProfileFailure;
+            internal string ProfileJson="{\"id\":123,\"login\":\"fixture-login\"}";
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                var status=HttpStatusCode.OK;
+                string json;
+                switch(request.RequestUri.AbsolutePath)
+                {
+                    case "/login/device/code":
+                        json="{\"device_code\":\"fixture-device\",\"user_code\":\"TEST-1234\",\"expires_in\":900,\"interval\":5,\"verification_uri\":\"https://github.com/login/device\"}";
+                        break;
+                    case "/login/oauth/access_token":
+                        Polls++;
+                        if(Polls==1)status=HttpStatusCode.BadGateway;
+                        json=Polls==2?"{\"error\":\"authorization_pending\"}":"{\"access_token\":\"fixture-access\"}";
+                        break;
+                    case "/user":
+                        Check(request.Headers.Authorization.Parameter=="fixture-access","profile request uses the completed device grant");
+                        Profiles++;
+                        status=ProfileFailure??(Profiles==1?HttpStatusCode.ServiceUnavailable:HttpStatusCode.OK);
+                        json=ProfileJson;
+                        break;
+                    default: throw new Exception("Unexpected GitHub login request");
+                }
+                return Task.FromResult(new HttpResponseMessage(status){Content=new StringContent(json)});
+            }
+        }
+
+        static async Task CopilotLoginAsync()
+        {
+            using(var server=new CopilotLoginFixture())
+            {
+                var copilot=new AuthorizationCopilot(_=>new HttpClient(server,false),(_,token)=>Task.CompletedTask);
+                int copies=0;
+                var record=await copilot.LoginAsync(new ConnectionSettings(),uri=>{
+                    Check(copies==1 && uri.AbsoluteUri=="https://github.com/login/device","copy is attempted once before opening GitHub");
+                },CancellationToken.None,code=>{
+                    Check(code=="TEST-1234" && AuthorizationAccounts.Default.DeviceCode==code,"displayed user code is copied");
+                    copies++;
+                    throw new InvalidOperationException("Fixture clipboard unavailable");
+                });
+                Check(record.Id=="123" && record.Label=="fixture-login" && server.Polls==3 && server.Profiles==2,
+                    "clipboard failure and transient GitHub responses do not prevent verified sign-in");
+                Check(AuthorizationAccounts.Default.DeviceCode==null,"completed sign-in clears the displayed code");
+                server.ProfileFailure=HttpStatusCode.Forbidden;
+                try {
+                    await copilot.LoginAsync(new ConnectionSettings(),_=>{},CancellationToken.None);
+                    throw new Exception("Expected profile HTTP 403");
+                }
+                catch(ApiException error) {
+                    Check(error.Code=="copilot-sign-in-identity" && error.Message.Contains("403"),"identity failure identifies GitHub sign-in and the HTTP status");
+                }
+                server.ProfileFailure=null;
+                server.ProfileJson="<html>Unexpected profile response</html>";
+                try {
+                    await copilot.LoginAsync(new ConnectionSettings(),_=>{},CancellationToken.None);
+                    throw new Exception("Expected invalid profile response");
+                }
+                catch(ApiException error) {
+                    Check(error.Code=="copilot-sign-in-identity","invalid profile content identifies the GitHub identity stage");
+                }
+            }
         }
 
         static async Task Reject(Func<Task> run,CodexOAuthError kind)
@@ -130,6 +200,18 @@ namespace Dafeiyu.Tests
                 Check(!Encoding.UTF8.GetString(File.ReadAllBytes(folder.GetFiles("*.bin").Single().FullName)).Contains("fake-renew"),"credentials are protected at rest");
                 var leases=await Task.WhenAll(Enumerable.Range(0,5).Select(n=>auth.LeaseAsync(provider,authorized.RegistrationId,token)));
                 Check(server.Refreshes==1&&leases.All(l=>l.AccessToken=="fake-access"),"concurrent refresh rotates only once");
+                provider.Connection.AccountProviderId=provider.Id;
+                foreach(string path in new[]{"audio/speech","audio/transcriptions","images/generations","images/edits","realtime/client_secrets"})
+                    using(var media=new HttpRequestMessage(HttpMethod.Post,CodexOAuth.Resource+"/"+path)) {
+                        await auth.SignMediaAsync(provider.Connection,media,token);
+                        Check(media.Headers.Authorization!=null && media.Headers.Authorization.Parameter=="fake-access","scoped media authorization");
+                    }
+                foreach(string address in new[]{"https://example.invalid/v1/audio/speech","https://api.openai.com:444/v1/audio/speech",
+                    "https://api.openai.com/v1/audio/speech?redirect=bad","https://api.openai.com/v1/other"})
+                    using(var media=new HttpRequestMessage(HttpMethod.Post,address)) {
+                        try {await auth.SignMediaAsync(provider.Connection,media,token); throw new Exception("Untrusted media request accepted");}
+                        catch(ApiException) {Check(media.Headers.Authorization==null,"untrusted media request has no bearer token");}
+                    }
                 var windows=new Dictionary<string,int>();
                 var models=await auth.ModelsAsync(provider,token,windows);Check(models.Select(m=>m.Key).SequenceEqual(new[]{"second","first"}),"model catalog preserves visible server ordering");
                 Check(windows.Count==1&&windows["second"]==500000,"catalog records capacity only for visible models with valid metadata");
@@ -282,8 +364,166 @@ namespace Dafeiyu.Tests
                 await Reject(()=>route.ProbeAsync(manual,CancellationToken.None),CodexOAuthError.Proxy);
             } finally {proxy.Stop();}
         }
-        [STAThread] public static int Main()
+        const string UsageWorkspace="ec1cb58a-9081-418b-8286-0a8f58c0ace8";
+        const string UsageEmail="fixture@example.invalid";
+
+        static int UsageFixture(string scenario)
         {
+            const string endpoint="failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: ";
+            var serializer=new JavaScriptSerializer();
+            bool renewed=false,connected=false;
+            int reads=0;
+            string line;
+            while((line=Console.ReadLine())!=null)
+            {
+                var request=serializer.Deserialize<Dictionary<string,object>>(line);
+                var id=CodexRpcPeer.Value(request,"id");
+                object result=null,error=null;
+                switch(CodexRpcPeer.String(request,"method"))
+                {
+                    case "account/read":
+                        if(Equals(CodexRpcPeer.Value(CodexRpcPeer.Object(request,"params"),"refreshToken"),true))
+                        {
+                            if(renewed || scenario=="direct" || scenario=="forbidden" || scenario=="unlinked")return 2;
+                            renewed=true;
+                        }
+                        result=new { account=new { type="chatgpt",email=UsageEmail,planType="plus" },
+                            workspaceRouting=new { chatgptAccountId=renewed && scenario=="replaced"?Guid.Empty.ToString():UsageWorkspace } };
+                        break;
+                    case "account/rateLimits/read":
+                        reads++;
+                        if(scenario=="unlinked")error=new { code=-32600,message="chatgpt authentication required to read rate limits" };
+                        else if(scenario=="forbidden")error=new { code=-32603,message=endpoint+"403 Forbidden; body=failed: 401 Unauthorized (fixture details)" };
+                        else if(scenario!="direct" && !connected && (!renewed || scenario=="permanent" || scenario=="reconnect"))
+                            error=new { code=-32603,message=endpoint+"401 Unauthorized; body=fixture details" };
+                        else if(reads>1 && scenario=="replaced")return 3;
+                        else result=new { accountId=UsageWorkspace,rateLimits=new { primary=new { usedPercent=27,windowDurationMins=300,resetsAt=1893456000 } },
+                            rateLimitResetCredits=new { availableCount=2 } };
+                        break;
+                    case "account/login/start":
+                        if(scenario!="reconnect" || !renewed || reads!=2)return 4;
+                        result=new { type="chatgpt",loginId="fixture-login",authUrl="https://auth.openai.com/fixture" };
+                        break;
+                    case "fixture/browser-opened":
+                        connected=true;
+                        Console.WriteLine(serializer.Serialize(new { method="account/login/completed",@params=new { loginId="fixture-login",success=true } }));
+                        continue;
+                    default: return 5;
+                }
+                Console.WriteLine(serializer.Serialize(error==null?(object)new { id,result }:new { id,error }));
+            }
+            return 0;
+        }
+
+        static async Task<AuthorizationUsage> UsageFromFixture(string scenario)
+        {
+            var start=new ProcessStartInfo(typeof(CodexOAuthTests).Assembly.Location,"--codex-usage-fixture "+scenario)
+                { UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetTempPath() };
+            using(var peer=new CodexRpcPeer(start))
+            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                var method=typeof(CodexUsageConnection).GetMethod("ReadSessionAsync",BindingFlags.Static|BindingFlags.NonPublic);
+                var registration=new CodexRegistration { Email=UsageEmail };
+                Action<Uri> open=scenario=="reconnect"?(Action<Uri>)(uri=>peer.Notify("fixture/browser-opened")):null;
+                return await (Task<AuthorizationUsage>)method.Invoke(null,new object[]{peer,registration,Path.GetTempPath(),true,
+                    Guid.Parse(UsageWorkspace),open,(Action)(()=>{}),(Action)(()=>{}),timeout.Token});
+            }
+        }
+
+        static async Task UsageRefreshAsync()
+        {
+            var direct=await UsageFromFixture("direct");
+            Check(direct.StatusKey==null && direct.Rows.Single().RemainingPercent==73 && direct.ResetCards==2,
+                "Codex quota reads the verified workspace directly");
+            direct.RefreshedAt=DateTimeOffset.UtcNow.AddHours(-1);
+            var failed=direct.Failure("refreshFailed");
+            Check(failed.Stale && failed.RefreshedAt==direct.RefreshedAt,"a failed Codex refresh preserves the last quota as stale");
+            var recovered=(await UsageFromFixture("expired")).CompleteRefresh(failed);
+            Check(recovered.StatusKey==null && !recovered.Stale && recovered.RefreshedAt>failed.RefreshedAt &&
+                recovered.Rows.Single().RemainingPercent==73 && recovered.ResetCards==2,
+                "Codex quota renews an expired token and replaces a failed cached refresh with fresh quota");
+            var reconnected=await UsageFromFixture("reconnect");
+            Check(reconnected.StatusKey==null && reconnected.Rows.Single().RemainingPercent==73,
+                "an explicit reconnect opens the official login and updates verified quota");
+            foreach(string scenario in new[]{"unlinked","permanent"})
+                Check((await UsageFromFixture(scenario)).StatusKey=="usageConnectionNeeded",
+                    "Codex quota requests the separate login after "+scenario);
+            Check((await UsageFromFixture("replaced")).StatusKey=="differentAccount","Codex quota rejects a changed workspace after renewal");
+            try { await UsageFromFixture("forbidden"); throw new Exception("Codex accepted a forbidden usage request"); }
+            catch(ApiException error) { Check(error.Code=="codex_rpc_rejected" && !error.Message.Contains("fixture details"),"Codex keeps other RPC failures generic and private"); }
+        }
+
+        sealed class PendingHarnessLogin : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                const string init="{\"authorize_id\":\"fixture-authorize\",\"authorize_url\":\"https://platform.deepseek.com/dsh/authorize\",\"expires_in\":60}";
+                var path=request.RequestUri.AbsolutePath;
+                if(path!="/auth-api/v0/dsh/auth_init" && path!="/auth-api/v0/dsh/auth_cancel")throw new Exception("Unexpected Harness request");
+                string data=path.EndsWith("auth_init",StringComparison.Ordinal)?init:"{}";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content=new StringContent(
+                    "{\"code\":0,\"data\":{\"biz_code\":0,\"biz_data\":"+data+"}}") });
+            }
+        }
+
+        static void WriteAccountFixture(string root,AuthorizationLocalRecord record)
+        {
+            string directory=Directory.CreateDirectory(Path.Combine(root,record.Protocol)).FullName;
+            byte[] clear=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(record));
+            File.WriteAllBytes(Path.Combine(directory,CodexOAuthStore.Digest(record.Id)+".bin"),SecretProtection.Protect(clear));
+        }
+
+        static async Task SubscriptionAccountChangesAsync()
+        {
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"auth-fixture-"+Guid.NewGuid().ToString("N"));
+            const string variable="DESKPET_XAI_OAUTH_CLIENT_ID", clientId="deskpet-review-fixture", subject="xai-subject";
+            string previousClient=Environment.GetEnvironmentVariable(variable);
+            try
+            {
+                var auth=new AuthorizationAccounts(root,new DeepSeekHarnessAuth(_=>new HttpClient(new PendingHarnessLogin()),()=>"fixture-device"));
+                const string antigravity="antigravity-cli";
+                WriteAccountFixture(root,new AuthorizationLocalRecord { Protocol=antigravity,Id="antigravity",Label="fixture" });
+                var provider=AuthorizationAccounts.DefaultProvider(antigravity);
+                Check(!await auth.DisconnectAsync(provider,"antigravity",CancellationToken.None) && auth.Accounts(provider).Length==0 &&
+                    AuthorizationAccounts.LocalDisconnectNotice(antigravity).Contains("Antigravity"),
+                    "Antigravity detaches the local record and reports the shared sign-in accurately");
+
+                Environment.SetEnvironmentVariable(variable,clientId);
+                string xaiId=CodexOAuthStore.Digest(clientId+"\n"+subject);
+                WriteAccountFixture(root,new AuthorizationLocalRecord { Protocol=XaiDeviceOAuth.Protocol,Id=xaiId,Identity=subject,
+                    AccessToken="fixture-token",ExpiresAt=DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds() });
+                using(var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                {
+                    var opened=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var signIn=auth.LoginAsync(AuthorizationAccounts.DefaultProvider(DeepSeekHarnessAuth.Protocol),true,
+                        _=>opened.TrySetResult(true),cancel.Token);
+                    try
+                    {
+                        Check(await Task.WhenAny(opened.Task,signIn)==opened.Task,"synthetic Harness login opens its browser prompt");
+                        using(var refresh=new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+                        {
+                            var usage=await auth.RefreshAsync(AuthorizationAccounts.DefaultProvider(XaiDeviceOAuth.Protocol),xaiId,refresh.Token);
+                            Check(usage.StatusKey=="unknownUsage" && !signIn.IsCompleted,"existing xAI grant works during an unrelated browser login");
+                        }
+                    }
+                    finally
+                    {
+                        cancel.Cancel();
+                    }
+                    try { await signIn; }
+                    catch(OperationCanceledException) { }
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variable,previousClient);
+                if(Directory.Exists(root))Directory.Delete(root,true);
+            }
+        }
+
+        [STAThread] public static int Main(string[] args)
+        {
+            if(args.Length==2 && args[0]=="--codex-usage-fixture")return UsageFixture(args[1]);
             try
             {
                 var native = new TextProviderSettings { Name="OpenAI", Connection=new ConnectionSettings { BaseUrl="https://api.openai.com/v1", Model="native" } };
@@ -293,8 +533,93 @@ namespace Dafeiyu.Tests
                 settings.TextProviders.Add(subscription);
                 settings.EnsureTextProviders();
                 Check(subscription.BrandId=="codex","Codex brand survives normalization");
-                Check(!settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==native.Id,"subscription selection keeps the global API-key default independent");
+                Check(settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==subscription.Id && settings.Text.AccountProviderId==subscription.Id,"subscription selection applies its owning provider");
+                var registered = new AuthorizationAccount { Id="fixture-registration", ProviderId="auth-owner", Label="fixture", SignedIn=true };
+                AuthorizationAccounts.Bind(subscription,registered);
+                Check(subscription.Connection.AccountProviderId==subscription.Id && subscription.Connection.AuthorizationProviderId==registered.ProviderId &&
+                    subscription.Copy().Connection.OAuthRegistrationId==registered.Id,"authorization storage owner is separate from the model route");
+                var otherSubscription=subscription.Connection.Copy();
+                otherSubscription.OAuthRegistrationId="other-registration";
+                var sameCatalog=typeof(TextProviderEditor).GetMethod("SameCatalog",BindingFlags.Static|BindingFlags.NonPublic);
+                Check(!(bool)sameCatalog.Invoke(null,new object[] { subscription.Connection,otherSubscription }),
+                    "switching the account invalidates the cached model catalog");
+                var usage=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300}},\"rateLimitResetCredits\":{\"availableCount\":0}}"));
+                Check(usage.Rows.Single().RemainingPercent==0 && usage.ResetCards==0,"zero remaining allowance and zero reset cards are actual values");
+                var partialBuckets=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":25}},"+
+                    "\"rateLimitsByLimitId\":{\"codex\":{\"primary\":null},\"other\":{\"primary\":{\"usedPercent\":60}}}}"));
+                Check(partialBuckets.Rows.Select(row=>row.RemainingPercent).SequenceEqual(new double?[] {75,40}),
+                    "an incomplete multi-bucket response preserves the primary Codex quota and other returned quotas");
+                Check(CodexUsageConnection.Parse(CodexOAuth.Parse("{}")).ResetCards==null,"missing reset cards are unknown");
+                var cards=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimitResetCredits\":{\"availableCount\":2,\"credits\":["+
+                    "{\"status\":\"redeemed\",\"expiresAt\":\"2090-01-01T00:00:00Z\"},"+
+                    "{\"status\":\"available\",\"expiresAt\":\"2090-02-01T00:00:00Z\"}]}}"));
+                Check(cards.ResetCards==2&&cards.ResetCardExpiry.Value.Month==2,"reset card expiry uses available cards while count remains authoritative");
+                var workspace=Guid.NewGuid();
+                var codexRecord=new CodexRegistration{IdToken="fixture",Email="fixture@example.com",
+                    RegistrationId=CodexOAuthStore.Digest(Guid.NewGuid().ToString("D"))};
+                Check(CodexUsageConnection.ReadAsync(codexRecord,new ConnectionSettings(),null,CancellationToken.None)
+                    .GetAwaiter().GetResult().StatusKey=="usageConnectionNeeded",
+                    "a signed-in registration without a workspace awaits an explicit Codex usage connection");
+                Check(CodexUsageConnection.CanConnect(codexRecord),"a verified SIWC email can connect to Codex without an SIWC workspace");
+                var modernAccount=CodexOAuth.Parse("{\"account\":{\"type\":\"chatgpt\",\"email\":\"FIXTURE@example.com\"},"+
+                    "\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace.ToString("B").ToUpperInvariant()+"\"}}");
+                Guid selectedWorkspace;
+                Check(CodexUsageConnection.TryGetSelectedWorkspace(modernAccount,null,codexRecord.Email,out selectedWorkspace) && selectedWorkspace==workspace,
+                    "first Codex usage login verifies the email and resolves the selected workspace");
+                Check(!CodexUsageConnection.TryGetSelectedWorkspace(modernAccount,null,"different@example.com",out selectedWorkspace),
+                    "an otherwise valid Codex workspace cannot be linked to a different email");
+                var oldAccount=CodexOAuth.Parse("{\"account\":{\"type\":\"chatgpt\",\"email\":\"fixture@example.com\"}}");
+                Check(!CodexUsageConnection.TryGetSelectedWorkspace(oldAccount,null,codexRecord.Email,out selectedWorkspace),
+                    "an older account response alone has no selected workspace to link");
+                var activeSession=CodexOAuth.Parse("{\"activeSessionId\":\"active-fixture\",\"sessions\":["+
+                    "{\"sessionId\":\"inactive-fixture\",\"email\":\"fixture@example.com\",\"isActive\":false,\"selectedWorkspaceAccountId\":\""+Guid.NewGuid()+"\"},"+
+                    "{\"sessionId\":\"active-fixture\",\"email\":\"fixture@example.com\",\"isActive\":true,\"selectedWorkspaceAccountId\":\""+workspace+"\"}]}");
+                Check(CodexUsageConnection.TryGetSelectedWorkspace(oldAccount,activeSession,codexRecord.Email,out selectedWorkspace) && selectedWorkspace==workspace,
+                    "older account replies can use the official active session's selected workspace when available");
+                oldAccount["workspaceRouting"]=null;
+                Check(!CodexUsageConnection.TryGetSelectedWorkspace(oldAccount,activeSession,codexRecord.Email,out selectedWorkspace),
+                    "an explicit null workspace on modern runtimes cannot be replaced by a compatibility response");
+                codexRecord.WorkspaceId=workspace.ToString("D");
+                Check(CodexUsageConnection.CanConnect(codexRecord),"registration with a known SIWC workspace can connect to Codex usage");
+                codexRecord.WorkspaceId="unrecognized-workspace";
+                Check(!CodexUsageConnection.CanConnect(codexRecord),"a malformed registered workspace cannot be replaced by connecting another workspace");
+                Check(CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{}"),workspace),"legacy app server relies on the forced workspace");
+                Check(!CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{\"workspaceRouting\":null}"),workspace),
+                    "an explicit missing workspace from a modern runtime cannot be used for quota");
+                Check(CodexUsageConnection.MatchesReportedWorkspace(
+                    CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace+"\"}}"),workspace),"reported workspace matches the registered workspace");
+                Check(!CodexUsageConnection.MatchesReportedWorkspace(
+                    CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+Guid.NewGuid()+"\"}}"),workspace),"a different reported workspace prevents usage access");
+                Check(CodexUsageConnection.MatchesUsageWorkspace(CodexOAuth.Parse("{}"),workspace),
+                    "historical quota data can use the independently confirmed workspace without a snapshot account ID");
+                Check(!CodexUsageConnection.MatchesUsageWorkspace(CodexOAuth.Parse("{\"accountId\":\""+Guid.NewGuid()+"\"}"),workspace),
+                    "a quota snapshot tagged for another workspace is never accepted");
+                UsageRefreshAsync().GetAwaiter().GetResult();
+                Uri avatar;
+                Check(AuthorizationAvatar.GitHubProfile("123",null)=="https://avatars.githubusercontent.com/u/123?s=80",
+                    "an existing Copilot credential can display the public avatar for its verified numeric account");
+                Check(AuthorizationAvatar.GitHubProfile("123","https://avatars.githubusercontent.com/u/456?v=4")==
+                    "https://avatars.githubusercontent.com/u/123?s=80","a reported GitHub avatar for another account is ignored");
+                Check(!AuthorizationAvatar.TryGetUri("copilot-cli","http://avatars.githubusercontent.com/u/123",out avatar) &&
+                    !AuthorizationAvatar.TryGetUri("codex-oauth","https://127.0.0.1/avatar",out avatar) &&
+                    AuthorizationAvatar.TryGetUri("codex-oauth","https://lh3.googleusercontent.com/avatar",out avatar),
+                    "account avatars use approved HTTPS profile-image origins");
+                var grokPrompt=new SubscriptionCli.GrokDeviceOutput();
+                string grokUserCode;Uri grokPage;
+                Check(!grokPrompt.Read("https://accounts.x.ai.evil/oauth2/device?user_code=TEST-1234",out grokUserCode,out grokPage) &&
+                    !grokPrompt.Read("https://auth.x.ai/oauth2/device?user_code=TEST-1234&next=evil",out grokUserCode,out grokPage),
+                    "Grok device prompts reject third-party hosts and unexpected query parameters");
+                Check(grokPrompt.Read("  https://accounts.x.ai/oauth2/device?user_code=TEST-1234",out grokUserCode,out grokPage) &&
+                    grokUserCode=="TEST-1234" && grokPage.Host=="accounts.x.ai" &&
+                    !grokPrompt.Read("TEST-1234",out grokUserCode,out grokPage),
+                    "Grok complete links publish and copy the one-time code once");
+                var grokSplit=new SubscriptionCli.GrokDeviceOutput();
+                Check(!grokSplit.Read("https://auth.x.ai/oauth2/device",out grokUserCode,out grokPage) &&
+                    grokSplit.Read("  TEST-1234",out grokUserCode,out grokPage) && grokUserCode=="TEST-1234" &&
+                    grokPage.Host=="auth.x.ai","Grok runtimes can return a separate verification URL and device code");
+                CopilotLoginAsync().GetAwaiter().GetResult();
                 ExerciseAsync().GetAwaiter().GetResult();
+                SubscriptionAccountChangesAsync().GetAwaiter().GetResult();
                 return 0;
             }
             catch(Exception error) { Console.Error.WriteLine(error.GetType().Name+" "+error.Message+" "+error.StackTrace); return 1; }

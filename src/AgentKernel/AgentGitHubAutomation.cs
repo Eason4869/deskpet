@@ -11,15 +11,57 @@ namespace Dafeiyu
 {
     public sealed partial class AgentWorkspace
     {
-        bool githubAutomation, githubLoginStarted, githubHumanApproval, githubUsesCredentialManager;
+        bool githubAutomation, githubLoginStarted, githubHumanApproval, githubUsesCredentialManager, githubOfficialSetupRequired;
         string githubPushProxy;
+        Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> githubConnectionRequest;
+        readonly SemaphoreSlim githubConnectionGate = new SemaphoreSlim(1);
 
         internal void ConfigureGitHubAutomation(PetSettings settings)
         {
             githubAutomation = WindowsCommandRunner.IsWindowsHost;
             githubUsesCredentialManager=GitHubClient.UsesCredentialManager(settings);
+            githubOfficialSetupRequired=settings.GitHub!=null && (settings.GitHub.Protocol=="github" || GitHubClient.UsesOfficialApp(settings)) &&
+                GitHubClient.IsPublicEndpoint(settings.GitHub.BaseUrl) && String.IsNullOrEmpty(settings.GitHub.EncryptedKey);
             githubPushProxy = GitHubClient.ConfiguredProxyAddress(settings.GitHub);
             ConfigureGitHub(GitHubClient.ForConnection(settings.GitHubRepository, settings));
+        }
+
+        internal void ConfigureGitHubConnectionRequest(Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> connect)
+        {
+            githubConnectionRequest=connect;
+            BuildSchemas();
+        }
+
+        internal bool HasCodexGitHubPush
+        {
+            get { return githubConnectionRequest!=null && githubAutomation && githubHumanApproval && !readOnly && PluginAllows("git_push"); }
+        }
+
+        async Task<string> ConnectGitHubForInvocationAsync(AgentToolInvocation invocation,CancellationToken token)
+        {
+            if(githubConnectionRequest==null || !githubOfficialSetupRequired ||
+                (invocation.ToolName!="github_login" && !IsGitHubPushTool(invocation.ToolName)))return null;
+
+            await githubConnectionGate.WaitAsync(token).ConfigureAwait(false);
+            try {
+                if(github!=null && github.CanUseAuthenticatedAccount)return null;
+                if(String.IsNullOrEmpty(invocation.SessionId) || String.IsNullOrEmpty(invocation.TaskId))
+                    return GitHubToolError(TextResources.Get("gitHubApp.officialHint"));
+                var rule=kernelPermissions.Decide(invocation.Action,invocation.Resource);
+                if(kernelPermissions.AccessPolicy!=null)rule=kernelPermissions.AccessPolicy.Decide(invocation,rule);
+                if(rule.Effect==AgentPermissionEffect.Deny)return null;
+                var client=await githubConnectionRequest(new AgentQuestionRequest {
+                    SessionId=invocation.SessionId,TaskId=invocation.TaskId,CallId=invocation.CallId+"-github-connect"
+                },token).ConfigureAwait(false);
+                if(client==null)return GitHubToolError(TextResources.Get("gitHubApp.officialHint"));
+                if(token.IsCancellationRequested) { client.Dispose();token.ThrowIfCancellationRequested(); }
+                await gate.WaitAsync().ConfigureAwait(false);
+                try { ConfigureGitHub(client); }
+                finally { gate.Release(); }
+                return null;
+            }
+            catch(GitHubOfficialAppException error) { return GitHubToolError(error.Message); }
+            finally { githubConnectionGate.Release(); }
         }
 
         static bool IsGitHubAutomationTool(string name)
@@ -39,8 +81,10 @@ namespace Dafeiyu
                 (kernelProfile != null && kernelProfile.Mode != "primary")) return false;
             switch (name)
             {
-                case "github_create_repository": case "github_bind":
+                case "github_create_repository":
                     return github != null && github.CanCreateRepository;
+                case "github_bind":
+                    return github != null && github.CanUseAuthenticatedAccount;
                 case "git_push": case "github_push": return github != null && HasGitHubPushOrigin();
                 default: return true;
             }
@@ -118,9 +162,15 @@ namespace Dafeiyu
                         if (repository.Length == 0) return GitHubToolError(TextResources.Get("gitHubUpdates.repository.text"));
                         if (githubConnected && !String.Equals(github.Repository, repository, StringComparison.OrdinalIgnoreCase))
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
-                        await github.ConfirmRepositoryAsync(repository, token).ConfigureAwait(false);
+                        try { await github.ConfirmRepositoryAsync(repository, token).ConfigureAwait(false); }
+                        catch (ApiException error)
+                        {
+                            if (!github.IsOfficialApp) throw;
+                            return GitHubToolError(error.Message);
+                        }
                         github.UseRepository(local.BindOrigin(repository, token));
                         githubConnected = true;
+                        ConfirmRepositoryUserAnswer(github.Repository,"GitHub repository");
                         return json.Serialize(new { repository = github.Repository });
                     case "github_branch":
                         return json.Serialize(new { branch = local.CreateBranch(GetString(args, "branch", ""), token) });
@@ -136,7 +186,13 @@ namespace Dafeiyu
                         var snapshot = InspectGitHubPush(token);
                         if (GitHubPushResource(snapshot) != authorizedResource)
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
-                        var authentication = await github.GetPushAuthenticationAsync(token).ConfigureAwait(false);
+                        GitHubPushAuthentication authentication;
+                        try { authentication = await github.GetPushAuthenticationAsync(token, snapshot.Repository).ConfigureAwait(false); }
+                        catch (ApiException error)
+                        {
+                            if (!github.IsOfficialApp) throw;
+                            return GitHubToolError(error.Message);
+                        }
                         if(githubUsesCredentialManager&&authentication==null)
                             return GitHubToolError(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
                         new GitHubAppGit(authentication: authentication, proxyAddress: githubPushProxy).Push(snapshot, token, beforeEffect);
@@ -160,18 +216,25 @@ namespace Dafeiyu
             string repository = github == null ? "" : github.Repository;
             string origin = local.CurrentRepository(token);
             if (repository.Length == 0) repository = origin;
-            if (github != null && github.CanCreateRepository)
+            if (github != null && (github.IsOfficialApp || github.CanUseAuthenticatedAccount))
             {
                 try
                 {
                     string login = await github.GetAuthenticatedLoginAsync(token).ConfigureAwait(false);
+                    if (github.IsOfficialApp && repository.Length != 0)
+                        await github.ConfirmRepositoryAsync(repository, token).ConfigureAwait(false);
                     github.UseRepository(repository);
                     githubConnected = repository.Length != 0;
                     return new JavaScriptSerializer().Serialize(new { status = "connected", login, repository });
                 }
-                catch (ApiException) { }
+                catch (ApiException error) { if (github.IsOfficialApp) return GitHubToolError(error.Message); }
+                catch (GitHubOfficialAppException error) { return GitHubToolError(error.Message); }
             }
 
+            if(githubOfficialSetupRequired)
+                return new JavaScriptSerializer().Serialize(new {
+                    status = "authorization_required", app = "DeskPet GitHub App", message = TextResources.Get("gitHubApp.officialHint")
+                });
             if(githubUsesCredentialManager)return GitHubToolError(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
             var cli = GitHubCliTransport.Find();
             if (cli == null) return GitHubToolError(TextResources.Get("gitHubApp.cliUnavailable"));

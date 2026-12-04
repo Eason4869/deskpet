@@ -13,7 +13,7 @@ namespace Dafeiyu
         internal void MarkDeleted(IEnumerable<string> ids){lock(gate)foreach(string id in ids)deleted.Add(id);}
         readonly HashSet<string> deleting=new HashSet<string>(StringComparer.Ordinal);
         internal static IEnumerable<string> ReferenceKeys(IEnumerable<ChatMessage> messages)
-        {return messages.Where(m=>m!=null).SelectMany(m=>(m.GeneratedImages??new List<GeneratedImage>()).Where(i=>i!=null).SelectMany(i=>String.IsNullOrEmpty(i.ReferenceImageId)?new[]{i.Id}:new[]{i.Id,i.ReferenceImageId}).Concat((m.ImageGenerationTaskIds??new List<string>()).Select(id=>"job:"+id))).Where(id=>!String.IsNullOrWhiteSpace(id)).Distinct();}
+        {return messages.Where(m=>m!=null).SelectMany(m=>(m.GeneratedImages??new List<GeneratedImage>()).Where(i=>i!=null).SelectMany(i=>(new[]{i.Id,i.ReferenceImageId}).Concat(i.AdditionalReferenceIds??new string[0])).Concat((m.ImageGenerationTaskIds??new List<string>()).Select(id=>"job:"+id))).Where(id=>!String.IsNullOrWhiteSpace(id)).Distinct();}
         internal IDisposable AcquireMessages(IEnumerable<ChatMessage> messages)
         {var leases=new List<IDisposable>();try{foreach(string id in ReferenceKeys(messages))leases.Add(Acquire(id,"history-save"));}catch{foreach(var lease in leases)lease.Dispose();throw;}return new Lease(delegate{foreach(var lease in leases)lease.Dispose();});}
         public IDisposable Acquire(string assetId,string ownerKey)

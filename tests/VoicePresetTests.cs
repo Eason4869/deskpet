@@ -102,8 +102,16 @@ namespace Dafeiyu.Tests
             try
             {
                 Directory.CreateDirectory(folder);
-                var cfg=new PetSettings {GreetingEnabled=false,Wander=false,AutoUpdate=false,HideOnFullscreen=false,SaveChatHistory=false};
+                var cfg=new PetSettings {GreetingEnabled=false,Wander=false,AutoUpdate=false,HideOnFullscreen=false,SaveChatHistory=false,UseCloudVoice=true};
                 foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";
+                var speechConnection=new ConnectionSettings{BaseUrl="https://api.openai.com/v1",Model="tts-1",Protocol="openai"};
+                var liveConnection=new ConnectionSettings{BaseUrl="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",Model="gemini-3.8-live",Protocol="gemini-live"};
+                var mimoConnection=new ConnectionSettings{BaseUrl="https://api.xiaomimimo.com/v1",Model="mimo-v2.5-tts",Protocol="mimo"};
+                foreach(var kind in new[]{"speech","live"}){
+                    var connection=kind=="live"?liveConnection:speechConnection;
+                    var provider=new TextProviderSettings{Name=kind=="live"?"Gemini Live":"OpenAI",Connection=connection.Copy()};
+                    provider.Models.Add(connection.Model);cfg.ApplyProviders(kind,new List<TextProviderSettings>{provider},provider.Id,connection.Copy());
+                }
                 pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(folder,"settings.json")),null);
                 // This suite exercises saved voice drafts, not the official package updater.
                 // Keep the embedded e-bao source stable while repeatedly switching roles.
@@ -113,39 +121,53 @@ namespace Dafeiyu.Tests
                     typeof(PetWindow).GetField(field,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(pet,true);
                 pet.Show();pet.ShowSettings();Pump();
                 var settings=SettingsPageFor(pet);
-                foreach(string id in new[]{"e-bao","dafeiyu","marfu","xiaobei","gugugaga"})
-                {
+                foreach(string id in new[]{"e-bao","dafeiyu","marfu","xiaobei","gugugaga"}){
                     SelectCompanion(settings,pet,id);
-                    settings.SelectAiSection(2);Pump();((CheckBox)settings.FindControl("UseCloudVoice")).IsChecked=true;
-                    ((ComboBox)settings.FindControl("SpeechPreset")).SelectedIndex=3;Pump();
-                    var speech=(ComboBox)settings.FindControl("SpeechVoice");Assert(speech.Items.Cast<VoicePreset>().Any(v=>v.Id=="alloy"),"OpenAI catalog missing");
-                    speech.SelectedItem=speech.Items.Cast<VoicePreset>().First(v=>v.Id=="alloy");Pump();Equal("alloy",Editable(speech).Text);
-                    Editable(speech).Text="voice-"+id+"-openai";Pump();Equal("voice-"+id+"-openai",speech.Text);Assert(settings.SaveAiConfiguration(),"OpenAI save failed");
-                    settings.SelectAiSection(3);Pump();((ComboBox)settings.FindControl("LiveServicePreset")).SelectedIndex=1;Pump();
-                    var live=(ComboBox)settings.FindControl("LiveVoice");Assert(live.Items.Cast<VoicePreset>().Any(v=>v.Id=="Kore"),"Live catalog missing");
-                    Editable(live).Text="voice-"+id+"-live";Pump();Assert(settings.SaveAiConfiguration(),"Live save failed");
-                    settings.SelectAiSection(2);Pump();((ComboBox)settings.FindControl("SpeechPreset")).SelectedIndex=1;Pump();
-                    speech=(ComboBox)settings.FindControl("SpeechVoice");Assert(speech.Items.Cast<VoicePreset>().Any(v=>v.Id=="苏打"),"MiMo catalog missing");
-                    Editable(speech).Text="voice-"+id+"-mimo";Pump();Assert(settings.SaveAiConfiguration(),"MiMo save failed");
-                    speech.BringIntoView();Pump();Capture(settings,Path.Combine(folder,id+"-mimo.png"));
-                    ((ComboBox)settings.FindControl("SpeechPreset")).SelectedIndex=3;Pump();Equal("voice-"+id+"-openai",Editable(speech).Text);Assert(settings.SaveAiConfiguration(),"restored OpenAI save failed");
-                    Equal("voice-"+id+"-openai",pet.Store.Load().VoiceName);Equal("voice-"+id+"-live",pet.Store.Load().LiveVoice);
+                    pet.Settings.VoiceName="voice-"+id+"-openai";pet.Settings.LiveVoice="voice-"+id+"-live";
+                    PersonaProfiles.SaveVoices(pet.Settings);
+                    PersonaProfiles.SaveVoiceChoice(pet.Settings,"speech",PersonaProfiles.VoiceContext("speech",mimoConnection),"voice-"+id+"-mimo");
                 }
-                foreach(string id in new[]{"e-bao","dafeiyu","marfu","xiaobei","gugugaga"})
-                {
+                ConfigureModelVoice(settings,"speech","","model-speech",true,"alloy");
+                ConfigureModelVoice(settings,"live","","model-live",true,"Kore");
+                foreach(string id in new[]{"e-bao","dafeiyu","marfu","xiaobei","gugugaga"}){
                     SelectCompanion(settings,pet,id);
-                    settings.SelectAiSection(2);Pump();var voice=(ComboBox)settings.FindControl("SpeechVoice");Equal("voice-"+id+"-openai",Editable(voice).Text);
-                    ((ComboBox)settings.FindControl("SpeechPreset")).SelectedIndex=1;Pump();Equal("voice-"+id+"-mimo",Editable(voice).Text);SaveRestoredVoice(settings,pet,id,"restored MiMo save failed");
-                    ((ComboBox)settings.FindControl("SpeechPreset")).SelectedIndex=3;Pump();Equal("voice-"+id+"-openai",Editable(voice).Text);SaveRestoredVoice(settings,pet,id,"restored provider save failed");
-                    settings.SelectAiSection(3);Pump();Equal("voice-"+id+"-live",Editable((ComboBox)settings.FindControl("LiveVoice")).Text);
+                    Equal("model-speech",pet.Settings.ModelVoice("speech"));Equal("model-live",pet.Settings.ModelVoice("live"));
+                    Equal("voice-"+id+"-mimo",PersonaProfiles.VoiceFor(pet.Settings,id,"speech",mimoConnection));
                 }
-                settings.HostWindow.Close();pet.ShowSettings();Pump();settings=SettingsPageFor(pet);settings.SelectAiSection(2);Pump();Equal("voice-gugugaga-openai",Editable((ComboBox)settings.FindControl("SpeechVoice")).Text);
-                Assert(((TextBlock)settings.FindControl("SpeechCharacterRecommendation")).Text.Contains("咕嘎"),"voice UI identifies current package and its recommendation");
-                settings.SelectAiSection(3);Pump();var restored=(ComboBox)settings.FindControl("LiveVoice");Equal("voice-gugugaga-live",Editable(restored).Text);restored.BringIntoView();Pump();Capture(settings,Path.Combine(folder,"gugugaga-live-reopened.png"));
+                settings.HostWindow.Close();pet.ShowSettings();Pump();settings=SettingsPageFor(pet);
+                ConfigureModelVoice(settings,"speech","model-speech","discard-this",false,"alloy");
+                Equal("model-speech",pet.Store.Load().ModelVoice("speech"));
+                ConfigureModelVoice(settings,"speech","model-speech","",true,"alloy");
+                ConfigureModelVoice(settings,"live","model-live","",true,"Kore");
+                foreach(string id in new[]{"e-bao","dafeiyu","marfu","xiaobei","gugugaga"}){
+                    SelectCompanion(settings,pet,id);Equal("voice-"+id+"-openai",pet.Settings.ModelVoice("speech"));
+                    Equal("voice-"+id+"-live",pet.Settings.ModelVoice("live"));
+                }
                 SameIdentityUpdate(pet,settings,folder);
                 Console.WriteLine("Voice UI previews: "+folder);
             }
             finally{try{if(pet!=null)pet.Close();Pump();app.Shutdown();}finally{SynchronizationContext.SetSynchronizationContext(previousContext);}}
+        }
+        private static void ConfigureModelVoice(SettingsPage settings,string kind,string expected,string next,bool save,string preset)
+        {
+            settings.SelectAiSection(kind=="speech"?2:3);Pump();
+            var button=All<Button>(settings).First(b=>b.Name=="EditConfiguredModel"&&b.IsVisible);
+            Exception failure=null;bool opened=false;
+            var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(60)};
+            timer.Tick+=delegate{
+                var dialog=Application.Current.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible && All<ComboBox>(w).Any(c=>c.Name==(kind=="speech"?"SpeechModelVoice":"LiveModelVoice")));
+                if(dialog==null)return;timer.Stop();opened=true;
+                try{
+                    var voice=All<ComboBox>(dialog).Single(c=>c.Name==(kind=="speech"?"SpeechModelVoice":"LiveModelVoice"));
+                    Equal(expected,voice.Text);Assert(voice.Items.Cast<VoicePreset>().Any(v=>v.Id==preset),"model voice catalog lost "+preset);
+                    voice.Text=next;Editable(voice).Text=next;
+                    if(save)All<Button>(dialog).Single(b=>b.Name==(kind=="speech"?"AddSpeechModel":"AddLiveModel")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else dialog.DialogResult=false;
+                }catch(Exception e){failure=e;if(dialog.IsVisible)dialog.DialogResult=false;}
+            };
+            timer.Start();try{button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}finally{timer.Stop();}
+            if(failure!=null)throw failure;Assert(opened,"model options did not open");Pump();
+            if(save)Assert(settings.SaveAiConfiguration(),kind+" model voice save failed");Pump();
         }
         private static void SelectCompanion(SettingsPage settings,PetWindow pet,string id)
         {
@@ -177,10 +199,7 @@ namespace Dafeiyu.Tests
             var previous=pet.Catalog.Import(Path.Combine(source,"pet.json"));
             Assert(!previous.IsOfficial && previous.Id!=official.Id,"manual package has an independent custom identity");
             Assert(pet.SelectSkin(previous),"custom package can be selected");Pump();
-            settings.SelectAiSection(2);Pump();Editable((ComboBox)settings.FindControl("SpeechVoice")).Text="voice-custom-update-openai";
-            Assert(settings.SaveAiConfiguration(),"custom speech voice saved");
-            settings.SelectAiSection(3);Pump();Editable((ComboBox)settings.FindControl("LiveVoice")).Text="voice-custom-update-live";
-            Assert(settings.SaveAiConfiguration(),"custom live voice saved");
+            pet.Settings.VoiceName="voice-custom-update-openai";pet.Settings.LiveVoice="voice-custom-update-live";PersonaProfiles.SaveVoices(pet.Settings);
             manifest.PackVersion="ui-test";manifest.Animations["idle"].Fps=6;
             manifest.VoicePresets.Description="声音建议刷新校验";
             using(var file=File.Create(Path.Combine(source,"pet.json")))SkinCatalog.Serializer().WriteObject(file,manifest);
@@ -192,9 +211,8 @@ namespace Dafeiyu.Tests
             var clip=(MotionClip)typeof(PetWindow).GetField("shownMotion",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(pet);
             Assert(Math.Abs(clip.Duration-8.0/6)<1e-8,"same ID update invalidates motion cache and uses new manifest timing");
             settings.SelectPage(0);Pump();Capture(settings,Path.Combine(output,"gugugaga-updated-partner.png"));
-            settings.SelectAiSection(2);Pump();Equal("voice-custom-update-openai",Editable((ComboBox)settings.FindControl("SpeechVoice")).Text);
-            Assert(((TextBlock)settings.FindControl("SpeechCharacterRecommendation")).Text.Contains(manifest.VoicePresets.Description),"same ID update refreshes voice recommendation UI");
-            settings.SelectAiSection(3);Pump();Equal("voice-custom-update-live",Editable((ComboBox)settings.FindControl("LiveVoice")).Text);
+            Equal("voice-custom-update-openai",pet.Settings.ModelVoice("speech"));Equal("voice-custom-update-live",pet.Settings.ModelVoice("live"));
+            Equal(manifest.VoicePresets.Description,pet.Settings.ActiveVoiceRecommendations.Description);
             Equal("voice-gugugaga-openai",PersonaProfiles.VoiceFor(pet.Settings,official.Id,"speech",pet.Settings.SpeechConnection()));
             Equal("voice-gugugaga-live",PersonaProfiles.VoiceFor(pet.Settings,official.Id,"live",pet.Settings.Live));
             settings.SelectPage(0);Pump();var picker=(ComboBox)settings.FindControl("SkinPicker");picker.IsDropDownOpen=true;Pump();
@@ -219,14 +237,6 @@ namespace Dafeiyu.Tests
         }
         private static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject {if(root is T)yield return (T)root;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var value in All<T>(VisualTreeHelper.GetChild(root,i)))yield return value;}
         private static TextBox Editable(ComboBox box){var field=box.Template.FindName("PART_EditableTextBox",box) as TextBox;Assert(box.IsEditable && field!=null && field.Visibility==Visibility.Visible,"visible editable voice part missing");return field;}
-        private static void SaveRestoredVoice(SettingsPage settings,PetWindow pet,string id,string reason)
-        {
-            if(settings.SaveAiConfiguration())return;
-            var message=(TextBlock)settings.FindControl("ConnectionNotice");var preset=(ComboBox)settings.FindControl("SpeechPreset");var voice=(ComboBox)settings.FindControl("SpeechVoice");
-            string notice=pet.Notice,storeWarning=pet.Store.Warning,persisted;
-            try{persisted=pet.Store.Load().VoiceName;}catch(Exception error){persisted="<load failed: "+error.GetType().Name+">";}
-            throw new Exception(reason+" requested="+id+" selected="+pet.Skin.Id+" preset="+preset.SelectedIndex+" voice="+voice.Text+" persisted="+persisted+" notice="+notice+" storeWarning="+storeWarning+" connectionNotice="+message.Text);
-        }
         private static void Pump(){var frame=new DispatcherFrame();var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(120)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);}
         private static SettingsPage SettingsPageFor(PetWindow pet){return (SettingsPage)typeof(PetWindow).GetField("preferences",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(pet);}
         private static void Capture(FrameworkElement window,string path){window.UpdateLayout();var bitmap=new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth),(int)Math.Ceiling(window.ActualHeight),96,96,PixelFormats.Pbgra32);bitmap.Render(window);using(var stream=File.Create(path)){var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));png.Save(stream);}}

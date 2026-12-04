@@ -35,9 +35,29 @@ namespace Dafeiyu
 
         internal TextProviderSettings SelectedSubscription(PetSettings settings, CodexWorkBinding binding)
         {
-            return settings.TextProviders==null?null:settings.TextProviders.FirstOrDefault(provider => provider!=null&&provider.Id == binding.ProviderId &&
-                CodexOAuth.IsCodex(provider.Connection) && provider.Connection.OAuthRegistrationId == binding.RegistrationId &&
-                provider.Models!=null&&provider.Models.Contains(binding.Model));
+            var provider=settings.TextProviders==null?null:settings.TextProviders.FirstOrDefault(candidate =>
+                candidate!=null && candidate.Id==binding.ProviderId && CodexOAuth.IsCodex(candidate.Connection));
+            if(provider==null)return null;
+            if(provider.Connection.OAuthRegistrationId==binding.RegistrationId && provider.Models!=null && provider.Models.Contains(binding.Model))
+                return provider;
+            if(String.IsNullOrEmpty(binding.ThreadId))return null;
+            var account=AuthorizationAccounts.Default.Accounts(provider).FirstOrDefault(item=>item.Id==binding.RegistrationId && item.SignedIn && item.PlanAllowed);
+            if(account==null)return null;
+            var retained=provider.Copy();
+            AuthorizationAccounts.Bind(retained,account);
+            return retained;
+        }
+
+        CodexWorkBinding BindDefaultCodex(PetSettings settings)
+        {
+            lock(gate) {
+                if(kernelSession==null) throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                var binding=new CodexWorkBinding {ProviderId=settings.Text.AccountProviderId,RegistrationId=settings.Text.OAuthRegistrationId,
+                    Model=settings.Text.Model,ProjectId=kernelSession.ProjectId};
+                if(SelectedSubscription(settings,binding)==null) throw new ApiException(TextResources.Get("codexWork.connect"));
+                PersistCodexBinding(binding);
+                return binding;
+            }
         }
 
         async Task<string> RunCodexChatAsync(Operation op, IList<ChatMessage> messages, CancellationToken cancel)

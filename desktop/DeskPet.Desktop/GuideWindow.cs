@@ -49,7 +49,13 @@ internal sealed class GuideWindow : Window
         title.Name="GuideLessonTitle";detail.Name="GuideInstruction";
 
         int saved=Array.FindIndex(Steps,item=>item.Id==owner.Settings.OnboardingLessonId);
-        step=owner.Settings.OnboardingState is "completed" or "skipped"?0:owner.Settings.OnboardingState=="new"?(owner.Settings.OnboardingStep==0?0:Math.Clamp(owner.Settings.OnboardingStep+6,0,Steps.Length-1)):saved>=0?saved:Math.Clamp(owner.Settings.OnboardingStep+6,0,Steps.Length-1);
+        step=owner.Settings.OnboardingState switch
+        {
+            "completed" or "skipped" => 0,
+            "new" when owner.Settings.OnboardingStep==0 => 0,
+            "new" => ResumeLegacyStep(owner.Settings.OnboardingStep),
+            _ => saved>=0?saved:ResumeLegacyStep(owner.Settings.OnboardingStep)
+        };
 
         AllowsCompanionPreparation=owner.OfficialPreparation.State==OfficialCompanionPreparationState.Running;
         owner.Settings.OnboardingState = "deferred";
@@ -90,7 +96,35 @@ internal sealed class GuideWindow : Window
             LocalizedUi.Set(saveNotice,"Text",()=>(TextResources.Get("petWindow.saveSettings.notice")));saveNotice.IsVisible=true;return false;
         }
     }
-    private static (string Id,string Title,string Detail,string Section)[] BuildSteps(){return new[]{("language",TextResources.Get("onboarding.language.title"),TextResources.Get("onboarding.language.liveDetail"),"language"),("welcome",TextResources.Get("onboardingLessons.build.add"),TextResources.Get("onboarding.timeEstimate")+"\n\n"+TextResources.Get("onboardingLessons.build.add.alternativeA"),"intro"),("prepare.network",TextResources.Get("onboarding.prepare.network"),TextResources.Get("onboarding.prepare.networkDetail"),"prepare-network"),("prepare.channel",TextResources.Get("onboarding.channel.title"),TextResources.Get("onboarding.channel.detail")+"\n\n"+TextResources.Get("onboarding.channel.manual"),"prepare-channel"),("prepare.character",TextResources.Get("guideWindow.steps.steps"),TextResources.Get("guideWindow.steps.steps.alternativeA"),"prepare-character"),("prepare.packs",TextResources.Get("onboarding.prepare.packs"),TextResources.Get("onboarding.prepare.packsDetail"),"prepare-packs")}.Concat(LegacySteps.Select((item,index)=>("ava.legacy."+index,item.Title,item.Detail,item.Section))).Concat(new[]{("search.overview",TextResources.Get("onboarding.search.title"),TextResources.Get("onboarding.search.detail"),"tools"),("finish.congratulations",TextResources.Get("onboardingLessons.build.add.alternativeIZ"),TextResources.Get("onboardingLessons.build.add.alternativeJA"),"complete")}).ToArray();}
+    private int ResumeLegacyStep(int savedStep)
+    {
+        const int preparationSteps = 6;
+        int legacyLength = LegacySteps.Length;
+        if (savedStep < 0) return Math.Max(0, savedStep + preparationSteps);
+        string id = savedStep < legacyLength ? "ava.legacy."+savedStep
+            : savedStep == legacyLength ? "search.overview" : "finish.congratulations";
+        return Array.FindIndex(Steps, item => item.Id == id);
+    }
+
+    private static (string Id,string Title,string Detail,string Section)[] BuildSteps()
+    {
+        var steps = new List<(string Id,string Title,string Detail,string Section)>
+        {
+            ("language",TextResources.Get("onboarding.language.title"),TextResources.Get("onboarding.language.liveDetail"),"language"),
+            ("welcome",TextResources.Get("onboardingLessons.build.add"),TextResources.Get("onboarding.timeEstimate")+"\n\n"+TextResources.Get("onboardingLessons.build.add.alternativeA"),"intro"),
+            ("prepare.network",TextResources.Get("onboarding.prepare.network"),TextResources.Get("onboarding.prepare.networkDetail"),"prepare-network"),
+            ("prepare.channel",TextResources.Get("onboarding.channel.title"),TextResources.Get("onboarding.channel.detail")+"\n\n"+TextResources.Get("onboarding.channel.manual"),"prepare-channel"),
+            ("prepare.character",TextResources.Get("guideWindow.steps.steps"),TextResources.Get("guideWindow.steps.steps.alternativeA"),"prepare-character"),
+            ("prepare.packs",TextResources.Get("onboarding.prepare.packs"),TextResources.Get("onboarding.prepare.packsDetail"),"prepare-packs")
+        };
+        var legacy = LegacySteps.Select((item,index)=>("ava.legacy."+index,item.Title,item.Detail,item.Section)).ToArray();
+        steps.AddRange(legacy.Take(5));
+        steps.Add(("authorization.subscriptions",TextResources.Get("authorizationCenter.title"),TextResources.Get("onboarding.authorization.detail"),"authorization"));
+        steps.AddRange(legacy.Skip(5));
+        steps.Add(("search.overview",TextResources.Get("onboarding.search.title"),TextResources.Get("onboarding.search.detail"),"tools"));
+        steps.Add(("finish.congratulations",TextResources.Get("onboardingLessons.build.add.alternativeIZ"),TextResources.Get("onboardingLessons.build.add.alternativeJA"),"complete"));
+        return steps.ToArray();
+    }
     private void Advance()
     {
         if(step==0&&languagePicker?.SelectedItem is UiLanguageChoice selectedLanguage){

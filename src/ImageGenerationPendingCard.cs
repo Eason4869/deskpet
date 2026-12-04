@@ -20,6 +20,17 @@ namespace Dafeiyu
             var body=new StackPanel();body.Children.Add(dots);body.Children.Add(label);body.Children.Add(elapsed);stop=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationPendingCard.imageGenerationPendingCard.text")));stop.Click+=delegate{if(cancel!=null)cancel();};body.Children.Add(stop);Children.Add(body);
             frames.Tick+=delegate{Draw();};seconds.Tick+=delegate{UpdateClock();};Loaded+=delegate{Attach();};Unloaded+=delegate{Detach();};IsVisibleChanged+=delegate{UpdateClock();};
         }
+        bool centerPreview;
+        static void CenterElement(FrameworkElement element)
+        {
+            element.HorizontalAlignment=HorizontalAlignment.Center;
+            element.Margin=new Thickness(0,element.Margin.Top,0,element.Margin.Bottom);
+        }
+        internal void CenterPreview()
+        {
+            centerPreview=true;CenterElement(this);CenterElement(label);CenterElement(elapsed);CenterElement(stop);
+            label.TextAlignment=elapsed.TextAlignment=TextAlignment.Center;
+        }
         internal static ImageGenerationPendingCard Create(PetWindow pet,Window host,string id,Action<GeneratedImage> regenerate=null)
         {return new ImageGenerationPendingCard(pet.ImageTasks,id,()=>pet.Settings.ImageGenerationMotionEnabled,()=>pet.ImageTasks.CancelAsync(id),asset=>new GeneratedImageCard(pet,host,pet.ImageStore.Get(asset)??throwMissing(),regenerate));}
         static GeneratedImage throwMissing(){throw new System.IO.FileNotFoundException(TextResources.Get("imageGenerationPendingCard.throwMissing.text"));}
@@ -31,7 +42,7 @@ namespace Dafeiyu
         {
             label.Text=ImageGenerationMotion.Label(snapshot);if(snapshot!=null&&snapshot.State==ImageGenerationTaskState.Queued){int position=1;foreach(var task in manager.List())if(task.State==ImageGenerationTaskState.Queued&&task.QueuedUtc<snapshot.QueuedUtc)position++;label.Text+=TextResources.Format("imageGenerationPendingCard.update.labelPosition",position);}stop.Visibility=snapshot!=null&&!snapshot.IsTerminal?Visibility.Visible:Visibility.Collapsed;
             if(snapshot!=null&&snapshot.State==ImageGenerationTaskState.Succeeded&&!replaced&&!String.IsNullOrEmpty(snapshot.ResultImageId))try{
-                var view=completed(snapshot.ResultImageId);Children.Clear();Children.Add(view);replaced=true;frames.Stop();seconds.Stop();if(MotionEnabled&&enabled()&&SystemParameters.ClientAreaAnimation)view.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));return;
+                var view=completed(snapshot.ResultImageId);if(centerPreview)CenterElement(view);Children.Clear();Children.Add(view);replaced=true;frames.Stop();seconds.Stop();if(MotionEnabled&&enabled()&&SystemParameters.ClientAreaAnimation)view.BeginAnimation(OpacityProperty,new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(180)));return;
             }catch(System.IO.IOException){LocalizedUi.Set(label,"Text",()=>(TextResources.Get("imageGenerationPendingCard.update.label")));}catch(ArgumentException){LocalizedUi.Set(label,"Text",()=>(TextResources.Get("imageGenerationPendingCard.update.label.alternativeA")));}
             UpdateClock();Draw();
         }

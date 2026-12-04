@@ -24,7 +24,7 @@ namespace Dafeiyu
     }
     internal sealed class CodexRegistration
     {
-        public string ProviderId, RegistrationId, ClientId, Subject, Email, IdToken, AccessToken, RefreshToken, Scope;
+        public string ProviderId, RegistrationId, ClientId, Subject, Email, IdToken, AccessToken, RefreshToken, Scope, WorkspaceId, AccountId;
         public long Expires, EarliestRefresh;
     }
     internal sealed class CodexAccountChoice
@@ -60,6 +60,17 @@ namespace Dafeiyu
                 if(name.Length==3 && ValidId(name[1]))yield return Read(provider,name[1]);
             }
         }
+        internal System.Collections.Generic.IEnumerable<CodexRegistration> AllAccounts()
+        {
+            if(!Directory.Exists(root))yield break;
+            foreach(string path in Directory.GetFiles(root,"*.bin"))
+            {
+                CodexRegistration entry;
+                try { entry=ReadPath(path); }
+                catch(CodexOAuthException) { continue; }
+                yield return entry;
+            }
+        }
         static bool ValidId(string value)
         { return value!=null && value.Length==64 && System.Linq.Enumerable.All(value,c=>c>='a'&&c<='f'||c>='0'&&c<='9'); }
         internal async Task<FileStream> LockAsync(string key,CancellationToken token)
@@ -93,12 +104,17 @@ namespace Dafeiyu
             if(String.IsNullOrEmpty(provider)||!ValidId(registration))throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
             string path=PathFor(provider,registration);
             if(!File.Exists(path))throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
+            return ReadPath(path);
+        }
+        CodexRegistration ReadPath(string path)
+        {
             try {
                 byte[] plain=SecretProtection.Unprotect(File.ReadAllBytes(path));
                 try {
                     var entry=new JavaScriptSerializer().Deserialize<CodexRegistration>(Encoding.UTF8.GetString(plain));
-                    if(entry==null||entry.ProviderId!=provider||entry.RegistrationId!=registration||
-                        registration!=Digest(entry.ClientId+"\n"+entry.Subject))throw new InvalidDataException();
+                    if(entry==null||String.IsNullOrEmpty(entry.ProviderId)||!ValidId(entry.RegistrationId)||
+                        path!=PathFor(entry.ProviderId,entry.RegistrationId)||
+                        entry.RegistrationId!=Digest(entry.ClientId+"\n"+entry.Subject))throw new InvalidDataException();
                     return entry;
                 } finally { Array.Clear(plain,0,plain.Length); }
             } catch(Exception) { throw new CodexOAuthException(CodexOAuthError.Storage,"credentials"); }

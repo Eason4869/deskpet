@@ -40,6 +40,14 @@ namespace Dafeiyu
             menu.Items.Add(new Separator());menu.Items.Add(LocalizedUi.With(new MenuItem{Header=TextResources.Get("chatUi.editorMenu.header.alternativeB"),InputGestureText="Ctrl+A",Command=System.Windows.Input.ApplicationCommands.SelectAll,CommandTarget=editor},"Header",()=>(TextResources.Get("chatUi.editorMenu.header.alternativeB"))));return menu;
         }
         public static string SendHint(PetSettings settings){return settings.SendOnEnter?TextResources.Get("chatUi.sendHint.text"):TextResources.Get("chatUi.sendHint.text.alternativeA");}
+        internal static Border UserBubble(FrameworkElement body,bool personal)
+        {
+            return new Border {
+                Name="SentUserBubble",Child=body,HorizontalAlignment=HorizontalAlignment.Right,
+                Background=personal?ThemeManager.Brush("#F2F7FF","#263B58"):Ui.Brush("#E8F2FF"),
+                CornerRadius=new CornerRadius(18),Padding=new Thickness(15,10,15,10)
+            };
+        }
         public static FrameworkElement Composer(MarkdownEditor input,UIElement leading,UIElement trailing,TextBlock status,bool compact,UIElement attachments=null)
         {
             input.BorderThickness=new Thickness(0);input.Background=Brushes.Transparent;

@@ -30,6 +30,7 @@ namespace Dafeiyu
                 case "help":shape="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M9.5 8.5C9.5 5.4 14.8 5.4 14.8 8.4C14.8 10.3 12 10.6 12 12.8 M12 16.5v.15";break;
                 case "about":shape="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 7v6 M12 16.5v.15";break;
                 case "keys":shape="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2 M6 9h1 M11 9h1 M16 9h1 M6 13h1 M11 13h1 M16 13h1 M8 16h8";break;
+                case "authorization":shape="M13 11a5 5 0 1 0 -2-2L3 17v4h4v-3h3v-3l3-4 M17 7h.01";break;
                 case "book":shape="M12 5q-5-3-10 0v15q5-3 10 0 5-3 10 0V5q-5-3-10 0v15";break;
                 case "news":shape="M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2 M7 7h10 M7 11h10 M7 15h6";break;
                 case "feedback":shape="M5 3h14q2 0 2 2v11q0 2-2 2h-9l-5 4v-4q-2 0-2-2V5q0-2 2-2 M7 8h10 M7 12h7";break;

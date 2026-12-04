@@ -150,8 +150,8 @@ namespace Dafeiyu.Tests
         }
         sealed class Handler:HttpMessageHandler
         {
-            internal TaskCompletionSource<bool> Entered=new TaskCompletionSource<bool>(),Release=new TaskCompletionSource<bool>();internal byte[] Bytes;
-            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel){Entered.TrySetResult(true);using(cancel.Register(()=>Release.TrySetCanceled()))await Release.Task;cancel.ThrowIfCancellationRequested();return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{\"data\":[{\"b64_json\":\""+Convert.ToBase64String(Bytes)+"\"}]}")};}
+            internal TaskCompletionSource<bool> Entered=new TaskCompletionSource<bool>(),Release=new TaskCompletionSource<bool>();internal byte[] Bytes;internal string RequestedBody;internal bool Fail;
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel){RequestedBody=await request.Content.ReadAsStringAsync();Entered.TrySetResult(true);using(cancel.Register(()=>Release.TrySetCanceled()))await Release.Task;cancel.ThrowIfCancellationRequested();if(Fail)return new HttpResponseMessage(HttpStatusCode.BadRequest){Content=new StringContent("fixture rejection")};return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("{\"data\":[{\"b64_json\":\""+Convert.ToBase64String(Bytes)+"\"}]}")};}
             internal void Reset(){Entered=new TaskCompletionSource<bool>();Release=new TaskCompletionSource<bool>();}
         }
         static async Task Run(string sourceImage)
@@ -167,9 +167,10 @@ namespace Dafeiyu.Tests
             All<ImageGalleryTile>(page).Single().OpenDetails();await Task.Delay(60);Check(All<Border>(chat).Any(b=>b.Name=="ChatImagePreviewOverlay"),"gallery image opens zoom and pan preview");Check(Button(chat,"ChatPreviewSaveOriginal").IsVisible&&Button(chat,"ChatPreviewCopyImage").IsVisible,"preview offers save original and bitmap copy");Capture(chat,"image-preview.png");Click(Button(chat,"ChatPreviewZoomIn"));Click(Button(chat,"ChatPreviewClose"));
             All<ImageGalleryTile>(page).Single().OpenDetails();await Task.Delay(40);Check(All<TextBox>(chat).Any(t=>t.Name=="GeneratedImageDetailPrompt"),"thumbnail click displays prompt and image metadata details");Click(Button(chat,"ChatPreviewRegenerate"));await Task.Delay(40);Check(All<TextBox>(page).Single(t=>t.Name=="ImagePrompt").Text==image.Prompt&&pet.ImageStore.List().Count==1,"regenerate prepares a new explicit request without auto charging");var missing=image.Copy();missing.ReferenceImageId="missing-reference";page.Prepare(missing);int acceptedBefore=tasks.List().Count;await page.GenerateAsync();Check(tasks.List().Count==acceptedBefore&&Button(page,"ImageReferenceRemove").IsVisible,"missing original reference blocks paid requests and offers explicit removal");Click(Button(page,"ImageReferenceRemove"));var privateReference=pet.ImageStore.SaveReference(bytes,new GeneratedImage{Prompt="reference safeguard fixture"},true);var unsupported=image.Copy();unsupported.ReferenceImageId=privateReference.Id;page.Prepare(unsupported);await page.GenerateAsync();Check(tasks.List().Count==acceptedBefore&&Button(page,"ImageReferenceRemove").IsVisible,"unsupported reference service blocks requests while retaining removal");Click(Button(page,"ImageReferenceRemove"));handler.Reset();var canceled=page.GenerateAsync();await handler.Entered.Task;Click(Button(page,"CancelImageGeneration"));await canceled;Check(pet.ImageStore.List().Count==1,"cancel produces no fake completed asset");
             await GalleryLayouts(chat,page);await ToolbarTextChecks(chat,page);await GallerySelectionPerformance(chat,page);await GroupChecks(image,handler);Click(Button(chat,"ShellHome"));ChatMessage user;var reply=pet.Conversation.History.BeginTurn("Draw a cup","text",out user);pet.Conversation.History.AttachGeneratedImage(reply.Id,image);pet.Conversation.History.Update(reply.Id,"图片已生成。","complete");chat.ReloadHistory();await Task.Delay(100);Check(All<GeneratedImageCard>(chat).Any(),"assistant reply renders an image card in chat");Capture(chat,"chat-generated-image.png");
-            pet.ShowImageConfiguration();await Task.Delay(90);Check(Button(chat,"AiImageTab").IsVisible&&All<TextBox>(chat).Any(t=>t.Name=="ImageProviderModel"),"model settings exposes independent image generation tab");await CheckImagePresetsAsync(chat);Capture(chat,"image-settings.png");ThemeManager.Apply("dark");await Task.Delay(50);Capture(chat,"image-settings-dark.png");chat.Width=560;await Task.Delay(60);var imageEditor=All<ImageGenerationSettings>(chat).Single();Check(Grid.GetRow(All<Border>(imageEditor).Single(b=>b.Name=="ImageProviderDetails"))==1,"narrow image configuration stacks provider rail above form");Capture(chat,"image-settings-narrow.png");chat.Width=1000;ThemeManager.Apply("light");
+            pet.ShowImageConfiguration();await Task.Delay(90);Check(Button(chat,"AiImageTab").IsVisible&&All<TextBox>(chat).Any(t=>t.Name=="ImageModelSearch"),"model settings exposes independent image generation tab");await CheckImagePresetsAsync(chat);Capture(chat,"image-settings.png");ThemeManager.Apply("dark");await Task.Delay(50);Capture(chat,"image-settings-dark.png");chat.Width=560;await Task.Delay(60);var imageEditor=All<ImageGenerationSettings>(chat).Single();Check(Grid.GetRow(All<Border>(imageEditor).Single(b=>b.Name=="ImageProviderDetails"))==2,"narrow image configuration stacks provider rail above form");Capture(chat,"image-settings-narrow.png");chat.Width=1000;ThemeManager.Apply("light");
             handler.Reset();cfg.ImageProviders.Single(p=>p.Id==cfg.ActiveImageProviderId).Protocol="openai";var detachedPage=new ImageWorkspacePage(pet);var detachedHost=new Window{Content=detachedPage,Width=650,Height=500};detachedHost.Show();await Task.Delay(40);var shortScroll=All<ScrollViewer>(detachedPage).SingleOrDefault(v=>v.Name=="ImageGenerationScroll");Check(shortScroll!=null&&shortScroll.ScrollableHeight>0,"short generation window scrolls to keep composer accessible");shortScroll.ScrollToBottom();await Task.Delay(20);Check(Button(detachedPage,"StartImageGeneration").TranslatePoint(new Point(0,Button(detachedPage,"StartImageGeneration").ActualHeight),detachedHost).Y<=detachedHost.ActualHeight,"short window scroll reaches generation action");All<TextBox>(detachedPage).Single(t=>t.Name=="ImagePrompt").Text="survive view close";var detached=detachedPage.GenerateAsync();await handler.Entered.Task;string detachedJob=tasks.List().Last().Id;detachedPage.Dispose();detachedHost.Close();Check(!handler.Release.Task.IsCanceled&&tasks.Get(detachedJob)!=null,"ViewCloseKeepsTaskAccessible: disposing actual page does not cancel HTTP");handler.Release.TrySetResult(true);await detached;Check(tasks.Get(detachedJob).State==ImageGenerationTaskState.Succeeded,"closed page result completes in shared manager");
-            handler.Reset();int imageCount=pet.ImageStore.List().Count;Click(Button(imageEditor,"TestImageGeneration"));await handler.Entered.Task;var providerList=All<ListBox>(imageEditor).Single(l=>l.Name=="ImageProviderPicker");while(providerList.Items.Count>0){var confirmationDispatch=app.Dispatcher.BeginInvoke(new Action(delegate{var confirm=app.Windows.OfType<Window>().Single(w=>w.Name=="RemoveImageProviderDialog");Click(Button(confirm,"ConfirmRemoveImageProvider"));}));Click(Button(imageEditor,"RemoveImageProvider"));await Task.Delay(30);}await Task.Delay(100);Check(handler.Release.Task.IsCanceled&&pet.ImageStore.List().Count==imageCount,"removing providers cancels in-flight test before hiding its controls");Check(await imageEditor.SaveAsync(),"empty provider list can be saved without creating a phantom draft");
+            handler.Reset();int imageCount=pet.ImageStore.List().Count;var testDispatch=imageEditor.Dispatcher.BeginInvoke(new Action(delegate{var options=app.Windows.OfType<Window>().Single(w=>w.Name=="ImageModelOptionsDialog");Click(Button(options,"TestImageGeneration"));options.DialogResult=false;}),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Click(All<Button>(imageEditor).First(b=>b.Name=="EditImageModel"));await testDispatch.Task;await handler.Entered.Task;var providerList=All<ListBox>(imageEditor).Single(l=>l.Name=="ImageProviderPicker");while(providerList.Items.OfType<ListBoxItem>().Any(item=>item.Tag is ImageGenerationProvider)){var confirmationDispatch=app.Dispatcher.BeginInvoke(new Action(delegate{var confirm=app.Windows.OfType<Window>().Single(w=>w.Name=="RemoveImageProviderDialog");Click(Button(confirm,"ConfirmRemoveImageProvider"));}));Click(Button(imageEditor,"RemoveImageProvider"));await Task.Delay(30);}await Task.Delay(100);Check(handler.Release.Task.IsCanceled&&pet.ImageStore.List().Count==imageCount,"removing providers cancels in-flight test before hiding its controls");Check(await imageEditor.SaveAsync(),"empty provider list can be saved without creating a phantom draft");
             using(var questions=new AgentQuestionController())using(var questionSurface=new AgentQuestionSurface(questions,r=>r.SessionId=="original")){var wait=questions.AskAsync(new AgentQuestionRequest{SessionId="original",TaskId="task",CallId="call",Question="Choose a target",Options=new[]{"Windows","Mac"}},CancellationToken.None);questionSurface.Refresh();var card=All<AgentQuestionCard>(questionSurface);Check(questionSurface.Visibility==Visibility.Visible,"question card waits for answer");Check(questions.Submit("original","task","call",new AgentQuestionAnswer{OptionIndex=0})&&(await wait).Text=="Windows","question answer resumes original request");}
             var waiting=pet.QuestionController.AskAsync(new AgentQuestionRequest{SessionId="closing-session",TaskId="closing-task",CallId="closing-call",Question="Wait before continuing",Options=new[]{"One","Two"}},CancellationToken.None);chat.Close();bool closedCanceled=false;try{await waiting;}catch(OperationCanceledException){closedCanceled=true;}Check(closedCanceled&&pet.QuestionController.Requests.Count==0,"closing final WPF question host cancels pending wait");Console.WriteLine("Image generation UI tests: "+checks+" passed");pet.Close();pet=null;
         }
@@ -180,10 +181,163 @@ namespace Dafeiyu.Tests
         }
         static async Task CheckImagePresetsAsync(ChatWindow chat)
         {
-            var editor=All<ImageGenerationSettings>(chat).Single();var details=All<Expander>(editor).Single(e=>e.Name=="ImageConnectionDetails");details.IsExpanded=true;editor.UpdateLayout();var presets=All<ComboBox>(editor).Single(c=>c.Name=="ImageServicePreset");var protocol=All<ComboBox>(editor).Single(c=>c.Name=="ImageServiceProtocol");var address=All<TextBox>(editor).Single(c=>c.Name=="ImageProviderAddress");var model=All<TextBox>(editor).Single(c=>c.Name=="ImageProviderModel");var key=All<PasswordBox>(editor).Single();Check(editor.ColumnDefinitions.Count==2&&All<ListBox>(editor).Any(l=>l.Name=="ImageProviderPicker")&&All<Border>(editor).Any(b=>b.Name=="ImageProviderRail"),"image settings reuses text provider rail and detail card layout");
-            var choices=presets.Items.Cast<ImageServicePreset>().ToArray();Check(choices.Length==7&&new[]{"openai","gemini","doubao","minimax","qwen","grok","custom"}.All(id=>choices.Any(p=>p.Id==id)),"image settings offers six mainstream providers and a custom preset");
-            foreach(var preset in choices.Where(p=>p.Id!="custom")){key.Password="mock-key-for-old-origin";string previous=address.Text;presets.SelectedItem=preset;Check(address.Text==preset.BaseUrl&&model.Text==preset.Model&&(string)protocol.SelectedValue==preset.Protocol,"preset fills address model and native protocol: "+preset.Id);if(!ServicePresets.SameOrigin(previous,preset.BaseUrl))Check(key.Password.Length==0,"cross-origin preset clears previous key: "+preset.Id);}
-            presets.SelectedItem=choices.Single(p=>p.Id=="gemini");var pickerDispatch=editor.Dispatcher.BeginInvoke(new Action(delegate{var picker=app.Windows.OfType<ProviderPickerWindow>().Single();Check(All<Button>(picker).Count(b=>b.Name.StartsWith("ChooseProvider_"))==7,"image add dialog reuses seven branded provider cards");Capture(picker,"image-provider-picker.png");Click(All<Button>(picker).Single(b=>b.Name.StartsWith("ChooseProvider_")&&All<TextBlock>(b).Any(t=>t.Text=="自定义兼容服务")));}));Click(Button(editor,"AddImageProvider"));Check(presets.SelectedItem==null&&address.Text.Length==0,"new provider clears stale preset selection");presets.SelectedItem=choices.Single(p=>p.Id=="gemini");Check(address.Text==choices.Single(p=>p.Id=="gemini").BaseUrl&&(string)protocol.SelectedValue=="gemini","same preset can be reapplied to a new service");var quality=All<ComboBox>(editor).Single(c=>c.Name=="ImageProviderQuality");Check(quality.Items.Count==1&&quality.Text=="服务默认","Gemini quality options retain service default only");address.Text="https://custom-gemini.invalid/v1beta";model.Text="custom-image-model";key.Password="mock-ui-key";Click(Button(editor,"SaveImageProvider"));var pending=(Task<bool>)typeof(PetWindow).GetField("explicitSettingsSave",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(pet);if(pending!=null)await pending;var saved=new SettingsStore(Path.Combine(pet.Store.DirectoryPath,"settings.json")).Load().SelectedImageProvider();Check(saved.Protocol=="gemini"&&saved.Connection.BaseUrl==address.Text&&saved.Connection.Model==model.Text,"custom address model and selected native protocol survive settings reload");
+            var editor=All<ImageGenerationSettings>(chat).Single();
+            Check(editor.ColumnDefinitions.Count==2 && All<ListBox>(editor).Any(l=>l.Name=="ImageProviderPicker"),"image provider and model columns present");
+            Action<Window> edit=dialog=>{
+                Capture(dialog,"image-model-options.png");All<TextBox>(dialog).Single(t=>t.Name=="ImageModelDisplayName").Text="Custom image model";
+                All<TextBox>(dialog).Single(t=>t.Name=="ImageReferenceLimit").Text="2";Click(Button(dialog,"SaveImageModel"));
+            };
+            var editOperation=editor.Dispatcher.BeginInvoke(new Action(()=>edit(app.Windows.Cast<Window>().Single(w=>w.Name=="ImageModelOptionsDialog"))),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Click(All<Button>(editor).First(b=>b.Name=="EditImageModel"));await editOperation.Task;await editor.SaveAsync();await Task.Delay(220);editor=All<ImageGenerationSettings>(chat).Single();editor.UpdateLayout();
+            var saved=new SettingsStore(Path.Combine(pet.Store.DirectoryPath,"settings.json")).Load().SelectedImageProvider();
+            Check(saved.ReferenceLimit==2 && saved.ModelDisplayName=="Custom image model","edited model options survive settings reload");
+            await CaptureDialog(editor,"ImageModelOptionsDialog","image-add-model.png",()=>Click(Button(editor,"AddImageModel")));
+            await CaptureDialog(editor,"RemoveImageModelDialog","image-remove-model.png",()=>Click(All<Button>(editor).First(b=>b.Name=="RemoveImageModel")));
+            await CaptureDialog(editor,"ImageServiceConnectionDialog","image-connection.png",()=>Click(All<Button>(editor).First(b=>b.Name=="EditImageConnection")));
+            await CaptureDialog(editor,"","image-provider-picker.png",()=>Click(Button(editor,"AddImageProvider")));
+        }
+        static async Task CaptureDialog(FrameworkElement owner,string name,string filename,Action open){
+            var result=new TaskCompletionSource<bool>();var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(120)};
+            int checks=0;
+            timer.Tick+=delegate{
+                var window=app.Windows.Cast<Window>().FirstOrDefault(w=>(name=="voice"?All<Button>(w).Any(x=>x.Name=="CancelModelConfiguration"):name.Length==0?w is ProviderPickerWindow:w.Name==name)&&w.IsVisible&&w.IsLoaded&&w.ActualWidth>10&&w.ActualHeight>10);
+                if(window==null){if(++checks<80)return;timer.Stop();result.TrySetException(new Exception("Missing dialog "+filename));return;}
+                timer.Stop();try{Capture(window,filename);result.TrySetResult(true);}catch(Exception ex){result.TrySetException(ex);}finally{window.DialogResult=false;}
+            };
+            timer.Start();open();await result.Task;Check(File.Exists(Path.Combine(root,filename)),"rendered "+filename);
+        }
+        static async Task WaitForImageUi(Func<bool> condition){
+            for(int i=0;i<500 && !condition();i++)await Task.Delay(20);
+            if(!condition())throw new TimeoutException("Image settings did not reach the expected state.");
+        }
+        sealed class RecordingExecutor : IImageGenerationExecutor
+        {
+            internal ImageGenerationClient Client;internal ImageGenerationProvider Last;
+            public Task<GeneratedImage> GenerateAsync(ImageGenerationRequest request,IProgress<ImageGenerationPhase> phase,CancellationToken token){
+                Last=request.Provider.Copy();return Client.GenerateAsync(request,phase,token);
+            }
+        }
+        static async Task TestModelDialog(Button open,Action<Window> inspect){
+            var operation=app.Dispatcher.BeginInvoke(new Action(delegate{
+                var dialog=app.Windows.OfType<Window>().Single(w=>w.Name=="ImageModelOptionsDialog");
+                try{inspect(dialog);}finally{dialog.DialogResult=false;}
+            }),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Click(open);await operation.Task;
+        }
+        static async Task CheckModalRequests(ImageGenerationSettings editor,ImageGenerationProvider current,RecordingExecutor log,Handler handler,ImageGenerationTaskManager manager){
+            string oldSize=current.Size,oldQuality=current.Quality;int oldLimit=current.ReferenceLimit;
+            Func<Button> rowTest=()=>All<Button>(editor).First(b=>b.Name=="TestImageGeneration");
+            await TestModelDialog(All<Button>(editor).First(b=>b.Name=="EditImageModel"),dialog=>{
+                All<ComboBox>(dialog).Single(b=>b.Name=="ImageProviderSize").Text="1536x1024";
+                All<ComboBox>(dialog).Single(b=>b.Name=="ImageProviderQuality").Text="high";
+                All<ComboBox>(dialog).Single(b=>!b.IsEditable).SelectedIndex=1;
+                All<TextBox>(dialog).Single(b=>b.Name=="ImageReferenceLimit").Text="3";
+                Click(Button(dialog,"TestImageGeneration"));
+            });
+            await WaitForImageUi(()=>handler.Entered.Task.IsCompleted);handler.Release.TrySetResult(true);await WaitForImageUi(()=>rowTest().IsEnabled);
+            Check(handler.RequestedBody.Contains("1536x1024") && handler.RequestedBody.Contains("high") && log.Last.SupportsEdits && !log.Last.AutoReferenceSupport && !log.Last.AutoReferenceLimit && log.Last.ReferenceLimit==3,"model test submits the unsaved dimensions, quality and reference policy");
+            Check(!editor.HasUnsavedChanges && current.Size==oldSize && current.Quality==oldQuality && current.ReferenceLimit==oldLimit,"cancel after testing preserves saved configuration and page draft");
+            handler.Reset();int before=manager.List().Count;
+            await TestModelDialog(Button(editor,"AddImageModel"),dialog=>{
+                var run=Button(dialog,"TestImageGeneration");Click(run);Check(manager.List().Count==before&&!handler.Entered.Task.IsCompleted,"empty custom model sends no test");
+                All<TextBox>(dialog).Single(b=>b.Name=="ImageProviderModel").Text="fixture-unsaved-new-model";Check(run.IsEnabled,"new model can be tested before saving");Click(run);
+            });
+            await WaitForImageUi(()=>handler.Entered.Task.IsCompleted);handler.Release.TrySetResult(true);await WaitForImageUi(()=>rowTest().IsEnabled);
+            Check(handler.RequestedBody.Contains("fixture-unsaved-new-model")&&!editor.HasUnsavedChanges,"new model test uses entered ID and cancel discards it");handler.Reset();
+        }
+        static async Task CheckImageRows(ChatWindow host,ImageGenerationSettings editor,ImageGenerationProvider active,ImageGenerationProvider other){
+            var list=All<ListBox>(editor).Single(l=>l.Name=="ImageProviderPicker");
+            Func<ListBoxItem[]> rows=()=>list.Items.OfType<ListBoxItem>().Where(i=>i.Tag!=null).ToArray();
+            Func<ListBoxItem,string> brush=i=>((Border)i.Content).Background.ToString();
+            string selectedBrush=brush((ListBoxItem)list.SelectedItem);
+            list.SelectedItem=rows().Single(i=>i.Tag is TextProviderSettings);await SettleLayout(host);
+            Check(brush((ListBoxItem)list.SelectedItem)==selectedBrush && !editor.HasUnsavedChanges,"subscription selection highlights the row without creating a model draft");
+            list.SelectedItem=rows().First(i=>i.Tag is ImageGenerationProvider && ((ImageGenerationProvider)i.Tag).Id==other.Id);await SettleLayout(host);
+            Check(rows().Count(i=>brush(i)==selectedBrush)==1 && brush((ListBoxItem)list.SelectedItem)==selectedBrush,"switching back to API moves the highlight off the subscription row");
+            Check(rows().Last().Tag is TextProviderSettings && pet.Settings.ActiveImageProviderId==active.Id,"browsing keeps subscriptions below APIs and preserves the active model");
+            Check(All<Button>(editor).Count(b=>b.Name=="TestImageGeneration" && b.IsVisible)==2,"both configured models in a provider retain independent row test controls");
+            var handler=new Handler{Bytes=LayoutPicture(320,200,1),Fail=true};var client=new ImageGenerationClient(pet.ImageStore,handler,null);
+            var recording=new RecordingExecutor{Client=client};
+            var manager=new ImageGenerationTaskManager(new ImageGenerationTaskStore(pet.Store.DirectoryPath),pet.ImageStore,recording,new ImageAssetUsageRegistry());await manager.RestoreAsync(CancellationToken.None);
+            typeof(PetWindow).GetField("imageTasks",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,manager);
+            var result=All<StackPanel>(editor).Single(v=>v.Name=="ImageTestResult");
+            Check(!result.IsVisible && result.ActualHeight==0,"idle test preview reserves no vertical space");
+            var clickedModel=pet.Settings.ImageProviders.Single(p=>p.GroupId==other.GroupId&&p.Id!=other.Id);
+            Func<Button> test=()=>All<Button>(editor).Single(b=>b.Name=="TestImageGeneration" && Equals(b.Tag,clickedModel.Id));
+            await CheckModalRequests(editor,other,recording,handler,manager);
+            Click(test());await WaitForImageUi(()=>handler.Entered.Task.IsCompleted);handler.Release.TrySetResult(true);
+            await WaitForImageUi(()=>test().IsEnabled);Check(handler.RequestedBody.Contains(clickedModel.Connection.Model) && !handler.RequestedBody.Contains(other.Connection.Model) && pet.Settings.ActiveImageProviderId==active.Id,"testing a noncurrent model sends the clicked model and preserves the default");
+            Check(manager.List().Any(x=>x.State==ImageGenerationTaskState.Failed),"failed generation exposes retry on the same model");
+            handler.Fail=false;handler.Reset();Click(test());await WaitForImageUi(()=>handler.Entered.Task.IsCompleted && All<ImageGenerationPendingCard>(result).Any());
+            foreach(var theme in new[]{"light","dark"}){
+                ThemeManager.Apply(theme);foreach(int width in new[]{1256,790}){
+                    host.Width=width;await Task.Delay(150);result.BringIntoView();await SettleLayout(host);
+                    var card=All<ImageGenerationPendingCard>(result).Single();var detail=All<Border>(editor).Single(b=>b.Name=="ImageProviderDetails");
+                    var cancel=All<Button>(card).Single();var label=All<TextBlock>(card).Where(t=>t.Parent is StackPanel).ToArray();
+                    Check(Math.Abs(card.TranslatePoint(new Point(card.ActualWidth/2,0),detail).X-detail.ActualWidth/2)<2 && Math.Abs(cancel.TranslatePoint(new Point(cancel.ActualWidth/2,0),detail).X-detail.ActualWidth/2)<2 && label.All(t=>t.TextAlignment==TextAlignment.Center && Math.Abs(t.TranslatePoint(new Point(t.ActualWidth/2,0),detail).X-detail.ActualWidth/2)<2),"preview, status, elapsed time and cancel centered "+theme+" "+width);
+                    Capture(host,"image-row-preview-"+theme+"-"+width+".png");
+                }
+            }
+            Click(All<Button>(All<ImageGenerationPendingCard>(result).Single()).Single());await WaitForImageUi(()=>handler.Release.Task.IsCanceled && test().IsEnabled);
+            Check(manager.List().Any(x=>x.State==ImageGenerationTaskState.Canceled),"model row cancel reaches the pending generation request");
+            handler.Reset();Click(test());await WaitForImageUi(()=>handler.Entered.Task.IsCompleted);handler.Release.TrySetResult(true);await WaitForImageUi(()=>test().IsEnabled);
+            Check(manager.List().Any(x=>x.State==ImageGenerationTaskState.Succeeded),"retry after cancellation displays the generated image");
+            ThemeManager.Apply("light");host.Width=1256;
+            var listener=new System.Net.Sockets.TcpListener(IPAddress.Loopback,0);listener.Start();
+            try{
+                string address="http://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port+"/v1";
+                var incoming=listener.AcceptTcpClientAsync();
+                var edit=editor.Dispatcher.BeginInvoke(new Action(delegate{
+                    var dialog=app.Windows.OfType<Window>().Single(w=>w.Name=="ImageServiceConnectionDialog");
+                    All<TextBox>(dialog).Single(t=>t.Name=="ImageServiceUrl").Text=address;Click(Button(dialog,"ImageServiceConfirmConnection"));
+                }),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Click(Button((ListBoxItem)list.SelectedItem,"EditImageConnection"));await edit.Task;
+                Click(Button(editor,"FetchImageModels"));await WaitForImageUi(()=>incoming.IsCompleted);
+                using(var socket=await incoming)using(var stream=socket.GetStream())using(var reader=new StreamReader(stream)){
+                    string start=await reader.ReadLineAsync();Check(start.StartsWith("GET /v1/models "),"fetch uses the selected provider catalog endpoint");
+                    while(!String.IsNullOrEmpty(await reader.ReadLineAsync())){}
+                    string body="{\"data\":[{\"id\":\"fixture-image-candidate\"}]}";
+                    var response=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+body.Length+"\r\nConnection: close\r\n\r\n"+body);
+                    await stream.WriteAsync(response,0,response.Length);
+                }
+                await WaitForImageUi(()=>All<DockPanel>(editor).Any(p=>p.Name=="ImageDiscovery"));await SettleLayout(host);
+                var remote=All<DockPanel>(editor).Single(p=>p.Name=="ImageDiscovery");var search=All<TextBox>(editor).Single(t=>t.Name=="ImageModelSearch");var status=All<TextBlock>(editor).Single(t=>t.Name=="ImageProviderNotice");
+                var parent=All<Border>(editor).Single(v=>v.Name=="ImageProviderDetails");var left=search.TranslatePoint(new Point(),parent).X;
+                Check(Math.Abs(remote.TranslatePoint(new Point(),parent).X-left)<1 && Math.Abs(status.TranslatePoint(new Point(),parent).X-left)<1 && Math.Abs(remote.ActualWidth-(parent.ActualWidth-2*left))<1,"discovered model picker and result notice share the search insets");
+                remote.BringIntoView();await SettleLayout(host);Capture(host,"image-catalog-insets.png");
+            }finally{listener.Stop();}
+            list.SelectedItem=rows().First(i=>i.Tag is ImageGenerationProvider && ((ImageGenerationProvider)i.Tag).Id==active.Id);await SettleLayout(host);
+        }
+        static async Task SettingsOnly(){
+            root=Path.Combine(Directory.GetCurrentDirectory(),"work","media-final-evidence");Directory.CreateDirectory(root);
+            var cfg=new PetSettings{AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,OnboardingState="completed",ThemeMode="light"};
+            foreach(string id in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[id]="";
+            foreach(var kind in new[]{"speech","live"}){
+                var audio=new TextProviderSettings{Name=kind=="speech"?"OpenAI":"Gemini Live",Connection=new ConnectionSettings{BaseUrl=kind=="speech"?"https://api.openai.com/v1":"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",Protocol=kind=="speech"?"openai":"gemini-live",Model=kind=="speech"?"gpt-4o-mini-tts":"gemini-3.8-live"}};
+                audio.Models.Add(audio.Connection.Model);audio.ModelVoices[audio.Connection.Model]=kind=="speech"?"coral":"Kore";cfg.ApplyProviders(kind,new List<TextProviderSettings>{audio},audio.Id,audio.Connection.Copy());
+            }
+            cfg.TextProviders.Add(new TextProviderSettings{Name="GitHub Copilot",BrandId="copilot",Connection=new ConnectionSettings{Protocol="copilot-cli"}});
+            var provider=ImageServicePresets.All.First(p=>p.Id=="gemini").CreateProvider();cfg.ImageProviders.Add(provider);cfg.ActiveImageProviderId=provider.Id;
+            var other=ImageServicePresets.All.First(p=>p.Id=="openai").CreateProvider();other.GroupId=other.Id;cfg.ImageProviders.Add(other);
+            var sibling=other.Copy();sibling.Id=Guid.NewGuid().ToString("N");sibling.Connection.Model="fixture-second-image";cfg.ImageProviders.Add(sibling);
+            pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"settings-only-"+Guid.NewGuid().ToString("N"),"settings.json")),null);
+            var chat=new ChatWindow(pet);chat.Show();pet.ShowImageConfiguration();await Task.Delay(350);
+            var host=app.Windows.OfType<ChatWindow>().First(w=>All<ImageGenerationSettings>(w).Any());host.Width=1256;host.Height=872;await SettleLayout(host);
+            var imageEditor=All<ImageGenerationSettings>(host).Single();Check(All<Button>(imageEditor).Any(b=>b.Name=="TestImageGeneration" && b.IsVisible),"currently applied API model exposes a test button directly in its row");Capture(host,"image-settings.png");
+            host.Width=790;await Task.Delay(160);await SettleLayout(host);
+            var rail=All<Border>(imageEditor).Single(b=>b.Name=="ImageProviderRail");var detail=All<Border>(imageEditor).Single(b=>b.Name=="ImageProviderDetails");
+            Check(Grid.GetRow(rail)<Grid.GetRow(detail),"narrow layout stacks providers above models");
+            Capture(host,"image-settings-narrow.png");host.Width=1256;await Task.Delay(120);await SettleLayout(host);
+            var settings=All<SettingsPage>(host).Single();
+            foreach(string kind in new[]{"speech","live"}){
+                settings.SelectAiSection(kind=="speech"?2:3);await Task.Delay(180);
+                Capture(host,kind+"-settings.png");
+                await CaptureDialog(host,"voice",kind+"-model-options.png",()=>Click(All<Button>(host).First(b=>b.Name=="EditConfiguredModel"&&b.IsVisible)));
+            }
+            settings.SelectCompanionSection(2);await Task.Delay(160);var volume=All<Slider>(host).Single(v=>v.Name=="VoiceVolume");volume.BringIntoView();await Task.Delay(120);
+            Capture(host,"greeting-volume.png");settings.SelectAiSection(4);await Task.Delay(140);
+            await CheckImagePresetsAsync(host);await CheckImageRows(host,All<ImageGenerationSettings>(host).Single(),provider,other);ThemeManager.Apply("dark");await Task.Delay(120);Capture(host,"image-settings-dark.png");host.Close();pet.Close();pet=null;
+            Console.WriteLine("Image settings screenshots: "+root);
         }
         static async Task GallerySelectionPerformance(ChatWindow chat,ImageWorkspacePage page)
         {
@@ -268,6 +422,6 @@ namespace Dafeiyu.Tests
             try{chat.Show();chat.ShowImagesPage();chat.Activate();await Task.Delay(250);var page=All<ImageWorkspacePage>(chat).Single();var prompt=All<TextBox>(page).Single(x=>x.Name=="ImagePrompt");var hint=All<TextBlock>(page).Single(x=>x.Name=="ImagePromptPlaceholder");int events=0;prompt.AddHandler(UIElement.PreviewMouseLeftButtonDownEvent,new System.Windows.Input.MouseButtonEventHandler(delegate{events++;}),true);Button(chat,"ShellImages").Focus();await Task.Delay(100);Capture(chat,"prompt-unfocused.png");var target=prompt.PointToScreen(new Point(25,15));var hwnd=new System.Windows.Interop.WindowInteropHelper(chat).Handle;int failures=0;for(int attempt=0;attempt<8;attempt++){Button(chat,"ShellImages").Focus();await Task.Delay(100);if(!SetCursorPos((int)target.X,(int)target.Y))throw new Exception("native pointer denied: "+System.Runtime.InteropServices.Marshal.GetLastWin32Error());await Task.Delay(100);PointerPosition actual;GetCursorPos(out actual);var hit=WindowFromPoint(actual);var foreground=GetForegroundWindow();int before=events;mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);await Task.Delay(200);bool ok=prompt.IsKeyboardFocused;if(!ok)failures++;Console.WriteLine("attempt="+attempt+" hwnd="+hwnd+" foreground="+foreground+" hit="+hit+" target="+target+" cursor="+actual.X+","+actual.Y+" isMouseOver="+prompt.IsMouseOver+" events="+(events-before)+" focus="+ok+" active="+chat.IsActive);}Check(failures==0,"actual repeated mouse clicks focus image prompt");var caret=prompt.GetRectFromCharacterIndex(0);var origin=hint.TranslatePoint(new Point(),prompt);Check(!caret.IsEmpty&&Math.Abs(origin.X-caret.X)<=.5&&Math.Abs(origin.Y-caret.Y)<=.5,"actual focused caret aligns with placeholder");Capture(chat,"prompt-focused.png");Console.WriteLine("Native prompt captures: "+root);}
             finally{chat.Close();pet.Close();pet=null;SetCursorPos(original.X,original.Y);}
         }
-        [STAThread]public static int Main(string[] args){app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};int code=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{if(args.Contains("--native-prompt"))await NativePromptRun();else if(args.Contains("--prompt-only"))await PromptLayoutRun();else if(args.Contains("--toolbar-text-only"))await ToolbarTextRun();else await Run(args.Length==1?args[0]:null);code=0;}catch(Exception e){Console.Error.WriteLine(e);}finally{foreach(var window in app.Windows.OfType<Window>().ToArray())window.Close();app.Shutdown();}}));app.Run();return code;}
+        [STAThread]public static int Main(string[] args){app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};int code=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{if(args.Contains("--model-settings-only")||args.Contains("--settings-row-test"))await SettingsOnly();else if(args.Contains("--native-prompt"))await NativePromptRun();else if(args.Contains("--prompt-only"))await PromptLayoutRun();else if(args.Contains("--toolbar-text-only"))await ToolbarTextRun();else await Run(args.Length==1?args[0]:null);code=0;}catch(Exception e){Console.Error.WriteLine(e);}finally{foreach(var window in app.Windows.OfType<Window>().ToArray())window.Close();app.Shutdown();}}));app.Run();return code;}
     }
 }

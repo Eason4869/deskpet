@@ -15,6 +15,9 @@ namespace Dafeiyu
         readonly Action<ProjectDefinition> editProject,openWorkspace;readonly Action<ProjectDefinition> newConversation;readonly Action<ProjectDefinition,ConversationDefinition> renameConversation;readonly Action<ProjectDefinition> renameProject;readonly Action<ProjectDefinition> archiveProject,deleteProject,restoreProject;readonly Action<ProjectDefinition,ConversationDefinition> archiveConversation,deleteConversation,restoreConversation;readonly Func<ProjectDefinition,ProjectDefinition,ConversationDefinition,bool> moveConversation;readonly Action<string> newChatConversation;string activeConversationId="",renderedSignature="";
         string personaId="";bool? workEntry;internal void SetEntry(bool work){workEntry=work;Refresh();}
         readonly ContentControl currentTaskHost=new ContentControl{Name="CurrentProjectTaskHost",HorizontalContentAlignment=HorizontalAlignment.Stretch};bool currentTaskAvailable,activeConversationRendered;
+        Dictionary<string,AgentQuestionRequest> pendingQuestions=new Dictionary<string,AgentQuestionRequest>(StringComparer.Ordinal);
+        internal Action<AgentQuestionRequest> PendingQuestionRequested;
+        internal void SetPendingQuestions(Dictionary<string,AgentQuestionRequest> requests){pendingQuestions=requests;}
         internal void SetCurrentTaskShortcut(FrameworkElement shortcut,bool available){currentTaskHost.Content=shortcut;currentTaskAvailable=available;RefreshCurrentTaskShortcut();}
         void RefreshCurrentTaskShortcut(){currentTaskHost.Visibility=currentTaskAvailable&&!activeConversationRendered&&workEntry!=false&&SectionIsExpanded("projects")?Visibility.Visible:Visibility.Collapsed;}
         internal void SetPersona(string id){personaId=id??"";}

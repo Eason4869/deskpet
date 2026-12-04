@@ -56,6 +56,33 @@ internal sealed class WorkSettingsView : StackPanel
         Children.Add(SettingsVisual.Group(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeZ"),task));
         Children.Add(SettingsVisual.Group(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeW"),backups));
         Children.Add(SettingsVisual.Group(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAD"),budget));
+        if(projectId==null)Children.Add(GlobalPrompt());
+    }
+    private Control GlobalPrompt()
+    {
+        var prompt=Ui.Input(PersonaProfiles.LocalizeDefaultPrompt(settings.AgentSystemPrompt));
+        prompt.Name="AgentSystemPrompt";
+        prompt.AcceptsReturn=true;
+        prompt.MinHeight=230;
+        prompt.MaxHeight=460;
+        prompt.MaxLength=16000;
+        prompt.TextWrapping=Avalonia.Media.TextWrapping.Wrap;
+        LocalizedUi.Automation(prompt,()=>TextResources.Get("workSettingsPanel.workSettingsPanel.text.alternativeI"));
+        void BindPrompt()=>LocalizedUi.Set(prompt,"Text",()=>PersonaProfiles.LocalizeDefaultPrompt(settings.AgentSystemPrompt));
+        BindPrompt();
+        var reset=LocalizedUi.Button(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.text.alternativeK"),()=>prompt.Text=PetSettings.DefaultAgentSystemPrompt);
+        reset.Name="ResetAgentSystemPrompt";
+        var save=LocalizedUi.Button(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.saveContentPromptVisible"),()=>{
+            string previous=settings.AgentSystemPrompt;
+            string value=String.IsNullOrWhiteSpace(prompt.Text)?PetSettings.DefaultAgentSystemPrompt:prompt.Text;
+            if(value==previous)return;
+            try{settings.AgentSystemPrompt=value;owner.Save();BindPrompt();}
+            catch(Exception error){settings.AgentSystemPrompt=previous;owner.Error(error);}
+        });
+        save.Name="SaveAgentSystemPrompt";
+        return SettingsVisual.Group(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.text.alternativeI"),
+            SettingsVisual.Text(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.text.alternativeJ"),12,true),
+            prompt,SettingsVisual.Wrap(reset,save));
     }
     private void Save()
     {

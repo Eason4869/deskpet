@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -21,6 +21,17 @@ namespace Dafeiyu.Tests
         static IEnumerable<T> All<T>(DependencyObject node) where T : DependencyObject { if (node is T) yield return (T)node; for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) foreach (var e in All<T>(VisualTreeHelper.GetChild(node, i))) yield return e; }
         static Button Button(DependencyObject window, string name) { return All<Button>(window).Single(b => b.Name == name); }
         static void Click(DependencyObject window, string name) { var button = Button(window, name); Check(button.IsEnabled, "enabled action: " + name); button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); Pump(); }
+        static void WithSpeechPreview(SettingsPage settings,Action<Window> verify)
+        {
+            Exception failure=null;
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+                var dialog=Application.Current.Windows.OfType<Window>().Single(w=>w.Name=="SpeechModelDialog");
+                try{verify(dialog);}catch(Exception ex){failure=ex;}finally{dialog.DialogResult=false;}
+            }));
+            var list=(ListBox)settings.FindControl("SpeechProviderModels");
+            Click((ListBoxItem)(list.SelectedItem??list.Items[0]),"EditConfiguredModel");
+            if(failure!=null)throw failure;
+        }
         static void StartApprovalWithoutSynchronizationContext(OnboardingWindow guide)
         {
             var button=Button(guide,"GuideApprovalDemo");Check(button.IsEnabled,"enabled action: GuideApprovalDemo");
@@ -65,12 +76,25 @@ namespace Dafeiyu.Tests
                     foreach(var lesson in OnboardingLessons.All.Where(l=>new[]{"search.overview","mcp.intro","text.url","speech.url","asr.url","live.url","work.process","editor.send","text.capacity","project.create"}.Contains(l.Id)))
                     {var key=lesson.Id=="search.overview"?"onboarding.search.detail":lesson.Id=="mcp.intro"?"extensions.mcpOverview":"onboarding.compact."+lesson.Id;var copy=TextResources.Get(key,catalog);Check(!String.IsNullOrWhiteSpace(copy)&&copy!=key,"localized concise functional guidance: "+language.Code+" "+lesson.Id);}
                 }
-                var cfg = new PetSettings { AutoUpdate = false, GreetingEnabled = false, ReadReplies = false, NotificationSoundsEnabled=false, ShowPredictedMessages = false, FollowCursor = false, Wander = false, HideOnFullscreen = false, UseCloudVoice = false, OnboardingState = "deferred", OnboardingStep = 10 }; foreach (var key in cfg.Hotkeys.Keys.ToArray()) cfg.Hotkeys[key] = ""; pet = new PetWindow(null, cfg, new SettingsStore(Path.Combine(root, "settings.json")), null); var speech = new HeldSpeech(); typeof(PetWindow).GetField("conversation", hidden).SetValue(pet, new ConversationSession(new Api(), speech, () => null)); pet.Show(); pet.ShowOnboarding(); Pump(); var settings = Field<SettingsPage>(pet, "preferences"); var guide = Field<OnboardingWindow>(pet, "guide");
+                var cfg = new PetSettings { AutoUpdate = false, GreetingEnabled = false, ReadReplies = false, NotificationSoundsEnabled=false, ShowPredictedMessages = false, FollowCursor = false, Wander = false, HideOnFullscreen = false, UseCloudVoice = false, OnboardingState = "deferred", OnboardingStep = 10, Speech = new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="tts-1",Protocol="openai",ApiKey="fixture"} }; foreach (var key in cfg.Hotkeys.Keys.ToArray()) cfg.Hotkeys[key] = ""; pet = new PetWindow(null, cfg, new SettingsStore(Path.Combine(root, "settings.json")), null); var speech = new HeldSpeech(); typeof(PetWindow).GetField("conversation", hidden).SetValue(pet, new ConversationSession(new Api(), speech, () => null)); pet.Show(); pet.ShowOnboarding(); Pump(); var settings = Field<SettingsPage>(pet, "preferences"); var guide = Field<OnboardingWindow>(pet, "guide");
                 Check(guide.CurrentLessonId == "speech.intro" && !pet.LiveActive && speech.Calls == 0, "legacy chapter progress resumes at its first small lesson without audio or network"); Check(Button(guide, "GuideNext").IsEnabled, "introductory lessons do not demand complete credentials");
                 Go(guide, "speech.engine"); Click(guide, "GuideNext"); Check(guide.CurrentLessonId == "speech.windows", "system speech takes the non-cloud branch"); Click(guide, "GuideNext"); Check(guide.CurrentLessonId == "speech.save", "system path bypasses all cloud-only credentials"); Click(guide, "GuideNext"); Check(guide.CurrentLessonId == "speech.test" && !Button(guide, "GuideNext").IsEnabled && speech.Calls == 0, "saving TTS does not count as testing or auto-play");
-                All<CheckBox>(guide).Single(c => c.Name == "GuideHeardSpeech").IsChecked = true; Pump(); Check(!Button(guide, "GuideNext").IsEnabled, "hearing checkbox alone cannot fake a successful test"); Click(settings, "PreviewSpeech"); Check(speech.Calls == 1 && !Button(guide, "GuideNext").IsEnabled, "test requires waiting for real playback task completion"); speech.Complete(); Pump(); Check(Button(guide, "GuideNext").IsEnabled, "completed playback plus explicit hearing confirmation permits continuing"); Click(guide, "GuideNext"); Check(cfg.OnboardingVerifiedLessons.Contains("speech.test"), "successful explicit test is recorded separately");
-                Go(guide, "speech.test"); Click(settings, "PreviewSpeech"); Click(settings, "StopPreviewSpeech"); speech.Complete(); Pump(); Check(!settings.GuideSpeechTestSucceeded, "stopped playback cannot publish a false success"); Check(!cfg.OnboardingVerifiedLessons.Contains("speech.test"), "retesting clears stale verification until a fresh success"); Click(settings, "PreviewSpeech"); speech.Complete(); Pump(); All<CheckBox>(guide).Single(c => c.Name == "GuideHeardSpeech").IsChecked = true; Click(guide, "GuideNext");
-                Go(guide, "speech.engine"); ((CheckBox)settings.FindControl("UseCloudVoice")).IsChecked = true; Click(guide, "GuideNext"); Check(guide.CurrentLessonId == "speech.provider", "cloud toggle immediately selects the detailed cloud branch");
+                All<CheckBox>(guide).Single(c => c.Name == "GuideHeardSpeech").IsChecked = true; Pump(); Check(!Button(guide, "GuideNext").IsEnabled, "hearing checkbox alone cannot fake a successful test"); WithSpeechPreview(settings,dialog=>{Click(dialog, "PreviewSpeech"); Check(speech.Calls == 1 && !Button(guide, "GuideNext").IsEnabled, "test requires waiting for real playback task completion"); speech.Complete(); Pump();}); Check(Button(guide, "GuideNext").IsEnabled, "completed playback plus explicit hearing confirmation permits continuing"); Click(guide, "GuideNext"); Check(cfg.OnboardingVerifiedLessons.Contains("speech.test"), "successful explicit test is recorded separately");
+                Go(guide, "speech.test");
+                WithSpeechPreview(settings,dialog=>{
+                    int before=speech.Calls;
+                    using(var entered=new ManualResetEventSlim())using(var release=new ManualResetEventSlim()){
+                        pet.Store.BeforeExactSave=()=>{entered.Set();if(!release.Wait(10000))throw new IOException("held preview save timed out");};
+                        try{
+                            Click(dialog,"PreviewSpeech");Check(entered.Wait(3000),"retest waits for old verification to be cleared on disk");
+                            Click(dialog,"StopPreviewSpeech");release.Set();
+                            var deadline=DateTime.UtcNow.AddSeconds(5);
+                            while(!Button(dialog,"PreviewSpeech").IsEnabled&&DateTime.UtcNow<deadline)Pump();
+                            Check(Button(dialog,"PreviewSpeech").IsEnabled && speech.Calls==before && !settings.GuideSpeechTestSucceeded,"stopping during the pending save prevents the player from starting after the save completes");
+                        }finally{release.Set();pet.Store.BeforeExactSave=null;}
+                    }
+                    Click(dialog, "PreviewSpeech"); Click(dialog, "StopPreviewSpeech"); speech.Complete(); Pump(); Check(!settings.GuideSpeechTestSucceeded, "stopped playback cannot publish a false success"); Check(!cfg.OnboardingVerifiedLessons.Contains("speech.test"), "retesting clears stale verification until a fresh success"); Click(dialog, "PreviewSpeech"); speech.Complete(); Pump();}); All<CheckBox>(guide).Single(c => c.Name == "GuideHeardSpeech").IsChecked = true; Click(guide, "GuideNext");
+                Go(guide, "speech.engine"); var speechList=(ListBox)settings.FindControl("SpeechProviderList");speechList.SelectedItem=speechList.Items.Cast<ListBoxItem>().Single(i=>((TextProviderSettings)i.Tag).Connection.Protocol=="openai");Pump();var speechModels=(ListBox)settings.FindControl("SpeechProviderModels");speechModels.SelectedIndex=0;Pump(); Click(guide, "GuideNext"); Check(guide.CurrentLessonId == "speech.provider", "cloud toggle immediately selects the detailed cloud branch");
                 Go(guide, "speech.key"); string resume = guide.CurrentLessonId; guide.Close(); Pump(); Check(cfg.OnboardingState == "deferred" && cfg.OnboardingLessonId == resume, "closing preserves an exact resumable small step"); var saved = pet.Store.Load(); Check(saved.OnboardingLessonId == resume && saved.OnboardingVerifiedLessons.Contains("speech.test"), "small-step progress and test evidence survive settings persistence"); pet.ShowOnboarding(); Pump(); guide = Field<OnboardingWindow>(pet, "guide"); Check(guide.CurrentLessonId == resume, "reopening continues at the saved group"); guide.Close(); Pump(); cfg.OnboardingLessonId="speech.key"; pet.ShowOnboarding(); Pump(); guide=Field<OnboardingWindow>(pet,"guide"); Check(guide.CurrentLessonId=="speech.url"&&cfg.OnboardingVerifiedLessons.Contains("speech.test"), "legacy removed field resumes nearby without resetting test evidence"); Click(guide, "GuideLater"); Check(cfg.OnboardingSkippedLessons.Contains(resume) && !cfg.OnboardingCompletedLessons.Contains(resume), "skip never counts as completed or tested");
                 Go(guide, "persona.edit"); ((TextBox)settings.FindControl("PersonaPrompt")).Text = "GUIDE_DRAFT_PRESERVED"; Click(guide, "GuideNext"); Check(((TextBox)settings.FindControl("PersonaPrompt")).Text == "GUIDE_DRAFT_PRESERVED", "small-step navigation preserves unsaved drafts");
                 Go(guide, "chat.resize"); var chat = app.Windows.OfType<ChatWindow>().Single(w => w.IsVisible); Click(guide, "GuideMaximizeChat"); Check(chat.WindowState == WindowState.Maximized && Button(guide, "GuideNext").IsEnabled, "window resize lesson reveals the actual sidebar");
@@ -83,6 +107,19 @@ namespace Dafeiyu.Tests
                 Go(guide, "work.prompt"); Check(settings.FindControl("AgentSystemPrompt").IsVisible, "shared work prompt guide opens its dedicated settings tab");
                 foreach(var moved in new[]{new[]{"work.process","AgentDetailedProcess"},new[]{"editor.send","SendShortcut"}}){Go(guide,moved[0]);var movedTarget=settings.FindControl(moved[1]);Check(settings.SelectedNavigationIndex==6&&movedTarget!=null&&movedTarget.IsVisible,"conversation guide locates grouped preferences: "+moved[0]);Check((string)typeof(OnboardingWindow).GetMethod("CurrentScope",hidden).Invoke(guide,null)=="ConversationSettingsPanel","grouped preference lesson permits the conversation panel");}
                 Go(guide,"search.overview");Check(settings.SelectedNavigationIndex==7&&settings.FindControl("WebSearchEnabled").IsVisible&&!cfg.WebSearch.Enabled,"search lesson locates settings without enabling or calling search");
+                Go(guide,"authorization.subscriptions");
+                Check(settings.SelectedNavigationIndex==8&&settings.FindControl("AuthorizationCenterRefreshAll").IsVisible,
+                    "subscription lesson opens the actual authorization center");
+                Check(Button(guide,"GuideNext").IsEnabled,"subscription lesson requires no account sign-in");
+                Click(guide,"GuideNext");
+                Check(guide.CurrentLessonId=="authorization.deepseek-web"&&settings.FindControl("DeepSeekWebUsePersona").IsVisible,
+                    "DeepSeek Web lesson points directly to the persona switch in the authorization center");
+                Click(guide,"GuideNext");
+                Check(guide.CurrentLessonId=="text.url"&&settings.SelectedNavigationIndex==1,
+                    "the guide returns to model configuration after the optional authorization lessons");
+                Go(guide,"text.fetch");
+                Check(Field<FrameworkElement>(guide,"target").Name=="AddTextProvider" && !settings.FindControl("FetchTextModels").IsEnabled,
+                    "the empty model lesson points at adding a provider before model discovery");
                 Go(guide, "speech.intro"); settings.HostWindow.Width = 700; settings.HostWindow.Height = 560; Pump(); Check(guide.ActualHeight <= DesktopInterop.WorkArea(new System.Windows.Interop.WindowInteropHelper(guide).Handle).Height && All<ScrollViewer>(guide).Any(), "guide remains scrollable within a small desktop work area"); Capture(guide, Path.Combine(root, "guide-small-card.png")); Capture(settings.HostWindow, Path.Combine(root, "guide-small-settings.png"));
                 CheckGuideLayout(guide,root);
                 Go(guide,"work.approval");Check(!Button(guide,"GuideNext").IsEnabled&&!app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow"),"approval practice requires an explicit user action");

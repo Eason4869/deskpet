@@ -62,6 +62,8 @@ class MacPackagingTests(unittest.TestCase):
         self.assertEqual(5, len(result['native_binaries']))
         self.assertIn(sqlite.as_posix(), result['native_binaries'])
         self.assertEqual((self.publish / sqlite).read_bytes(), (self.app / 'Contents/MacOS' / sqlite).read_bytes())
+        self.assertEqual((self.app/'Contents/Resources/DeskPet.LICENSE.txt').read_bytes(),
+                         (Path(__file__).resolve().parents[1]/'LICENSE').read_bytes())
         self.assertEqual((self.app/'Contents/Resources/im-logos.LICENSE.txt').read_bytes(),(Path(__file__).resolve().parents[1]/'assets/im-logos.LICENSE.txt').read_bytes())
 
     def test_dev_display_identity_keeps_numeric_platform_version(self):
@@ -86,6 +88,50 @@ class MacPackagingTests(unittest.TestCase):
         self.assertTrue(any('--entitlements' in args for args in calls))
         self.assertTrue(all('runtime' not in args for args in calls))
         self.assertTrue(all('--timestamp' not in args for args in calls))
+
+    def test_macos_bundle_omits_unintegrated_copilot_plugins(self):
+        bridge = Path('runtime/copilot/DeskPet.CopilotBridge')
+        native = Path('runtime/copilot/runtimes/osx-arm64/native')
+        browser = native / 'plugins/browser-use/.plugin/plugin.json'
+        computer = native / 'plugins/computer-use/Copilot Computer Use.app/Contents/MacOS/tool'
+        for relative in [bridge, browser, computer]:
+            (self.publish / relative).parent.mkdir(parents=True, exist_ok=True)
+        (self.publish / browser).write_text('{}')
+        for relative in [bridge, native / 'copilot', computer]:
+            self.binary(self.publish / relative)
+
+        self.make()
+        payload = self.app / 'Contents/MacOS'
+        self.assertFalse((payload / native / 'plugins/browser-use').exists())
+        self.assertFalse((payload / native / 'plugins/computer-use').exists())
+        self.assertTrue((self.publish / browser).is_file())
+        self.assertTrue((self.publish / computer).is_file())
+        with patch('mac_package.run') as command:
+            sign_bundle(self.app, 'arm64', '0.5.5', 'preview')
+        signed = [call.args[0][-1] for call in command.call_args_list if '--sign' in call.args[0]]
+        self.assertIn(payload / bridge, signed)
+        self.assertIn(payload / native / 'copilot', signed)
+
+    def test_intel_bundle_keeps_only_the_matching_copilot_search_helpers(self):
+        for name in ['DeskPet', 'libcoreclr.dylib', 'libAvaloniaNative.dylib', 'libDeskPetMac.dylib']:
+            self.binary(self.publish / name, 0x01000007)
+        native = Path('runtime/copilot/runtimes/osx-x64/native')
+        for tool, directory in [('rg', 'ripgrep'), ('tgrep', 'tgrep')]:
+            for target, cpu in [('darwin-x64', 0x01000007), ('darwin-arm64', 0x0100000C)]:
+                path = self.publish / native / directory / 'bin' / target / tool
+                path.parent.mkdir(parents=True)
+                self.binary(path, cpu)
+
+        create_bundle(self.publish, self.app, 'x86_64', '1.0.11', 'preview', self.icon)
+        payload = self.app / 'Contents/MacOS'
+        for tool, directory in [('rg', 'ripgrep'), ('tgrep', 'tgrep')]:
+            base = payload / native / directory / 'bin'
+            self.assertEqual({'x86_64'}, macho_architectures(base / 'darwin-x64' / tool))
+            self.assertFalse((base / 'darwin-arm64').exists())
+            self.assertTrue((self.publish / native / directory / 'bin/darwin-arm64' / tool).is_file())
+        self.binary(payload / 'unexpected-helper', 0x0100000C)
+        with self.assertRaisesRegex(PackagingError, 'Wrong architecture in unexpected-helper'):
+            validate_bundle(self.app, 'x86_64', '1.0.11', 'preview')
 
     def test_managed_files_are_signed_before_bundle_executable(self):
         self.make()

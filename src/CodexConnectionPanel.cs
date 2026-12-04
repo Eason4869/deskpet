@@ -13,7 +13,9 @@ namespace Dafeiyu
     {
         readonly TextProviderSettings provider;
         readonly Action changed;
-        readonly Action<string,string> rememberNew;
+        readonly Func<FrameworkElement,TextProviderSettings,Task> reuseAccountAsync;
+        readonly Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> saveAccountAsync;
+        readonly Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,CancellationToken,Task> disconnectAccountAsync;
         readonly ComboBox mode, accounts, models;
         readonly TextBox address;
         readonly TextBlock status, browserHelp;
@@ -25,9 +27,12 @@ namespace Dafeiyu
         bool updating;
         static string T(string key) { return CodexOAuth.Text(key); }
 
-        internal CodexConnectionPanel(TextProviderSettings provider,Action changed,Action<string,string> rememberNew)
+        internal CodexConnectionPanel(TextProviderSettings provider,Action changed,Func<FrameworkElement,TextProviderSettings,Task> reuseAccountAsync=null,
+            Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> saveAccountAsync=null,
+            Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,CancellationToken,Task> disconnectAccountAsync=null)
         {
-            this.provider=provider; this.changed=changed;this.rememberNew=rememberNew;
+            this.provider=provider; this.changed=changed;this.reuseAccountAsync=reuseAccountAsync;
+            this.saveAccountAsync=saveAccountAsync;this.disconnectAccountAsync=disconnectAccountAsync;
             Margin=new Thickness(10,4,12,12);
             var heading=LocalizedUi.Text(()=> "Codex · "+T("subscription"),17); heading.FontWeight=FontWeights.SemiBold;Children.Add(heading);
             Children.Add(LocalizedUi.Text(()=>T("modes"),11,Ui.Muted));
@@ -56,10 +61,9 @@ namespace Dafeiyu
             accounts.SelectionChanged+=delegate{
                 if(updating || accounts.SelectedItem==null)return;
                 var item=accounts.SelectedItem as ComboBoxItem;
-                var choice=item==null?null:item.Tag as CodexAccountChoice;
-                string registration=choice==null?"":choice.RegistrationId;
-                if(String.IsNullOrEmpty(registration)||registration==provider.Connection.OAuthRegistrationId)return;
-                SetRegistration(registration);
+                var choice=item==null?null:item.Tag as AuthorizationAccount;
+                if(choice==null)return;
+                SetRegistration(choice);
                 SetEnabled();
                 status.Text=T("loadModels");
             };
@@ -84,7 +88,18 @@ namespace Dafeiyu
             status=Ui.Text("",12,Ui.Muted);status.Name="CodexStatus";Children.Add(status);
             inputs.Add(mode);inputs.Add(address);inputs.Add(accounts);inputs.Add(models);
             RefreshAccounts(); RefreshModels();SetEnabled();
-            Unloaded+=delegate{Cancel();};
+            Loaded+=async delegate{
+                AuthorizationAccounts.Default.Changed+=AuthorizationChanged;
+                if(reuseAccountAsync==null)return;
+                try{await reuseAccountAsync(this,provider);}
+                catch(ApiException ex){status.Text=ex.Message;}
+                catch(Exception){status.Text=T("Storage");}
+            };
+            Unloaded+=delegate{AuthorizationAccounts.Default.Changed-=AuthorizationChanged;Cancel();};
+        }
+        void AuthorizationChanged()
+        {
+            Dispatcher.BeginInvoke(new Action(()=>{if(IsLoaded && operation==null){RefreshAccounts();SetEnabled();}}));
         }
         Button Button(string key,string name,Func<Task> click,Panel row=null)
         {
@@ -102,11 +117,11 @@ namespace Dafeiyu
         {
             bool busy=operation!=null;
             var selected=accounts.SelectedItem as ComboBoxItem;
-            var choice=selected==null?null:selected.Tag as CodexAccountChoice;
+            var choice=selected==null?null:selected.Tag as AuthorizationAccount;
             bool signedIn=choice!=null&&choice.SignedIn;
             foreach(var input in inputs)input.IsEnabled=!busy;
             accounts.IsEnabled=!busy && accounts.Items.Count>0 && ((ComboBoxItem)accounts.Items[0]).Tag!=null;
-            disconnect.IsEnabled=!busy&&signedIn;
+            disconnect.IsEnabled=!busy&&choice!=null;
             load.IsEnabled=!busy&&signedIn&&choice.PlanAllowed;
             test.IsEnabled=load.IsEnabled&&!String.IsNullOrEmpty(provider.Connection.Model);
             reopen.Visibility=busy&&pendingBrowser!=null?Visibility.Visible:Visibility.Collapsed;
@@ -116,11 +131,13 @@ namespace Dafeiyu
         {
             updating=true;accounts.Items.Clear();
             try {
-                foreach(var entry in CodexOAuth.Default.Accounts(provider.Id)) {
-                    string label=entry.Label+" · "+T("workspace")+" "+entry.RegistrationId.Substring(0,8);
+                var choices=AuthorizationAccounts.Default.Accounts(provider);
+                AuthorizationAccounts.TryBindUnassigned(provider,provider.Connection.Protocol,AuthorizationAccounts.OnlyEligibleAccount(choices));
+                foreach(var entry in choices) {
+                    string label=entry.Label+" · "+T("workspace")+" "+entry.Id.Substring(0,8);
                     if(!entry.SignedIn)label+=" · "+T("signedOut");
-                    var item=new ComboBoxItem {Tag=entry,Content=label};accounts.Items.Add(item);
-                    if(entry.RegistrationId==provider.Connection.OAuthRegistrationId)accounts.SelectedItem=item;
+                    var item=new ComboBoxItem {Tag=entry,Content=label,IsEnabled=entry.SignedIn && entry.PlanAllowed};accounts.Items.Add(item);
+                    if(AuthorizationAccounts.IsBound(provider,entry))accounts.SelectedItem=item;
                 }
                 if(accounts.Items.Count==0){var empty=new ComboBoxItem {Content=T("signedOut")};accounts.Items.Add(empty);accounts.SelectedItem=empty;}
             } catch(Exception) {status.Text=T("Storage");}finally{updating=false;}
@@ -131,10 +148,11 @@ namespace Dafeiyu
             models.ItemsSource=provider.Models.Select(id=>new KeyValuePair<string,string>(id,provider.DisplayName(id))).ToArray();
             models.SelectedValue=provider.Connection.Model;updating=false;
         }
-        void SetRegistration(string id)
+        void SetRegistration(AuthorizationAccount account)
         {
-            if(provider.Connection.OAuthRegistrationId==id)return;
-            provider.Connection.OAuthRegistrationId=id;provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";
+            if(AuthorizationAccounts.IsBound(provider,account))return;
+            AuthorizationAccounts.Bind(provider,account);
+            provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";
             RefreshModels();changed();
         }
         async Task LoadModelsAsync(CancellationToken token)
@@ -151,24 +169,36 @@ namespace Dafeiyu
         Task LoginAsync(bool fresh)
         {
             return RunAsync(async token=>{
-                var existing=new HashSet<string>(CodexOAuth.Default.Accounts(provider.Id).Select(a=>a.RegistrationId));
-                var entry=await CodexOAuth.Default.LoginAsync(provider.Copy(),fresh,uri=>{
+                var entry=await AuthorizationAccounts.Default.LoginAsync(provider.Copy(),fresh,uri=>{
                     Dispatcher.Invoke(delegate {token.ThrowIfCancellationRequested();pendingBrowser=uri;SetEnabled();Open(uri);});
                 },token);
-                if(!existing.Contains(entry.RegistrationId))rememberNew(provider.Id,entry.RegistrationId);
                 token.ThrowIfCancellationRequested(); pendingBrowser=null;
-                SetRegistration(entry.RegistrationId); RefreshAccounts();
                 if(!entry.PlanAllowed)throw new CodexOAuthException(CodexOAuthError.PlanPermission,"scope");
+                SetRegistration(entry);
+                if(saveAccountAsync!=null)await saveAccountAsync(this,provider,entry);
+                RefreshAccounts();
                 await LoadModelsAsync(token);
             },"authorizing","modelsOK");
         }
         Task DisconnectAsync()
         {
+            var item=accounts.SelectedItem as ComboBoxItem;
+            var account=item==null?null:item.Tag as AuthorizationAccount;
+            if(account==null)return Task.FromResult(0);
             if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),T("disconnectButton"),T("disconnectConfirm")))return Task.FromResult(0);
             return RunAsync(async token=>{
-                bool revoked=await CodexOAuth.Default.DisconnectAsync(provider.Copy(),token);
-                token.ThrowIfCancellationRequested(); RefreshAccounts(); provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";RefreshModels();changed();
-                status.Text=T(revoked?"signedOut":"localOnly");
+                try{
+                    if(disconnectAccountAsync!=null)await disconnectAccountAsync(this,provider.Copy(),account,token);
+                    else if(!await AuthorizationAccounts.Default.DisconnectAsync(provider.Copy(),account.Id,token))
+                        throw new ApiException(AuthorizationAccounts.LocalDisconnectNotice(provider.Connection.Protocol));
+                }finally{
+                    if(!AuthorizationAccounts.Default.Accounts(provider).Any(entry=>entry.Id==account.Id && entry.ProviderId==account.ProviderId)){
+                        AuthorizationAccounts.RemoveBinding(provider,provider.Connection.Protocol,account);
+                        changed();
+                    }
+                    RefreshAccounts();
+                }
+                status.Text=T("signedOut");
             },"disconnect",null);
         }
         static void Open(Uri uri)
@@ -185,6 +215,7 @@ namespace Dafeiyu
                     if(complete!=null)status.Text=T(complete);
                 } catch(OperationCanceledException) { status.Text=T(cts.IsCancellationRequested?"cancelled":"Timeout"); }
                 catch(CodexOAuthException error) { status.Text=error.Message; }
+                catch(ApiException error) { status.Text=error.Message; }
                 catch(InvalidOperationException error) { status.Text=error.Message; }
                 catch(Exception) { status.Text=T(cts.IsCancellationRequested?"cancelled":"Network"); }
                 finally { pendingBrowser=null;operation=null;SetEnabled(); }

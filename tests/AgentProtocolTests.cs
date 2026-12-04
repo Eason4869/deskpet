@@ -23,10 +23,68 @@ namespace Dafeiyu.Tests
             if(args.Length>0 && args[0]=="--wait-command"){File.WriteAllText(args[1],"started");for(int i=0;i<1000;i++){if(File.Exists(args[2])){Console.WriteLine("finished naturally");return 0;}Thread.Sleep(10);}return 9;}
             if(args.Length>0 && args[0]=="--changing-error"){int count=File.Exists("count.txt")?Int32.Parse(File.ReadAllText("count.txt")):0;File.WriteAllText("count.txt",(++count).ToString());Console.Error.WriteLine("diagnostic-"+count);return 1;}
             if(args.Length>0 && args[0]=="--verify-fixture"){Console.WriteLine(File.ReadAllText("verified.txt"));return 0;}
+            Run("Gemini native tools execute and return signed model parts",async delegate {
+                string sig="fixture-thought-signature";
+                var serializer=new JavaScriptSerializer();
+                Func<object[],string,string> response=(parts,reason)=>serializer.Serialize(new {candidates=new[]{new {finishReason=reason,content=new {role="model",parts}}}});
+                string write=response(new object[]{new {thoughtSignature=sig,functionCall=new {name="write_file",args=new {path="gemini.txt",content="result"},id="remote-call"}}},"STOP");
+                string final=response(new object[]{new {text="done"}},"STOP");
+                using(var folder=new WorkspaceFolder())
+                using(var workspace=new AgentWorkspace(folder.Path))
+                using(var server=new Fixture(new[]{Json(write),Json(final)}))
+                using(var api=new ApiClient()) {
+                    var settings=Config(server,false);settings.Protocol="gemini";
+                    var messages=Messages();
+                    messages.Last().SetAttachments(new[]{ChatAttachment.FromText("notes.txt","fixture context"),
+                        ChatAttachment.CreateImage("tile.png",new byte[]{137,80,78,71,13,10,26,10})});
+                    var result=await Within(api.ChatAgentAsync(settings,messages,workspace,null,null,null,true,CancellationToken.None));
+                    await Within(server.Done);Equal("done",result);Equal("result",File.ReadAllText(Path.Combine(folder.Path,"gemini.txt")));
+                    Assert(server.Headers.All(h=>h.Contains("/models/fixture-model:generateContent")),"Gemini tool route");
+                    Assert(server.Bodies[0].Contains("inlineData") && server.Bodies[0].Contains("iVBORw0KGgo=") && server.Bodies[0].Contains("fixture context"),"Gemini multimodal user parts");
+                    Assert(server.Bodies[0].Contains("functionDeclarations") && server.Bodies[0].Contains("systemInstruction"),"Gemini schemas");
+                    Assert(server.Bodies[1].Contains(sig) && server.Bodies[1].Contains("functionResponse") && server.Bodies[1].Contains("remote-call"),"signed tool history");
+                }
+                foreach(var invalid in new[]{write.Replace("STOP","MAX_TOKENS"),write.Replace("write_file","not_advertised")})
+                using(var folder=new WorkspaceFolder())
+                using(var workspace=new AgentWorkspace(folder.Path))
+                using(var server=new Fixture(new[]{Json(invalid)}))
+                using(var api=new ApiClient()) {
+                    var settings=Config(server,false);settings.Protocol="gemini";
+                    try {await Within(api.ChatAgentAsync(settings,Messages(),workspace,null,null,null,false,CancellationToken.None));throw new Exception("invalid call accepted");}
+                    catch(ApiException){Assert(!File.Exists(Path.Combine(folder.Path,"gemini.txt")),"invalid Gemini call executed");}
+                }
+            });
             Run("official 6.2 Work uses stateless Responses with the tool approval and journal", ResponsesWorkJson);
             Run("official 6.2 Work streams Responses and waits for terminal tool output", ResponsesWorkStream);
             Run("nonterminal Responses never run a tool", ResponsesWorkInterrupted);
             Run("normal OpenAI chat and third-party Work keep Chat Completions", ResponsesCompatibility);
+            Run("interactive work retries a transient response and continues a premature final reply",async delegate
+            {
+                foreach(bool anthropic in new[]{false,true})
+                using(var folder=new WorkspaceFolder())
+                using(var workspace=new AgentWorkspace(folder.Path))
+                using(var server=new Fixture(new[]{
+                    new Reply("{}", "", false, "application/json"){Status="503 Service Unavailable"},
+                    Json(FinalReply(anthropic,"I have stopped.")),
+                    Json(ToolReply(anthropic,"recover-write","write_file",new{path="delivery.txt",content="verified"})),
+                    Json(ToolReply(anthropic,"recover-check","report_work_result",new{status="complete",kind="delivery",summary="Created delivery",artifacts=new[]{"delivery.txt"}})),
+                    Json(FinalReply(anthropic,"Delivered."))
+                }))
+                using(var api=new ApiClient())
+                {
+                    workspace.ConfigureWorkCompletion();
+                    var task=new AgentTaskState{Workspace=folder.Path,Goal="Write delivery.txt"};
+                    workspace.BeginTask(task);
+                    Equal("Delivered.",await api.ChatAgentAsync(Config(server,anthropic),Messages(),workspace,null,null,null,false,CancellationToken.None));
+                    await Within(server.Done);
+                    Equal(5,server.Bodies.Count);
+                    Equal(server.Bodies[0],server.Bodies[1]);
+                    Assert(server.Bodies[2].Contains("Write delivery.txt")&&server.Bodies[2].Contains("No work result was recorded"),"continuation lost the original goal");
+                    Equal("verified",File.ReadAllText(Path.Combine(folder.Path,"delivery.txt")));
+                    Equal(task.Id,workspace.TaskState.Id);
+                    Equal("complete",workspace.TaskState.WorkResultStatus);
+                }
+            });
             Run("inspect_image transmits visual blocks on both protocols without logging bytes",async delegate
             {
                 foreach(bool anthropic in new[]{false,true})using(var folder=new WorkspaceFolder())
@@ -750,7 +808,7 @@ namespace Dafeiyu.Tests
         }
         private sealed class Reply
         {
-            internal string First,Tail,Type;internal bool Hold;internal TaskCompletionSource<bool> Released=new TaskCompletionSource<bool>();
+            internal string First,Tail,Type,Status="200 OK";internal bool Hold;internal TaskCompletionSource<bool> Released=new TaskCompletionSource<bool>();
             internal Reply(string first,string tail,bool hold,string type="text/event-stream"){First=first;Tail=tail;Hold=hold;Type=type;}
         }
         private sealed class Fixture : IDisposable
@@ -770,7 +828,7 @@ namespace Dafeiyu.Tests
                         int length=0;foreach(string line in header.ToString().Split(new[]{"\r\n"},StringSplitOptions.None))if(line.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))length=Int32.Parse(line.Substring(15).Trim());
                         byte[] body=new byte[length];int offset=0;while(offset<length){int read=await stream.ReadAsync(body,offset,length-offset);if(read==0)throw new IOException();offset+=read;}
                         Headers.Add(header.ToString());Bodies.Add(Encoding.UTF8.GetString(body));
-                        await Write(stream,Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: "+reply.Type+"\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"));
+                        await Write(stream,Encoding.ASCII.GetBytes("HTTP/1.1 "+reply.Status+"\r\nContent-Type: "+reply.Type+"\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"));
                         byte[] first=Encoding.UTF8.GetBytes(reply.First);for(int i=0;i<first.Length;i+=7)await Chunk(stream,first,i,Math.Min(7,first.Length-i));
                         if(reply.Hold)await reply.Released.Task;
                         byte[] tail=Encoding.UTF8.GetBytes(reply.Tail);if(tail.Length>0)await Chunk(stream,tail,0,tail.Length);

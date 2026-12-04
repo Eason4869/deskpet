@@ -13,9 +13,31 @@ namespace Dafeiyu
     // A private draft per provider keeps unfinished edits out of the running conversation.
     public sealed partial class TextProviderEditor : Grid
     {
-        static Style itemStyle;
+        const double ModelInset=17;
+        static Style itemStyle,modelStyle;
         readonly string kind,prefix;
-        internal static Style ProviderItemStyle {get{return itemStyle??(itemStyle=(Style)ThemeManager.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ListBoxItem'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='HorizontalContentAlignment' Value='Stretch'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'><Border x:Name='surface' Background='Transparent' CornerRadius='7' Padding='{TemplateBinding Padding}' BorderThickness='1' BorderBrush='Transparent'><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property='IsSelected' Value='True'><Setter TargetName='surface' Property='Background' Value='#EAEAEA'/><Setter TargetName='surface' Property='BorderBrush' Value='Transparent'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='surface' Property='Background' Value='#F1F1F1'/></Trigger><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='surface' Property='Background' Value='#EFEFEF'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>"));}}
+        internal static Style ProviderItemStyle {get{return itemStyle??(itemStyle=RowStyle(true));}}
+        static Style ModelItemStyle {get{return modelStyle??(modelStyle=RowStyle(false));}}
+        static Style RowStyle(bool provider)
+        {
+            string corners=provider?"8":"0",edges=provider?"1":"0,1,0,0";
+            string markup="<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ListBoxItem'>"+
+                "<Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='HorizontalContentAlignment' Value='Stretch'/>"+
+                "<Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'><Border x:Name='surface' Background='#FFFFFF' CornerRadius='"+corners+
+                "' BorderBrush='#E1E7F0' BorderThickness='"+edges+"' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border><ControlTemplate.Triggers>"+
+                "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='surface' Property='Background' Value='#F3F6FF'/></Trigger>"+
+                "<Trigger Property='IsSelected' Value='True'><Setter TargetName='surface' Property='Background' Value='"+(provider?"#EDF2FF":"#F5F7FF")+"'/>"+
+                "<Setter TargetName='surface' Property='BorderBrush' Value='#CCDBFF'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>";
+            foreach(string color in new[]{"#E1E7F0","#EDF2FF","#F5F7FF","#F3F6FF","#CCDBFF"})
+                markup=markup.Replace("'"+color+"'","'{DynamicResource ModelRow"+color.Substring(1)+"}'");
+            var style=(Style)ThemeManager.Parse(markup);
+            style.Resources["ModelRowE1E7F0"]=ThemeManager.Brush("#E1E7F0","#40506A");
+            style.Resources["ModelRowEDF2FF"]=ThemeManager.Brush("#EDF2FF","#334763");
+            style.Resources["ModelRowF5F7FF"]=ThemeManager.Brush("#F5F7FF","#303E56");
+            style.Resources["ModelRowF3F6FF"]=ThemeManager.Brush("#F3F6FF","#2D394D");
+            style.Resources["ModelRowCCDBFF"]=ThemeManager.Brush("#CCDBFF","#6385B1");
+            return style;
+        }
         readonly List<TextProviderSettings> drafts=new List<TextProviderSettings>();
         readonly ListBox providers;ListBox models;
         readonly ContentControl connectionHost=new ContentControl();
@@ -30,6 +52,9 @@ namespace Dafeiyu
         readonly HashSet<string> unsavedProviders=new HashSet<string>();
         readonly Dictionary<string,IList<string>> catalogs=new Dictionary<string,IList<string>>();
         readonly Dictionary<string,ConnectionSettings> catalogConnections=new Dictionary<string,ConnectionSettings>();
+        internal Action<StackPanel,Func<TextProviderSettings>,TextBlock> AddModelActions;
+        internal Action AcceptModelOptions;
+        internal bool UsesSystemSpeech {get{return kind=="speech" && Read().Protocol=="system-speech";}}
         public Action<ConnectionSettings> ModelsRefreshed {get;set;}
         public Func<Task<bool>> SaveConnectionAsync {get;set;}
         public readonly StackPanel Options=new StackPanel();
@@ -42,69 +67,120 @@ namespace Dafeiyu
         readonly Dictionary<string,ConnectionSettings> attempted=new Dictionary<string,ConnectionSettings>();
         CancellationTokenSource fetching;
         string fetchingProviderId;
-        TextBlock connectionEndpoint;
+
         ServiceProviderSettings baseline;
         TextBlock feedback;
-        StackPanel modelForm;Window modelDialog;FrameworkElement providerDetail;StackPanel providerDetailHost;TextBlock emptyProviderHint;TextBlock modelDialogNotice;
-        readonly Button removeProvider;
+        StackPanel modelForm;Window modelDialog;FrameworkElement providerDetail;StackPanel providerDetailHost;TextBlock modelDialogNotice;
+        DockPanel modelToolbar;
+        Button customModel;
+        TextBlock applied,appliedCaption,appliedState,providerCount;Border appliedBadge;string activeId;ComboBox modelVoice;
         ConnectionSettingsPanel.ConnectionEditor connection;
         TextProviderSettings selected;
-        bool updating,automaticName;
+        bool updating;
+        internal Action<TextProviderSettings,bool> SharedAccountChanged;
+        internal Func<TextProviderSettings,string,string,bool> ConfirmSubscriptionRemoval;
+        internal Func<FrameworkElement,TextProviderSettings,Task> ReuseSubscriptionAccountAsync;
+        internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> SaveSubscriptionAccountAsync;
+        internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,System.Threading.CancellationToken,Task> DisconnectSubscriptionAccountAsync;
         public event Action Changed;
-        public string SelectedProviderId {get{return selected.Id;}}
+        public string SelectedProviderId {get{return activeId;}}
         public TextProviderEditor(PetSettings settings,string serviceKind="text")
         {
             SettingsConstructionTrace.Mark("provider.ctor.enter");
             kind=serviceKind;prefix=kind=="text"?"TextService":kind=="asr"?"Transcription":kind=="speech"?"Speech":"LiveService";
             Name=N("GuideTextProviderSection");
-            settings=settings.ProviderView(kind);settings.EnsureTextProviders();baseline=settings.ProviderSnapshot("text");foreach(var provider in settings.TextProviders){drafts.Add(provider.Copy());if(kind=="text"&&String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)&&String.IsNullOrWhiteSpace(provider.Connection.ApiKey)&&provider.Models.Count==0)emptyInitialIds.Add(provider.Id);}
+            settings=ViewForEditor(settings);settings.EnsureTextProviders();baseline=settings.ProviderSnapshot("text");foreach(var provider in settings.TextProviders){drafts.Add(provider.Copy());if(!IsSubscription(provider)&&String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)&&String.IsNullOrWhiteSpace(provider.Connection.ApiKey)&&provider.Models.Count==0)emptyInitialIds.Add(provider.Id);}
             SettingsConstructionTrace.Mark("provider.snapshot.ready");
-            ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(138)});
-            ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
-            var rail=new StackPanel();var heading=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text")),15);heading.FontWeight=FontWeights.SemiBold;rail.Children.Add(heading);
-            rail.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeA")),10,Ui.Muted));
-            providers=new ListBox{Name=N("TextProviderList"),BorderThickness=new Thickness(0),Background=Brushes.Transparent,Margin=new Thickness(0,12,0,10),MinHeight=76,MaxHeight=340,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+            ColumnDefinitions.Add(new ColumnDefinition());
+            ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(280)});
+            RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            applied=Ui.InlineText("",14);applied.Name=N("TextAppliedModel");applied.FontWeight=FontWeights.Bold;
+            var appliedRow=new DockPanel();appliedState=Ui.InlineText("",11,Ui.Blue);appliedState.VerticalAlignment=VerticalAlignment.Center;
+            appliedBadge=new Border{CornerRadius=new CornerRadius(6),Background=ThemeManager.Brush("#EAF6EF","#233E35"),Padding=new Thickness(7,3,7,3),VerticalAlignment=VerticalAlignment.Center,Child=appliedState};
+            DockPanel.SetDock(appliedBadge,Dock.Right);appliedRow.Children.Add(appliedBadge);
+            var featureIcon=Glyph(kind=="text"?0xE8BD:kind=="asr"?0xE720:kind=="speech"?0xE767:0xE90F,17,Ui.Blue);
+            featureIcon.Width=featureIcon.Height=18;
+            var featureTile=new Border{Width=36,Height=36,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),BorderBrush=Ui.Line,Background=Ui.Pale,Child=featureIcon,Margin=new Thickness(0,0,12,0)};
+            DockPanel.SetDock(featureTile,Dock.Left);appliedRow.Children.Add(featureTile);
+            var appliedLabels=new StackPanel();appliedCaption=Ui.InlineText("",11.5,Ui.Muted);appliedCaption.Margin=new Thickness(0,0,0,3);appliedLabels.Children.Add(appliedCaption);appliedLabels.Children.Add(applied);appliedRow.Children.Add(appliedLabels);
+            var banner=Glass(appliedRow,0);banner.Padding=new Thickness(16,13,16,13);banner.CornerRadius=new CornerRadius(10);banner.Background=ThemeManager.Brush("#F3F6FF","#222E48");banner.Margin=new Thickness(0,0,0,15);Grid.SetColumnSpan(banner,2);Children.Add(banner);
+            var rail=new StackPanel();
+            var heading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.providers"),15);
+            heading.FontWeight=FontWeights.Bold;var railHeading=new DockPanel();providerCount=Ui.Text("",11,Ui.Muted);
+            DockPanel.SetDock(providerCount,Dock.Right);railHeading.Children.Add(providerCount);railHeading.Children.Add(heading);rail.Children.Add(railHeading);
+            providers=new ListBox{Name=N("TextProviderList"),BorderThickness=new Thickness(0),Background=Brushes.Transparent,Margin=new Thickness(0,9,0,10),MaxHeight=480,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             ScrollViewer.SetHorizontalScrollBarVisibility(providers,ScrollBarVisibility.Disabled);rail.Children.Add(providers);
-            var add=LocalizedUi.Button(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeB")));add.Name=N("AddTextProvider");add.FontSize=11;add.Margin=new Thickness(0,0,0,7);add.Padding=new Thickness(6);add.Click+=delegate {AddProvider();};rail.Children.Add(add);
-            removeProvider=LocalizedUi.Button(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC")));removeProvider.Name=N("RemoveTextProvider");removeProvider.FontSize=11;removeProvider.Margin=new Thickness(0);removeProvider.Padding=new Thickness(6);removeProvider.HorizontalContentAlignment=HorizontalAlignment.Stretch;removeProvider.Content=LocalizedUi.With(new TextBlock{Text=TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),TextWrapping=TextWrapping.Wrap,TextAlignment=TextAlignment.Center},"Text",()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC")));removeProvider.Click+=delegate {RemoveProvider();};rail.Children.Add(removeProvider);
-            rail.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeD")),10,Ui.Muted));
-            var railCard=Glass(rail,10);railCard.Margin=new Thickness(0,0,12,0);railCard.VerticalAlignment=VerticalAlignment.Top;Children.Add(railCard);
-            SettingsConstructionTrace.Mark("provider.rail.ready");
-            emptyProviderHint=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeW")),13,Ui.Muted);emptyProviderHint.Margin=new Thickness(20,30,12,20);Grid.SetColumn(emptyProviderHint,1);Children.Add(emptyProviderHint);
-            selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];Show(selected);
+            var add=AddButton(()=>TextResources.Get("modelSettings.addProvider"));add.Name=N("AddTextProvider");add.Click+=delegate{AddProvider();};rail.Children.Add(add);
+            var railCard=Glass(rail,13);railCard.Background=ThemeManager.Brush("#F7F9FC","#202A39");railCard.Margin=new Thickness(13,0,0,0);railCard.VerticalAlignment=VerticalAlignment.Top;Grid.SetColumn(railCard,1);Grid.SetRow(railCard,1);Children.Add(railCard);
+            RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            SizeChanged+=delegate{
+                bool narrow=ActualWidth<620;
+                ColumnDefinitions[1].Width=narrow?new GridLength(0):new GridLength(Math.Max(216,Math.Min(280,ActualWidth*.31)));
+                Grid.SetColumn(railCard,narrow?0:1);railCard.Margin=narrow?new Thickness(0,0,0,10):new Thickness(13,0,0,0);
+                if(providerDetail!=null)Grid.SetRow(providerDetail,narrow?2:1);
+                providers.MaxHeight=Double.PositiveInfinity;
+            };
+            activeId=settings.ActiveTextProviderId;
+            selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];RefreshApplied();Show(selected);
+        }
+        PetSettings ViewForEditor(PetSettings original)
+        {
+            var view=original.ProviderView(kind);
+            if(kind!="speech" || original.UseCloudVoice)return view;
+            view=view.Copy();view.EnsureTextProviders();
+            var local=view.TextProviders.Find(p=>p.Connection.Protocol=="system-speech");
+            if(local==null){
+                local=SystemSpeechProvider();if(view.TextProviders.Exists(p=>p.Id==local.Id))local.Id=Guid.NewGuid().ToString("N");view.TextProviders.Add(local);
+            }
+            view.ActiveTextProviderId=local.Id;view.Text=local.Connection.Copy();return view;
+        }
+        static TextProviderSettings SystemSpeechProvider()
+        {
+            const string model="system-default";
+            var local=new TextProviderSettings{Id="system-speech",Name=TextResources.Get("modelSettings.systemVoice"),BrandId="system",
+                Connection=new ConnectionSettings{Protocol="system-speech",Model=model}};
+            local.Models.Add(model);local.ModelDisplayNames[model]=TextResources.Get("modelSettings.systemDefaultVoice");local.Normalize();return local;
         }
         void EnsureDetails()
         {
             if(providerDetail!=null)return;
-            var detail=new StackPanel();providerDetailHost=detail;detail.Children.Add(Options);providerName=Ui.Field();providerName.Name=N("TextProviderName");providerName.MaxLength=80;LocalizedUi.Label(detail,()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeE")),providerName);
-            connectionHost.Margin=new Thickness(0,14,0,12);detail.Children.Add(connectionHost);
-            var modelHeader=new DockPanel{Margin=new Thickness(0,4,0,7)};
-            refreshModels=LocalizedUi.Button(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeF")));refreshModels.Name=N("FetchTextModels");refreshModels.FontSize=11;refreshModels.MinHeight=30;refreshModels.Padding=new Thickness(10,4,10,4);refreshModels.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(refreshModels,Dock.Right);modelHeader.Children.Add(refreshModels);var customModel=LocalizedUi.Button(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeG")));customModel.Name="CustomTextModel";customModel.MinHeight=30;customModel.Padding=new Thickness(8,4,8,4);customModel.Margin=new Thickness(8,0,0,0);DockPanel.SetDock(customModel,Dock.Right);modelHeader.Children.Add(customModel);customModel.Click+=delegate{OpenModelEditor(null);};
-            modelCount=Ui.Text("",11,Ui.Muted);modelCount.Name=N("TextModelCount");modelCount.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(modelCount,Dock.Right);modelHeader.Children.Add(modelCount);
-            var modelHeading=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeH")),16);modelHeading.FontWeight=FontWeights.SemiBold;modelHeading.VerticalAlignment=VerticalAlignment.Center;modelHeader.Children.Add(modelHeading);detail.Children.Add(modelHeader);
-            detail.Children.Add(LocalizedUi.Text(()=>(kind=="text"?TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeI"):kind=="live"?TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeJ"):TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeK")+(kind=="asr"?TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeL"):TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeM"))+TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeN")),11,Ui.Muted));
-            search=Ui.Field();search.Name=N("TextModelSearch");search.MaxLength=256;LocalizedUi.Set(search,"ToolTip",()=>(TextResources.Get("textProviderEditor.textProviderEditor.searchToolTip")));LocalizedUi.Label(detail,()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO")),search);
+            var detail=new StackPanel();providerDetailHost=detail;detail.Children.Add(Options);providerName=Ui.Field();providerName.Name=N("TextProviderName");providerName.MaxLength=80;
+            connectionHost.Margin=new Thickness(0);detail.Children.Add(connectionHost);
+            var modelHeading=LocalizedUi.Text(()=>TextResources.Get("modelSettings.models"),16);
+            modelHeading.FontWeight=FontWeights.Bold;modelHeading.Margin=new Thickness(ModelInset,15,ModelInset,0);detail.Children.Add(modelHeading);
+            modelCount=Ui.Text("",11,Ui.Muted);modelCount.Name=N("TextModelCount");modelCount.Margin=new Thickness(ModelInset,4,ModelInset,13);detail.Children.Add(modelCount);
+            modelToolbar=new DockPanel{Margin=new Thickness(ModelInset,0,ModelInset,11)};
+            refreshModels=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));
+            refreshModels.Name=N("FetchTextModels");refreshModels.Margin=new Thickness(9,0,0,0);refreshModels.MinHeight=refreshModels.Height=34;refreshModels.FontSize=13;refreshModels.Padding=new Thickness(10,3,10,3);DockPanel.SetDock(refreshModels,Dock.Right);modelToolbar.Children.Add(refreshModels);
+            search=Ui.Field();search.Name=N("TextModelSearch");search.MaxLength=256;
+            modelToolbar.Children.Add(Ui.SearchField(search,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeO"),34));detail.Children.Add(modelToolbar);
             loading=new ProgressBar{Name=N("TextModelsLoading"),Height=2,IsIndeterminate=true,Foreground=Ui.Blue,Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};detail.Children.Add(loading);
-            models=new ListBox{Name=N("TextProviderModels"),MinHeight=42,MaxHeight=224,Background=ThemeManager.Surface,BorderThickness=new Thickness(0),Margin=new Thickness(0,8,0,8),SelectedValuePath="Tag",HorizontalContentAlignment=HorizontalAlignment.Stretch};ScrollViewer.SetHorizontalScrollBarVisibility(models,ScrollBarVisibility.Disabled);detail.Children.Add(models);
-            emptyModels=Ui.Text("",12,Ui.Muted);emptyModels.Name=N("TextModelsEmpty");emptyModels.Margin=new Thickness(8,18,8,20);detail.Children.Add(emptyModels);
+            models=new ListBox{Name=N("TextProviderModels"),MinHeight=42,MaxHeight=345,Background=ThemeManager.Surface,BorderThickness=new Thickness(0),Margin=new Thickness(0),SelectedValuePath="Tag",HorizontalContentAlignment=HorizontalAlignment.Stretch};ScrollViewer.SetHorizontalScrollBarVisibility(models,ScrollBarVisibility.Disabled);detail.Children.Add(models);
+            emptyModels=Ui.Text("",12,Ui.Muted);emptyModels.Name=N("TextModelsEmpty");emptyModels.Margin=new Thickness(ModelInset,18,ModelInset,20);detail.Children.Add(emptyModels);
             discoveryPanel=new StackPanel{Margin=new Thickness(0,8,0,14),Visibility=Visibility.Collapsed};
-            var discoveryTitle=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeP")),13);discoveryTitle.FontWeight=FontWeights.SemiBold;discoveryPanel.Children.Add(discoveryTitle);
-            discoveryPanel.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeQ")),11,Ui.Muted));
-            discovered=new ListBox{Name=N("DiscoveredTextModels"),MaxHeight=190,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderThickness=new Thickness(1),BorderBrush=Ui.Line,Background=ThemeManager.Surface,Margin=new Thickness(0,7,0,7)};ScrollViewer.SetHorizontalScrollBarVisibility(discovered,ScrollBarVisibility.Disabled);discoveryPanel.Children.Add(discovered);
+            var discoveryTitle=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeP")),13);discoveryTitle.Margin=new Thickness(ModelInset,0,ModelInset,0);discoveryTitle.FontWeight=FontWeights.SemiBold;discoveryPanel.Children.Add(discoveryTitle);
+            var discoveryHint=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeQ")),11,Ui.Muted);
+            discoveryHint.Margin=new Thickness(ModelInset,0,ModelInset,0);discoveryPanel.Children.Add(discoveryHint);
+            discovered=new ListBox{Name=N("DiscoveredTextModels"),MaxHeight=190,HorizontalContentAlignment=HorizontalAlignment.Stretch,BorderThickness=new Thickness(0),Background=ThemeManager.Surface,Margin=new Thickness(0,7,0,7)};ScrollViewer.SetHorizontalScrollBarVisibility(discovered,ScrollBarVisibility.Disabled);discoveryPanel.Children.Add(discovered);
             detail.Children.Add(discoveryPanel);
-            feedback=Ui.Text("",11,Ui.Blue);feedback.Name=N("TextProviderNotice");detail.Children.Add(feedback);detail.Children.Add(Extras);
-            if(kind!="text"){detail.Children.Clear();detail.Children.Add(Options);LocalizedUi.Label(detail,()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeE")),providerName);detail.Children.Add(connectionHost);detail.Children.Add(Extras);}
-            var detailCard=Glass(detail,14);providerDetail=detailCard;Grid.SetColumn(detailCard,1);Children.Add(detailCard);
-            providers.SelectionChanged+=delegate {if(updating)return;var item=providers.SelectedItem as ListBoxItem;if(item==null)return;Capture();Show((TextProviderSettings)item.Tag);RaiseChanged();};
-            models.SelectionChanged+=delegate {if(updating || connection==null)return;var item=models.SelectedItem as ListBoxItem;string value=item==null?null:item.Tag as string;if(value!=null){connection.SetModel(value);selected.Connection.Model=value;updating=true;RefreshModelForm(value);updating=false;RefreshModelLabels();RaiseChanged();}};
-            providerName.TextChanged+=delegate {if(updating || selected==null)return;automaticName=false;selected.Name=providerName.Text;RefreshProviders();RaiseChanged();};
+            var manualRow=new DockPanel{Margin=new Thickness(ModelInset,10,ModelInset,10)};
+            customModel=AddButton(()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeG").TrimStart('＋','+',' '));
+            customModel.Name=N("CustomTextModel");customModel.MinHeight=30;customModel.BorderBrush=Brushes.Transparent;customModel.Background=Brushes.Transparent;customModel.BorderThickness=new Thickness(0);customModel.Foreground=Ui.Blue;customModel.Click+=delegate{OpenModelEditor(null);};DockPanel.SetDock(customModel,Dock.Right);manualRow.Children.Add(customModel);
+            var manualHint=LocalizedUi.Text(()=>TextResources.Get("modelSettings.manualAdd"),11,Ui.Muted);manualHint.VerticalAlignment=VerticalAlignment.Center;manualRow.Children.Add(manualHint);
+            detail.Children.Add(new Border{BorderBrush=Ui.Line,BorderThickness=new Thickness(0,1,0,0),Child=manualRow});
+            feedback=Ui.Text("",11,Ui.Blue);feedback.Name=N("TextProviderNotice");feedback.Margin=new Thickness(ModelInset,4,ModelInset,6);
+            feedback.SetBinding(VisibilityProperty,new System.Windows.Data.Binding("Text"){Source=feedback,Converter=new NoticeVisibility()});detail.Children.Add(feedback);detail.Children.Add(Extras);
+            var detailCard=Glass(detail,0);detailCard.VerticalAlignment=VerticalAlignment.Top;providerDetail=detailCard;Grid.SetRow(detailCard,ActualWidth>0&&ActualWidth<620?2:1);Children.Add(detailCard);
+            providers.SelectionChanged+=delegate {if(updating)return;var item=providers.SelectedItem as ListBoxItem;if(item==null||!(item.Tag is TextProviderSettings))return;Capture();Show((TextProviderSettings)item.Tag);};
+            models.SelectionChanged+=delegate {if(updating || connection==null)return;var item=models.SelectedItem as ListBoxItem;string value=item==null?null:item.Tag as string;if(value!=null){activeId=selected.Id;connection.SetModel(value);selected.Connection.Model=value;updating=true;RefreshModelForm(value);updating=false;RefreshModelLabels();RaiseChanged();}};
+
             search.TextChanged+=delegate{if(!updating && selected!=null)RefreshModels();};
             refreshModels.Click+=async delegate{await FetchModelsAsync(true);};
             fetchDelay.Tick+=async delegate{fetchDelay.Stop();await FetchModelsAsync();};
             Loaded+=delegate{ScheduleFetch();};Unloaded+=delegate{CancelFetch();};
             IsVisibleChanged+=delegate{if(IsVisible)ScheduleFetch();else CancelFetch();};
             SettingsConstructionTrace.Mark("provider.controls.ready");
-            Show(selected);
             SettingsConstructionTrace.Mark("provider.ctor.done");
         }
 
@@ -113,118 +189,97 @@ namespace Dafeiyu
         void EnsureModelForm()
         {
             if(modelForm!=null)return;modelForm=new StackPanel{Visibility=Visibility.Collapsed};
-            LocalizedUi.Label(modelForm,()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeR")),newModel=Ui.Field());newModel.Name=N("TextProviderNewModel");newModel.MaxLength=256;LocalizedUi.Set(newModel,"ToolTip",()=>(TextResources.Get("textProviderEditor.textProviderEditor.newModelToolTip")));
-            var modelRow=new Grid();modelRow.ColumnDefinitions.Add(new ColumnDefinition());modelRow.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-            modelDisplayName=Ui.Field();modelDisplayName.Name=N("TextModelDisplayName");modelDisplayName.MaxLength=80;LocalizedUi.Set(modelDisplayName,"ToolTip",()=>(TextResources.Get("textProviderEditor.textProviderEditor.modelDisplayNameToolTip")));modelRow.Children.Add(modelDisplayName);
-            var addModel=LocalizedUi.Button(()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeS")));addModel.Name=N("AddTextModel");addModel.Margin=new Thickness(6,0,0,0);addModel.Padding=new Thickness(10,4,10,4);addModel.Click+=delegate {try{ValidateContextCapacity();if(!AddModel()){if(modelDialogNotice!=null)modelDialogNotice.Text=feedback.Text;return;}if(modelDialog!=null){modelDialog.DialogResult=true;modelDialog.Close();}}catch(Exception e){feedback.Text=e.Message;if(modelDialogNotice!=null)modelDialogNotice.Text=e.Message;}};Grid.SetColumn(addModel,1);modelRow.Children.Add(addModel);LocalizedUi.Label(modelForm,()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeT")),modelRow);
+            newModel=Ui.Field();newModel.Name=N("TextProviderNewModel");newModel.MaxLength=256;
+            modelDisplayName=Ui.Field();modelDisplayName.Name=N("TextModelDisplayName");modelDisplayName.MaxLength=80;
+            var identity=new Grid();identity.ColumnDefinitions.Add(new ColumnDefinition());identity.ColumnDefinitions.Add(new ColumnDefinition());
+            AddFormCell(identity,0,0,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeR"),newModel);
+            AddFormCell(identity,1,0,()=>TextResources.Get("modelSettings.displayName"),modelDisplayName);modelForm.Children.Add(identity);
             if(kind=="text"){
-                contextCapacity=Ui.Field();contextCapacity.Name="TextModelContextCapacity";contextCapacity.MaxLength=7;LocalizedUi.Set(contextCapacity,"ToolTip",()=>(TextResources.Get("textProviderEditor.textProviderEditor.contextCapacityToolTip")));LocalizedUi.Label(modelForm,()=>(TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeU")),contextCapacity);
-                contextDetected=Ui.Text("",11,Ui.Muted);contextDetected.Name="DetectedModelContextCapacity";modelForm.Children.Add(contextDetected);
                 AddCapabilityFields();
-                contextCapacity.TextChanged+=delegate{if(updating||selected==null)return;string id=newModel.Text.Trim();int value;if(contextCapacity.Text.Trim().Length==0)selected.ModelContextOverrides.Remove(id);else if(Int32.TryParse(contextCapacity.Text,out value)&&value>=1024&&value<=ModelContextCapacity.Maximum)selected.ModelContextOverrides[id]=value;RefreshContextDescription();RaiseChanged();};
+                var capacityGroup=new StackPanel();contextCapacity=Ui.Field();contextCapacity.Name="TextModelContextCapacity";contextCapacity.MaxLength=8;
+                LocalizedUi.Label(capacityGroup,()=>TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeU"),contextCapacity);
+                contextDetected=Ui.Text("",11,Ui.Muted);contextDetected.Name="DetectedModelContextCapacity";capacityGroup.Children.Add(contextDetected);modelForm.Children.Add(FormSection(capacityGroup));
             }
-            newModel.TextChanged+=delegate {
-                if(updating || selected==null || connection==null)return;
-                updating=true;connection.SetModel(newModel.Text);string id=newModel.Text.Trim();selected.Connection.Model=id;modelDisplayName.Text=selected.ModelDisplayNames.ContainsKey(id)?selected.ModelDisplayNames[id]:"";RefreshContextField();updating=false;RefreshModelLabels();RaiseChanged();
+            if(kind=="speech"||kind=="live"){modelVoice=new ComboBox{IsEditable=true,IsTextSearchEnabled=true,MinHeight=36,Padding=new Thickness(7,4,7,4)};TextSearch.SetTextPath(modelVoice,"Id");modelVoice.Name=N("TextModelVoice");LocalizedUi.Label(modelForm,()=>TextResources.Get("modelSettings.voice"),modelVoice);}
+            newModel.TextChanged+=delegate{
+                if(updating||selected==null)return;string id=newModel.Text.Trim();
+                updating=true;modelDisplayName.Text=selected.ModelDisplayNames.ContainsKey(id)?selected.ModelDisplayNames[id]:"";RefreshContextField();updating=false;
             };
-            modelDisplayName.TextChanged+=delegate {if(updating || selected==null)return;string id=newModel.Text.Trim();if(id.Length>0){SetDisplayName(id);RefreshModelLabels();RaiseChanged();}};
+        }
+        static Border FormSection(UIElement fields)
+        {
+            var border=Glass(fields,12);border.CornerRadius=new CornerRadius(9);border.Margin=new Thickness(0,13,0,0);
+            border.Background=ThemeManager.Brush("#F7F9FC","#202A39");return border;
+        }
+        static void AddFormCell(Grid grid,int column,int row,Func<string> label,FrameworkElement field)
+        {
+            var cell=new StackPanel{Margin=new Thickness(column==0?0:6,0,column==0?6:0,0)};
+            LocalizedUi.Label(cell,label,field);Grid.SetRow(cell,row);Grid.SetColumn(cell,column);grid.Children.Add(cell);
         }
         internal static Border Glass(UIElement child,int padding)
         {
-            var background=new LinearGradientBrush{StartPoint=new Point(.5,0),EndPoint=new Point(.5,1)};
-            background.GradientStops.Add(ThemedStop("#FAFFFFFF",0));background.GradientStops.Add(ThemedStop("#EDF4FAFF",1));
-            return new Border{Child=child,Padding=new Thickness(padding),CornerRadius=new CornerRadius(14),BorderBrush=Ui.Brush("#DCE7F8"),BorderThickness=new Thickness(1),Background=background};
+            return new Border{Child=child,Padding=new Thickness(padding),CornerRadius=new CornerRadius(12),
+                BorderBrush=ThemeManager.Brush("#D6E2FC","#43526D"),BorderThickness=new Thickness(1),Background=ThemeManager.CardSurface};
         }
-        static GradientStop ThemedStop(string color,double offset)
+        sealed class NoticeVisibility:System.Windows.Data.IValueConverter
         {
-            // Keep the original translucent gradient linked to the live theme brush.
-            var stop=new GradientStop{Offset=offset};
-            System.Windows.Data.BindingOperations.SetBinding(stop,GradientStop.ColorProperty,new System.Windows.Data.Binding("Color"){Source=Ui.Brush(color)});return stop;
+            public object Convert(object value,Type target,object parameter,System.Globalization.CultureInfo culture){return String.IsNullOrEmpty(value as string)?Visibility.Collapsed:Visibility.Visible;}
+            public object ConvertBack(object value,Type target,object parameter,System.Globalization.CultureInfo culture){throw new NotSupportedException();}
         }
-        void RaiseChanged(){if(Changed!=null)Changed();}
+        void RaiseChanged(){RefreshApplied();if(Changed!=null)Changed();}
         void Capture(bool includeCurrentModel=true)
         {
             if(selected==null || connection==null)return;
-            selected.Name=providerName.Text.Trim();selected.Connection=connection.Draft();selected.Connection.ContextWindowTokens=selected.ContextCapacity(selected.Connection.Model);
+            selected.Name=providerName.Text.Trim();selected.Connection=connection.Draft();
             selected.ApplyModelCapabilities(selected.Connection);
-            if(includeCurrentModel && kind!="text")selected.Models.Clear();
-            if(includeCurrentModel && selected.Connection.Model.Length>0 && !selected.Models.Contains(selected.Connection.Model))selected.Models.Add(selected.Connection.Model);
+
         }
         void Show(TextProviderSettings provider)
         {
-            if(providerDetail==null){selected=provider;if(IsEmptyInitial(provider)){RefreshProviders();return;}EnsureDetails();return;}
+            EnsureDetails();
             CancelFetch();
-            if(codexPanel!=null){codexPanel.Cancel();Children.Remove(codexPanel);codexPanel=null;}
-            if(kind=="text"&&CodexOAuth.IsCodex(provider.Connection)){
-                updating=true;selected=provider;connection=null;providerDetail.Visibility=Visibility.Collapsed;emptyProviderHint.Visibility=Visibility.Collapsed;
-                codexPanel=new CodexConnectionPanel(provider,()=>{RefreshProviders();RaiseChanged();},RememberCodexRegistration);Grid.SetColumn(codexPanel,1);Children.Add(codexPanel);
-                RefreshProviders();removeProvider.IsEnabled=true;updating=false;return;
-            }
-            providerDetail.Visibility=Visibility.Visible;
-            updating=true;selected=provider;providerName.Text=provider.Name;automaticName=ProviderIdentity.AutomaticName(provider.Name,provider);
-            bool expanded=kind!="text" || unsavedProviders.Contains(provider.Id) || !ValidCatalog(provider.Connection);
-            SettingsConstructionTrace.Mark("provider.connection.before");
-            connection=new ConnectionSettingsPanel.ConnectionEditor(TextResources.Get("textProviderEditor.show.connectionConnectionSettingsPanelConnectionEditor"),prefix,kind,provider.Connection,!expanded);
-            SettingsConstructionTrace.Mark("provider.connection.after");
-            connection.FactorySelected+=delegate(string brand){selected.BrandId=brand;};
-            var saveAndFetch=LocalizedUi.Button(()=>(TextResources.Get("textProviderEditor.show.text")),true);saveAndFetch.Name=N("SaveAndFetchTextModels");saveAndFetch.HorizontalAlignment=HorizontalAlignment.Left;saveAndFetch.Margin=new Thickness(0,12,0,0);
-            saveAndFetch.Click+=async delegate{if(SaveConnectionAsync!=null && await SaveConnectionAsync()){unsavedProviders.Remove(selected.Id);await FetchModelsAsync(true);}};if(kind=="text")connection.SetFooter(saveAndFetch);
-            connection.Changed+=delegate {
-                if(updating)return;string id=connection.Preview().Model;
-                if(newModel!=null&&newModel.Text.Trim()!=id){updating=true;RefreshModelForm(id);updating=false;}
-                selected.Connection.Model=id;RefreshModelLabels();connectionEndpoint.Text=EndpointLabel(connection.Draft());if(automaticName){updating=true;string name=ProviderIdentity.NameForBrand(selected.BrandId);selected.Name=name.Length>0?name:ProviderIdentity.Name(connection.Draft());providerName.Text=selected.Name;updating=false;}RefreshProviders();RaiseChanged();ScheduleFetch();
-            };var summary=new StackPanel();var caption=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.show.text.alternativeA")),12);caption.FontWeight=FontWeights.SemiBold;summary.Children.Add(caption);connectionEndpoint=Ui.Text(EndpointLabel(provider.Connection),10,Ui.Muted);connectionEndpoint.TextTrimming=TextTrimming.CharacterEllipsis;connectionEndpoint.TextWrapping=TextWrapping.NoWrap;summary.Children.Add(connectionEndpoint);
-            var details=new Expander{Name=N("TextConnectionDetails"),Header=summary,Content=connection,IsExpanded=expanded};SettingsSurface.StyleExpander(details);details.Expanded+=delegate{connection.EnsureFields();};connectionHost.Content=details;RefreshModelForm(provider.Connection.Model);feedback.Text="";
+
+            updating=true;selected=provider;providerName.Text=provider.Name;
+            bool hasProvider=!IsEmptyInitial(provider);
+            connection=hasProvider?new ConnectionSettingsPanel.ConnectionEditor("",prefix,kind,provider.Connection,true):null;
+            modelToolbar.IsEnabled=customModel.IsEnabled=hasProvider;
+            connectionHost.Content=null;
+            RefreshModelForm(provider.Connection.Model);feedback.Text="";refreshModels.Visibility=provider.Connection.Protocol=="system-speech"?Visibility.Collapsed:Visibility.Visible;
             SettingsConstructionTrace.Mark("provider.refresh.before");
-            search.Text="";RefreshModels();RefreshProviders();removeProvider.IsEnabled=drafts.Count>1;RefreshContextField();updating=false;ScheduleFetch();
+            search.Text="";RefreshModels();RefreshProviders();RefreshContextField();updating=false;ScheduleFetch();
         }
         void RefreshProviders()
         {
             bool previous=updating;updating=true;providers.Items.Clear();
-            foreach(var provider in drafts){if(IsEmptyInitial(provider))continue;var name=Ui.Text(String.IsNullOrWhiteSpace(provider.Name)?TextResources.Get("textProviderEditor.refreshProviders.text"):ProviderIdentity.DisplayName(provider),11);name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;var row=new DockPanel();var logo=ProviderLogo.Create(provider==selected && connection!=null?connection.Draft().BaseUrl:provider.Connection.BaseUrl,provider.Name,22,provider.BrandId);logo.Margin=new Thickness(0,0,7,0);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);row.Children.Add(name);var item=new ListBoxItem{Style=ProviderItemStyle,Tag=provider,Content=row,ToolTip=ProviderIdentity.DisplayName(provider),Padding=new Thickness(6,9,6,9),Margin=new Thickness(0,0,0,4)};providers.Items.Add(item);if(provider==selected)item.IsSelected=true;}
+            LocalizedUi.Set(providerCount,"Text",()=>TextResources.Format("modelSettings.count",drafts.FindAll(p=>!IsEmptyInitial(p)).Count));
+            AddProviderGroup(false);
+            AddProviderGroup(true);
             updating=previous;
         }
         CodexConnectionPanel codexPanel;
-        readonly Dictionary<string,HashSet<string>> pendingCodexAccounts=new Dictionary<string,HashSet<string>>();
-        bool codexDisposed;
-        void RememberCodexRegistration(string providerId,string registrationId)
-        {
-            if(codexDisposed){CodexOAuth.Default.DiscardDraft(providerId,registrationId);return;}
-            HashSet<string> registrations;
-            if(!pendingCodexAccounts.TryGetValue(providerId,out registrations))pendingCodexAccounts[providerId]=registrations=new HashSet<string>();
-            registrations.Add(registrationId);
-        }
         internal void DisposeCodexDrafts()
         {
-            codexDisposed=true;if(codexPanel!=null)codexPanel.Cancel();
-            foreach(var pair in pendingCodexAccounts)
-                foreach(var registration in pair.Value)CodexOAuth.Default.DiscardDraft(pair.Key,registration);
-            pendingCodexAccounts.Clear();
-        }
-        readonly List<TextProviderSettings> removedCodex=new List<TextProviderSettings>();
-        internal async Task<bool> CompleteCodexRemovalsAsync(PetSettings saved)
-        {
-            bool revoked=true;
-            foreach(var provider in saved.TextProviders)
-                if(CodexOAuth.IsCodex(provider.Connection) && !String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId))pendingCodexAccounts.Remove(provider.Id);
-            foreach(var provider in removedCodex.ToArray()){
-                if(saved.TextProviders.Exists(p=>p.Id==provider.Id))continue;
-                revoked=await CodexOAuth.Default.RemoveProviderAsync(provider,CancellationToken.None)&&revoked;
-                removedCodex.Remove(provider);
-            }
-            return revoked;
+            if(codexPanel!=null)codexPanel.Cancel();
         }
         void RefreshModels()
         {
-            UpdateEmptyProviders();
             bool previous=updating;updating=true;models.Items.Clear();string query=search.Text.Trim();
             foreach(string id in selected.Models)
             {
                 if(query.Length>0 && id.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0 && selected.DisplayName(id).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
-                models.Items.Add(new ListBoxItem{Style=ProviderItemStyle,Tag=id,Content=ModelContent(id),ToolTip=id,Padding=new Thickness(10,8,10,8),Margin=new Thickness(0,0,0,3)});
+                models.Items.Add(new ListBoxItem{Style=ModelItemStyle,Tag=id,Content=ModelContent(id),ToolTip=id,MinHeight=57,VerticalContentAlignment=VerticalAlignment.Center,Padding=new Thickness(ModelInset-1,8,13,8)});
             }
-            models.SelectedValue=selected.Connection.Model;LocalizedUi.Set(modelCount,"Text",()=>(query.Length==0?TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count):models.Items.Count+" / "+selected.Models.Count));
-            LocalizedUi.Set(emptyModels,"Text",()=>(query.Length>0?TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength"):TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA")));
+            models.SelectedValue=selected.Id==activeId?selected.Connection.Model:null;
+            LocalizedUi.Set(modelCount,"Text",()=>{
+                if(connection==null)return "";
+                if(query.Length>0)return models.Items.Count+" / "+selected.Models.Count;
+                return selected.Name+" \u00b7 "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count);
+            });
+            LocalizedUi.Set(emptyModels,"Text",()=>{
+                if(connection==null)return TextResources.Get("modelSettings.emptyModels");
+                return query.Length>0?TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength"):
+                    TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA");
+            });
             emptyModels.Visibility=models.Items.Count==0?Visibility.Visible:Visibility.Collapsed;models.Visibility=models.Items.Count==0?Visibility.Collapsed:Visibility.Visible;updating=previous;
             RefreshDiscovery();
         }
@@ -234,39 +289,65 @@ namespace Dafeiyu
             if(catalogs.TryGetValue(selected.Id,out found))foreach(string id in found)
             {
                 if(selected.Models.Contains(id) || (query.Length>0 && id.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0))continue;
-                discovered.Items.Add(new ListBoxItem{Content=DiscoveryModelRow(id),Tag=id,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new Thickness(3)});
+                discovered.Items.Add(new ListBoxItem{Style=ModelItemStyle,Content=DiscoveryModelRow(id),Tag=id,Padding=new Thickness(ModelInset-1,6,13,6)});
             }
             discoveryPanel.Visibility=discovered.Items.Count>0?Visibility.Visible:Visibility.Collapsed;
         }
         UIElement ModelContent(string id)
         {
-            var row=new DockPanel();var edit=UiIcons.Button("settings",()=>(TextResources.Get("textProviderEditor.modelContent.uiIcons")));edit.Name="EditConfiguredModel";edit.Width=edit.Height=26;edit.MinHeight=26;edit.Padding=new Thickness(4);edit.Margin=new Thickness(6,0,0,0);edit.Click+=delegate{OpenModelEditor(id);};DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);
+            var row=new DockPanel();var edit=GlyphButton(0xE712,()=>(TextResources.Get("textProviderEditor.modelContent.uiIcons")));edit.Name="EditConfiguredModel";edit.Width=edit.Height=26;edit.MinHeight=26;edit.Padding=new Thickness(4);edit.Margin=new Thickness(6,0,0,0);edit.Click+=delegate{OpenModelEditor(id);};DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);
             Func<string> removeLabel=()=>TextResources.Get("providerEditor.providerEditor.text.alternativeC")+" · "+id;
-            var remove=UiIcons.Button("minus",removeLabel);
+            var remove=GlyphButton(0xE74D,removeLabel);
             remove.Name="RemoveConfiguredModel";
             remove.Width=remove.Height=remove.MinHeight=26;
             remove.Padding=new Thickness(4);
             remove.Margin=new Thickness(6,0,0,0);
             LocalizedUi.Set(remove,"ToolTip",removeLabel);
-            remove.Click+=delegate{RemoveModel(id);};
+            remove.Click+=delegate{
+                string dialogTitle=TextResources.Get("modelSettings.removeModel"),description=selected.DisplayName(id);
+                bool accepted=kind=="text" && selected.Models.Count==1
+                    ? ConfirmRemoval(selected,dialogTitle,description)
+                    : PermissionChangeDialog.Confirm(Window.GetWindow(this),dialogTitle,description);
+                if(accepted)RemoveModel(id);
+            };
             DockPanel.SetDock(remove,Dock.Right);
             row.Children.Add(remove);
-            if(id==selected.Connection.Model){var badge=new Border{Child=LocalizedUi.Text(()=>(TextResources.Get("textProviderEditor.modelContent.text")),10,Ui.Blue),Background=Ui.Pale,CornerRadius=new CornerRadius(5),Padding=new Thickness(6,3,6,3),Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center};DockPanel.SetDock(badge,Dock.Right);row.Children.Add(badge);}
-            var labels=new StackPanel();var title=Ui.Text(selected.DisplayName(id),12);title.FontWeight=FontWeights.SemiBold;title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(title);
-            if(selected.DisplayName(id)!=id){var identifier=Ui.Text(id,11,Ui.Muted);identifier.Margin=new Thickness(0,3,0,0);identifier.TextWrapping=TextWrapping.NoWrap;identifier.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(identifier);}
-            int capacity=selected.ContextCapacity(id);labels.Children.Add(LocalizedUi.Text(()=>(capacity>0?TextResources.Format("textProviderEditor.modelContent.template",capacity.ToString("N0")):TextResources.Get("textProviderEditor.modelContent.text.alternativeA")),10,Ui.Muted));row.Children.Add(labels);return row;
+            if(selected.Id!=activeId || id!=selected.Connection.Model){
+                var use=LocalizedUi.Button(()=>TextResources.Get("modelSettings.use"));use.Name="UseConfiguredModel";use.MinHeight=26;use.Padding=new Thickness(6,2,6,2);
+                use.Click+=delegate{activeId=selected.Id;selected.Connection.Model=id;connection.SetModel(id);RefreshModels();RaiseChanged();};DockPanel.SetDock(use,Dock.Right);row.Children.Add(use);
+            }
+            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var title=Ui.InlineText(selected.DisplayName(id),13);title.FontWeight=FontWeights.SemiBold;title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(title);
+            if(selected.DisplayName(id)!=id && selected.Connection.Protocol!="system-speech"){var identifier=Ui.Text(id,11,Ui.Muted);identifier.Margin=new Thickness(0,3,0,0);identifier.TextWrapping=TextWrapping.NoWrap;identifier.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(identifier);}
+            int capacity=selected.ContextCapacity(id);if(kind=="text")labels.Children.Add(LocalizedUi.Text(()=>(capacity>0?TextResources.Format("modelSettings.contextTokens",capacity.ToString("N0")):TextResources.Get("textProviderEditor.modelContent.text.alternativeA")),11,Ui.Muted));
+            if(kind=="speech"||kind=="live"){
+                string voice;selected.ModelVoices.TryGetValue(id,out voice);
+                if(selected.Connection.Protocol=="system-speech")labels.Children.Add(LocalizedUi.Text(()=>TextResources.Get("modelSettings.localVoice"),11,Ui.Muted));
+                else if(!String.IsNullOrEmpty(voice))labels.Children.Add(LocalizedUi.Text(()=>TextResources.Format("modelSettings.voiceCaption",voice),11,Ui.Muted));
+            }
+            var modelTitle=new Grid{HorizontalAlignment=HorizontalAlignment.Left};
+            modelTitle.ColumnDefinitions.Add(new ColumnDefinition());modelTitle.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            modelTitle.Children.Add(labels);
+            if(selected.Id==activeId && id==selected.Connection.Model){
+                var badge=new Border{Child=LocalizedUi.Text(()=>"\u25cf  "+TextResources.Get("modelSettings.applied"),10,Ui.Blue),Background=Ui.Pale,
+                    CornerRadius=new CornerRadius(5),Padding=new Thickness(6,3,6,3),Margin=new Thickness(10,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+                Grid.SetColumn(badge,1);modelTitle.Children.Add(badge);
+            }
+            row.Children.Add(modelTitle);return row;
         }
         void RefreshModelLabels(){foreach(ListBoxItem item in models.Items)item.Content=ModelContent((string)item.Tag);}
         static bool SameCatalog(ConnectionSettings a,ConnectionSettings b)
-        {return a.BaseUrl==b.BaseUrl && a.Protocol==b.Protocol && a.ApiKey==b.ApiKey && a.UseProxy==b.UseProxy && (!a.UseProxy || a.ProxyAddress==b.ProxyAddress);}
-        static string EndpointLabel(ConnectionSettings settings){Uri address;return Uri.TryCreate(settings.BaseUrl,UriKind.Absolute,out address)?address.Authority:TextResources.Get("textProviderEditor.endpointLabel.text");}
+        {
+            return a.BaseUrl==b.BaseUrl && a.Protocol==b.Protocol && a.ApiKey==b.ApiKey &&
+                a.UseProxy==b.UseProxy && (!a.UseProxy || a.ProxyAddress==b.ProxyAddress) &&
+                a.AccountProviderId==b.AccountProviderId && AuthorizationAccounts.SameBinding(a,b);
+        }
         bool ValidCatalog(ConnectionSettings draft)
         {
-            try{var probe=draft.Copy();probe.Model="catalog";ApiClient.ValidateConnection(probe,"models");if(probe.UseProxy)ProxyConfiguration.Endpoint(probe.ProxyAddress);return true;}
+            try{if(selected.Connection.Protocol=="system-speech")return false;if(IsSubscription(selected))return true;var probe=draft.Copy();probe.Model="catalog";ApiClient.ValidateConnection(probe,"models");if(probe.UseProxy)ProxyConfiguration.Endpoint(probe.ProxyAddress);return true;}
             catch(ApiException){return false;}catch(InvalidOperationException){return false;}
         }
         void CancelFetch()
-        {if(refreshModels==null)return;fetchDelay.Stop();var current=fetching;string providerId=fetchingProviderId;fetching=null;fetchingProviderId=null;if(current!=null){attempted.Remove(providerId);current.Cancel();LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.cancelFetch.feedback")));}refreshModels.IsEnabled=true;LocalizedUi.Set(refreshModels,"Content",()=>(TextResources.Get("textProviderEditor.cancelFetch.refreshModelsContent")));loading.Visibility=Visibility.Collapsed;}
+        {if(refreshModels==null)return;fetchDelay.Stop();var current=fetching;string providerId=fetchingProviderId;fetching=null;fetchingProviderId=null;if(current!=null){attempted.Remove(providerId);current.Cancel();LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.cancelFetch.feedback")));}refreshModels.IsEnabled=true;LocalizedUi.Set(refreshModels,"Content",()=>(TextResources.Get("codexOAuth.loadModels")));loading.Visibility=Visibility.Collapsed;}
         void UpdateCatalogUi(Action update)
         {
             if(Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)return;
@@ -275,18 +356,18 @@ namespace Dafeiyu
         }
         void ScheduleFetch()
         {
-            if(kind!="text")return;
+
             ConnectionSettings cached;
             if(connection!=null && catalogConnections.TryGetValue(selected.Id,out cached) && !SameCatalog(cached,CatalogDraft())){catalogs.Remove(selected.Id);catalogConnections.Remove(selected.Id);RefreshDiscovery();}
-            if(connection==null || !IsLoaded || !IsVisible || unsavedProviders.Contains(selected.Id))return;
+            if(connection==null || !IsLoaded || !IsVisible || unsavedProviders.Contains(selected.Id) || IsSubscription(selected))return;
             var draft=CatalogDraft();ConnectionSettings previous;
             if(attempted.TryGetValue(selected.Id,out previous) && SameCatalog(previous,draft))return;
             CancelFetch();if(!ValidCatalog(draft))return;fetchDelay.Start();
         }
         async Task FetchModelsAsync(bool reveal=false)
         {
-            if(kind!="text" || connection==null || !IsLoaded || !IsVisible)return;
-            if(unsavedProviders.Contains(selected.Id)){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.fetchModelsAsync.feedback")));return;}
+            if(connection==null || !IsLoaded || !IsVisible)return;
+
             var draft=CatalogDraft();if(!ValidCatalog(draft)){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.fetchModelsAsync.feedback.alternativeA")));return;}
             CancelFetch();Capture(false);var provider=selected;var cancel=new CancellationTokenSource();fetching=cancel;fetchingProviderId=provider.Id;attempted[provider.Id]=draft.Copy();
             refreshModels.IsEnabled=false;LocalizedUi.Set(refreshModels,"Content",()=>(TextResources.Get("textProviderEditor.fetchModelsAsync.refreshModelsContent")));loading.Visibility=Visibility.Visible;feedback.Foreground=Ui.Muted;LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.fetchModelsAsync.feedback.alternativeB")));
@@ -307,32 +388,81 @@ namespace Dafeiyu
             {
                 UpdateCatalogUi(delegate {if(!cancel.IsCancellationRequested && selected==provider && SameCatalog(draft,CatalogDraft())){feedback.Foreground=Ui.Brush("#AC425D");LocalizedUi.Set(feedback,"Text",()=>((e is ApiException?e.Message:TextResources.Get("textProviderEditor.fetchModelsAsync.feedback.alternativeC"))+TextResources.Get("textProviderEditor.fetchModelsAsync.feedback.alternativeD")));}});
             }
-            finally{try{UpdateCatalogUi(delegate {if(fetching==cancel){fetching=null;fetchingProviderId=null;refreshModels.IsEnabled=true;LocalizedUi.Set(refreshModels,"Content",()=>(TextResources.Get("textProviderEditor.fetchModelsAsync.refreshModelsContent.alternativeA")));loading.Visibility=Visibility.Collapsed;}});}finally{cancel.Dispose();}}
+            finally{try{UpdateCatalogUi(delegate {if(fetching==cancel){fetching=null;fetchingProviderId=null;refreshModels.IsEnabled=true;LocalizedUi.Set(refreshModels,"Content",()=>(TextResources.Get("codexOAuth.loadModels")));loading.Visibility=Visibility.Collapsed;}});}finally{cancel.Dispose();}}
         }
-        void ValidateContextCapacity(){if(kind!="text"||contextCapacity==null||String.IsNullOrWhiteSpace(contextCapacity.Text))return;int value;if(!Int32.TryParse(contextCapacity.Text,out value)||value<1024||value>ModelContextCapacity.Maximum)throw new InvalidOperationException(TextResources.Get("textProviderEditor.validateContextCapacity.text"));}
-        void RefreshContextField(){RefreshCapabilityFields();if(contextCapacity==null||selected==null)return;int value;contextCapacity.Text=selected.ModelContextOverrides.TryGetValue(newModel.Text.Trim(),out value)?value.ToString():"";RefreshContextDescription();}
+        void ValidateContextCapacity(){if(kind!="text"||contextCapacity==null||String.IsNullOrWhiteSpace(contextCapacity.Text))return;int value;if(!Int32.TryParse(contextCapacity.Text,out value)||value!=0 && (value<1024||value>ModelContextCapacity.Maximum))throw new InvalidOperationException(TextResources.Get("textProviderEditor.validateContextCapacity.text"));}
+        void RefreshContextField(){if(modelVoice!=null){var voiceConnection=selected.Connection.Copy();voiceConnection.Model=newModel.Text.Trim();if(voiceConnection.Protocol=="system-speech"){modelVoice.ItemsSource=SystemVoiceNames();TextSearch.SetTextPath(modelVoice,"");}
+                else{modelVoice.ItemsSource=VoicePresets.For(kind,voiceConnection);TextSearch.SetTextPath(modelVoice,"Id");}string voice;modelVoice.Text=selected.ModelVoices.TryGetValue(newModel.Text.Trim(),out voice)?voice:"";}RefreshCapabilityFields();if(contextCapacity==null||selected==null)return;int value;contextCapacity.Text=selected.ModelContextOverrides.TryGetValue(newModel.Text.Trim(),out value)?value.ToString():"";RefreshContextDescription();}
+        static IList<string> SystemVoiceNames()
+        {
+            var names=new List<string>();
+            try{using(var synthesizer=new System.Speech.Synthesis.SpeechSynthesizer())
+                foreach(var installed in synthesizer.GetInstalledVoices())if(installed.Enabled)names.Add(installed.VoiceInfo.Name);}
+            catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}
+            // System.Speech can fail inside DefaultDeviceOut when the session has no audio endpoint.
+            // Keep the editable voice field usable in remote and device-free sessions.
+            catch(NullReferenceException){}
+            return names;
+        }
         void RefreshContextDescription(){if(contextDetected==null||selected==null)return;int value;contextDetected.Text=selected.ModelContextWindows.TryGetValue(newModel.Text.Trim(),out value)?TextResources.Format("textProviderEditor.refreshContextDescription.selectedModelContextWindowsTryGetValue",value.ToString("N0")):TextResources.Get("textProviderEditor.refreshContextDescription.selectedModelContextWindowsTryGetValue.alternativeA");}
         void SetDisplayName(string id){string label=modelDisplayName.Text.Trim();if(label.Length==0)selected.ModelDisplayNames.Remove(id);else selected.ModelDisplayNames[id]=label;}
         void AddProvider()
         {
-            if(drafts.Count>=32){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.addProvider.feedback")));return;}
             var picker=new ProviderPickerWindow(Window.GetWindow(this),kind);if(picker.ShowDialog()!=true)return;Capture();var preset=picker.SelectedProvider;
-            var draft=new ConnectionSettings{BaseUrl=preset.Url,Protocol=preset.Protocol,Model=kind=="text"?"":preset.Model};
-            bool codex=CodexOAuth.IsCodex(draft);
-            if(!codex)drafts.RemoveAll(IsEmptyInitial);
-            selected=new TextProviderSettings{BrandId=codex?"codex":preset.Url.Length==0?"custom":ProviderIdentity.Brand(preset.Url),Name=codex?"Codex":preset.Url.Length==0?TextResources.Format("textProviderEditor.addProvider.presetUrlLength",(drafts.Count+1)):ProviderIdentity.Name(draft),Connection=draft};drafts.Add(selected);unsavedProviders.Add(selected.Id);RefreshProviders();Show(selected);RaiseChanged();
+            if(preset.Protocol=="system-speech"){
+                var found=drafts.Find(p=>p.Connection.Protocol=="system-speech");if(found!=null){Show(found);return;}
+            }
+            if(preset.Protocol!="system-speech" && drafts.FindAll(p=>!IsEmptyInitial(p)&&p.Connection.Protocol!="system-speech").Count>=32){
+                LocalizedUi.Set(feedback,"Text",()=>TextResources.Get("textProviderEditor.addProvider.feedback"));return;
+            }
+            var added=CreateProviderDraft(preset);
+            if(added==null)return;
+            bool first=drafts.TrueForAll(IsEmptyInitial);
+            drafts.RemoveAll(IsEmptyInitial);
+            drafts.Add(added);unsavedProviders.Add(added.Id);
+            if(first)activeId=added.Id;
+            if(!String.IsNullOrEmpty(added.Connection.Model)&&!added.Models.Contains(added.Connection.Model))added.Models.Add(added.Connection.Model);
+            Show(added);if(IsSubscription(added) && SharedAccountChanged!=null)SharedAccountChanged(added,false);RaiseChanged();
         }
-        void RemoveProvider()
+        internal TextProviderSettings CreateProviderDraft(ServicePreset preset)
         {
-            if(CodexOAuth.IsCodex(selected.Connection) && !PermissionChangeDialog.Confirm(Window.GetWindow(this),CodexOAuth.Text("remove"),CodexOAuth.Text("removeConfirm")))return;
-            if(CodexOAuth.IsCodex(selected.Connection))removedCodex.Add(selected.Copy());
-            if(drafts.Count<=1)return;int index=drafts.IndexOf(selected);drafts.Remove(selected);selected=drafts[Math.Min(index,drafts.Count-1)];RefreshProviders();Show(selected);RaiseChanged();
+            if(preset.Protocol=="system-speech")return SystemSpeechProvider();
+            var draft=new ConnectionSettings{BaseUrl=preset.Url,Protocol=kind=="text"&&preset.Id=="custom"?"openai":preset.Protocol,Model=preset.Model??""};
+            var added=new TextProviderSettings{BrandId=preset.BrandId,Name=ProviderIdentity.UniqueName(preset.Name,drafts),Connection=draft};
+            if(IsSubscription(added)){
+                added.Connection.AccountProviderId=added.Id;
+                if(!CodexOAuth.IsCodex(added.Connection))
+                    added.Connection.AuthorizationProviderId=AuthorizationAccounts.DefaultProvider(added.Connection.Protocol).Id;
+            }
+            return EditConnection(added)?added:null;
+        }
+        void RemoveProvider(TextProviderSettings target)
+        {
+            if(!ConfirmRemoval(target,TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),ProviderIdentity.DisplayName(target)))return;
+            Capture(false);
+            if(IsSubscription(target) && SharedAccountChanged!=null)SharedAccountChanged(target,true);
+            drafts.Remove(target);
+            if(drafts.Count==0){var blank=new TextProviderSettings();drafts.Add(blank);emptyInitialIds.Add(blank.Id);}
+            if(activeId==target.Id)activeId=drafts[0].Id;
+            Show(selected==target?drafts[0]:selected);RaiseChanged();
+        }
+        bool ConfirmRemoval(TextProviderSettings target,string title,string description)
+        {
+            return IsSubscription(target) && ConfirmSubscriptionRemoval!=null
+                ? ConfirmSubscriptionRemoval(target,title,description)
+                : PermissionChangeDialog.Confirm(Window.GetWindow(this),title,description);
         }
         bool AddModel()
         {
-            string value=newModel.Text.Trim();if(value.Length==0){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.addModel.feedback")));return false;}Capture();
+            string value=newModel.Text.Trim();if(modelVoice!=null && modelVoice.Text.Trim().Length>512)throw new InvalidOperationException(TextResources.Get("connectionSettingsPanel.saveVoiceDrafts.text"));if(value.Length==0){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.addModel.feedback")));return false;}Capture(false);
             if(selected.Models.Count>=TextProviderSettings.MaximumModels && !selected.Models.Contains(value)){LocalizedUi.Set(feedback,"Text",()=>(TextResources.Format("textProviderEditor.addModel.feedbackTextProviderSettingsMaximumModels",TextProviderSettings.MaximumModels)));return false;}
-            if(!selected.Models.Contains(value))selected.Models.Add(value);SetDisplayName(value);SaveCapabilityFields(value);selected.Connection.Model=value;selected.ApplyModelCapabilities(selected.Connection);connection.SetModel(value);RefreshModels();LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.addModel.feedback.alternativeA")));RaiseChanged();return true;
+            bool first=selected.Models.Count==0;
+            if(!selected.Models.Contains(value))selected.Models.Add(value);
+            SetDisplayName(value);SaveCapabilityFields(value);
+            if(contextCapacity!=null){int capacity;if(Int32.TryParse(contextCapacity.Text,out capacity)&&capacity!=0)selected.ModelContextOverrides[value]=capacity;else selected.ModelContextOverrides.Remove(value);}
+            if(modelVoice!=null){if(modelVoice.Text.Trim().Length==0)selected.ModelVoices.Remove(value);else selected.ModelVoices[value]=modelVoice.Text.Trim();}
+            if(first){selected.Connection.Model=value;connection.SetModel(value);}
+            selected.ApplyModelCapabilities(selected.Connection);RefreshModels();LocalizedUi.Set(feedback,"Text",()=>(TextResources.Get("textProviderEditor.addModel.feedback.alternativeA")));RaiseChanged();return true;
         }
         void RemoveModel(string id)
         {
@@ -340,7 +470,7 @@ namespace Dafeiyu
             selected.ModelDisplayNames.Remove(id);
             selected.ModelContextWindows.Remove(id);
             selected.ModelContextOverrides.Remove(id);
-            selected.ModelCapabilities.Remove(id);
+            selected.ModelCapabilities.Remove(id);selected.ModelVoices.Remove(id);
 
             if(selected.Connection.Model==id||connection.Draft().Model==id)
             {
@@ -366,51 +496,102 @@ namespace Dafeiyu
                 result.Add(copy);
             }return result;
         }
-        public void ExpandConnection(){EnsureDetails();var details=connectionHost.Content as Expander;if(details!=null)details.IsExpanded=true;}
-        public ConnectionSettings Read(){if(codexPanel==null)ValidateContextCapacity();Capture();var result=connection==null?selected.Connection.Copy():connection.Read();result.ContextWindowTokens=selected.ContextCapacity(result.Model);selected.ApplyModelCapabilities(result);return result;}
+        public void ExpandConnection(){EnsureDetails();if(EditConnection(selected)){Show(selected);RaiseChanged();}}
+        public ConnectionSettings Read(){if(codexPanel==null)ValidateContextCapacity();Capture();var provider=drafts.Find(p=>p.Id==activeId)??selected;var result=provider.Connection.Copy();result.ContextWindowTokens=provider.ContextCapacity(result.Model);provider.ApplyModelCapabilities(result);return result;}
         public TextProviderSettings ReadConnectionProvider(){Capture(false);if(String.IsNullOrWhiteSpace(selected.Name))throw new InvalidOperationException(TextResources.Get("textProviderEditor.readConnectionProvider.text"));return selected.Copy();}
-        public void ConnectionSaved(PetSettings settings){baseline=settings.ProviderSnapshot(kind);}
+        public void ConnectionSaved(PetSettings settings){baseline=settings.ProviderSnapshot(kind);RefreshApplied();}
+        internal string DraftFingerprint()
+        {
+            Capture(false);
+            return ProviderBytes(new ServiceProviderSettings{Providers=drafts,ActiveProviderId=activeId});
+        }
+        internal void AcceptSaved(PetSettings settings,string submitted)
+        {
+            string browsed=selected.Id;baseline=ViewForEditor(settings).ProviderSnapshot("text");
+            if(submitted!=DraftFingerprint()){RefreshApplied();return;}
+            drafts.Clear();foreach(var provider in baseline.Providers)drafts.Add(provider.Copy());
+            activeId=baseline.ActiveProviderId;unsavedProviders.Clear();sharedViews.Clear();
+            selected=drafts.Find(p=>p.Id==browsed)??drafts.Find(p=>p.Id==activeId)??drafts[0];
+            Show(selected);RefreshApplied();
+        }
         public List<TextProviderSettings> ReadProviders()
         {
-            if(codexPanel==null)ValidateContextCapacity();Capture();var result=new List<TextProviderSettings>();
+            Capture();var result=new List<TextProviderSettings>();
             foreach(var provider in drafts){
                 if(IsEmptyInitial(provider) && !drafts.Exists(p=>CodexOAuth.IsCodex(p.Connection)))continue;
                 if(String.IsNullOrWhiteSpace(provider.Name))throw new InvalidOperationException(TextResources.Get("textProviderEditor.readProviders.text"));
                 if(provider.Models.Count>TextProviderSettings.MaximumModels || provider.Models.Exists(m=>m.Length>256))throw new InvalidOperationException(TextResources.Format("textProviderEditor.readProviders.template",TextProviderSettings.MaximumModels));
                 if(CodexOAuth.IsCodex(provider.Connection)){if(CodexOAuth.Mode(provider.Connection)=="manual")ProxyConfiguration.Endpoint(provider.Connection.ProxyAddress);var oauth=provider.Copy();oauth.Normalize();result.Add(oauth);continue;}
-                ProxyConfiguration.Endpoint(ProxyConfiguration.Normalize(provider.Connection.ProxyAddress));
+                if(provider.Connection.UseProxy)ProxyConfiguration.Endpoint(ProxyConfiguration.Normalize(provider.Connection.ProxyAddress));
                 if(provider.Connection.ApiKey.IndexOfAny(new[]{'\r','\n'})>=0)throw new InvalidOperationException(TextResources.Get("textProviderEditor.readProviders.text.alternativeA"));
-                if(!String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)){var probe=provider.Connection.Copy();probe.Model="validation";if(kind=="live"){probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}else ApiClient.Endpoint(probe,ApiClient.ChatPath(probe));}
+                if(!IsSubscription(provider) && !String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)){var probe=provider.Connection.Copy();probe.Model="validation";if(kind=="live"){probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}else ApiClient.Endpoint(probe,ApiClient.ChatPath(probe));}
                 var copy=provider.Copy();copy.Normalize();result.Add(copy);
             }return result;
         }
-        internal bool HasDraftChanges(){Capture(false);return ProviderBytes(new ServiceProviderSettings{Providers=drafts.ConvertAll(p=>p.Copy()),ActiveProviderId=CodexOAuth.IsCodex(selected.Connection)?baseline.ActiveProviderId:SelectedProviderId})!=ProviderBytes(baseline);}
-        string ProviderBytes(ServiceProviderSettings value){var copy=value.Copy();if(kind=="text")foreach(var provider in copy.Providers)if(!CodexOAuth.IsCodex(provider.Connection))provider.Connection.Protocol=provider.Connection.Protocol=="anthropic"?"anthropic":"openai";using(var stream=new System.IO.MemoryStream()){new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ServiceProviderSettings)).WriteObject(stream,copy);return Convert.ToBase64String(stream.ToArray());}}
+        internal bool HasDraftChanges(){return !MatchesProviders(baseline.Providers,baseline.ActiveProviderId);}
+        string ProviderBytes(ServiceProviderSettings value){var copy=value.Copy();using(var stream=new System.IO.MemoryStream()){new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ServiceProviderSettings)).WriteObject(stream,copy);return Convert.ToBase64String(stream.ToArray());}}
         public bool Matches(PetSettings settings)
         {
-            return MatchesView(settings.ProviderView(kind));
+            return MatchesView(ViewForEditor(settings));
         }
         bool MatchesView(PetSettings settings)
         {return MatchesProviders(settings.TextProviders,settings.ActiveTextProviderId);}
         bool MatchesProviders(System.Collections.Generic.List<TextProviderSettings> saved,string activeProviderId)
         {
-            Capture(false);if(drafts.Count!=saved.Count || (SelectedProviderId!=activeProviderId && !CodexOAuth.IsCodex(selected.Connection)))return false;
-            for(int i=0;i<drafts.Count;i++) {var a=drafts[i];var b=saved[i];if(a.Id!=b.Id || a.Name!=b.Name || a.BrandId!=b.BrandId || a.Models.Count!=b.Models.Count || !SameConnection(a.Connection,b.Connection))return false;for(int m=0;m<a.Models.Count;m++)if(a.Models[m]!=b.Models[m] || a.DisplayName(a.Models[m])!=b.DisplayName(b.Models[m]) || !SameCapacities(a,b,a.Models[m]))return false;}
-            return true;
+            Capture(false);
+            var visible=new List<TextProviderSettings>();
+            foreach(var draft in drafts){
+                string original;
+                if(draft.Id!=activeId && !saved.Exists(p=>p.Id==draft.Id) && sharedViews.TryGetValue(draft.Id,out original) && original==AccountFingerprint(draft))continue;
+                visible.Add(draft);
+            }
+            return ProviderBytes(new ServiceProviderSettings{Providers=visible,ActiveProviderId=activeId})==
+                ProviderBytes(new ServiceProviderSettings{Providers=saved,ActiveProviderId=activeProviderId});
         }
-        static bool SameCapacities(TextProviderSettings a,TextProviderSettings b,string model){int ad,bd,am,bm;a.ModelContextWindows.TryGetValue(model,out ad);b.ModelContextWindows.TryGetValue(model,out bd);a.ModelContextOverrides.TryGetValue(model,out am);b.ModelContextOverrides.TryGetValue(model,out bm);return ad==bd&&am==bm;}
         public bool RefreshSaved(PetSettings settings)
         {
             // Saving this draft advances the baseline; external changes only replace a clean draft.
-            settings=settings.ProviderView(kind);if(MatchesView(settings)){baseline=settings.ProviderSnapshot("text");foreach(var saved in settings.TextProviders)unsavedProviders.Remove(saved.Id);ScheduleFetch();return false;}
+            settings=ViewForEditor(settings);
+            MergeSavedAuthorization(settings);
+            if(MatchesView(settings)){baseline=settings.ProviderSnapshot("text");foreach(var saved in settings.TextProviders)unsavedProviders.Remove(saved.Id);RefreshApplied();ScheduleFetch();return false;}
             if(!MatchesProviders(baseline.Providers,baseline.ActiveProviderId))return false;
             settings.EnsureTextProviders();drafts.Clear();foreach(var provider in settings.TextProviders)drafts.Add(provider.Copy());
-            baseline=settings.ProviderSnapshot("text");selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];Show(selected);RaiseChanged();return true;
+            baseline=settings.ProviderSnapshot("text");activeId=settings.ActiveTextProviderId;selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];Show(selected);RaiseChanged();return true;
         }
-        bool SameConnection(ConnectionSettings a,ConnectionSettings b)
+        void MergeSavedAuthorization(PetSettings settings)
         {
-            if(CodexOAuth.IsCodex(a)||CodexOAuth.IsCodex(b))return a.Protocol==b.Protocol&&a.Model==b.Model&&a.OAuthRegistrationId==b.OAuthRegistrationId&&CodexOAuth.Mode(a)==CodexOAuth.Mode(b)&&a.ProxyAddress==b.ProxyAddress;
-            return a.BaseUrl==b.BaseUrl && a.Model==b.Model && a.ApiKey==b.ApiKey && (kind=="text"?(a.Protocol=="anthropic")== (b.Protocol=="anthropic"):a.Protocol==b.Protocol) && a.UseProxy==b.UseProxy && a.ProxyAddress==b.ProxyAddress && a.StreamReplies==b.StreamReplies;
+            bool changed=false;
+            foreach(var draft in drafts){
+                if(!IsSubscription(draft))continue;
+                var saved=settings.TextProviders.Find(item=>item.Id==draft.Id && item.Connection.Protocol==draft.Connection.Protocol);
+                var original=baseline.Providers.Find(item=>item.Id==draft.Id && item.Connection.Protocol==draft.Connection.Protocol);
+                if(saved==null || original==null || AuthorizationAccounts.SameBinding(saved.Connection,original.Connection))continue;
+                if(AuthorizationAccounts.SameBinding(draft.Connection,original.Connection)){
+                    AuthorizationAccounts.CopyBinding(draft.Connection,saved.Connection);
+                    if(draft==selected && connection!=null){
+                        CancelFetch();
+                        connection.UpdateAuthorizationBinding(saved.Connection);
+                        ScheduleFetch();
+                    }
+                    changed=true;
+                }
+                AuthorizationAccounts.CopyBinding(original.Connection,saved.Connection);
+            }
+            if(changed)RefreshProviders();
+        }
+        internal void RemoveDraftSubscriptionBinding(string protocol,AuthorizationAccount account)
+        {
+            bool changed=false;
+            foreach(var draft in drafts){
+                if(!AuthorizationAccounts.RemoveBinding(draft,protocol,account))continue;
+                if(draft==selected && connection!=null){
+                    CancelFetch();
+                    connection.UpdateAuthorizationBinding(draft.Connection);
+                    ScheduleFetch();
+                }
+                changed=true;
+            }
+            if(changed)RaiseChanged();
         }
     }
 }

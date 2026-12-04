@@ -74,6 +74,7 @@ namespace Dafeiyu
             inspector.PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e){SummaryPreview.ScrollContentsFromWheel(inspectorSummaryScroll,e);};
             StateChanged+=delegate{RefreshWorkspaceLayout();};SizeChanged+=delegate{RefreshWorkspaceLayout();};workspaceShell.SizeChanged+=delegate{RefreshWorkspaceLayout();};
             MountWorkspace();pet.ObserveNotificationSession(session);InitializeAppShell();questionSurface=new AgentQuestionSurface(pet.QuestionController,r=>AgentQuestionSurface.Matches(session,r));composer.MountQuestionSurface(questionSurface);Closed+=delegate{questionSurface.Dispose();pet.CancelQuestionsWithoutHost(this);};
+            ObserveQuestionVisibility();
             pet.Workspaces.StateChanged+=PruneConversationPreviews;
             Closed+=delegate {closed=true;pet.Workspaces.StateChanged-=PruneConversationPreviews;CloseTransientSummary();CloseConversationPreviews();UnmountWorkspace(true);DetachEntryControls();};
             Loaded+=delegate {input.Focus();};
@@ -159,13 +160,15 @@ namespace Dafeiyu
         }
         void AttachWorkPluginDraft()
         {
-            if(workspace==null||workspace.Definition.Mode!="work"||pet.IsProactiveWorkspace(workspace))return;
-            var owner=session;
-            owner.InteractiveWorkPluginDraft=(draft,cancel)=>Dispatcher.InvokeAsync(()=>{
-                cancel.ThrowIfCancellationRequested();
-                if(!WorkMailOwnerCurrent(owner)||WindowState==WindowState.Minimized||Content is LiveCallView)return false;
-                return ShowWorkPluginDraft(draft);
-            },DispatcherPriority.Normal,cancel).Task;
+            if(workspace!=null&&workspace.Definition.Mode=="work"&&!pet.IsProactiveWorkspace(workspace))
+                session.WorkPluginLibrary=pet.Plugins;
+        }
+
+        internal void FocusPluginAuthoring(System.Collections.Generic.IEnumerable<ChatAttachment> attachments)
+        {
+            ReplacePendingAttachments(attachments);
+            input.CaretIndex=input.Text.Length;
+            input.Focus();
         }
         // Task records live under the project workspace, not the global setting.
         PetSettings TaskSettings()
@@ -177,7 +180,7 @@ namespace Dafeiyu
         void UnmountWorkspace(bool disposeComposer)
         {
             UnbindWorkStatus();pet.Plugins.Changed-=RefreshPluginEntries;
-            if(session!=null){session.InteractiveWorkMail=null;session.InteractiveWorkPluginDraft=null;}
+            if(session!=null)session.InteractiveWorkMail=null;
             if(welcomeSuggestions!=null){welcomeSuggestions.Dispose();welcomeSuggestions=null;}
             if(messagePump!=null){messagePump.Dispose();messagePump=null;}if(session!=null){session.AgentTaskChanged-=RefreshSummary;session.MessageAdded-=AddMessage;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;}pet.Live.StateChanged-=RefreshState;
             if(disposeComposer && composer!=null){conversationSurface.Children.Remove(composer);composer.Detach();composer=null;}
@@ -238,6 +241,7 @@ namespace Dafeiyu
         void RefreshSummary()
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshSummary));return;}RefreshWorkSummaryOverviews();RefreshWorkStatus();
+            if(!reloading&&questionSurface!=null)questionSurface.RefreshReplyAnchors(session,rendered);
             messages.Children.Remove(contextNotice);var task=session.CurrentAgentTask;var reply=task==null?null:session.History.Messages.LastOrDefault(m=>m.Role=="assistant" && m.AgentTaskId==task.Id);
             RefreshChangeSummaries(task);ChatMessageView view;if(reply!=null && rendered.TryGetValue(reply.Id,out view))view.RefreshOutputFiles();
             if(reply!=null && (task.ContextCompactions>0 || task.ContextStatus=="compacting" || task.ContextStatus=="limited" || task.ContextStatus=="cancelled") && rendered.TryGetValue(reply.Id,out view)){int index=messages.Children.IndexOf(view);if(index>=0){LocalizedUi.Set(contextLabel,"Text",()=>(task.ContextStatus=="compacting"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus"):task.ContextStatus=="limited"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeA"):task.ContextStatus=="cancelled"?TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeB"):TextResources.Get("chatWindow.refreshSummary.contextStatusTaskContextStatus.alternativeC")));LocalizedUi.Set(contextNotice,"ToolTip",()=>(TextResources.Format("chatWindow.refreshSummary.toolTipTaskContextCompactions",task.ContextCompactions)));messages.Children.Insert(index,contextNotice);}}

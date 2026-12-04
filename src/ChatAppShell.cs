@@ -65,6 +65,14 @@ namespace Dafeiyu
             var companionHost=new Grid{ClipToBounds=true};
             companionHost.Children.Add(body);Grid.SetRow(companionHost,1);frame.Children.Add(companionHost);
             var themeHost=new Grid{ClipToBounds=true};themeHost.Children.Add(frame);Content=themeHost;
+            var outline=new Border{Name="AppWindowOutline",IsHitTestVisible=false,CornerRadius=new CornerRadius(12),BorderBrush=ThemeManager.Brush("#9EABBA","#657382")};
+            Panel.SetZIndex(outline,1000);themeHost.Children.Add(outline);
+            Action updateOutline=delegate{
+                var dpi=VisualTreeHelper.GetDpi(this);
+                outline.BorderThickness=new Thickness(1/dpi.DpiScaleX,1/dpi.DpiScaleY,1/dpi.DpiScaleX,1/dpi.DpiScaleY);
+                outline.Visibility=WindowState==WindowState.Normal&&!SystemParameters.HighContrast?Visibility.Visible:Visibility.Collapsed;
+            };
+            Loaded+=delegate{updateOutline();};DpiChanged+=delegate{updateOutline();};StateChanged+=delegate{updateOutline();};
             ThemeReveal = new LiquidThemeReveal(this,themeHost,frame,themeSwitch,pet.SetThemeMode,LiquidThemeShape.DefaultDuration,
                 ()=>pet.Settings.ThemeTransitionEffect,pet.PlayThemeSound);
             CompanionReveal=new CompanionWindowReveal(this,companionHost,body,()=>!closed&&IsActive&&shellPage=="home",
@@ -110,14 +118,6 @@ namespace Dafeiyu
             if(mcpPage!=null)return;
             mcpPage=new PluginsPage(pet){Visibility=Visibility.Collapsed};
             appPages.Children.Add(mcpPage);
-        }
-        bool ShowWorkPluginDraft(PluginPreview draft)
-        {
-            if(!shellReady||closed||shellPage!="home")return false;
-            EnsurePluginsPage();
-            if(!mcpPage.TryPreviewWorkDraft(draft))return false;
-            SetShellPage("mcp");RecordPage("mcp");
-            return true;
         }
         internal void ShowImageTask(string id){ShowImagesPage();if(imagePage!=null)imagePage.ShowTasks(id);}
         internal void ShowImagesPage(GeneratedImage previous=null)

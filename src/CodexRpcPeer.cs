@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -12,8 +13,16 @@ namespace Dafeiyu
     internal sealed class CodexRpcPeer : IDisposable
     {
         internal const int MaximumJsonLength = 8 * 1024 * 1024;
+        internal const string AuthenticationError = "acp_auth_required";
+        internal const string UnsupportedMethodError = "acp_unsupported_method";
+        internal const string CodexUsageUnauthorized = "codex_usage_unauthorized";
+        internal const string CodexUsageLoginRequired = "codex_usage_login_required";
         readonly WindowsCommandRunner.StdioProcess process;
         readonly TextWriter input;
+        readonly TextReader output;
+#if PORTABLE
+        readonly Process portableProcess;
+#endif
         readonly object gate = new object();
         readonly Dictionary<string, TaskCompletionSource<IDictionary<string, object>>> calls = new Dictionary<string, TaskCompletionSource<IDictionary<string, object>>>();
         readonly Dictionary<string, CancellationTokenSource> requests = new Dictionary<string, CancellationTokenSource>();
@@ -24,15 +33,36 @@ namespace Dafeiyu
         internal Func<string, IDictionary<string, object>, CancellationToken, Task<object>> ServerRequest;
         internal Task Closed { get { return closed.Task; } }
 
-        internal CodexRpcPeer(ProcessStartInfo start)
+        readonly bool jsonRpc2;
+        internal CodexRpcPeer(ProcessStartInfo start, bool jsonRpc2=false)
         {
-            // .NET Framework's implicit Console.InputEncoding writer can send a UTF-8
-            // preamble before application code writes to StandardInput.
-            var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (DictionaryEntry entry in start.EnvironmentVariables)
-                environment[(string)entry.Key] = (string)entry.Value;
-            process = WindowsCommandRunner.StartStdioRaw(start.FileName, start.Arguments, start.WorkingDirectory, environment);
-            input = process.Input;
+            this.jsonRpc2=jsonRpc2;
+#if PORTABLE
+            if (!WindowsCommandRunner.IsWindowsHost)
+            {
+                start.UseShellExecute = false;
+                start.RedirectStandardInput = true;
+                start.RedirectStandardOutput = true;
+                start.RedirectStandardError = true;
+                start.StandardInputEncoding = new UTF8Encoding(false);
+                start.StandardOutputEncoding = new UTF8Encoding(false);
+                portableProcess = Process.Start(start) ?? throw Error();
+                input = portableProcess.StandardInput;
+                output = portableProcess.StandardOutput;
+                portableProcess.BeginErrorReadLine();
+            }
+            else
+#endif
+            {
+                // .NET Framework's implicit Console.InputEncoding writer can send a UTF-8
+                // preamble before application code writes to StandardInput.
+                var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (DictionaryEntry entry in start.EnvironmentVariables)
+                    environment[(string)entry.Key] = (string)entry.Value;
+                process = WindowsCommandRunner.StartStdioRaw(start.FileName, start.Arguments, start.WorkingDirectory, environment);
+                input = process.Input;
+                output = process.Output;
+            }
             var read = Task.Run(() => ReadAsync());
         }
 
@@ -65,7 +95,9 @@ namespace Dafeiyu
             lock (gate)
             {
                 if (failure != null) throw failure;
-                input.WriteLine(Serializer().Serialize(message));
+                var json = Serializer().Serialize(message);
+                if (jsonRpc2) json = "{\"jsonrpc\":\"2.0\"," + json.Substring(1);
+                input.WriteLine(json);
                 input.Flush();
             }
         }
@@ -76,7 +108,7 @@ namespace Dafeiyu
             {
                 for (;;)
                 {
-                    string line = await process.Output.ReadLineAsync().ConfigureAwait(false);
+                    string line = await output.ReadLineAsync().ConfigureAwait(false);
                     if (line == null) break;
                     var item = Serializer().DeserializeObject(line) as IDictionary<string, object>;
                     if (item == null) throw Error();
@@ -97,12 +129,40 @@ namespace Dafeiyu
                     TaskCompletionSource<IDictionary<string, object>> call;
                     lock (gate) calls.TryGetValue(Convert.ToString(id, System.Globalization.CultureInfo.InvariantCulture), out call);
                     if (call == null) continue;
-                    if (Value(item, "error") != null) call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), "codex_rpc_rejected"));
+                    if (Value(item, "error") != null) {
+                        if(jsonRpc2) {
+                            var problem=Object(item,"error");
+                            int code;
+                            int.TryParse(Convert.ToString(Value(problem,"code"),System.Globalization.CultureInfo.InvariantCulture),out code);
+                            string message=code==-32000?TextResources.Get("modelSettings.subscription.signIn"):code==-32601?TextResources.Get("modelSettings.subscription.unsupportedOperation"):TextResources.Get("modelSettings.subscription.requestRejected");
+                            string category=code==-32000?AuthenticationError:code==-32601?UnsupportedMethodError:"acp_rejected";
+                            call.TrySetException(new ApiException(message+(code==0?"":" (ACP "+code+")"),category));
+                        }
+                        else call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), CodexErrorCode(Object(item,"error"))));
+                    }
                     else call.TrySetResult(Object(item, "result"));
                 }
                 Fail(Error());
             }
             catch (Exception error) { Fail(error is ApiException ? error : Error()); }
+        }
+
+        static string CodexErrorCode(IDictionary<string,object> problem)
+        {
+            string message=String(problem,"message");
+            object code=Value(problem,"code");
+            if(Equals(code,-32600) && (message=="codex account authentication required to read rate limits" ||
+                message=="chatgpt authentication required to read rate limits"))return CodexUsageLoginRequired;
+            const string prefix="failed to fetch codex rate limits: GET ";
+            const string unauthorized=" failed: 401 Unauthorized";
+            // Read only the runtime's leading HTTP status. The rest can contain a private response body.
+            if(Equals(code,-32603) && message.StartsWith(prefix,StringComparison.Ordinal))
+            {
+                int endOfUrl=message.IndexOf(' ',prefix.Length);
+                if(endOfUrl>prefix.Length && string.CompareOrdinal(message,endOfUrl,unauthorized,0,unauthorized.Length)==0)
+                    return CodexUsageUnauthorized;
+            }
+            return "codex_rpc_rejected";
         }
 
         async Task AnswerAsync(object id, string method, IDictionary<string, object> parameters)
@@ -132,11 +192,18 @@ namespace Dafeiyu
                 {
                     if(!lifetime.IsCancellationRequested)
                     {
-                        object result=method=="item/tool/call"?CodexWorkRun.DevelopmentReply("",false,null):(object)new {decision="cancel"};
+                        object result=new {decision="cancel"};
+#if !PORTABLE
+                        if (method=="item/tool/call") result=CodexWorkRun.DevelopmentReply("",false,null);
+#endif
                         Write(new {id,result});
                     }
                 }
                 catch (Exception) { Fail(Error()); }
+            }
+            catch (NotSupportedException) {
+                try { Write(new {id,error=new {code=-32601,message="Unsupported client request"}}); }
+                catch(Exception) { Fail(Error()); }
             }
             catch (Exception) { Fail(Error()); }
             finally { lock (gate) requests.Remove(key); }
@@ -183,12 +250,21 @@ namespace Dafeiyu
             try
             {
                 input.Dispose();
-                process.WaitForExit(1500);
+#if PORTABLE
+                if (portableProcess != null && !portableProcess.WaitForExit(1500)) portableProcess.Kill(true);
+#endif
+                if (process != null) process.WaitForExit(1500);
             }
             catch (InvalidOperationException) { }
             catch (IOException) { }
             catch (System.ComponentModel.Win32Exception) { }
-            finally { process.Dispose(); }
+            finally
+            {
+                if (process != null) process.Dispose();
+#if PORTABLE
+                if (portableProcess != null) portableProcess.Dispose();
+#endif
+            }
         }
 
         internal static object Value(IDictionary<string, object> data, string key)

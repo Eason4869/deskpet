@@ -51,12 +51,12 @@ namespace Dafeiyu.Tests
                 var shortcut=(TextBox)settings.FindControl("Hotkeytab");string savedShortcut=shortcut.Text;shortcut.Text="Ctrl+Alt+Shift+F12";settings.SelectGeneralSection(0);settings.SelectGeneralSection(1);settings.RefreshState();Pump();Check(((TextBox)settings.FindControl("Hotkeytab")).Text=="Ctrl+Alt+Shift+F12","switching general tabs and refreshing retains a shortcut draft");shortcut.Text=savedShortcut;
                 settings.SelectGeneralSection(2);Pump();Check(settings.FindControl("SaveChatHistory")!=null&&settings.FindControl("Hotkeyquick")==null,"chat history is separate from shortcut editing");
                 settings.SelectGeneralSection(0);ThemeManager.Apply(cfg.ThemeMode);settings.SelectNavigation(0);Pump();
-                Check(nav.Items.Count==6,"six primary settings destinations including local messaging channels");
-                Check(nav.Items.Cast<ListBoxItem>().Select(i=>(string)i.Content).SequenceEqual(new[]{"伙伴","模型配置","对话与输入","工作与权限","工具与连接","通用"}),"navigation combines companion and persona");
+                Check(nav.Items.Count==7,"seven primary settings destinations including authorization");
+                Check(nav.Items.Cast<ListBoxItem>().Select(i=>(string)i.Content).SequenceEqual(new[]{"伙伴","授权中心","模型配置","对话与输入","工作与权限","工具与连接","通用"}),"authorization center follows companion settings");
                 var categorySearch=settings.FindControl("SettingsCategorySearch") as TextBox;Check(categorySearch!=null,"settings sidebar provides category search");categorySearch.Text="模型";Pump();Check(nav.Items.Cast<ListBoxItem>().Where(i=>i.Visibility==Visibility.Visible).Select(i=>(string)i.Content).SequenceEqual(new[]{"模型配置"}),"sidebar search filters categories without changing their route indices");categorySearch.Text="";Pump();Check(nav.Items.Cast<ListBoxItem>().All(i=>i.Visibility==Visibility.Visible),"clearing category search restores all settings destinations");
                 bool guide=false;settings.GuideRequested+=delegate {guide=true;};Click(settings,"OpenOnboarding");Check(guide,"sidebar guide entry invokes guide event");
                 settings.SelectPage(2);Pump();var model=(TextBox)settings.FindControl("TextProviderName");string original=model.Text;model.Text="navigation-draft";
-                settings.SelectPage(3);Pump();Check(settings.FindControl("TranscriptionModel")!=null && nav.SelectedIndex==1,"legacy ASR route opens AI secondary page");
+                settings.SelectPage(3);Pump();Check(settings.FindControl("TranscriptionModel")!=null && nav.SelectedIndex==2,"legacy ASR route opens AI secondary page");
                 settings.SelectPage(4);Pump();Check(settings.FindControl("SpeechVoice")!=null,"legacy TTS route opens voice field");
                 settings.SelectPage(5);Pump();Check(settings.FindControl("LiveServiceUrl")!=null,"legacy Live route opens realtime settings");
                 settings.SelectPage(2);Pump();Check(((TextBox)settings.FindControl("TextProviderName")).Text=="navigation-draft","secondary navigation preserves unsaved draft");

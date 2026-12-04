@@ -73,8 +73,10 @@ namespace Dafeiyu.Tests
    Check(repaired.Text.Model=="mimo-v2.5-pro","a deleted model falls back to another model from its own provider");
    repaired.TextProviders.RemoveAll(provider=>provider.Id!=codex.Id);
    repaired.EnsureTextProviders();
-   Check(repaired.Text.Model==""&&repaired.Text.BaseUrl==""&&repaired.Text.ApiKey==""&&repaired.TextProviders.Exists(provider=>provider.Id==codex.Id),
-       "with only subscription providers remaining the ordinary model and credentials are cleared");
+   Check(repaired.ActiveTextProviderId==codex.Id && repaired.Text.Protocol=="codex-oauth" && repaired.Text.Model==codex.Connection.Model &&
+       repaired.Text.OAuthRegistrationId==codex.Connection.OAuthRegistrationId && repaired.Text.ApiKey=="" &&
+       repaired.TextProviders.Find(provider=>provider.Id==codex.Id).Models.Contains(repaired.Text.Model),
+       "removing the last API provider selects the subscription model with its own authorization and no stale API key");
   }
   static void Check(bool ok,string name){if(!ok)throw new Exception(name);passed++;Console.WriteLine("PASS "+name);}
  }

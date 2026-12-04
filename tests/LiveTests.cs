@@ -33,6 +33,15 @@ namespace Dafeiyu.Tests
             socket=new FakeSocket();mic=new FakeMic();speaker=new FakeOutput();session=new GeminiLiveSession(()=>socket,()=>mic,()=>speaker);socket.Push("{\"error\":{\"code\":401,\"message\":\"dummy-key provider private details\"}}");
             try{await session.StartAsync(cfg,"角色");throw new Exception("server failure accepted");}catch(ApiException e){Check(!e.Message.Contains("dummy-key") && !e.Message.Contains("private") && e.Message.Contains("Live"),"Live service error is actionable without leaking response details");}
             await session.StopAsync();Check(!mic.Started && socket.Disposed,"failed setup never starts a microphone");Check(session.SuccessfulConnections==0,"failed setup cannot mark guide connection test passed");session.Dispose();
+            foreach(string protocol in new[]{"openai-realtime","grok-realtime","qwen-realtime","doubao-realtime"})
+            using(var server=new WebSocketFixture(false,protocol=="doubao-realtime"?"doubao":"realtime"))
+            {
+                mic=new FakeMic();speaker=new FakeOutput();session=new GeminiLiveSession(()=>new GeminiLiveSocket(),()=>mic,()=>speaker);
+                var local=new PetSettings{Live=new ConnectionSettings{BaseUrl=server.Url,Model="local-fixture",Protocol=protocol,ApiKey="fixture-only"},LiveVoice="fixture-voice"};
+                await session.StartAsync(local,"local");mic.Emit(new byte[]{1,2,3,4});await Eventually(()=>speaker.Chunks==1);
+                Check(server.Setup.Contains(protocol=="doubao-realtime"?"session.create":"session.update") && server.Setup.Contains("fixture-voice") && server.Audio.Contains("input_audio_buffer.append") && server.Bearer,"authenticated realtime WebSocket setup, input and playback: "+protocol);
+                await session.StopAsync();session.Dispose();
+            }
             foreach(bool binary in new[]{false,true})
             using(var server=new WebSocketFixture(binary))
             {
@@ -84,7 +93,7 @@ namespace Dafeiyu.Tests
         {public Task SpeakAsync(string reply,PetSettings settings,CancellationToken token){return Task.FromResult(0);}public void SetVolume(int volume){}public void Stop(){}public void Dispose(){} }
         internal sealed class WebSocketFixture : IDisposable
         {
-            readonly System.Net.Sockets.TcpListener listener;System.Net.Sockets.TcpClient client;public string Url,Setup,Audio;readonly Task work;readonly int opcode;readonly string ending;
+            readonly System.Net.Sockets.TcpListener listener;System.Net.Sockets.TcpClient client;public string Url,Setup,Audio;public bool Bearer;readonly Task work;readonly int opcode;readonly string ending;
             public WebSocketFixture(bool binary=false,string terminal="complete"){ending=terminal;opcode=binary?2:1;listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);listener.Start();Url="ws://127.0.0.1:"+((System.Net.IPEndPoint)listener.LocalEndpoint).Port+"/live";work=Task.Run((Func<Task>)Serve);}
             async Task Serve()
             {
@@ -93,11 +102,11 @@ namespace Dafeiyu.Tests
                     client=await listener.AcceptTcpClientAsync();client.ReceiveTimeout=4000;using(var stream=client.GetStream())
                     {
                         var bytes=new System.IO.MemoryStream();int marker=0;byte[] end={13,10,13,10};while(marker<4){int next=stream.ReadByte();if(next<0 || bytes.Length>32768)throw new System.IO.IOException();bytes.WriteByte((byte)next);marker=next==end[marker]?marker+1:0;}
-                        string headers=System.Text.Encoding.ASCII.GetString(bytes.ToArray());string key="";foreach(string line in headers.Split(new[]{"\r\n"},StringSplitOptions.None))if(line.StartsWith("Sec-WebSocket-Key:",StringComparison.OrdinalIgnoreCase))key=line.Substring(18).Trim();
+                        string headers=System.Text.Encoding.ASCII.GetString(bytes.ToArray());Bearer=headers.IndexOf(ending=="doubao"?"X-Api-Key: fixture-only":"Authorization: Bearer fixture-only",StringComparison.OrdinalIgnoreCase)>=0;string key="";foreach(string line in headers.Split(new[]{"\r\n"},StringSplitOptions.None))if(line.StartsWith("Sec-WebSocket-Key:",StringComparison.OrdinalIgnoreCase))key=line.Substring(18).Trim();
                         string accept;using(var sha=System.Security.Cryptography.SHA1.Create())accept=Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
                         byte[] response=System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n");await stream.WriteAsync(response,0,response.Length);Setup=await ReadFrame(stream);
-                        byte[] setup=System.Text.Encoding.UTF8.GetBytes("{\"setupComplete\":{},\"note\":\"鱼\"}");int split=setup.Length-(opcode==2?4:3);await Frame(stream,opcode,false,setup,0,split);await Frame(stream,0,true,setup,split,setup.Length-split);
-                        Audio=await ReadFrame(stream);string body="{\"serverContent\":{\"inputTranscription\":{\"text\":\"真实麦克风输入\"},\"outputTranscription\":{\"text\":\"真实 WS 回复\"},\"modelTurn\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=24000\",\"data\":\"AQIDBA==\"}}]}"+(ending=="complete"?",\"turnComplete\":true":"")+"}}";byte[] turn=System.Text.Encoding.UTF8.GetBytes(body);await Frame(stream,opcode,true,turn,0,turn.Length);
+                        byte[] setup=System.Text.Encoding.UTF8.GetBytes(ending=="doubao"?"{\"type\":\"session.created\"}":ending=="realtime"?"{\"type\":\"session.updated\"}":"{\"setupComplete\":{},\"note\":\"鱼\"}");int split=setup.Length-(opcode==2?4:3);await Frame(stream,opcode,false,setup,0,split);await Frame(stream,0,true,setup,split,setup.Length-split);
+                        Audio=await ReadFrame(stream);string body="{\"serverContent\":{\"inputTranscription\":{\"text\":\"真实麦克风输入\"},\"outputTranscription\":{\"text\":\"真实 WS 回复\"},\"modelTurn\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=24000\",\"data\":\"AQIDBA==\"}}]}"+(ending=="complete"?",\"turnComplete\":true":"")+"}}";if(ending=="realtime"||ending=="doubao")body="{\"type\":\"response.output_audio.delta\",\"delta\":\"AQIDBA==\"}";byte[] turn=System.Text.Encoding.UTF8.GetBytes(body);await Frame(stream,opcode,true,turn,0,turn.Length);
                         if(ending=="interrupted"){byte[] interrupt=System.Text.Encoding.UTF8.GetBytes("{\"serverContent\":{\"interrupted\":true}}");await Frame(stream,opcode,true,interrupt,0,interrupt.Length);}
                         byte[] buffer=new byte[8192];while(await stream.ReadAsync(buffer,0,buffer.Length)>0){}
                     }

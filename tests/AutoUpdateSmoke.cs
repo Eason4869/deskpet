@@ -45,11 +45,11 @@ namespace Dafeiyu.Tests
                 foreach(var chat in app.Windows.OfType<ChatWindow>().ToArray())chat.Close();
                 pet.ShowSettings();Pump(.2);var settings=(SettingsPage)typeof(PetWindow).GetField("preferences",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(pet);
                 settings.SelectPage(6);Pump(.1);if(!pet.CanApplyUpdate(true))Console.WriteLine("Update gate diagnostic: dirty="+settings.HasUnsavedEdits+" busy="+pet.DialogueBusy+" history="+pet.HasHistorySaveWarning+" foreground="+DesktopInterop.ForegroundIsFullScreen()+" drafts="+String.Join(",",app.Windows.OfType<ChatWindow>().Select(w=>w.HasDraft)));Check(pet.CanApplyUpdate(true),"未编辑的关于页允许手动安装");
-                settings.SelectPage(2);settings.FocusGuideTarget("TextProviderName");Pump(.1);var model=Find<TextBox>(settings,"TextProviderName");string original=model.Text;model.Text="unsaved-model";
+                settings.SelectAiSection(0);Pump(.1);string original=ProviderDraftModal.Name(settings,"unsaved-model");
                 settings.SelectPage(6);Pump(.1);Check(!pet.CanApplyUpdate(true),"切换到关于页仍保留模型草稿，安装等待保存");
-                settings.SelectPage(2);Pump(.1);model=Find<TextBox>(settings,"TextProviderName");model.Text=original;
-                settings.FocusGuideTarget("TextServiceKey");Pump(.1);Wait(()=>Find<PasswordBox>(settings,"TextServiceKey")!=null,2);var key=Find<PasswordBox>(settings,"TextServiceKey");key.Password="test-only-unsaved-key";settings.SelectPage(6);Pump(.1);Check(!pet.CanApplyUpdate(true),"密钥草稿也会阻止更新重启");
-                settings.SelectPage(2);Pump(.1);key.Password="";settings.SelectPage(1);Pump(.1);var prompt=Find<TextBox>(settings,"PersonaPrompt");string persona=prompt.Text;prompt.Text="未保存人格";
+                settings.SelectAiSection(0);Pump(.1);ProviderDraftModal.Name(settings,original);
+                string originalKey=EditKey(settings,"test-only-unsaved-key");settings.SelectPage(6);Pump(.1);Check(!pet.CanApplyUpdate(true),"密钥草稿也会阻止更新重启");
+                settings.SelectAiSection(0);Pump(.1);EditKey(settings,originalKey);settings.SelectPage(1);Pump(.1);var prompt=Find<TextBox>(settings,"PersonaPrompt");string persona=prompt.Text;prompt.Text="未保存人格";
                 settings.SelectPage(6);Pump(.1);Check(!pet.CanApplyUpdate(true),"人格草稿跨页面保留时阻止重启");
                 settings.SelectPage(1);prompt.Text=persona;settings.SelectPage(6);Pump(.1);Check(pet.CanApplyUpdate(true),"恢复全部草稿后允许手动更新");settings.HostWindow.Hide();
                 pet.Updates.Dispose();
@@ -169,11 +169,22 @@ namespace Dafeiyu.Tests
             catch(Exception e){Console.WriteLine("FAIL Auto update: "+e);return 1;}
             finally{if(pet!=null)pet.Close();app.Shutdown();}
         }
+        static string EditKey(SettingsPage settings,string value)
+        {
+            string previous=null;
+            var edit=ProviderDraftModal.Find<Button>(settings,"EditTextProvider");
+            ProviderDraftModal.Open(()=>edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>{
+                var key=ProviderDraftModal.Find<PasswordBox>(dialog,"TextServiceKey");
+                previous=key.Password;key.Password=value;
+                ProviderDraftModal.Find<Button>(dialog,"TextServiceConfirmConnection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            });
+            return previous;
+        }
         static void CoordinatorPackageNames(PetWindow pet)
         {
             using(var feed=new Feed())using(var controller=new UpdateCoordinator(pet,feed,job=>{throw new Exception("package contract probe must not apply");},"0.5.6"))
             {
-                feed.Release.VersionTag="v0.6.0";feed.Release.CommitSha=null;
+                feed.Release.VersionTag="v0.6.0";feed.Release.CommitSha=null;feed.Release.TargetAssemblyVersion=ReleaseVersion.Parse("0.6.0").AssemblyBase.ToString();
                 foreach(string invalid in new[]{"DeskPet-Windows-Setup-0.6.0.exe","DeskPet-Setup-0.6.0.exe","DeskPet-Windows-0.6.1.zip","DeskPet-macOS-0.6.0-arm64.zip"}) {
                     feed.Release.AssetName=invalid;feed.Release.AssetUrl=ReleaseInfo.RepositoryUrl+"/releases/download/v0.6.0/"+invalid;
                     Task check=controller.CheckAndUpdateAsync(false);Wait(()=>check.IsCompleted,4);check.GetAwaiter().GetResult();
@@ -181,7 +192,7 @@ namespace Dafeiyu.Tests
                 }
                 feed.Release.AssetName="DeskPet-Windows-0.6.0.zip";feed.Release.AssetUrl=ReleaseInfo.RepositoryUrl+"/releases/download/v0.6.0/"+feed.Release.AssetName;
                 Task valid=controller.CheckAndUpdateAsync(false);Wait(()=>valid.IsCompleted,4);valid.GetAwaiter().GetResult();
-                Check(feed.Downloads==1 && controller.IsReadyToInstall,"0.5.6 coordinator accepts the unchanged 0.6.0 portable contract");controller.Cancel();
+                Check(feed.Downloads==1 && controller.IsReadyToInstall,"0.5.6 coordinator accepts the unchanged 0.6.0 portable contract: "+controller.Status);controller.Cancel();
             }
         }
         static void Check(bool value,string text){if(!value)throw new Exception(text);passed++;Console.WriteLine("PASS "+text);}

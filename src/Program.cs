@@ -1,7 +1,9 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,21 +20,64 @@ namespace Dafeiyu
 {
     public static class Program
     {
+        internal static bool IsIndependentPreview
+        {
+            get
+            {
+#if INDEPENDENT_PREVIEW
+                return true;
+#else
+                return false;
+#endif
+            }
+        }
+        internal static string PreviewDataDirectory { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"data"); } }
+
+        internal static string PreviewInstanceKey(string packageDirectory)
+        {
+            var directory=new DirectoryInfo(packageDirectory);
+            if(directory.Parent==null)throw new ArgumentException("Preview package directory must not be a drive root.");
+            AgentInstructions.RejectLinks(directory.FullName);
+            using(var sha=SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(directory.FullName.TrimEnd('\\','/').ToUpperInvariant()))).Replace("-","");
+        }
+
         [STAThread] public static void Main(string[] startupArgs)
         {
             string suffix = WindowsIdentity.GetCurrent().User.Value;
+            string instancePrefix="Local\\Dafeiyu.DeskPet.";
+            string installationName=ReleaseInfo.InstallationMutex;
+            if(IsIndependentPreview)
+            {
+                try
+                {
+                    string package=AppDomain.CurrentDomain.BaseDirectory;
+                    if(File.Exists(Path.Combine(package,UpdateInstall.ExecutableName))||UpdateInstall.IsInstalledDirectory(package))throw new IOException();
+                    AgentInstructions.RejectLinks(PreviewDataDirectory);
+                    suffix+="."+PreviewInstanceKey(package);
+                    instancePrefix+="IndependentPreview.";
+                    installationName=instancePrefix+"Installation."+suffix;
+                }
+                catch(Exception error)
+                {
+                    if(!(error is IOException || error is UnauthorizedAccessException || error is ArgumentException || error is System.Security.SecurityException))throw;
+                    MessageBox.Show(TextResources.StartupMessage("program.main.messageBoxShow.alternativeA"), TextResources.StartupMessage("app.displayName"), MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+            }
+            string wakeName=instancePrefix+"Wake."+suffix;
             bool normalExit=false;
             bool first;
-            using (var mutex = new Mutex(true, "Local\\Dafeiyu.DeskPet." + suffix, out first))
+            using (var mutex = new Mutex(true, instancePrefix+suffix, out first))
             {
                 if (!first)
                 {
-                    try { using (EventWaitHandle wake = EventWaitHandle.OpenExisting("Local\\Dafeiyu.DeskPet.Wake." + suffix)) wake.Set(); }
+                    try { using (EventWaitHandle wake = EventWaitHandle.OpenExisting(wakeName)) wake.Set(); }
                     catch (WaitHandleCannotBeOpenedException) { }
                     return;
                 }
-                using (var installation = new Mutex(false, ReleaseInfo.InstallationMutex))
-                using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\Dafeiyu.DeskPet.Wake." + suffix))
+                using (var installation = new Mutex(false, installationName))
+                using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, wakeName))
                 {
                     try
                     {
@@ -44,17 +89,23 @@ namespace Dafeiyu
                             MessageBox.Show(TextResources.StartupMessage("program.main.messageBoxShow"), TextResources.StartupMessage("app.displayName"), MessageBoxButton.OK, MessageBoxImage.Information);
                             args.Handled = true; app.Shutdown(1);
                         };
-                        var store = new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "data", "settings.json"));
+                        var store = new SettingsStore(Path.Combine(PreviewDataDirectory,"settings.json"));
                         bool hasPreviousInstall=File.Exists(Path.Combine(store.DirectoryPath,"settings.json"));
                         var settings = store.Load();
+                        if(IsIndependentPreview)
+                        {
+                            settings.AutoUpdate=false;
+                            if(!hasPreviousInstall)
+                                foreach(var name in new System.Collections.Generic.List<string>(settings.Hotkeys.Keys))settings.Hotkeys[name]="";
+                        }
                         TextResources.ConfigureStartupLanguage(settings.UiLanguage);
-                        var releaseNotes=PrepareReleaseNotes(store.DirectoryPath,hasPreviousInstall);
+                        var releaseNotes=IsIndependentPreview?null:PrepareReleaseNotes(store.DirectoryPath,hasPreviousInstall);
                         var onboarding = OnboardingUpgrade.Prepare(settings, ReleaseInfo.DisplayVersion);
                         if(onboarding.Changed)store.Save(settings);
                         var pet = new PetWindow(null, settings, store, wake);pet.EnableNotificationAudio();
                         bool resume=Array.IndexOf(startupArgs,ApplicationRestart.ResumeArgument)>=0;
                         pet.Loaded+=delegate {
-                            if(releaseNotes==null)pet.Updates.StartAutomaticChecks();
+                            if(releaseNotes==null&&!IsIndependentPreview)pet.Updates.StartAutomaticChecks();
                             if(releaseNotes!=null||onboarding.ShowGuide||resume)
                                 pet.Dispatcher.BeginInvoke(new Action(delegate {
                                     if(releaseNotes!=null){ShowReleaseNotes(releaseNotes);pet.Updates.StartAutomaticChecks();}

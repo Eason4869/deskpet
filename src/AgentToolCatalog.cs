@@ -14,7 +14,10 @@ namespace Dafeiyu
         static Dictionary<string,object> Fields(params object[] fields){var d=new Dictionary<string,object>();for(int i=0;i<fields.Length;i+=2)d[(string)fields[i]]=fields[i+1];return d;}
         static AgentToolDefinition D(string name,string description,bool readOnly,Dictionary<string,object> properties,params string[] required){return new AgentToolDefinition{Name=name,Description=description,ReadOnly=readOnly,Properties=properties,Required=required};}
         internal static readonly AgentToolDefinition[] Definitions={
-            D("ask_user","在原会话中询问任务信息并等待回答。此工具不能授予文件、终端或其他操作权限。",true,Fields("question",P("string","必填问题，最多 4000 字符"),"options",new{type="array",items=new{type="string"},minItems=2,maxItems=6},"allow_free_input",P("boolean","允许自由回答，默认 true")),"question"),
+            D("ask_user","任务需要澄清范围、选择方案或确认方向时，在原会话显示问题卡并等待回答。回答不授予操作权限。",true,
+                Fields("question",P("string","必填问题，最多 4000 字符"),"options",new{type="array",items=new{type="string"},minItems=2,maxItems=6},
+                    "allow_free_input",P("boolean","允许自由回答，默认 true"),"allow_skip",P("boolean","仅当可以在未作答时继续时设为 true"),
+                    "recommended_option_index",P("integer","推荐选项在 options 中的下标，从 0 开始")),"question"),
             D("inspect_image","读取工作区图片并作为视觉输入交给当前模型；支持 PNG/JPEG/GIF/WebP，最多 3 MiB、2000 万像素，需模型支持图片输入。",true,Fields("path",P("string","图片路径"),"question",P("string","可选图片问题")),"path"),
             D("git_status","读取本地 Git 状态与分支，无写入或联网。",true,Fields("path",P("string","仓库内路径，默认工作区"))),
             D("git_diff","读取 Git 差异；不包括未跟踪文件补丁。",true,Fields("path",P("string","仓库内路径，默认工作区"),"scope",new{type="string",@enum=new[]{"unstaged","staged"}})),

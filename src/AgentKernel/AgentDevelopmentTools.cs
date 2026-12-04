@@ -16,9 +16,11 @@ namespace Dafeiyu
         internal static readonly string[] GameKeys={"Up","Down","Left","Right","W","A","S","D","Space","Enter","Escape"};
         static readonly string[] Names = { "inspect_dev_tools", "build_project", "test_project", "git_initialize", "git_branch", "git_commit",
             "install_dev_tool", "launch_app", "inspect_app", "interact_app", "capture_app", "capture_screen", "play_app_keys", "type_app_text", "click_app" };
-        static readonly string[] CodexWorkspaceNames = { "list_files", "find_files", "read_file", "create_directory", "write_file", "edit_file" };
+        static readonly string[] CodexWorkspaceNames = { "list_files", "find_files", "search_files", "read_file", "create_directory", "write_file", "edit_file" };
         internal static bool Contains(string name) { return Array.IndexOf(Names,name)>=0; }
         internal static bool IsCodexWorkspaceTool(string name) { return Array.IndexOf(CodexWorkspaceNames,name)>=0; }
+        internal static bool IsCodexWorkServiceTool(string name)
+        {return name=="ask_user"||name=="load_skill"||name=="git_push"||name==AgentWorkCompletion.Tool||AgentRepositoryTools.Contains(name);}
         internal static bool ProducesImage(string name) { return name=="capture_app"||name=="capture_screen"; }
         internal static bool Writes(string name) { return Contains(name)&&name!="inspect_dev_tools"&&name!="inspect_app"&&!ProducesImage(name); }
         internal static bool RequiresApproval(string name) { return Writes(name)||name=="capture_screen"; }
@@ -107,15 +109,21 @@ namespace Dafeiyu
         internal object[] DevelopmentToolsForCodex()
         {
             if(!desktopSession||!WindowsCommandRunner.IsWindowsHost)return new object[0];
-            return AgentToolCatalog.Definitions.Where(tool=>AgentDevelopmentTools.IsCodexWorkspaceTool(tool.Name))
+            return AgentToolCatalog.Definitions.Where(tool=>AgentDevelopmentTools.IsCodexWorkspaceTool(tool.Name)||
+                    tool.Name=="ask_user"&&QuestionProvider!=null||tool.Name=="git_push"&&HasCodexGitHubPush)
                 .Concat(dynamicTools.Where(tool=>AgentDevelopmentTools.Contains(tool.Name)&&
                 (!AgentDevelopmentTools.RequiresNativeWindowSupport(tool.Name)||AgentApplicationTarget.Supported)&&
                 (!AgentDevelopmentTools.RequiresApproval(tool.Name)||developmentApproval!=null)))
                 .Concat(dynamicTools.Where(tool=>AgentMailTools.Contains(tool.Name)&&HasWorkMailTools))
                 .Concat(dynamicTools.Where(tool=>tool.Name==AgentPluginDraftTool.Name&&HasWorkPluginDraftTool))
+                .Concat(dynamicTools.Where(tool=>tool.Name==AgentWorkCompletion.Tool&&HasWorkCompletion))
+                .Concat(dynamicTools.Where(tool=>tool.Name=="load_skill"&&HasWorkSkills))
+                .Concat(dynamicTools.Where(tool=>AgentRepositoryTools.Contains(tool.Name)&&RepositoryToolAvailable(tool.Name)))
                 .Select(tool=>(object)new {name=AgentDevelopmentTools.CodexPrefix+tool.Name,description=tool.Description,
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
         }
+
+        internal bool HasWorkSkills {get{return PluginAllows("load_skill")&&dynamicTools.Any(tool=>tool.Name=="load_skill");}}
 
         internal string DevelopmentExecutionGuidance(bool codexProjectTool)
         {
@@ -135,9 +143,12 @@ namespace Dafeiyu
 
         internal Task<string> ExecuteCodexProjectToolAsync(string name,Dictionary<string,object> args,string callId,CancellationToken cancel,string activeCodexTurn=null)
         {
+            if(name=="load_skill"&&!HasWorkSkills)
+                return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
             if(AgentDevelopmentTools.IsCodexWorkspaceTool(name))
                 args["path"]=DevelopmentPath(GetString(args,"path","."));
-            else if(!AgentDevelopmentTools.Contains(name)&&!AgentMailTools.Contains(name)&&name!=AgentPluginDraftTool.Name)
+            else if(!AgentDevelopmentTools.Contains(name)&&!AgentMailTools.Contains(name)&&name!=AgentPluginDraftTool.Name&&
+                !AgentDevelopmentTools.IsCodexWorkServiceTool(name))
                 return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
             return ExecuteWithParentAsync(name,new JavaScriptSerializer().Serialize(args),callId,cancel,activeCodexTurn,true);
         }

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -157,42 +159,100 @@ namespace Dafeiyu.Tests
             return task.GetAwaiter().GetResult();
         }
 
+        sealed class DraftTransport : IConversationApi
+        {
+            readonly string package;
+            internal DraftTransport(string package){this.package=package;}
+            public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken cancel)
+            {return Task.FromResult(package);}
+            public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] audio,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string text,CancellationToken cancel){throw new NotSupportedException();}
+            public void Dispose(){}
+        }
+        sealed class DraftSpeech : IReplySpeech
+        {
+            public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel){return Task.FromResult(0);}
+            public void Stop(){}
+            public void SetVolume(int volume){}
+            public void Dispose(){}
+        }
+
         static void CheckConversationPluginDraft(PetWindow pet,string fixture)
         {
             var project=new ProjectDefinition{Id="plugin-tool-fixture",Name="Plugin from Work",Workspace=fixture};
-            var conversation=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="Plugin from Work",Mode="work"};
-            var workspace=pet.Workspaces.CreateWorkspace(project,conversation);
-            var chat=new ChatWindow(pet,workspace){Width=950,Height=720};
-            chat.Show();Pump();
-            try{
-                var token=System.Threading.CancellationToken.None;
-                string manifest=LocalPluginManifest().Replace("fixture-local","plugin-from-work");
-                string package=PluginPackageReader.Json.Serialize(new{files=new Dictionary<string,string>{
-                    {"plugin.json",manifest},{"preset.md","Summarize the selected input."}
-                }});
-                using(var agent=new AgentWorkspace(fixture)){
-                    agent.ConfigureDesktopSession();
-                    agent.ConfigureWorkPluginDraft(workspace.Session.InteractiveWorkPluginDraft);
-                    string first=WaitTool(agent.ExecuteAsync(AgentPluginDraftTool.Name,package,token));
-                    Pump();
-                    Check(first.Contains("awaiting_install_confirmation")&&chat.CurrentPage=="mcp"&&
-                        Control<Button>(chat,"ConfirmPluginInstall").IsVisible&&pet.Plugins.Find("plugin-from-work")==null,
-                        "the full Work conversation shows the real plugin preview before installation");
-                    Click(chat,"AppBack");
-                    Check(chat.CurrentPage=="home","the extension preview can return to the original conversation");
-                    string rejected=WaitTool(agent.ExecuteAsync(AgentPluginDraftTool.Name,package.Replace("plugin-from-work","another-plugin"),token));
-                    Check(TextResources.IsToolError(rejected)&&chat.CurrentPage=="home","a second call respects the preview already awaiting a decision");
-                    Click(chat,"AppForward");
-                    Check(Control<Button>(chat,"ConfirmPluginInstall").IsVisible&&pet.Plugins.Find("another-plugin")==null,
-                        "the original preview survives navigation and the rejected call");
+            var conversation=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="生成工作交接插件",Mode="work"};
+            string manifest=LocalPluginManifest().Replace("fixture-local","plugin-from-work").Replace("Local fixture","工作交接助手").Replace("unique local description","整理本次工作并列出下一步。").Replace("Local action","整理交接");
+            string package=PluginPackageReader.Json.Serialize(new{files=new Dictionary<string,string>{
+                {"plugin.json",manifest},{"preset.md","Summarize the selected input."}
+            }});
+            var settings=pet.Settings.Copy();
+            settings.Text=new ConnectionSettings {BaseUrl="http://127.0.0.1:1",ApiKey="fixture",Model="fixture",Protocol="openai"};
+            using(var workspace=ConversationWorkspace.Create(project,conversation,fixture,pet.Skin.Id,
+                ()=>new DraftTransport(package),()=>new DraftSpeech(),()=>null,()=>settings,()=>false))
+            {
+                workspace.Session.IsPluginAuthoring=true;
+                var chat=new ChatWindow(pet,workspace){Width=1150,Height=780};
+                chat.Show();Pump();
+                try{
+                    var sending=workspace.Session.SendTextAsync("帮我创建一个工作交接插件，归纳本次工作和下一步。",workspace.EffectiveSettings(),pet.Skin.Name);
+                    WaitTool(sending.ContinueWith(task=>{task.GetAwaiter().GetResult();return "";}));
+                    var end=DateTime.UtcNow.AddSeconds(5);
+                    while(!All<Button>(chat).Any(button=>button.Name=="ConfirmPluginInstall")&&DateTime.UtcNow<end)
+                    {Pump();Thread.Sleep(16);}
+                    var reply=workspace.Session.History.Messages.LastOrDefault(message=>message.Role=="assistant");
+                    Check(reply!=null&&workspace.Session.PluginCandidate(reply.Id)!=null,
+                        "provider fallback staged a candidate on the real reply: "+(reply==null?"(none)":reply.Content));
+                    Check(chat.CurrentPage=="home"&&All<Button>(chat).Any(button=>button.Name=="ConfirmPluginInstall"&&button.IsVisible)&&pet.Plugins.Find("plugin-from-work")==null,
+                        "a validated plugin preview is attached to its Work reply before confirmation");
+                    var other=pet.CreateDraftConversation(null,true);
+                    chat.SwitchWorkspace(other);Pump();
+                    Check(!All<Button>(chat).Any(button=>button.Name=="ConfirmPluginInstall"),"another conversation cannot display the draft");
+                    chat.SwitchWorkspace(workspace);Pump();
+                    Check(Control<Button>(chat,"ConfirmPluginInstall").IsVisible,"returning to the owning conversation restores its preview");
                     Save((FrameworkElement)chat.Content,"plugins-from-work-preview.png");
                     Click(chat,"ConfirmPluginInstall");
                     Check(pet.Plugins.Find("plugin-from-work").Origin=="ai","the user's confirm action installs the validated work draft");
                 }
-            }finally{
-                if(pet.Plugins.Find("plugin-from-work")!=null)pet.Plugins.Remove("plugin-from-work");
-                chat.Close();
+                finally{
+                    if(pet.Plugins.Find("plugin-from-work")!=null)pet.Plugins.Remove("plugin-from-work");
+                    chat.Close();
+                }
             }
+        }
+
+        static void CheckPluginAuthoringEntry(PluginListPanel panel,PetWindow pet)
+        {
+            var existing=pet.CreateDraftConversation(null,true);
+            existing.Session.InputDraft="已有草稿";
+            panel.Draft(null);Pump();
+            var chat=Application.Current.Windows.OfType<ChatWindow>().Single(w=>w.IsVisible);
+            chat.Width=1150;chat.Height=780;Pump();
+            var input=Control<MarkdownEditor>(chat,"MessageInput");
+            Check(input.Text==TextResources.Get("plugins.work.create")&&existing.Session.InputDraft=="已有草稿",
+                "create opens independent unsent work input with the original draft intact");
+            var chip=Control<Border>(chat,"PluginAuthoringTool");
+            Check(chip.IsVisible&&All<TextBlock>(chip).Single().Text=="Plugin Creator"&&
+                All<Border>(input).Contains(chip),"Plugin Creator appears inline inside the editing control");
+            Save((FrameworkElement)chat.Content,"plugins-work-create.png");
+
+            var original=pet.Plugins.Find("deskpet-composer-companion");
+            panel.Draft(original);Pump();
+            Check(input.Text==TextResources.Format("plugins.work.revise",original.Name)&&
+                Control<Border>(chat,"AttachmentCard").ToolTip as string==original.Id+"-source.txt",
+                "revision opens Work with a prepared package source attachment");
+            Save((FrameworkElement)chat.Content,"plugins-work-revise.png");
+            string prompt=input.Text;
+            Check(input.RemoveInlinePrefixAtCaret()==false,"Backspace later in the prompt leaves Plugin Creator attached");
+            input.Select(0,0);
+            var backspace=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(input),Environment.TickCount,Key.Back)
+                {RoutedEvent=Keyboard.PreviewKeyDownEvent};
+            input.RaiseEvent(backspace);
+            Check(backspace.Handled,"Backspace next to Plugin Creator removes only the reference");
+            Pump();
+            Check(input.Text==prompt&&!All<Border>(input).Any(border=>border.Name=="PluginAuthoringTool")&&
+                !All<Border>(chat).Any(border=>border.Name=="AttachmentCard"),
+                "removing the reference leaves the prompt and removes its automatically attached revision scope");
+            chat.Close();Pump();
         }
 
         static void CheckPluginManagementActions(PluginsPage page,Window host)
@@ -241,24 +301,8 @@ namespace Dafeiyu.Tests
         static void UsePluginAction(PluginsPage page,string key)
         {PluginDialogAction(PluginDialog(page),key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();}
 
-        static void VerifyPluginDraft(PluginsPage page,Window host,string image)
-        {
-            var card=PluginDialog(page);
-            var cancel=PluginDialogAction(card,"cancel");
-            var generate=Control<Button>(card,"GeneratePlugin");
-            var cancelBounds=Bounds(cancel,card);
-            var generateBounds=Bounds(generate,card);
-            Check(ReferenceEquals(generate.Background,Ui.Blue)&&ReferenceEquals(generate.Foreground,Brushes.White)&&
-                Math.Abs(cancelBounds.Top-generateBounds.Top)<1&&cancelBounds.Right<generateBounds.Left,
-                "AI draft puts Cancel beside the blue Generate action");
-            Check(generateBounds.Right<=card.ActualWidth&&card.ActualHeight<host.ActualHeight-60,
-                "AI draft actions fit in a content-sized overlay");
-            Save(page,image);
-        }
-
         static void CheckPluginDialogs(PluginsPage page,Window host)
         {
-            var panel=All<PluginListPanel>(page).Single();
             double width=host.Width,height=host.Height;
             try
             {
@@ -271,21 +315,6 @@ namespace Dafeiyu.Tests
                     "local plugin picker shows two compact choices in one row");
                 Save(page,"plugins-local-picker.png");
                 Click(card,"CloseSkillAddOverlay");
-
-                panel.Draft(null);Pump();
-                VerifyPluginDraft(page,host,"plugins-ai-create.png");
-                Control<TextBox>(PluginDialog(page),"PluginDraftRequest").Text="Keep this draft";
-                UsePluginAction(page,"cancel");
-                panel.Draft(null);Pump();
-                Check(Control<TextBox>(PluginDialog(page),"PluginDraftRequest").Text=="Keep this draft",
-                    "closing the AI form preserves its draft text");
-                UsePluginAction(page,"cancel");
-
-                Click(page,"ManagePlugin");
-                UsePluginAction(page,"revise");
-                host.Width=460;host.Height=530;Pump();
-                VerifyPluginDraft(page,host,"plugins-ai-revise-narrow.png");
-                UsePluginAction(page,"cancel");
 
                 Click(page,"ManagePlugin");
                 UsePluginAction(page,"source");
@@ -313,11 +342,40 @@ namespace Dafeiyu.Tests
                 page=new PluginsPage(pet);host=new Window{Content=page};Ui.Window(host,"拓展 · 本地样本验收",1050,840);host.MinWidth=0;host.MinHeight=0;host.Show();Pump();
                 Check(TextResources.Get("extensions.title")=="拓展"&&TextResources.Get("extensions.navigation")=="拓展"&&TextResources.Get("plugins.tab")=="插件","Extensions parent differs from Plugins child and sidebar label");
                 CheckSearchPlaceholder(page,"PluginsSearch","Installed skill");
+                var addSkill=Control<Button>(page,"ImportManagedSkill");
+                Point skillCorner=addSkill.TranslatePoint(new Point(addSkill.ActualWidth,0),page);
                 Click(page,"PluginsExtensionsTab");
                 CheckSearchPlaceholder(page,"SearchPlugins","Plugin");
+                var addPlugin=Control<Button>(page,"AddPlugin");
+                Point pluginCorner=addPlugin.TranslatePoint(new Point(addPlugin.ActualWidth,0),page);
+                Check(addPlugin.IsVisible&&(skillCorner-pluginCorner).Length<=1,
+                    "Add Plugin aligns with Add Skill in the top-right header");
+                Save(page,"plugins-add-in-header.png");
+                Click(page,"AddPlugin");
+                var addMenu=addPlugin.ContextMenu;
+                Check(addMenu!=null&&addMenu.IsOpen&&addMenu.PlacementTarget==addPlugin&&
+                    addMenu.Items.OfType<MenuItem>().Select(item=>item.Header).SequenceEqual(
+                        new[]{PluginListPanel.T("local"),PluginListPanel.T("create")}),
+                    "the header button opens both plugin creation options at its own position");
+                addMenu.IsOpen=false;Pump();
+                host.Width=360;Pump();Inside(page,addPlugin);
+                var extensionsTab=Control<Button>(page,"PluginsExtensionsTab");
+                Check(addPlugin.TranslatePoint(new Point(),page).Y<extensionsTab.TranslatePoint(new Point(),page).Y,
+                    "Add Plugin remains above the tabs in a narrow window");
+                Click(page,"PluginsSkillsTab");
+                Check(Control<Button>(page,"ImportManagedSkill").IsVisible&&!All<Button>(page).Any(button=>button.Name=="AddPlugin"&&button.IsVisible),
+                    "switching back to Skills restores its header action");
+                host.Width=1050;Pump();Click(page,"PluginsExtensionsTab");
                 Check(pet.Plugins.List().Count==1&&!pet.Plugins.List()[0].Enabled,"bundled example is initially disabled in unified list");
                 Check(Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"list exposes disabled enable switch before Manage");
                 Save(page,"plugins-unified-light.png");
+                if(args.Contains("--work-plugin-screenshots"))
+                {
+                    CheckPluginAuthoringEntry(All<PluginListPanel>(page).Single(),pet);
+                    CheckConversationPluginDraft(pet,fixture);
+                    Console.WriteLine("Plugin authoring UI evidence: "+evidence);
+                    return 0;
+                }
                 CheckCompanionLayout(pet,fixture);
                 CheckConversationPluginDraft(pet,fixture);
                 Control<CheckBox>(page,"PluginEnabled").IsChecked=true;Pump();Check(pet.Plugins.List()[0].Enabled,"list switch enables actual installed plugin");
@@ -393,7 +451,7 @@ namespace Dafeiyu.Tests
                     Check(Math.Abs(center.X-surface.ActualWidth/2)<.6&&Math.Abs(center.Y-surface.ActualHeight/2)<.6,
                         "GitHub dialog X is centered on its usual highlight");
                     var method=Control<ComboBox>(dialog,"GitHubConnectionMethod");
-                    Check(method.Items.Count==3&&method.SelectedIndex==2&&Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible,
+                    Check(method.Items.Count==4&&method.SelectedIndex==2&&Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible,
                         "GitHub management defaults to the credential method already connected");
                     Check(!All<Button>(dialog).Any(button=>button.Name=="ConnectGitHubCli"||button.Name=="ConnectGitHubCredentialManager"),
                         "The PAT method presents only its own controls");
@@ -448,6 +506,45 @@ namespace Dafeiyu.Tests
                     method.SelectedIndex=0;
                     Control<Expander>(dialog,"GitHubConnectionAdvanced").IsExpanded=false;
                     CaptureAppManagement(dialog,"plugins-github-gcm.png");
+                });
+                WithManagementDialog(page,host,"ManageGitHubApp","GitHubAppManagement",dialog=>
+                {
+                    var authorize=Control<Button>(dialog,"ConnectOfficialGitHubApp");
+                    var install=Control<Button>(dialog,"InstallOfficialGitHubApp").Tag as Uri;
+                    var access=Control<Button>(dialog,"ManageOfficialGitHubAppAccess");
+                    Check(authorize.IsVisible&&authorize.IsEnabled&&
+                        !All<PasswordBox>(dialog).Any(box=>box.Name=="GitHubAppToken"),
+                        "With no saved GitHub account, management opens directly to browser authorization");
+                    Check(Equals(install,new Uri("https://github.com/apps/deskpet-ebao/installations/new")),
+                        "The official method links to selecting the App installation's repositories on GitHub");
+                    Check(access.IsVisible&&Equals(access.Tag,new Uri("https://github.com/settings/installations")),
+                        "The official method links to management of existing GitHub App installations");
+                    Check(!Control<Button>(dialog,"CancelOfficialGitHubAppAuthorization").IsVisible&&
+                        !Control<ComboBox>(dialog,"OfficialGitHubAppRepositories").IsVisible,
+                        "Cancellation appears only during authorization and repository selection requires a connected account");
+                    CaptureAppManagement(dialog,"plugins-github-official.png");
+
+                    pet.Settings.GitHub.Protocol=GitHubClient.OfficialAppProtocol;
+                    pet.Settings.GitHub.OAuthRegistrationId="missing-account-fixture";
+                    pet.Settings.GitHub.ApiKey="github_pat_legacy_fixture";
+                    pet.Settings.GitHubLocalAccount="detached-fixture";
+                    pet.Settings.GitHubRepository="fixture/previous";
+                    gitHubCard.Refresh();Pump();
+                    var disconnect=Control<Button>(dialog,"DisconnectGitHubApp");
+                    Check(!GitHubAppConnection.IsConnected(pet.Settings)&&disconnect.IsVisible&&
+                        !Control<ComboBox>(dialog,"OfficialGitHubAppRepositories").IsVisible,
+                        "A missing official credential cannot fall back to a saved PAT and can still be disconnected");
+                    Click(dialog,"DisconnectGitHubApp");
+                    var deadline=DateTime.UtcNow.AddSeconds(10);
+                    while(GitHubClient.UsesOfficialApp(pet.Settings))
+                    {
+                        if(DateTime.UtcNow>deadline)throw new TimeoutException("Official GitHub App disconnection did not complete");
+                        Pump();System.Threading.Thread.Sleep(1);
+                    }
+                    var saved=pet.Store.Load();
+                    Check(String.IsNullOrEmpty(saved.GitHub.OAuthRegistrationId)&&String.IsNullOrEmpty(saved.GitHubLocalAccount)&&
+                        String.IsNullOrEmpty(saved.GitHubRepository)&&saved.GitHub.UseProxy,
+                        "Official disconnection clears its saved account and default repository while retaining the push proxy");
                 });
                 ThemeManager.Apply("dark");Pump();
                 WithManagementDialog(page,host,"ManageGmailApp","GmailAppManagement",dialog=>

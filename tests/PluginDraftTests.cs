@@ -98,13 +98,23 @@ namespace Dafeiyu.Tests
             File.WriteAllBytes(Path.Combine(custom,"art","local.png"),image);
             string customManifest=manifest.Replace("my-companion","local-companion").Replace("gugugaga.png","art/local.png");
             File.WriteAllText(Path.Combine(custom,"plugin.json"),customManifest);
+            File.WriteAllText(Path.Combine(custom,"notes.txt"),"Keep this supplied source.");
             using(var preview=new PluginPackageReader().Prepare(custom,CancellationToken.None))library.Install(preview);
             var previous=library.List().Single(p=>p.Id=="local-companion");
             string revision=json.Serialize(new{files=new Dictionary<string,string>{{"plugin.json",customManifest.Replace("1.0.0","1.1.0")}}});
             using(var preview=PluginDraftService.Parse(revision,CancellationToken.None,previous)){
                 Check(File.ReadAllBytes(Path.Combine(preview.DirectoryPath,"art","local.png")).SequenceEqual(image),
                     "revising a local plugin preserves its exact PNG without requesting image data from the model");
+                Check(File.Exists(Path.Combine(preview.DirectoryPath,"notes.txt"))&&File.ReadAllText(Path.Combine(preview.DirectoryPath,"notes.txt"))=="Keep this supplied source.",
+                    "revision applies submitted files over the snapshot and retains untouched text");
                 Check(library.List().Single(p=>p.Id=="local-companion").Version=="1.0.0","revision remains a draft until confirmation");
+                library.SetEnabled(previous.Id,false);
+                Check(Reject(()=>library.InstallRevision(preview,previous))&&library.Find(previous.Id).Version=="1.0.0",
+                    "changing the target after preview rejects the stale confirmation under the install lock");
+                var current=library.Find(previous.Id);
+                Check(library.InstallRevision(preview,current).Version=="1.1.0"&&!library.Find(previous.Id).Enabled,
+                    "confirming against a fresh identity preserves the disabled state");
+
             }
             Console.WriteLine("Plugin draft tests: "+count+" passed");return 0;
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}}

@@ -44,7 +44,7 @@ namespace Dafeiyu
             var jobs=assets.Where(i=>!String.IsNullOrEmpty(i.ImageJobId)).GroupBy(i=>i.ImageJobId).ToDictionary(g=>g.Key,g=>g.Select(i=>i.Id).ToArray(),StringComparer.Ordinal);
             var taskMap=tasks==null?new Dictionary<string,ImageGenerationTaskSnapshot>():tasks.List().ToDictionary(t=>t.Id,StringComparer.Ordinal);
             var result=new HashSet<string>(StringComparer.Ordinal);
-            foreach(var asset in assets)if(!String.IsNullOrEmpty(asset.ReferenceImageId))result.Add(asset.ReferenceImageId);
+            foreach(var asset in assets){if(!String.IsNullOrEmpty(asset.ReferenceImageId))result.Add(asset.ReferenceImageId);foreach(var id in asset.AdditionalReferenceIds??new string[0])result.Add(id);}
             foreach(var task in taskMap.Values)if(!task.IsTerminal||usage.IsInUse("job:"+task.Id))foreach(string id in task.ReferenceImageIds??new List<string>())result.Add(id);
             foreach(var directory in HistoryDirectories())
             {

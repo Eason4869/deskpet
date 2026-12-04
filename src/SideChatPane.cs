@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -26,15 +27,17 @@ namespace Dafeiyu
             internal TextBlock State;
         }
         readonly PetSettings snapshot;
+        readonly string projectPrompt;
         readonly ConversationSession parent;
         readonly Window host;
-        readonly string companionName,companionDisplayName;
+        readonly string companionName;
         readonly ImageSource avatar;
-        readonly StackPanel messages=new StackPanel{Margin=new Thickness(14,12,14,10)};
+        readonly StackPanel messages=new StackPanel{Margin=new Thickness(26,18,26,12),MaxWidth=900};
         readonly Dictionary<string,MessageRow> rendered=new Dictionary<string,MessageRow>();
         readonly MarkdownEditor input=new MarkdownEditor{Name="SideChatInput",MaxLength=8000,MinHeight=60,MaxHeight=150,Padding=new Thickness(2,4,2,4),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         readonly TextBlock status=LocalizedUi.Text(()=>(TextResources.Get("sideChatPane.status.text")),11,AgentUi.Muted);
-        readonly Button send=LocalizedUi.Button(()=>(TextResources.Get("sideChatPane.send.text")),true),stop=LocalizedUi.Button(()=>(TextResources.Get("sideChatPane.send.text.alternativeA")));
+        readonly Button send=ChatUi.Action("send",()=>(TextResources.Get("sideChatPane.send.text"))),
+            stop=ChatUi.Action("stop-solid",()=>(TextResources.Get("sideChatPane.send.text.alternativeA")));
         readonly ScrollViewer scroll;
         readonly MessageUpdatePump updates;
         readonly TextBlock title;
@@ -50,24 +53,46 @@ namespace Dafeiyu
         {
             if(pet==null)throw new ArgumentNullException("pet");if(host==null)throw new ArgumentNullException("host");if(settings==null)throw new ArgumentNullException("settings");
             this.host=host;companionName=pet.Skin==null?TextResources.Get("sideChatPane.sideChatPane.petSkinName"):pet.Skin.Name;
-            companionDisplayName=pet.Skin==null?companionName:pet.Skin.DisplayName;
             this.parent=parent??pet.Conversation;
             snapshot=settings.Copy();snapshot.AgentEnabled=allowProjectRead&&Directory.Exists(snapshot.AgentWorkspace)&&AgentCapabilityResolver.Resolve(snapshot,null).SupportsTools;snapshot.SaveChatHistory=false;snapshot.ReadReplies=false;snapshot.ShowPredictedMessages=false;
             snapshot.AgentGoal="";snapshot.AgentPlanMode=true;snapshot.AgentFullAccess=false;snapshot.AgentApprovalMode=AgentApprovalMode.Ask;snapshot.AgentSandboxEnabled=true;snapshot.AgentSandboxReadDirectories="";snapshot.AgentBackupFiles=false;
             string project=String.IsNullOrWhiteSpace(projectName)?TextResources.Get("sideChatPane.sideChatPane.projectStringIsNullOrWhiteSpace"):projectName;
-            snapshot.SystemPrompt=(settings.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt)+"\n\nThis is a temporary side chat for its owning conversation. Project: "+project+"\nWorkspace: "+(snapshot.AgentWorkspace??"")+"\nRequest context includes public messages from the owning main conversation. This side chat has separate history; do not claim to have changed the main conversation."+(snapshot.AgentEnabled?" You may use read-only tools to inspect this project. Do not modify files or execute commands. Claim to have inspected a file only after actually reading it.":" Project-reading tools are unavailable. Do not claim to have read project files.");
-            snapshot.AgentSystemPrompt=snapshot.SystemPrompt;
+            projectPrompt="\n\nThis is a temporary side chat for its owning conversation. Project: "+project+"\nWorkspace: "+(snapshot.AgentWorkspace??"")+"\nRequest context includes public messages from the owning main conversation. This side chat has separate history; do not claim to have changed the main conversation."+(snapshot.AgentEnabled?" You may use read-only tools to inspect this project. Do not modify files or execute commands. Claim to have inspected a file only after actually reading it.":" Project-reading tools are unavailable. Do not claim to have read project files.");
             Session=new ConversationSession(api??new ApiClient(),new SilentSpeech(),()=>null,null,()=>false,maintenance:pet.DataMaintenance);
             try{avatar=SkinCatalog.GetAvatar(pet.Skin);}catch(Exception error){if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException||error is InvalidOperationException||error is NotSupportedException))throw;}
-            Name="SideChatPane";Background=Ui.Brush("#F8F9FB");
+            Name="SideChatPane";Background=ThemeManager.Surface;
             RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});RowDefinitions.Add(new RowDefinition());RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            var heading=new StackPanel{Margin=new Thickness(18,14,18,10)};title=LocalizedUi.Text(TitleText,16,AgentUi.Ink);title.Name="SideChatTitle";title.FontWeight=FontWeights.SemiBold;heading.Children.Add(title);
-            var projectLabel=Ui.Text(project,12,AgentUi.Muted);projectLabel.Name="SideChatProjectName";projectLabel.TextTrimming=TextTrimming.CharacterEllipsis;projectLabel.ToolTip=snapshot.AgentWorkspace;projectLabel.Margin=new Thickness(0,4,0,4);heading.Children.Add(projectLabel);
-            var detail=LocalizedUi.Text(()=>(TextResources.Get("sideChatPane.contextHint")),11,AgentUi.Muted);detail.TextWrapping=TextWrapping.Wrap;heading.Children.Add(detail);Children.Add(heading);
+            var heading=new DockPanel{Margin=new Thickness(22,12,22,10),MaxWidth=900};
+            if(avatar!=null)
+            {
+                var portrait=new Image{Source=avatar,Width=34,Height=34,Stretch=Stretch.Uniform,
+                    Clip=new RectangleGeometry(new Rect(0,0,34,34),6.8,6.8),Margin=new Thickness(0,0,10,0),
+                    VerticalAlignment=VerticalAlignment.Top};
+                DockPanel.SetDock(portrait,Dock.Left);heading.Children.Add(portrait);
+            }
+            var headerText=new StackPanel();title=LocalizedUi.Text(TitleText,15,AgentUi.Ink);title.Name="SideChatTitle";
+            title.FontWeight=FontWeights.SemiBold;headerText.Children.Add(title);
+            var detail=LocalizedUi.Text(()=>(TextResources.Get("sideChatPane.contextHint")),11,AgentUi.Muted);
+            detail.TextWrapping=TextWrapping.Wrap;detail.Margin=new Thickness(0,3,0,0);headerText.Children.Add(detail);
+            heading.Children.Add(headerText);Children.Add(heading);
             scroll=Ui.Scroll(messages);scroll.Name="SideChatHistory";Grid.SetRow(scroll,1);Children.Add(scroll);
-            var footer=new StackPanel{Margin=new Thickness(14,8,14,12)};
-            footer.Children.Add(new Border{Child=input,Background=Ui.Brush("#F7F8FA"),BorderBrush=Ui.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(12),Padding=new Thickness(10,4,10,4)});
-            var actions=new DockPanel{Margin=new Thickness(2,8,0,0)};var buttons=new StackPanel{Orientation=Orientation.Horizontal};send.Name="SendSideChat";send.Margin=new Thickness(8,0,0,0);send.MinHeight=30;stop.Name="StopSideChat";stop.MinHeight=30;buttons.Children.Add(stop);buttons.Children.Add(send);DockPanel.SetDock(buttons,Dock.Right);actions.Children.Add(buttons);status.Name="SideChatStatus";status.VerticalAlignment=VerticalAlignment.Center;status.TextWrapping=TextWrapping.Wrap;actions.Children.Add(status);footer.Children.Add(actions);Grid.SetRow(footer,2);Children.Add(footer);
+            var projectInk=String.IsNullOrWhiteSpace(projectName)?AgentUi.Muted:AgentUi.Ink;
+            var projectLabel=Ui.InlineText(project,12,projectInk);projectLabel.Name="SideChatProjectName";
+            projectLabel.TextTrimming=TextTrimming.CharacterEllipsis;projectLabel.ToolTip=snapshot.AgentWorkspace;
+            projectLabel.VerticalAlignment=VerticalAlignment.Center;projectLabel.Margin=new Thickness(6,0,8,0);
+            var projectIcon=UiIcons.Image("folder",projectInk);
+            projectIcon.Width=projectIcon.Height=14;projectIcon.VerticalAlignment=VerticalAlignment.Center;
+            var projectContext=new DockPanel{Margin=new Thickness(5,0,0,0)};
+            DockPanel.SetDock(projectIcon,Dock.Left);projectContext.Children.Add(projectIcon);projectContext.Children.Add(projectLabel);
+            var buttons=new StackPanel{Orientation=Orientation.Horizontal};
+            send.Name="SendSideChat";send.Width=send.Height=send.MinHeight=32;
+            send.Background=ThemeManager.ActionSurface;send.BorderBrush=send.Background;send.Content=UiIcons.Image("send",Brushes.White);
+            stop.Name="StopSideChat";stop.Width=stop.Height=stop.MinHeight=32;
+            buttons.Children.Add(stop);buttons.Children.Add(send);
+            status.Name="SideChatStatus";status.TextWrapping=TextWrapping.Wrap;
+            var footer=ChatUi.Composer(input,projectContext,buttons,status,false);
+            footer.Name="SideChatComposer";footer.MaxWidth=900;footer.Margin=new Thickness(22,6,22,12);
+            Grid.SetRow(footer,2);Children.Add(footer);
             send.Click+=async delegate{await SendDraftAsync();};stop.Click+=async delegate{try{await Session.StopAsync();}catch(Exception error){ShowError(error);}};
             input.TextChanged+=delegate{RefreshState();};input.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key!=Key.Enter||input.IsComposing||(Keyboard.Modifiers&ModifierKeys.Shift)!=0)return;e.Handled=true;if(!Session.IsBusy)await SendDraftAsync();};
             Session.MessageAdded+=MessageAdded;Session.StateChanged+=StateChanged;updates=new MessageUpdatePump(Session,MessageAdded);host.Closed+=HostClosed;RefreshState();
@@ -77,9 +102,13 @@ namespace Dafeiyu
         {
             if(disposed)throw new ObjectDisposedException("SideChatPane");
             int revision=requestRevision;
-            await Session.SendTextAsync(text,snapshot,companionName,steeringContext:parent.SnapshotPublicContext());
+            var request=snapshot.Copy();
+            request.SystemPrompt=request.AgentSystemPrompt=PromptForRequest(TextResources.CaptureLanguage());
+            await Session.SendTextAsync(text,request,companionName,steeringContext:parent.SnapshotPublicContext());
             if(revision==requestRevision)GenerateTitle();
         }
+        internal string PromptForRequest(LanguageSelection language)
+        {return PersonaProfiles.LocalizeDefaultPrompt(snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt,language)+projectPrompt;}
 
         string TitleText(){return SummaryTitle.Length==0?TextResources.Get("sideChatPane.sideChatPane.text"):SummaryTitle;}
         void NotifySummaryChanged(){if(SummaryChanged!=null)SummaryChanged();}
@@ -116,11 +145,22 @@ namespace Dafeiyu
             bool follow=scroll.ScrollableHeight-scroll.VerticalOffset<32;MessageRow row;
             if(!rendered.TryGetValue(message.Id,out row))
             {
-                bool user=message.Role=="user";var line=new Grid{Margin=new Thickness(0,0,0,15)};line.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(30)});line.ColumnDefinitions.Add(new ColumnDefinition());
-                FrameworkElement icon=user?(FrameworkElement)LocalizedUi.Text(()=>(TextResources.Get("sideChatPane.messageAdded.text")),11,Ui.Blue):avatar==null?(FrameworkElement)LocalizedUi.Text(()=>(TextResources.Get("sideChatPane.messageAdded.text.alternativeA")),11,AgentUi.Muted):new Image{Source=avatar,Width=22,Height=22,Stretch=Stretch.Uniform};
-                line.Children.Add(new Border{Child=icon,Width=24,Height=24,CornerRadius=new CornerRadius(7),Background=Ui.Brush(user?"#EAF2FF":"#F0F1F4"),VerticalAlignment=VerticalAlignment.Top,Padding=new Thickness(2)});
-                var body=new StackPanel();var label=LocalizedUi.Text(()=>(user?TextResources.Get("sideChatPane.messageAdded.text"):companionDisplayName),11,AgentUi.Muted);label.Margin=new Thickness(0,0,0,4);body.Children.Add(label);
-                row=new MessageRow{Body=new MarkdownView{Name="SideChatMessage",FontSize=13},State=Ui.Text("",10,AgentUi.Muted)};body.Children.Add(new Border{Child=row.Body,Background=user?Ui.Brush("#EDF4FF"):Brushes.Transparent,CornerRadius=new CornerRadius(10),Padding=user?new Thickness(10,7,10,7):new Thickness(0)});body.Children.Add(row.State);Grid.SetColumn(body,1);line.Children.Add(body);messages.Children.Add(line);rendered.Add(message.Id,row);
+                bool user=message.Role=="user";
+                var line=new StackPanel{Margin=new Thickness(0,0,0,user?20:24),
+                    HorizontalAlignment=user?HorizontalAlignment.Right:HorizontalAlignment.Stretch};
+                row=new MessageRow{Body=new MarkdownView{Name="SideChatMessage",FontSize=14,FitContentWidth=user},
+                    State=Ui.Text("",11,AgentUi.Muted)};
+                if(user)
+                {
+                    line.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=messages,Converter=new ChatWidthConverter(.7,0)});
+                    line.Children.Add(ChatUi.UserBubble(row.Body,false));
+                }
+                else
+                {
+                    line.Children.Add(row.Body);
+                    row.State.Margin=new Thickness(0,5,0,0);line.Children.Add(row.State);
+                }
+                messages.Children.Add(line);rendered.Add(message.Id,row);
             }
             row.Body.Text=message.Content;LocalizedUi.Set(row.State,"Text",()=>(message.Status=="pending"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus"):message.Status=="cancelled"||message.Status=="interrupted"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus.alternativeA"):message.Status=="error"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus.alternativeB"):""));row.State.Visibility=String.IsNullOrEmpty(row.State.Text)?Visibility.Collapsed:Visibility.Visible;
             if(message.Role=="user"&&firstQuestion.Length==0)
@@ -135,7 +175,7 @@ namespace Dafeiyu
         {if(disposed||Dispatcher.HasShutdownStarted)return;if(Dispatcher.CheckAccess())RefreshStateAndSummary();else Dispatcher.BeginInvoke(new Action(RefreshStateAndSummary));}
         void RefreshStateAndSummary(){if(disposed)return;RefreshState();NotifySummaryChanged();}
         void RefreshState()
-        {if(disposed)return;bool busy=Session.IsBusy;send.IsEnabled=!busy&&!String.IsNullOrWhiteSpace(input.Text);stop.Visibility=busy?Visibility.Visible:Visibility.Collapsed;status.Text=busy?TextResources.Get("sideChatPane.refreshState.busyStringIsNullOrEmpty"):String.IsNullOrEmpty(Session.LastNotice)?TextResources.Get("sideChatPane.refreshState.busyStringIsNullOrEmpty.alternativeA"):Session.LastNotice;}
+        {if(disposed)return;bool busy=Session.IsBusy;send.IsEnabled=!busy&&!String.IsNullOrWhiteSpace(input.Text);send.Visibility=busy?Visibility.Collapsed:Visibility.Visible;stop.Visibility=busy?Visibility.Visible:Visibility.Collapsed;status.Text=busy?TextResources.Get("sideChatPane.refreshState.busyStringIsNullOrEmpty"):String.IsNullOrEmpty(Session.LastNotice)?TextResources.Get("sideChatPane.refreshState.busyStringIsNullOrEmpty.alternativeA"):Session.LastNotice;}
         void ShowError(Exception error){if(disposed)return;LocalizedUi.Set(status,"Text",()=>(error is OperationCanceledException?TextResources.Get("sideChatPane.showError.invalidOperationExceptionErrorMessage"):error is ApiException||error is InvalidOperationException?error.Message:TextResources.Get("sideChatPane.showError.invalidOperationExceptionErrorMessage.alternativeA")));}
         void HostClosed(object sender,EventArgs args){Dispose();}
         static async void ObserveStop(Task task){try{await task.ConfigureAwait(false);}catch(Exception error){System.Diagnostics.Trace.WriteLine("Temporary chat shutdown: "+error.GetType().Name);}}

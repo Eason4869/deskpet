@@ -31,9 +31,20 @@ namespace Dafeiyu.Tests
             Check(new HashSet<string>(ImageServicePresets.Protocols).SetEquals(new[]{"openai","gemini","doubao","minimax","qwen","grok"}),"protocol keys remain explicit and independent of text settings");
             var gemini=Preset("gemini").CreateProvider();var second=Preset("gemini").CreateProvider();gemini.Connection.Model="custom-native-image";gemini.Connection.ApiKey="native-private-key";
             Check(gemini.Id!=second.Id&&second.Connection.Model=="gemini-3.1-flash-image"&&second.Connection.ApiKey==""&&gemini.Protocol=="gemini","preset instances keep independently editable models IDs and credentials");
-            var settings=new PetSettings();settings.ImageProviders.Add(gemini);settings.ActiveImageProviderId=gemini.Id;var store=new SettingsStore(Path.Combine(directory,"settings.json"));store.Save(settings);var loaded=store.Load();
+            var settings=new PetSettings();
+            foreach(string kind in new[]{"speech","live"}){
+                var provider=new TextProviderSettings{Name="voices",Connection=new ConnectionSettings{Model="a",BaseUrl="https://example.invalid"}};
+                provider.Models.AddRange(new[]{"a","b"});provider.ModelVoices["a"]="voice-a";provider.ModelVoices["b"]="voice-b";
+                settings.ApplyProviders(kind,new List<TextProviderSettings>{provider},provider.Id,provider.Connection.Copy());
+            }
+            settings.ImageProviders.Add(gemini);settings.ActiveImageProviderId=gemini.Id;var store=new SettingsStore(Path.Combine(directory,"settings.json"));store.Save(settings);var loaded=store.Load();
             Check(loaded.SelectedImageProvider().Protocol=="gemini"&&loaded.Copy().ImageProviders[0].Protocol=="gemini"&&loaded.SelectedImageProvider().Connection.Model=="custom-native-image","native protocol and custom model survive settings reload and copy");
-            using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("{\"Name\":\"legacy\"}"))){var legacy=(ImageGenerationProvider)new DataContractJsonSerializer(typeof(ImageGenerationProvider)).ReadObject(stream);legacy.Normalize();Check(legacy.Protocol=="openai","legacy image providers default to original OpenAI protocol");}
+            foreach(string kind in new[]{"speech","live"}){
+                var copy=loaded.Copy();Check(copy.ModelVoice(kind)=="voice-a","saved provider/model voice survives load and deep copy: "+kind);
+                var conn=kind=="live"?copy.Live:copy.Speech;conn.Model="b";
+                Check(copy.ModelVoice(kind)=="voice-b","request resolves switched model voice: "+kind);
+            }
+            using(var stream=new MemoryStream(Encoding.UTF8.GetBytes("{\"Name\":\"legacy\"}"))){var legacy=(ImageGenerationProvider)new DataContractJsonSerializer(typeof(ImageGenerationProvider)).ReadObject(stream);legacy.Normalize();Check(legacy.ReferenceLimit==1&&legacy.Protocol=="openai","legacy image providers default to original OpenAI protocol");}
         }
         static async Task Protocols()
         {
@@ -47,6 +58,15 @@ namespace Dafeiyu.Tests
                         Check(contentType=="application/json"&&!body.Contains("native-private-key")&&!body.Contains("quality"),"default protocol JSON omits secrets and unspecified quality: "+protocol);
                         if(protocol=="gemini"){Check(path=="/v1beta/models/gemini-3.1-flash-image:generateContent"&&googleKey=="native-private-key"&&bearer=="","Gemini native endpoint uses key header without Bearer or URL key");Check(body.Contains("contents")&&body.Contains("parts")&&body.Contains("responseModalities")&&body.Contains("IMAGE"),"Gemini request carries native contents and response modalities");}
                         else{Check(bearer=="Bearer native-private-key"&&googleKey=="","native provider uses independent bearer authentication: "+protocol);Check(path==(protocol=="minimax"?"/v1/image_generation":protocol=="doubao"?"/api/v3/images/generations":protocol=="qwen"?"/compatible-mode/v1/images/generations":"/v1/images/generations"),"native request endpoint matches protocol: "+protocol);}
+                        if(protocol=="gemini" || protocol=="doubao" || protocol=="openai"){
+                            var refs=new ImageGenerationRequest{Provider=provider,Prompt="use both references",ReferenceImageBytes=Convert.FromBase64String(Png),AdditionalReferences=new[]{Convert.FromBase64String(Png)}};
+                            provider.AutoReferenceLimit=false;provider.ReferenceLimit=1;
+                            try{await client.GenerateAsync(refs,CancellationToken.None);throw new Exception("reference limit ignored");}catch(InvalidOperationException){Check(true,"model limit blocks second reference: "+protocol);}
+                            provider.ReferenceLimit=2;
+                            await client.GenerateAsync(refs,CancellationToken.None);
+                            string marker=protocol=="openai"?"image[]":Png;
+                            Check(body.IndexOf(marker,StringComparison.Ordinal)>=0&&body.LastIndexOf(marker,StringComparison.Ordinal)>body.IndexOf(marker,StringComparison.Ordinal),"both reference parts sent: "+protocol);
+                        }
                         if(protocol!="openai"){
                             await client.GenerateAsync(new ImageGenerationRequest{Provider=provider,Prompt="make it blue",ReferenceImageBytes=Convert.FromBase64String(Png),ReferenceMediaType="image/png"},CancellationToken.None);
                             Check(contentType=="application/json"&&body.Contains(Png),"native reference editing uses documented JSON shape: "+protocol);

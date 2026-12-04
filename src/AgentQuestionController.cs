@@ -9,10 +9,21 @@ namespace Dafeiyu
     {
         public string SessionId,TaskId,CallId,Question;
         public string[] Options;
+        public string[] OptionDescriptions;
+        public int? RecommendedOptionIndex;
         public bool AllowFreeInput=true;
-        internal AgentQuestionRequest Copy(){return new AgentQuestionRequest{SessionId=SessionId,TaskId=TaskId,CallId=CallId,Question=Question,Options=Options==null?new string[0]:(string[])Options.Clone(),AllowFreeInput=AllowFreeInput};}
+        internal string GitHubDeviceCode;
+        internal AgentQuestionRequest Copy()
+        {
+            return new AgentQuestionRequest{
+                SessionId=SessionId,TaskId=TaskId,CallId=CallId,Question=Question,
+                Options=Options==null?new string[0]:(string[])Options.Clone(),
+                OptionDescriptions=OptionDescriptions==null?new string[0]:(string[])OptionDescriptions.Clone(),
+                RecommendedOptionIndex=RecommendedOptionIndex,AllowFreeInput=AllowFreeInput,GitHubDeviceCode=GitHubDeviceCode
+            };
+        }
     }
-    public sealed class AgentQuestionAnswer {public string Text;public int? OptionIndex;}
+    public sealed class AgentQuestionAnswer {public string Text;public int? OptionIndex;public bool Skipped;}
     public interface IAgentQuestionProvider {Task<AgentQuestionAnswer> AskAsync(AgentQuestionRequest request,CancellationToken cancel);}
     // Separate from permission approval: an answer supplies task input only.
     public sealed class AgentQuestionController:IAgentQuestionProvider,IDisposable
@@ -33,6 +44,7 @@ namespace Dafeiyu
         public bool Submit(string sessionId,string taskId,string callId,AgentQuestionAnswer answer)
         {
             lock(gate){var item=pending.FirstOrDefault(p=>p.Request.SessionId==sessionId&&p.Request.TaskId==taskId&&p.Request.CallId==callId);if(item==null||item.Cancel.IsCancellationRequested||answer==null)return false;
+                if(answer.Skipped)return !answer.OptionIndex.HasValue&&String.IsNullOrWhiteSpace(answer.Text)&&item.Result.TrySetResult(new AgentQuestionAnswer{Skipped=true});
                 string text=answer.Text;int? index=answer.OptionIndex;
                 if(index.HasValue){if(index.Value<0||index.Value>=item.Request.Options.Length)return false;text=item.Request.Options[index.Value];}
                 else if(!item.Request.AllowFreeInput)return false;
