@@ -26,6 +26,7 @@ def collect_runtime_files(project_root, app_root):
              dict(source=str(project_root/'CHANGELOG.en.md'), destination='docs/changelog.en.md', link_base='')]
     plan += [dict(source=str(project_root/'docs'/name), destination='docs/'+name) for name in USER_DOCS]
     # Legacy updaters accept Markdown under docs/, while the source notice stays verbatim.
+    plan.append(dict(source=str(project_root/'LICENSE'), destination='docs/deskpet-license.md'))
     plan.append(dict(source=str(project_root/'assets/im-logos.LICENSE.txt'), destination='docs/im-logos-license.md'))
     destinations={item['destination'] for item in plan}
     document_destinations={Path(item['source']).relative_to(project_root).as_posix():item['destination']

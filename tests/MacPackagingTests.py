@@ -62,6 +62,8 @@ class MacPackagingTests(unittest.TestCase):
         self.assertEqual(5, len(result['native_binaries']))
         self.assertIn(sqlite.as_posix(), result['native_binaries'])
         self.assertEqual((self.publish / sqlite).read_bytes(), (self.app / 'Contents/MacOS' / sqlite).read_bytes())
+        self.assertEqual((self.app/'Contents/Resources/DeskPet.LICENSE.txt').read_bytes(),
+                         (Path(__file__).resolve().parents[1]/'LICENSE').read_bytes())
         self.assertEqual((self.app/'Contents/Resources/im-logos.LICENSE.txt').read_bytes(),(Path(__file__).resolve().parents[1]/'assets/im-logos.LICENSE.txt').read_bytes())
 
     def test_dev_display_identity_keeps_numeric_platform_version(self):
