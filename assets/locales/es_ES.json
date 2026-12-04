@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI ha rechazado el ID de cliente. Comprueba que el inicio de sesión por dispositivo esté habilitado para este cliente.",
   "authorizationCenter.xaiLocalDisconnect": "Se han borrado las credenciales locales. No se ha podido confirmar la revocación en xAI.",
   "authorizationCenter.deepseekLocalDisconnect": "Se han borrado las credenciales locales. No se ha podido confirmar la revocación en DeepSeek Harness.",
-  "authorizationCenter.xaiApiBilling": "El uso de la API de xAI se factura por separado."
+  "authorizationCenter.xaiApiBilling": "El uso de la API de xAI se factura por separado.",
+  "deepSeekWeb.name": "DeepSeek Web",
+  "deepSeekWeb.signIn": "Iniciar sesión en DeepSeek Web",
+  "deepSeekWeb.privacy": "Los mensajes se envían al sitio web de DeepSeek, que puede guardar las conversaciones.",
+  "deepSeekWeb.newTopic": "Inicia una conversación nueva para usar DeepSeek Web.",
+  "deepSeekWeb.busy": "DeepSeek Web está procesando otro mensaje. Vuelve a intentarlo cuando termine.",
+  "deepSeekWeb.textOnly": "DeepSeek Web admite mensajes de texto en el chat normal y el chat rápido.",
+  "deepSeekWeb.unavailable": "DeepSeek Web no está disponible. Abre el sitio para comprobar la sesión o la conexión.",
+  "deepSeekWeb.unconfirmed": "No se ha podido confirmar el envío o la respuesta. Consulta el sitio de DeepSeek antes de reenviar.",
+  "deepSeekWeb.disconnect": "Desconectar en este dispositivo",
+  "deepSeekWeb.changeSource": "Al cambiar de origen se inicia una conversación nueva y se conservan la conversación actual y sus mensajes. ¿Continuar?",
+  "deepSeekWeb.openWebsite": "Abrir sitio web"
 }

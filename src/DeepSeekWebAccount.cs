@@ -1,0 +1,783 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace Dafeiyu
+{
+    internal sealed class DeepSeekWebReply
+    {
+        internal string Text, ProfileId, Topic;
+    }
+
+    internal sealed class DeepSeekWebAccount : IDisposable
+    {
+        private static readonly SemaphoreSlim Generation=new SemaphoreSlim(1,1);
+        private static readonly TimeSpan InitializationTimeout=TimeSpan.FromSeconds(18);
+        private static readonly TimeSpan PageTimeout=TimeSpan.FromSeconds(14);
+        private static readonly TimeSpan ScriptTimeout=TimeSpan.FromSeconds(6);
+        private static readonly TimeSpan ReplyTimeout=TimeSpan.FromMinutes(3);
+        private const string Site=DeepSeekWebPage.Origin+"/";
+        private readonly Dispatcher dispatcher;
+        private readonly string root;
+        private readonly CancellationTokenSource shutdown=new CancellationTokenSource();
+        private readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=512*1024};
+        private Browser browser;
+        private Task<Browser> initialization;
+        private Task<bool> signIn;
+        private Task<DeepSeekWebReply> generation;
+        private Task websiteObserver;
+        private CancellationTokenSource signInCancellation;
+        private CancellationTokenSource generationCancellation;
+        private string profileId, mappingId, uncertainId, uncertainTopic;
+        private volatile bool connected, busy;
+        private bool disposed, disconnecting, identityLost, identityWriteFailed;
+
+        internal DeepSeekWebAccount(string dataRoot)
+        {
+            dispatcher=Dispatcher.CurrentDispatcher;
+            string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if(String.IsNullOrEmpty(local))throw new InvalidOperationException();
+            // The selected data directory namespaces the profile, but the profile is outside DeskPet data exports.
+            string key=CodexOAuthStore.Digest(Path.GetFullPath(dataRoot).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar).ToUpperInvariant());
+            root=Path.Combine(local,"DafeiyuDeskPet","deepseek-web",key.Substring(0,24));
+        }
+
+        internal bool Connected {get{return connected;}}
+        internal bool Busy {get{return busy;}}
+        internal event Action Changed;
+
+        internal Task<bool> EnsureSignedInAsync(Window owner)
+        { return Dispatch(()=>EnsureCoreAsync(owner)); }
+
+        internal Task OpenWebsiteAsync(Window owner)
+        { return Dispatch(()=>OpenWebsiteCoreAsync(owner)); }
+
+        internal Task DisconnectAsync()
+        { return Dispatch(DisconnectCoreAsync); }
+
+        internal Task<DeepSeekWebReply> SendAsync(string profileId,string topic,string prompt,Action<string> snapshot,
+            CancellationToken token,Action<string,string> bind=null)
+        { return Dispatch(()=>BeginSendAsync(profileId,topic,prompt,snapshot,token,bind)); }
+
+        private Task<T> Dispatch<T>(Func<Task<T>> action)
+        { return dispatcher.CheckAccess()?action():dispatcher.InvokeAsync(action).Task.Unwrap(); }
+
+        private Task Dispatch(Func<Task> action)
+        { return dispatcher.CheckAccess()?action():dispatcher.InvokeAsync(action).Task.Unwrap(); }
+
+        private static ApiException Notice(string key)
+        {
+            switch(key)
+            {
+                case "busy": return new ApiException(TextResources.Get("deepSeekWeb.busy"));
+                case "textOnly": return new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
+                case "unconfirmed": return new ApiException(TextResources.Get("deepSeekWeb.unconfirmed"));
+                default: return new ApiException(TextResources.Get("deepSeekWeb.unavailable"));
+            }
+        }
+
+        private void ChangedState()
+        { var changed=Changed;if(changed!=null)changed(); }
+
+        private void SetConnected(bool value)
+        { if(connected!=value){connected=value;ChangedState();} }
+
+        private void CheckAvailable()
+        {
+            if(disposed)throw Notice("unavailable");
+            if(disconnecting)throw Notice("busy");
+        }
+
+        private void CheckProfileAvailable()
+        {
+            CheckAvailable();
+            if(identityWriteFailed || File.Exists(Marker("retiring-profile-id")))throw Notice("unavailable");
+        }
+
+        private Task<bool> EnsureCoreAsync(Window owner)
+        {
+            CheckProfileAvailable();
+            if(busy)throw Notice("busy");
+            if(signIn==null || signIn.IsCompleted)signIn=SignInCoreAsync(owner);
+            return signIn;
+        }
+
+        private async Task<bool> SignInCoreAsync(Window owner)
+        {
+            using(var cancel=CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token))
+            {
+                signInCancellation=cancel;
+                Browser page=null;
+                Action closed=()=>cancel.Cancel();
+                EventHandler ownerClosed=(sender,args)=>cancel.Cancel();
+                try
+                {
+                    if(owner!=null)owner.Closed+=ownerClosed;
+                    page=await GetBrowserAsync(cancel.Token);
+                    page.Dismissed+=closed;
+                    if(!page.HasNavigated)await page.NavigateAsync(Site,cancel.Token);
+                    if(await WaitForChatAsync(page,null,TimeSpan.FromSeconds(2),cancel.Token))
+                    {
+                        cancel.Token.ThrowIfCancellationRequested();
+                        page.Hide(owner);
+                        SetConnected(true);
+                        return true;
+                    }
+                    SetConnected(false);
+                    page.Show(owner);
+                    if(!page.OnOfficialSite)await page.NavigateAsync(Site,cancel.Token);
+                    if(!await WaitForChatAsync(page,null,TimeSpan.FromMinutes(8),cancel.Token))return false;
+                    cancel.Token.ThrowIfCancellationRequested();
+                    page.Hide(owner);
+                    SetConnected(true);
+                    return true;
+                }
+                catch(OperationCanceledException) { return false; }
+                catch(Exception error)
+                {
+                    if(!(error is ApiException) && !BrowserFailure(error))throw;
+                    SetConnected(false);
+                    throw Notice("unavailable");
+                }
+                finally
+                {
+                    if(owner!=null)owner.Closed-=ownerClosed;
+                    if(page!=null){page.Dismissed-=closed;page.Hide();}
+                    if(ReferenceEquals(signInCancellation,cancel))signInCancellation=null;
+                }
+            }
+        }
+
+        private async Task OpenWebsiteCoreAsync(Window owner)
+        {
+            CheckProfileAvailable();
+            if(busy)throw Notice("busy");
+            try
+            {
+                var page=await GetBrowserAsync(shutdown.Token);
+                if(busy || disconnecting)throw Notice("busy");
+                page.Show(owner);
+                if(!page.HasNavigated || !page.OnOfficialSite)await page.NavigateAsync(Site,shutdown.Token);
+                if(websiteObserver==null || websiteObserver.IsCompleted)websiteObserver=ObserveWebsiteAsync(page);
+            }
+            catch(Exception error)
+            {
+                if(!BrowserFailure(error))throw;
+                throw Notice("unavailable");
+            }
+        }
+
+        private async Task ObserveWebsiteAsync(Browser page)
+        {
+            try
+            {
+                while(!shutdown.IsCancellationRequested && page.UserVisible && !busy && !disconnecting)
+                {
+                    var reading=await ReadProbeAsync(page,shutdown.Token);
+                    if(reading!=null && reading.signedIn && uncertainId!=null && !reading.busy)
+                    {
+                        var turn=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(uncertainId)+")",shutdown.Token));
+                        bool confirmedTurn=turn!=null && turn.valid && turn.settled && turn.topic==page.CurrentPath;
+                        bool inspectedTopic=DeepSeekWebPage.IsTopic(uncertainTopic) && reading.path==uncertainTopic &&
+                            reading.hasHistory && page.CurrentPath==uncertainTopic && (turn==null || !turn.valid);
+                        if(confirmedTurn || inspectedTopic){uncertainId=null;uncertainTopic=null;}
+                    }
+                    await Task.Delay(700,shutdown.Token);
+                }
+            }
+            catch(Exception error)
+            {
+                if(!BrowserFailure(error) && !(error is OperationCanceledException))throw;
+                if(!disposed && !disconnecting && !busy)SetConnected(false);
+            }
+        }
+
+        private Task<DeepSeekWebReply> BeginSendAsync(string requestedProfile,string topic,string prompt,Action<string> snapshot,
+            CancellationToken token,Action<string,string> bind)
+        {
+            CheckProfileAvailable();
+            if(generation!=null && !generation.IsCompleted)throw Notice("busy");
+            generation=RunSendAsync(requestedProfile,topic,prompt,snapshot,token,bind);
+            return generation;
+        }
+
+        private async Task<DeepSeekWebReply> RunSendAsync(string requestedProfile,string topic,string prompt,Action<string> snapshot,
+            CancellationToken token,Action<string,string> bind)
+        {
+            using(var cancel=CancellationTokenSource.CreateLinkedTokenSource(token,shutdown.Token))
+            {
+                generationCancellation=cancel;
+                try { return await SendCoreAsync(requestedProfile,topic,prompt,snapshot,cancel.Token,bind); }
+                finally { if(ReferenceEquals(generationCancellation,cancel))generationCancellation=null; }
+            }
+        }
+
+        private async Task<DeepSeekWebReply> SendCoreAsync(string requestedProfile,string topic,string prompt,Action<string> snapshot,
+            CancellationToken token,Action<string,string> bind)
+        {
+            token.ThrowIfCancellationRequested();
+            bool fresh=String.IsNullOrEmpty(requestedProfile) && String.IsNullOrEmpty(topic);
+            if(!fresh && (String.IsNullOrEmpty(requestedProfile) || !DeepSeekWebPage.IsTopic(topic)))throw Notice("unconfirmed");
+            if(String.IsNullOrWhiteSpace(prompt) || prompt.Length>8000)throw Notice("textOnly");
+            if(uncertainId!=null)throw Notice("unconfirmed");
+            if(!connected)throw Notice("unavailable");
+            if(!fresh && !String.Equals(requestedProfile,GetMappingId(),StringComparison.Ordinal))throw Notice("unconfirmed");
+            if((signIn!=null && !signIn.IsCompleted) || !Generation.Wait(0))throw Notice("busy");
+
+            busy=true;
+            uncertainTopic=fresh?null:topic;
+            Browser page=null;
+            string id=Guid.NewGuid().ToString("N");
+            bool dispatched=false;
+            try
+            {
+                ChangedState();
+                Exception failure;
+                try
+                {
+                    page=await GetBrowserAsync(token);
+                    var previous=await ReadProbeAsync(page,token);
+                    if(previous!=null && previous.busy)throw Notice("busy");
+                    if(!connected)throw Notice("unavailable");
+                    page.Hide();
+                    if(fresh || page.CurrentPath!=topic)await page.NavigateAsync(fresh?Site:DeepSeekWebPage.Origin+topic,token);
+                    if(!await WaitForChatAsync(page,fresh?"":topic,PageTimeout,token))
+                        throw Notice(fresh?"unavailable":"unconfirmed");
+
+                    token.ThrowIfCancellationRequested();
+                    dispatched=true;
+                    string result=json.Deserialize<string>(await ScriptAsync(page,"start("+json.Serialize(id)+","+
+                        json.Serialize(fresh?"":topic)+","+json.Serialize(prompt)+")",token));
+                    if(result!="sent")
+                    {
+                        dispatched=result!="busy" && result!="unavailable" && result!="wrong-topic" && result!="draft";
+                        if(result=="busy")throw Notice("busy");
+                        if(result=="unavailable")throw Notice("unavailable");
+                        throw Notice("unconfirmed");
+                    }
+                    return await ReadReplyAsync(page,id,topic,snapshot,token,bind);
+                }
+                catch(Exception error)
+                {
+                    if(!BrowserFailure(error) && !(error is OperationCanceledException) && !(error is ApiException))throw;
+                    failure=error;
+                }
+                return await FinishFailedSendAsync(page,id,dispatched,failure,token);
+            }
+            finally { ReleaseGeneration(); }
+        }
+
+        private async Task<DeepSeekWebReply> FinishFailedSendAsync(Browser page,string id,bool dispatched,Exception error,CancellationToken token)
+        {
+            if(token.IsCancellationRequested || shutdown.IsCancellationRequested)
+            {
+                if(dispatched && !await TryStopAsync(page,id))
+                {
+                    uncertainId=id;
+                    throw Notice("unconfirmed");
+                }
+                throw new OperationCanceledException(token.IsCancellationRequested?token:shutdown.Token);
+            }
+            if(dispatched)uncertainId=id;
+            if(error is ApiException)throw error;
+            throw Notice(dispatched?"unconfirmed":"unavailable");
+        }
+
+        private void ReleaseGeneration()
+        {
+            busy=false;
+            Generation.Release();
+            ChangedState();
+        }
+
+        private async Task<DeepSeekWebReply> ReadReplyAsync(Browser page,string id,string expected,Action<string> snapshot,
+            CancellationToken token,Action<string,string> bind)
+        {
+            string text="";
+            string topic=expected??"";
+            bool generating=false;
+            var clock=Stopwatch.StartNew();
+            var lastChange=clock.Elapsed;
+            while(clock.Elapsed<ReplyTimeout)
+            {
+                await Task.Delay(230,token);
+                var reading=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(id)+")",token));
+                if(reading==null || !reading.valid)
+                {
+                    if(reading!=null && reading.signedOut)RecordSignedOut();
+                    break;
+                }
+                generating|=reading.busy;
+                if(DeepSeekWebPage.IsTopic(reading.topic) && page.CurrentPath==reading.topic)
+                {
+                    if(topic.Length!=0 && reading.topic!=topic)break;
+                    topic=reading.topic;
+                    string current=reading.text??"";
+                    if(current.Length>50000)break;
+                    if(current.Trim().Length>0)uncertainTopic=topic;
+                    if(bind!=null && current.Trim().Length>0)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        bind(GetMappingId(),topic);
+                        bind=null;
+                    }
+                    if(current!=text)
+                    {
+                        text=current;
+                        lastChange=clock.Elapsed;
+                        if(snapshot!=null)snapshot(text);
+                    }
+                    if(text.Trim().Length>0 && !reading.busy && (generating || reading.finished) &&
+                        clock.Elapsed-lastChange>=TimeSpan.FromMilliseconds(700))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return new DeepSeekWebReply{Text=text,ProfileId=GetMappingId(),Topic=topic};
+                    }
+                }
+                if(!generating && text.Length==0 && clock.Elapsed>TimeSpan.FromSeconds(25))break;
+            }
+            throw Notice("unconfirmed");
+        }
+
+        private async Task<bool> TryStopAsync(Browser page,string id)
+        {
+            if(page==null)return false;
+            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            {
+                try
+                {
+                    bool clicked=json.Deserialize<bool?>(await ScriptAsync(page,"stop("+json.Serialize(id)+")",timeout.Token))==true;
+                    do
+                    {
+                        var result=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(id)+")",timeout.Token));
+                        if(result==null || !result.valid || !DeepSeekWebPage.IsTopic(result.topic) || page.CurrentPath!=result.topic)return false;
+                        if(!result.busy)return clicked || result.settled;
+                        if(!clicked)return false;
+                        await Task.Delay(220,timeout.Token);
+                    }
+                    while(clicked);
+                }
+                catch(Exception error)
+                {
+                    if(!(error is OperationCanceledException) && !BrowserFailure(error))throw;
+                }
+            }
+            return false;
+        }
+
+        private async Task<Reading> ReadProbeAsync(Browser page,CancellationToken token)
+        {
+            if(!page.OnOfficialSite)return null;
+            var result=json.Deserialize<Reading>(await ScriptAsync(page,"probe()",token));
+            if(result!=null && result.signedOut)RecordSignedOut();
+            else if(result!=null && result.signedIn && result.path==page.CurrentPath)
+            {
+                if(identityWriteFailed)throw Notice("unavailable");
+                identityLost=false;
+                SetConnected(true);
+            }
+            return result;
+        }
+
+        private async Task<bool> WaitForChatAsync(Browser page,string requiredPath,TimeSpan timeout,CancellationToken token)
+        {
+            var clock=Stopwatch.StartNew();
+            do
+            {
+                token.ThrowIfCancellationRequested();
+                var reading=await ReadProbeAsync(page,token);
+                if(reading!=null && reading.signedIn && reading.path==page.CurrentPath &&
+                    (requiredPath==null || (requiredPath==""?DeepSeekWebPage.IsFresh(reading.path):
+                        reading.path==requiredPath && reading.hasHistory)))return true;
+                if(clock.Elapsed>=timeout)return false;
+                await Task.Delay(250,token);
+            }
+            while(clock.Elapsed<timeout);
+            return false;
+        }
+
+        private Task<string> ScriptAsync(Browser page,string command,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return WithinAsync(page.ExecuteAsync(DeepSeekWebPage.Invoke(command)),ScriptTimeout,token);
+        }
+
+        private async Task<Browser> GetBrowserAsync(CancellationToken token)
+        {
+            if(initialization==null || initialization.IsFaulted || initialization.IsCanceled || browser.IsDisposed)
+            {
+                WebPreviewRuntime.Ensure();
+                browser=CreateBrowser(ProfilePath(GetProfileId()));
+                browser.SignedOut+=RecordSignedOut;
+                initialization=InitializeAsync(browser);
+            }
+            return await WithinAsync(initialization,InitializationTimeout,token);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static Browser CreateBrowser(string profile) { return new Browser(profile); }
+
+        private static async Task<Browser> InitializeAsync(Browser page)
+        {
+            try { await WithinAsync(page.InitializeAsync(),InitializationTimeout,CancellationToken.None);return page; }
+            catch { page.Dispose();throw; }
+        }
+
+        private static async Task<T> WithinAsync<T>(Task<T> task,TimeSpan timeout,CancellationToken token)
+        {
+            using(var wait=CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                if(await Task.WhenAny(task,Task.Delay(timeout,wait.Token))!=task)
+                {
+                    ObserveFault(task);
+                    token.ThrowIfCancellationRequested();
+                    throw new TimeoutException();
+                }
+                wait.Cancel();
+                token.ThrowIfCancellationRequested();
+                return await task;
+            }
+        }
+
+        private static void ObserveFault(Task task)
+        {
+            task.ContinueWith(failed=>GC.KeepAlive(failed.Exception),CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+        }
+
+        private string GetProfileId()
+        {
+            if(profileId!=null)return profileId;
+            return profileId=ReadMarker("profile-id")??WriteMarker("profile-id",Guid.NewGuid().ToString("N"));
+        }
+
+        private string GetMappingId()
+        { return mappingId??(mappingId=ReadMarker("mapping-id")??GetProfileId()); }
+
+        private string Marker(string name) { return Path.Combine(root,name); }
+
+        private string ReadMarker(string name)
+        {
+            string marker=Marker(name);
+            Guid id;
+            return File.Exists(marker) && new FileInfo(marker).Length==32 &&
+                Guid.TryParseExact(File.ReadAllText(marker),"N",out id)?id.ToString("N"):null;
+        }
+
+        private string WriteMarker(string name,string id)
+        {
+            Directory.CreateDirectory(root);
+            string staging=Marker(name+"."+Guid.NewGuid().ToString("N")+".tmp");
+            try
+            {
+                File.WriteAllText(staging,id);
+                AtomicFile.Commit(staging,Marker(name));
+                return id;
+            }
+            finally { if(File.Exists(staging))File.Delete(staging); }
+        }
+
+        private string ProfilePath(string id) { return Path.Combine(root,"profile-"+id); }
+
+        private void RecordSignedOut()
+        {
+            if(disposed || disconnecting)return;
+            if(!identityLost)
+            {
+                try
+                {
+                    mappingId=WriteMarker("mapping-id",Guid.NewGuid().ToString("N"));
+                    identityLost=true;
+                    identityWriteFailed=false;
+                }
+                catch(Exception error)
+                {
+                    if(!BrowserFailure(error))throw;
+                    identityWriteFailed=true;
+                }
+            }
+            SetConnected(false);
+        }
+
+        private async Task DisconnectCoreAsync()
+        {
+            CheckAvailable();
+            disconnecting=true;
+            try
+            {
+                if(generationCancellation!=null)generationCancellation.Cancel();
+                if(generation!=null && !generation.IsCompleted)
+                    try { await generation; }
+                    catch(OperationCanceledException) {}
+                    catch(ApiException) {}
+                if(signInCancellation!=null)signInCancellation.Cancel();
+                if(signIn!=null && !signIn.IsCompleted)try{await signIn;}catch(ApiException){}
+                if(initialization!=null && !initialization.IsCompleted)
+                    try { await WithinAsync(initialization,InitializationTimeout,shutdown.Token); }
+                    catch(Exception error) { if(!BrowserFailure(error))throw; }
+                string current=GetProfileId();
+                string retiring=ReadMarker("retiring-profile-id");
+                if(retiring==null)retiring=WriteMarker("retiring-profile-id",current);
+                string old=ProfilePath(retiring);
+                SetConnected(false);
+                if(browser!=null)
+                {
+                    if(retiring==current && browser.Ready)
+                    {
+                        try { await WithinAsync(browser.ClearDataAsync(),ScriptTimeout,shutdown.Token); }
+                        catch(Exception error) { if(!BrowserFailure(error))throw; }
+                    }
+                    browser.Dispose();
+                }
+                browser=null;
+                initialization=null;
+                if(!await Task.Run(()=>DeleteProfile(old)))throw Notice("unavailable");
+                if(retiring==current)profileId=WriteMarker("profile-id",Guid.NewGuid().ToString("N"));
+                File.Delete(Marker("mapping-id"));
+                mappingId=null;
+                identityLost=false;
+                identityWriteFailed=false;
+                uncertainId=null;
+                uncertainTopic=null;
+                File.Delete(Marker("retiring-profile-id"));
+            }
+            catch(Exception error)
+            {
+                if(!BrowserFailure(error))throw;
+                throw Notice("unavailable");
+            }
+            finally { disconnecting=false;ChangedState(); }
+        }
+
+        private bool DeleteProfile(string profile)
+        {
+            if(!String.Equals(Path.GetDirectoryName(Path.GetFullPath(profile)),root,StringComparison.OrdinalIgnoreCase))return false;
+            for(int attempt=0;attempt<8;attempt++)
+            {
+                try
+                {
+                    if(!Directory.Exists(profile))return true;
+                    for(var entry=new DirectoryInfo(profile);entry!=null;entry=entry.Parent)
+                        if((entry.Attributes & FileAttributes.ReparsePoint)!=0)return false;
+                    if(ContainsLinks(profile))return false;
+                    Directory.Delete(profile,true);
+                    return true;
+                }
+                catch(Exception error) { if(!BrowserFailure(error))throw;Thread.Sleep(175); }
+            }
+            return false;
+        }
+
+        private static bool ContainsLinks(string directory)
+        {
+            foreach(string path in Directory.EnumerateFileSystemEntries(directory))
+            {
+                FileAttributes attributes=File.GetAttributes(path);
+                if((attributes & FileAttributes.ReparsePoint)!=0 ||
+                    ((attributes & FileAttributes.Directory)!=0 && ContainsLinks(path)))return true;
+            }
+            return false;
+        }
+
+        private static bool BrowserFailure(Exception error)
+        {
+            return error is IOException || error is UnauthorizedAccessException || error is SecurityException ||
+                error is InvalidOperationException || error is ArgumentException || error is NotSupportedException ||
+                error is TimeoutException || error is COMException || error is DllNotFoundException ||
+                error is TypeInitializationException || error.GetType().FullName=="Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException";
+        }
+
+        public void Dispose()
+        {
+            if(!dispatcher.CheckAccess() && !dispatcher.HasShutdownStarted){dispatcher.Invoke(new Action(Dispose));return;}
+            if(disposed)return;
+            disposed=true;
+            shutdown.Cancel();
+            if(browser!=null)browser.Dispose();
+            browser=null;
+            initialization=null;
+            connected=false;
+        }
+
+        private sealed class Reading
+        {
+            public bool valid {get;set;}
+            public bool signedIn {get;set;}
+            public bool signedOut {get;set;}
+            public bool hasHistory {get;set;}
+            public string path {get;set;}
+            public string topic {get;set;}
+            public string text {get;set;}
+            public bool busy {get;set;}
+            public bool finished {get;set;}
+            public bool settled {get;set;}
+        }
+
+        private sealed class Browser : IDisposable
+        {
+            private readonly string path;
+            private readonly Window window;
+            private readonly WebView2 web;
+            private bool disposed;
+            internal event Action Dismissed;
+            internal event Action SignedOut;
+            internal bool HasNavigated {get;private set;}
+            internal bool UserVisible {get;private set;}
+            internal bool Ready {get{return !disposed && web.CoreWebView2!=null;}}
+            internal bool IsDisposed {get{return disposed;}}
+            internal string CurrentPath {get{return Ready?DeepSeekWebPage.Path(web.CoreWebView2.Source):null;}}
+            internal bool OnOfficialSite
+            {
+                get { Uri address;return Ready && Uri.TryCreate(web.CoreWebView2.Source,UriKind.Absolute,out address) && DeepSeekWebPage.IsOfficial(address); }
+            }
+
+            internal Browser(string path)
+            {
+                this.path=path;
+                web=new WebView2();
+                window=new Window{Title=TextResources.Get("deepSeekWeb.signIn"),Width=960,Height=720,
+                    Content=web,ShowInTaskbar=false,ShowActivated=false,WindowStartupLocation=WindowStartupLocation.Manual,
+                    Left=-10000,Top=-10000,Opacity=0};
+                window.Closing+=OnClosing;
+                window.Closed+=delegate{if(!disposed){disposed=true;UserVisible=false;web.Dispose();var dismissed=Dismissed;if(dismissed!=null)dismissed();}};
+            }
+
+            internal async Task<bool> InitializeAsync()
+            {
+                window.Show();
+                try
+                {
+                    WebPreviewRuntime.ConfigureNativeLoader();
+                    var options=new CoreWebView2EnvironmentOptions{AllowSingleSignOnUsingOSPrimaryAccount=false,AreBrowserExtensionsEnabled=false,
+                        AdditionalBrowserArguments="--disable-sync --no-first-run --no-default-browser-check"};
+                    var environment=await CoreWebView2Environment.CreateAsync(null,path,options);
+                    if(disposed)throw new ObjectDisposedException("DeepSeekWebBrowser");
+                    await web.EnsureCoreWebView2Async(environment);
+                    if(disposed)throw new ObjectDisposedException("DeepSeekWebBrowser");
+                    var core=web.CoreWebView2;
+                    core.Settings.AreHostObjectsAllowed=false;
+                    core.Settings.IsWebMessageEnabled=false;
+                    core.Settings.AreDevToolsEnabled=false;
+                    core.Settings.AreDefaultContextMenusEnabled=false;
+                    core.Settings.IsStatusBarEnabled=false;
+                    core.PermissionRequested+=delegate(object sender,CoreWebView2PermissionRequestedEventArgs args){args.State=CoreWebView2PermissionState.Deny;};
+                    core.DownloadStarting+=delegate(object sender,CoreWebView2DownloadStartingEventArgs args){args.Cancel=true;args.Handled=true;};
+                    core.LaunchingExternalUriScheme+=delegate(object sender,CoreWebView2LaunchingExternalUriSchemeEventArgs args){args.Cancel=true;};
+                    core.NavigationStarting+=delegate(object sender,CoreWebView2NavigationStartingEventArgs args)
+                    {
+                        Uri uri;
+                        if(!Uri.TryCreate(args.Uri,UriKind.Absolute,out uri) ||
+                            !(DeepSeekWebPage.IsOfficial(uri) || (UserVisible && IsSignInHost(uri))))args.Cancel=true;
+                    };
+                    core.SourceChanged+=delegate
+                    {
+                        Uri uri;
+                        if(Uri.TryCreate(core.Source,UriKind.Absolute,out uri) && DeepSeekWebPage.IsOfficial(uri) &&
+                            DeepSeekWebPage.IsSignIn(uri.AbsolutePath))
+                        {
+                            var changed=SignedOut;
+                            if(changed!=null)changed();
+                        }
+                    };
+                    core.NewWindowRequested+=delegate(object sender,CoreWebView2NewWindowRequestedEventArgs args)
+                    {
+                        Uri uri;
+                        args.Handled=true;
+                        if(!args.IsUserInitiated || !UserVisible || !Uri.TryCreate(args.Uri,UriKind.Absolute,out uri))return;
+                        if(DeepSeekWebPage.IsOfficial(uri))core.Navigate(uri.AbsoluteUri);
+                        else if(IsSignInHost(uri))args.Handled=false;
+                    };
+                    return true;
+                }
+                finally { if(!UserVisible && !disposed)window.Hide(); }
+            }
+
+            internal async Task NavigateAsync(string address,CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                var core=web.CoreWebView2;
+                var completed=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                ulong? navigationId=null;
+                EventHandler<CoreWebView2NavigationStartingEventArgs> starting=(sender,args)=>
+                { if(!navigationId.HasValue && args.Uri==address)navigationId=args.NavigationId; };
+                EventHandler<CoreWebView2NavigationCompletedEventArgs> finished=(sender,args)=>
+                { if(navigationId==args.NavigationId)completed.TrySetResult(args.IsSuccess); };
+                core.NavigationStarting+=starting;
+                core.NavigationCompleted+=finished;
+                try
+                {
+                    core.Navigate(address);
+                    if(!await WithinAsync(completed.Task,PageTimeout,token))throw new IOException();
+                    HasNavigated=true;
+                }
+                finally { core.NavigationStarting-=starting;core.NavigationCompleted-=finished; }
+            }
+
+            internal Task<string> ExecuteAsync(string script)
+            { return web.CoreWebView2.ExecuteScriptAsync(script); }
+
+            internal async Task<bool> ClearDataAsync()
+            { await web.CoreWebView2.Profile.ClearBrowsingDataAsync();return true; }
+
+            internal void Show(Window owner)
+            {
+                if(!UserVisible)
+                {
+                    Rect area=SystemParameters.WorkArea;
+                    Rect anchor=owner!=null && owner.IsVisible?new Rect(owner.Left,owner.Top,owner.ActualWidth,owner.ActualHeight):area;
+                    window.Left=Math.Max(area.Left,Math.Min(area.Right-window.Width,anchor.Left+(anchor.Width-window.Width)/2));
+                    window.Top=Math.Max(area.Top,Math.Min(area.Bottom-window.Height,anchor.Top+(anchor.Height-window.Height)/2));
+                    window.Opacity=1;
+                    UserVisible=true;
+                    window.Show();
+                }
+                if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
+                window.Activate();
+            }
+
+            internal void Hide(Window restoreOwner=null)
+            {
+                if(disposed)return;
+                bool restore=window.IsActive && restoreOwner!=null && restoreOwner.IsVisible;
+                UserVisible=false;
+                window.Hide();
+                if(restore)restoreOwner.Activate();
+            }
+
+            private void OnClosing(object sender,CancelEventArgs args)
+            {
+                if(disposed || window.Dispatcher.HasShutdownStarted)return;
+                args.Cancel=true;
+                Hide();
+                var dismissed=Dismissed;
+                if(dismissed!=null)dismissed();
+            }
+
+            private static bool IsSignInHost(Uri uri)
+            {
+                return uri.Scheme==Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length==0 &&
+                    (uri.IdnHost=="accounts.google.com" || uri.IdnHost=="appleid.apple.com");
+            }
+
+            public void Dispose()
+            {
+                if(disposed)return;
+                disposed=true;
+                UserVisible=false;
+                try { web.Dispose(); }
+                finally { if(!window.Dispatcher.HasShutdownStarted)window.Close(); }
+            }
+        }
+    }
+}

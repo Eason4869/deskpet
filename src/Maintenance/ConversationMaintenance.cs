@@ -32,6 +32,7 @@ namespace Dafeiyu
         internal void ResetContextsForMaintenance()
         {
             lock(gate){agentTasks.Clear();if(taskStore!=null)taskStore.ForgetForMaintenance();contextUsage.Clear();predictionCacheKey=null;predictionCache=new string[0];LastNotice="";
+                if(resetDeepSeekWebTopic!=null)resetDeepSeekWebTopic(false);
                 if(kernelSession!=null){kernelSession.Pending.Clear();kernelSession.Delivered.Clear();kernelSession.Events.Clear();kernelSession.Step=kernelSession.Sequence=0;kernelSession.RecoveryState="idle";}}
             CancelPredictions();
         }

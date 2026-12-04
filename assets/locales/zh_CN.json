@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI 未接受此 Client ID。请检查该客户端是否已开通设备授权。",
   "authorizationCenter.xaiLocalDisconnect": "本地凭据已清除。未能确认 xAI 远端撤销。",
   "authorizationCenter.deepseekLocalDisconnect": "本地凭据已清除。未能确认 DeepSeek Harness 远端撤销。",
-  "authorizationCenter.xaiApiBilling": "xAI API 用量单独计费。"
+  "authorizationCenter.xaiApiBilling": "xAI API 用量单独计费。",
+  "deepSeekWeb.name": "DeepSeek 网页版",
+  "deepSeekWeb.signIn": "登录 DeepSeek 网页",
+  "deepSeekWeb.privacy": "消息将发送到 DeepSeek 官网，官网可能保存对话。",
+  "deepSeekWeb.newTopic": "请新建对话后再使用 DeepSeek 网页版。",
+  "deepSeekWeb.busy": "DeepSeek 网页版正在处理另一条消息，请稍后发送。",
+  "deepSeekWeb.textOnly": "DeepSeek 网页版仅支持普通对话和快速对话中的文字消息。",
+  "deepSeekWeb.unavailable": "DeepSeek 网页暂不可用，请打开官网检查登录或连接状态。",
+  "deepSeekWeb.unconfirmed": "未能确认网页发送或回复状态。请先打开官网查看，再决定是否重发。",
+  "deepSeekWeb.disconnect": "断开本机登录",
+  "deepSeekWeb.changeSource": "切换来源会新建对话，当前对话和消息仍会保留。是否继续？",
+  "deepSeekWeb.openWebsite": "打开官网"
 }

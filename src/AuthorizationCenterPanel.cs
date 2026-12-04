@@ -23,7 +23,7 @@ namespace Dafeiyu
         readonly Button reopenDevice;
         readonly AuthorizationAccounts accounts = AuthorizationAccounts.Default;
         CancellationTokenSource operation;
-        bool initialRefresh;
+        bool initialRefresh,cancellableOperation;
 
         internal AuthorizationCenterPanel(PetWindow pet)
         {
@@ -58,11 +58,12 @@ namespace Dafeiyu
             Loaded+=async delegate {
                 accounts.Changed+=Update;
                 accounts.DeviceCodeChanged+=ShowDeviceCode;
+                pet.DeepSeekWeb.Changed+=Update;
                 Render();
                 if(!initialRefresh){initialRefresh=true;await RefreshAllAsync(true);}
             };
-            Unloaded+=delegate{accounts.Changed-=Update;accounts.DeviceCodeChanged-=ShowDeviceCode;if(operation!=null)operation.Cancel();};
-            statusChanged=()=>cancel.Visibility=operation==null?Visibility.Collapsed:Visibility.Visible;
+            Unloaded+=delegate{accounts.Changed-=Update;accounts.DeviceCodeChanged-=ShowDeviceCode;pet.DeepSeekWeb.Changed-=Update;if(operation!=null)operation.Cancel();};
+            statusChanged=()=>cancel.Visibility=operation!=null&&cancellableOperation?Visibility.Visible:Visibility.Collapsed;
         }
         readonly Action statusChanged;
 
@@ -86,6 +87,7 @@ namespace Dafeiyu
         void Render()
         {
             cards.Children.Clear();
+            AddDeepSeekWebCard();
             foreach(string protocol in AuthorizationAccounts.Protocols)
             {
                 var provider=FindProvider(protocol);
@@ -128,11 +130,42 @@ namespace Dafeiyu
                     foreach(var account in entries) AddAccount(section,provider,account);
                 }
                 catch(Exception) { section.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text("refreshFailed"),12,Ui.Muted)); }
-                var card=GlassSurface.Card(section);
-                card.Padding=new Thickness(14);
-                card.Margin=new Thickness(0,12,0,0);
-                cards.Children.Add(card);
+                AddCard(section);
             }
+        }
+        void AddDeepSeekWebCard()
+        {
+            var account=pet.DeepSeekWeb;
+            var section=new StackPanel { Name="DeepSeekWebAuthorization" };
+            var heading=new DockPanel();
+            var logo=ProviderLogo.Create("https://chat.deepseek.com","DeepSeek",26,"deepseek");
+            logo.Margin=new Thickness(0,0,9,0);
+            heading.Children.Add(logo);
+            var name=LocalizedUi.Text(()=>TextResources.Get("deepSeekWeb.name"),16);
+            name.FontWeight=FontWeights.SemiBold;
+            name.VerticalAlignment=VerticalAlignment.Center;
+            heading.Children.Add(name);
+            section.Children.Add(heading);
+            section.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text(account.Connected?"signedIn":"signedOut"),12,Ui.Muted));
+            var privacy=LocalizedUi.Text(()=>TextResources.Get("deepSeekWeb.privacy"),12,Ui.Muted);
+            privacy.TextWrapping=TextWrapping.Wrap;
+            section.Children.Add(privacy);
+            var actions=new WrapPanel();
+            if(account.Connected)
+                actions.Children.Add(Button(()=>TextResources.Get("projectSidebar.conversationMenu.header.alternativeB"),()=>{pet.ShowChat();return Task.CompletedTask;}));
+            else actions.Children.Add(Button(()=>TextResources.Get("deepSeekWeb.signIn"),()=>RunAsync(
+                token=>account.EnsureSignedInAsync(Window.GetWindow(this)),cancellable:false)));
+            actions.Children.Add(Button(()=>TextResources.Get("deepSeekWeb.openWebsite"),()=>RunAsync(token=>account.OpenWebsiteAsync(Window.GetWindow(this)),cancellable:false)));
+            actions.Children.Add(Button(()=>TextResources.Get("deepSeekWeb.disconnect"),()=>RunAsync(token=>account.DisconnectAsync(),cancellable:false)));
+            section.Children.Add(actions);
+            AddCard(section);
+        }
+        void AddCard(StackPanel section)
+        {
+            var card=GlassSurface.Card(section);
+            card.Padding=new Thickness(14);
+            card.Margin=new Thickness(0,12,0,0);
+            cards.Children.Add(card);
         }
         TextProviderSettings FindProvider(string protocol)
         {
@@ -298,12 +331,13 @@ namespace Dafeiyu
                 }
             },initial);
         }
-        async Task RunAsync(Func<CancellationToken,Task> action,bool quiet=false)
+        async Task RunAsync(Func<CancellationToken,Task> action,bool quiet=false,bool cancellable=true)
         {
             if(operation!=null || !IsLoaded)return;
             using(var cancellation=new CancellationTokenSource())
             {
                 operation=cancellation;
+                cancellableOperation=cancellable;
                 cards.IsEnabled=false;
                 statusChanged();
                 notice.Text=quiet?"":AuthorizationAccounts.Text("working");

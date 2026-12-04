@@ -11,6 +11,29 @@ namespace Dafeiyu.Tests
         static int passed,failed;
         public static int Main()
         {
+            Run("DeepSeek web sends only the submitted text and never routes work",async delegate {
+                var api=new FakeApi();var cfg=Configured();cfg.ReadReplies=false;cfg.SystemPrompt="private persona";
+                using(var session=Create(api,new FakeSpeech())) {
+                    await session.SendTextAsync("private prior turn",cfg,"fixture");
+                    string sent=null;var snapshots=new List<string>();
+                    Func<string,Action<string>,CancellationToken,Task<string>> web=(text,update,token)=>{
+                        sent=text;update("first");update("first and second");return Task.FromResult("first and second");
+                    };
+                    session.ConfigureDeepSeekWeb(()=>true,web);
+                    session.MessageUpdated+=message=>{if(message.Role=="assistant")snapshots.Add(message.Content);};
+                    const string submitted="  only this text\n";
+                    await session.SendTextAsync(submitted,cfg,"fixture");
+                    Check(sent==submitted&&api.ChatCalls==1,"DeepSeek web changed the submitted text, sent local context or used another provider");
+                    Check(snapshots.Contains("first")&&session.History.Messages.Last().Content=="first and second","snapshot streaming did not replace the active reply");
+                    bool rejectedAttachment=false;
+                    try{await session.SendTextAsync("private file",cfg,"fixture",attachments:new[]{ChatAttachment.FromText("fixture.txt","local secret")});}
+                    catch(ApiException){rejectedAttachment=true;}
+                    Check(rejectedAttachment&&sent==submitted&&api.ChatCalls==1,"text-only web transport accepted an attachment");
+                    cfg.AgentEnabled=true;bool denied=false;
+                    try{await session.SendTextAsync("restricted work",cfg,"fixture");}catch(ApiException){denied=true;}
+                    Check(denied&&sent==submitted,"DeepSeek web accepted a work request");
+                }
+            });
             Run("text completes a pair, resolves pet name and reads reply",async delegate {
                 var api=new FakeApi(); var speech=new FakeSpeech(); using(var s=Create(api,speech)) {
                     var cfg=Configured(); cfg.SystemPrompt="你是{pet_name}"; await s.SendTextAsync("你好",cfg,"E包");

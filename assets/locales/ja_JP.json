@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI がクライアント ID を拒否しました。このクライアントでデバイスログインが有効か確認してください。",
   "authorizationCenter.xaiLocalDisconnect": "ローカルの認証情報を削除しました。xAI 側での取り消しは確認できませんでした。",
   "authorizationCenter.deepseekLocalDisconnect": "ローカルの認証情報を削除しました。DeepSeek Harness 側での取り消しは確認できませんでした。",
-  "authorizationCenter.xaiApiBilling": "xAI API の利用料金は別途請求されます。"
+  "authorizationCenter.xaiApiBilling": "xAI API の利用料金は別途請求されます。",
+  "deepSeekWeb.name": "DeepSeek ウェブ版",
+  "deepSeekWeb.signIn": "DeepSeek ウェブ版にログイン",
+  "deepSeekWeb.privacy": "メッセージはDeepSeek公式サイトに送信されます。公式サイトに会話が保存される場合があります。",
+  "deepSeekWeb.newTopic": "DeepSeek ウェブ版を使うには、新しい会話を開始してください。",
+  "deepSeekWeb.busy": "DeepSeek ウェブ版は別のメッセージを処理中です。処理が終わってから送信してください。",
+  "deepSeekWeb.textOnly": "DeepSeek ウェブ版は通常チャットとクイックチャットのテキストメッセージに対応しています。",
+  "deepSeekWeb.unavailable": "DeepSeek ウェブ版を利用できません。公式サイトでログインや接続の状態を確認してください。",
+  "deepSeekWeb.unconfirmed": "送信または返信を確認できませんでした。再送する前にDeepSeek公式サイトを確認してください。",
+  "deepSeekWeb.disconnect": "このデバイスでログアウト",
+  "deepSeekWeb.changeSource": "接続先を切り替えると新しい会話が始まります。現在の会話とメッセージは保持されます。続けますか？",
+  "deepSeekWeb.openWebsite": "公式サイトを開く"
 }

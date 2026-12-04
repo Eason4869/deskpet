@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI hat die Client-ID abgelehnt. Prüfe, ob die Geräteanmeldung für diesen Client aktiviert ist.",
   "authorizationCenter.xaiLocalDisconnect": "Lokale Anmeldedaten wurden gelöscht. Der Widerruf bei xAI konnte nicht bestätigt werden.",
   "authorizationCenter.deepseekLocalDisconnect": "Lokale Anmeldedaten wurden gelöscht. Der Widerruf bei DeepSeek Harness konnte nicht bestätigt werden.",
-  "authorizationCenter.xaiApiBilling": "Die Nutzung der xAI API wird separat abgerechnet."
+  "authorizationCenter.xaiApiBilling": "Die Nutzung der xAI API wird separat abgerechnet.",
+  "deepSeekWeb.name": "DeepSeek Web",
+  "deepSeekWeb.signIn": "Bei DeepSeek Web anmelden",
+  "deepSeekWeb.privacy": "Nachrichten werden an die DeepSeek-Website gesendet. Die Website kann Unterhaltungen speichern.",
+  "deepSeekWeb.newTopic": "Starte eine neue Unterhaltung, um DeepSeek Web zu verwenden.",
+  "deepSeekWeb.busy": "DeepSeek Web verarbeitet noch eine andere Nachricht. Warte, bis sie abgeschlossen ist.",
+  "deepSeekWeb.textOnly": "DeepSeek Web unterstützt Textnachrichten im Chat und Schnellchat.",
+  "deepSeekWeb.unavailable": "DeepSeek Web ist nicht verfügbar. Prüfe die Anmeldung oder Verbindung auf der Website.",
+  "deepSeekWeb.unconfirmed": "Senden oder Antwort konnte nicht bestätigt werden. Prüfe die Website, bevor du erneut sendest.",
+  "deepSeekWeb.disconnect": "Auf diesem Gerät abmelden",
+  "deepSeekWeb.changeSource": "Beim Wechsel der Quelle beginnt eine neue Unterhaltung. Die aktuelle Unterhaltung mit ihren Nachrichten bleibt erhalten. Fortfahren?",
+  "deepSeekWeb.openWebsite": "Website öffnen"
 }

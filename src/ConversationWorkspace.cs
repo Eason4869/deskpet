@@ -9,6 +9,7 @@ namespace Dafeiyu
 {
     public sealed class ConversationWorkspace : IDisposable
     {
+        internal const string DeepSeekWebTopicFileName = "deepseek-web-topic.json";
         Func<bool> saveHistory;Func<PetSettings> settings;ProjectDefinition project;bool disposed;volatile bool persistenceAdmitted=true;
         internal void AdmitPersistence(){persistenceAdmitted=true;}
         internal bool PersistenceAdmitted {get{return persistenceAdmitted;}}
@@ -21,6 +22,7 @@ namespace Dafeiyu
         internal bool UiObserved;
         internal bool IsDisposed {get{return disposed;}}
         internal bool IsDraft;internal Action DraftProjectChanged;internal string DraftOwner;internal ConversationDefinition Definition;
+        internal bool UsesDeepSeekWeb { get { return Definition.UseDeepSeekWeb; } }
         static readonly ConversationWorkOptions InheritedWorkOptions=new ConversationWorkOptions(null,"");
         ComposerDraftStore draftWorkStore;
         string draftWorkScope;
@@ -96,6 +98,7 @@ namespace Dafeiyu
             workspace.DataDirectory=transient?TransientDataDirectory(dataRoot,conversation.Id):ResolveDataDirectory(dataRoot,conversation.Id);
             if(!transient)Directory.CreateDirectory(workspace.DataDirectory);
             workspace.Session=new ConversationSession(apiFactory(),speechFactory(),recorderFactory,new HistoryStore(Path.Combine(workspace.DataDirectory,"history")),workspace.saveHistory,conversation.Id,maintenance);
+            workspace.Session.ConfigureDeepSeekWeb(()=>workspace.UsesDeepSeekWeb,null);
             workspace.Session.AttachmentDataRoot=dataRoot;
             workspace.Session.AttachmentOwnerId=conversation.Id;
 #if !PORTABLE
@@ -113,6 +116,95 @@ namespace Dafeiyu
             return workspace;
         }
         }
+#if !PORTABLE
+        private DeepSeekWebTopic webTopic;
+        private bool webTopicLoaded;
+
+        internal void ConfigureDeepSeekWeb(DeepSeekWebAccount account)
+        {
+            if (account == null || (Definition.Mode != "chat" && Definition.Mode != "quick")) return;
+            Session.ConfigureDeepSeekWeb(()=>UsesDeepSeekWeb,async (text, update, cancel)=>
+            {
+                if (!webTopicLoaded)
+                {
+                    webTopic = saveHistory() ? ReadDeepSeekWebTopic() : null;
+                    webTopicLoaded = true;
+                }
+                if (webTopic == null && Session.History.Messages.Any(message=>message.Role=="assistant" && message.Status=="complete"))
+                    throw new ApiException(TextResources.Get("deepSeekWeb.newTopic"));
+                var result = await account.SendAsync(webTopic==null?null:webTopic.ProfileId,
+                    webTopic==null?null:webTopic.Topic,text,update,cancel,RememberDeepSeekWebTopic).ConfigureAwait(false);
+                if (String.IsNullOrEmpty(result.ProfileId) || String.IsNullOrEmpty(result.Topic))
+                    throw new ApiException(TextResources.Get("deepSeekWeb.unconfirmed"));
+                RememberDeepSeekWebTopic(result.ProfileId,result.Topic);
+                return result.Text;
+            },ResetDeepSeekWebTopic);
+        }
+
+        private void ResetDeepSeekWebTopic(bool removeFile)
+        {
+            webTopic = null;
+            webTopicLoaded = true;
+            if (removeFile && File.Exists(DeepSeekWebTopicPath)) File.Delete(DeepSeekWebTopicPath);
+        }
+
+        private void RememberDeepSeekWebTopic(string profileId,string topic)
+        {
+            if (String.IsNullOrEmpty(profileId) || String.IsNullOrEmpty(topic) ||
+                (webTopic!=null && webTopic.ProfileId==profileId && webTopic.Topic==topic)) return;
+            webTopic = new DeepSeekWebTopic { ProfileId=profileId, Topic=topic };
+            if (saveHistory()) SaveDeepSeekWebTopic(webTopic);
+        }
+
+        private sealed class DeepSeekWebTopic
+        {
+            public string ProfileId { get; set; }
+            public string Topic { get; set; }
+        }
+
+        private string DeepSeekWebTopicPath { get { return Path.Combine(DataDirectory,DeepSeekWebTopicFileName); } }
+
+        private DeepSeekWebTopic ReadDeepSeekWebTopic()
+        {
+            var file = new FileInfo(DeepSeekWebTopicPath);
+            if (!file.Exists) return null;
+            try
+            {
+                if (file.Length > 4096) throw new InvalidDataException();
+                var value = new JavaScriptSerializer().Deserialize<DeepSeekWebTopic>(File.ReadAllText(file.FullName));
+                if (value == null || String.IsNullOrEmpty(value.ProfileId) || String.IsNullOrEmpty(value.Topic)) throw new InvalidDataException();
+                return value;
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is InvalidDataException || error is UnauthorizedAccessException ||
+                    error is ArgumentException || error is InvalidOperationException)) throw;
+                throw new ApiException(TextResources.Get("deepSeekWeb.newTopic"));
+            }
+        }
+
+        private void SaveDeepSeekWebTopic(DeepSeekWebTopic value)
+        {
+            string destination = DeepSeekWebTopicPath;
+            string temporary = destination+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try
+            {
+                File.WriteAllText(temporary,new JavaScriptSerializer().Serialize(value),new System.Text.UTF8Encoding(false));
+                AtomicFile.Commit(temporary,destination);
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException)) throw;
+                Session.ReportKernelWarning(TextResources.Get("deepSeekWeb.unavailable"));
+            }
+            finally
+            {
+                try { File.Delete(temporary); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+#endif
         // Rebinds an open workspace to another project after a drag-and-drop move.
         public void FollowProject(ProjectDefinition project)
         {

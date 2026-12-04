@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI 未接受此 Client ID。請檢查該用戶端是否已啟用裝置授權。",
   "authorizationCenter.xaiLocalDisconnect": "已清除本機憑證。無法確認 xAI 遠端撤銷。",
   "authorizationCenter.deepseekLocalDisconnect": "已清除本機憑證。無法確認 DeepSeek Harness 遠端撤銷。",
-  "authorizationCenter.xaiApiBilling": "xAI API 用量另行計費。"
+  "authorizationCenter.xaiApiBilling": "xAI API 用量另行計費。",
+  "deepSeekWeb.name": "DeepSeek 網頁版",
+  "deepSeekWeb.signIn": "登入 DeepSeek 網頁",
+  "deepSeekWeb.privacy": "訊息會傳送至 DeepSeek 官網，官網可能儲存對話。",
+  "deepSeekWeb.newTopic": "請建立新對話後再使用 DeepSeek 網頁版。",
+  "deepSeekWeb.busy": "DeepSeek 網頁版正在處理另一則訊息，請稍後傳送。",
+  "deepSeekWeb.textOnly": "DeepSeek 網頁版僅支援一般對話和快速對話中的文字訊息。",
+  "deepSeekWeb.unavailable": "DeepSeek 網頁暫時無法使用，請開啟官網檢查登入或連線狀態。",
+  "deepSeekWeb.unconfirmed": "無法確認網頁傳送或回覆狀態。請先開啟官網查看，再決定是否重送。",
+  "deepSeekWeb.disconnect": "中斷本機登入",
+  "deepSeekWeb.changeSource": "切換來源會建立新對話，並保留目前的對話與訊息。要繼續嗎？",
+  "deepSeekWeb.openWebsite": "開啟官網"
 }

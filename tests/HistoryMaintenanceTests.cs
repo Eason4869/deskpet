@@ -68,6 +68,20 @@ namespace Dafeiyu.Tests
                 Check(result.Status==HistoryMaintenanceStatus.Complete&&!File.Exists(journal)&&store.Load("pet").Count==0,"global clear retained a work stream or its history");
             });
             passed=failed=0;
+            Run("global history clear removes saved and loaded DeepSeek web topic mappings",async()=>{
+                string root=Root(),owner=Path.Combine(root,"conversations","loaded"),unloaded=Path.Combine(root,"conversations","unloaded");
+                Directory.CreateDirectory(owner);Directory.CreateDirectory(unloaded);
+                string loadedPath=Path.Combine(owner,ConversationWorkspace.DeepSeekWebTopicFileName);
+                string unloadedPath=Path.Combine(unloaded,ConversationWorkspace.DeepSeekWebTopicFileName);
+                File.WriteAllText(loadedPath,"loaded fixture");File.WriteAllText(unloadedPath,"unloaded fixture");
+                var gate=new DataMaintenanceGate();
+                using(var session=Session(gate,new HistoryStore(Path.Combine(owner,"history")))){
+                    bool reset=false;
+                    session.ConfigureDeepSeekWeb(()=>true,null,removeFile=>{Check(!removeFile,"session attempted to own global deletion");reset=true;});
+                    var result=await new HistoryMaintenanceService(root,gate).ClearAllAsync();
+                    Check(result.Status==HistoryMaintenanceStatus.Complete&&reset&&!File.Exists(loadedPath)&&!File.Exists(unloadedPath),"history clear retained a DeepSeek topic mapping");
+                }
+            });
             Run("all canonical histories and contexts clear without touching project files or relationship receipts",async()=>{
                 string root=Root();string[] owners={root,Path.Combine(root,"conversations","loaded"),Path.Combine(root,"conversations","unloaded"),Path.Combine(root,"projects","legacy","chats","old")};
                 foreach(string owner in owners){await Seed(Path.Combine(owner,"history"),file:ChatAttachment.CreateImage("capture.png",Png));var kernel=new AgentSessionModel("session","project","chat");kernel.Enqueue(new AgentSessionInput{IdempotencyId="input",Text="secret context"});new AgentSessionStore(Path.Combine(owner,"kernel-sessions")).Save(kernel);await new AgentTaskStore(Path.Combine(owner,"history","agent-tasks")).SaveAsync(new AgentTaskState{Workspace=root,Goal="secret task",RelationshipSucceeded=true,RelationshipEventId="old-success"});}

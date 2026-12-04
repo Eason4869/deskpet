@@ -61,6 +61,9 @@ namespace Dafeiyu
         public ImageGenerationTaskManager ImageTasks {get;set;}
         public ImageAssetUsageRegistry ImageUsage {get;set;}
         public McpConnectionManager McpConnections {get;set;}
+#if !PORTABLE
+        internal DeepSeekWebAccount DeepSeekWebAccount {get;set;}
+#endif
         void NotifyState(){var changed=StateChanged;if(!disposed && changed!=null)changed();}
         public IList<ConversationWorkspace> OpenWorkspaces {get{lock(gate)return workspaces.Where(w=>!closing.ContainsKey(w.Id)).ToArray();}}
         internal IList<ConversationWorkspace> AllOwnedWorkspaces {get{lock(gate)return workspaces.ToArray();}}
@@ -76,6 +79,9 @@ namespace Dafeiyu
                 var existing=workspaces.SingleOrDefault(w=>w.Id==conversation.Id);
                 if(existing!=null)return existing;
                 var workspace=ConversationWorkspace.Create(project,conversation,dataRoot,personaId,apiFactory,speechFactory,recorderFactory,settings,saveHistory,settingsOverride,Maintenance,transient,ownerAllowed,requestName);
+#if !PORTABLE
+                workspace.ConfigureDeepSeekWeb(DeepSeekWebAccount);
+#endif
                 workspace.Session.RequestActivityAdmission=()=>ProjectBindingGate(workspace.ProjectId).EnterActivity();
                 workspace.Session.ConfigureRelationships(Relationships,RelationshipCompanion);
                 workspace.Session.ApprovalProvider=ApprovalProvider;

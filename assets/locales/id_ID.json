@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI menolak ID klien. Pastikan login perangkat diaktifkan untuk klien ini.",
   "authorizationCenter.xaiLocalDisconnect": "Kredensial lokal telah dihapus. Pencabutan di xAI belum dapat dikonfirmasi.",
   "authorizationCenter.deepseekLocalDisconnect": "Kredensial lokal telah dihapus. Pencabutan di DeepSeek Harness belum dapat dikonfirmasi.",
-  "authorizationCenter.xaiApiBilling": "Penggunaan API xAI ditagih secara terpisah."
+  "authorizationCenter.xaiApiBilling": "Penggunaan API xAI ditagih secara terpisah.",
+  "deepSeekWeb.name": "DeepSeek Web",
+  "deepSeekWeb.signIn": "Masuk ke DeepSeek Web",
+  "deepSeekWeb.privacy": "Pesan dikirim ke situs DeepSeek, yang dapat menyimpan percakapan Anda.",
+  "deepSeekWeb.newTopic": "Mulai percakapan baru untuk menggunakan DeepSeek Web.",
+  "deepSeekWeb.busy": "DeepSeek Web sedang memproses pesan lain. Coba lagi setelah selesai.",
+  "deepSeekWeb.textOnly": "DeepSeek Web mendukung pesan teks dalam obrolan biasa dan obrolan cepat.",
+  "deepSeekWeb.unavailable": "DeepSeek Web tidak tersedia. Buka situs untuk memeriksa login atau koneksi.",
+  "deepSeekWeb.unconfirmed": "Pengiriman atau balasan tidak dapat dikonfirmasi. Periksa situs DeepSeek sebelum mengirim ulang.",
+  "deepSeekWeb.disconnect": "Putuskan koneksi di perangkat ini",
+  "deepSeekWeb.changeSource": "Beralih sumber akan memulai percakapan baru dan menyimpan percakapan saat ini beserta pesannya. Lanjutkan?",
+  "deepSeekWeb.openWebsite": "Buka situs web"
 }

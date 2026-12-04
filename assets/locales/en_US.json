@@ -5992,5 +5992,16 @@
   "authorizationCenter.xaiClientRejected": "xAI rejected the Client ID. Check that device sign-in is enabled for this client.",
   "authorizationCenter.xaiLocalDisconnect": "Local credentials cleared. xAI remote revocation was unconfirmed.",
   "authorizationCenter.deepseekLocalDisconnect": "Local credentials cleared. DeepSeek Harness remote revocation was unconfirmed.",
-  "authorizationCenter.xaiApiBilling": "xAI API usage is billed separately."
+  "authorizationCenter.xaiApiBilling": "xAI API usage is billed separately.",
+  "deepSeekWeb.name": "DeepSeek Web",
+  "deepSeekWeb.signIn": "Sign in to DeepSeek Web",
+  "deepSeekWeb.privacy": "Messages are sent to the DeepSeek website, which may save your conversations.",
+  "deepSeekWeb.newTopic": "Start a new conversation to use DeepSeek Web.",
+  "deepSeekWeb.busy": "DeepSeek Web is processing another message. Try again when it finishes.",
+  "deepSeekWeb.textOnly": "DeepSeek Web supports text messages in regular chat and quick chat.",
+  "deepSeekWeb.unavailable": "DeepSeek Web is unavailable. Open the website to check your login or connection.",
+  "deepSeekWeb.unconfirmed": "The send or reply could not be confirmed. Check the DeepSeek website before resending.",
+  "deepSeekWeb.disconnect": "Disconnect on this device",
+  "deepSeekWeb.changeSource": "Switching sources starts a new conversation and keeps the current one with its messages. Continue?",
+  "deepSeekWeb.openWebsite": "Open website"
 }
