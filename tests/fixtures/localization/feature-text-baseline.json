@@ -8862,6 +8862,30 @@
       "expected": "这个仓库尚未授权给 DeskPet GitHub 应用。请到 GitHub 检查仓库访问权限。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.deepseekBonusWallet",
+      "expected": "赠送余额",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.deepseekSignInFailed",
+      "expected": "DeepSeek 登录失败，请重试。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.deepseekWallet",
+      "expected": "余额",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.providerDeviceCode",
+      "expected": "在 {0} 页面输入设备码 {1}",
+      "format": true,
+      "argument_count": 2
     }
   ]
 }
