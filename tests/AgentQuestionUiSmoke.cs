@@ -188,6 +188,10 @@ namespace Dafeiyu.Tests
                 Check(!other.IsVisible && All<Button>(first).Any(button=>button.Name=="OpenWorkGitHubAuthorization") &&
                     All<TextBlock>(first).Any(label=>label.Text.Contains("TEST-2345")) && !All<TextBox>(first).Any(),
                     "the requesting chat displays a trusted GitHub browser action and code without a free input field");
+                var actions=All<WrapPanel>(first).Single(panel=>panel.Children.OfType<Button>().Any(button=>button.Name=="OpenWorkGitHubAuthorization"));
+                var buttons=actions.Children.OfType<Button>().ToArray();
+                Check(buttons.Length==4 && buttons.All(button=>button.Margin.Right>=8 && button.Margin.Bottom>=8),
+                    "the device card keeps room between buttons and wrapped rows");
                 Capture(owner,"github-device-narrow.png");
                 All<Button>(first).Single(button=>button.Name=="CancelWorkGitHubAuthorization").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Until(()=>githubAnswer.IsCompleted&&!first.IsVisible);

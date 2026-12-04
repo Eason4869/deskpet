@@ -246,7 +246,7 @@ namespace Dafeiyu
                 var controls = new WrapPanel();
                 foreach(var button in new[] { browser, copy, install, cancel })
                 {
-                    button.Margin = new Thickness(0, 0, 6, 4);
+                    button.Margin = new Thickness(0, 0, 8, 8);
                     controls.Children.Add(button);
                 }
                 body.Children.Add(controls);
