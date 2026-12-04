@@ -37,7 +37,7 @@ DeskPet 把一位会动、会回应的伙伴放在你的桌面上。你可以摸
 
 | E包 | 大肥鱼 | 马尔芙 | 小贝 | 咕嘎 |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="previews/ebao-running.gif" width="130" alt="E包跑动"> | <img src="previews/dafeiyu-running.gif" width="130" alt="大肥鱼跑动"> | <img src="previews/marfu-running.gif" width="130" alt="马尔芙跑动"> | <img src="previews/xiaobei-running.gif" width="130" alt="小贝跑动"> | <img src="previews/gugugaga-production/running.gif" width="130" alt="咕嘎跑动"> |
+| <img src="previews/ebao-running.gif" width="130" alt="E包跑动"> | <img src="previews/dafeiyu-running.gif" width="130" alt="大肥鱼跑动"> | <img src="previews/marfu-running.gif" width="130" alt="马尔芙跑动"> | <img src="previews/xiaobei-running.gif" width="130" alt="小贝跑动"> | <img src="previews/gugugaga-running.gif" width="130" alt="咕嘎向右跑动"> |
 
 </details>
 
@@ -45,7 +45,9 @@ DeskPet 把一位会动、会回应的伙伴放在你的桌面上。你可以摸
 
 在主聊天窗口点太阳或月亮切换主题，点显示器恢复跟随系统。**设置 → 通用 → 外观与交互** 中可以选择流水、涟漪、折光或拉链等动效。主题音效可独立开启和调整。
 
-![Windows 主聊天窗口的亮暗主题流水切换](previews/release-1.0.8-dev.3/theme-switch.gif)
+![Windows 主聊天窗口中多种亮暗主题切换动效的演示](previews/release-1.0.8-dev.3/theme-switch.gif)
+
+这段动图依次展示多种浅色与深色主题切换动效。
 
 切换伙伴时，可以在 **设置 → 伙伴 → 伙伴与人格** 选择头像涟漪、拉链开场、随机或关闭。伙伴主页可以查看关系进度和相伴历程。
 

@@ -37,7 +37,7 @@ Each companion has its own personal chats, persona, voice preferences, and relat
 
 | E Bao | Dafeiyu | Marfu | Xiaobei | Guga |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="previews/ebao-running.gif" width="130" alt="E Bao running"> | <img src="previews/dafeiyu-running.gif" width="130" alt="Dafeiyu running"> | <img src="previews/marfu-running.gif" width="130" alt="Marfu running"> | <img src="previews/xiaobei-running.gif" width="130" alt="Xiaobei running"> | <img src="previews/gugugaga-production/running.gif" width="130" alt="Guga running"> |
+| <img src="previews/ebao-running.gif" width="130" alt="E Bao running"> | <img src="previews/dafeiyu-running.gif" width="130" alt="Dafeiyu running"> | <img src="previews/marfu-running.gif" width="130" alt="Marfu running"> | <img src="previews/xiaobei-running.gif" width="130" alt="Xiaobei running"> | <img src="previews/gugugaga-running.gif" width="130" alt="Guga running to the right"> |
 
 </details>
 
@@ -45,7 +45,9 @@ Each companion has its own personal chats, persona, voice preferences, and relat
 
 Select the sun or moon in the main chat window to change the theme, or select the monitor to follow your system. In **Settings → General → Appearance**, you can choose a flow, ripple, refraction, or zipper transition and adjust its sound separately.
 
-![Flow transition between light and dark themes in the Windows chat window](previews/release-1.0.8-dev.3/theme-switch.gif)
+![Several light and dark theme transitions in the Windows chat window](previews/release-1.0.8-dev.3/theme-switch.gif)
+
+The GIF cycles through several effects for switching between the light and dark themes.
 
 In companion settings, choose an avatar ripple, zipper opening, random transition, or turn the animation off. The companion home also shows your relationship progress and shared milestones.
 

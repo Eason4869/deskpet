@@ -96,7 +96,8 @@ namespace Dafeiyu.Tests
             finally
             {
                 File.Delete(bridge);
-                Directory.Delete(root,true);
+                string cleanupRoot=Environment.OSVersion.Platform==PlatformID.Win32NT?Maintenance.CachePaths.NativePath(root):root;
+                Directory.Delete(cleanupRoot,true);
             }
         }
 
