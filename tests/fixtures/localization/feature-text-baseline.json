@@ -9024,6 +9024,36 @@
       "expected": "首条消息或人格有变化时，设定会随消息发往 DeepSeek，并出现在官网会话中。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.antigravityLocalDisconnect",
+      "expected": "已从 DeskPet 断开。请在 Antigravity 中管理本机共用的 Google 登录。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.connecting",
+      "expected": "正在连接到 DeepSeek 网页版…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "onboarding.authorization.detail",
+      "expected": "在「授权中心」选择服务并按提示登录，然后在「模型配置」选择服务商并绑定账号。在授权中心可以刷新服务支持的用量或断开账号。API Key 在服务商连接设置中填写。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "onboarding.deepSeekWeb.detail",
+      "expected": "在此登录 DeepSeek 网页，再从普通聊天或快速对话的模型菜单选择「DeepSeek 网页版」。它仅支持文字。「使用当前桌宠人格」默认开启，首条消息或人格变化时会把设定发到官网，可在本卡片关闭。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "onboarding.modelProvider.detail",
+      "expected": "点击「添加服务商」，选择 API 服务或订阅服务。左侧会保留模型卡片，添加服务商后才能获取或手动添加模型。没有账号可以跳过本章。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
