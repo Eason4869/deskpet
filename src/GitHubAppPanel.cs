@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -190,6 +191,12 @@ namespace Dafeiyu
             };
             connectionMethod.SelectedIndex=PreferredMethod();
             Refresh();
+            pet.ModelSettingsChanged += RefreshConnection;
+        }
+
+        void RefreshConnection(object sender,EventArgs args)
+        {
+            if(!disposed && pending==null)Refresh();
         }
 
         int PreferredMethod()
@@ -283,29 +290,15 @@ namespace Dafeiyu
             {
                 await RunAsync("connectOfficialGitHubApp", async cancel => {
                     SetOfficialProgress(true);
-                    bool wasOfficial = GitHubClient.UsesOfficialApp(pet.Settings);
-                    string previousId = wasOfficial ? pet.Settings.GitHub.OAuthRegistrationId : null;
-                    var service = GitHubOfficialApp.Default;
-                    var account = await service.LoginAsync(GitHubClient.ConfiguredProxyAddress(pet.Settings.GitHub),
-                        code => ShowOfficialDeviceCodeAsync(code, cancel), MarkdownLinkMenu.OpenExternally, cancel);
-                    SetOfficialProgress(false);
-                    bool saved = !cancel.IsCancellationRequested && await pet.PersistSettingsAsync(settings => {
-                        var next = PublicConnection(settings.GitHub, GitHubClient.OfficialAppProtocol);
-                        next.OAuthRegistrationId = account.Id;
-                        if (wasOfficial && previousId != account.Id) settings.GitHubRepository = "";
-                        settings.GitHub = next;
-                        settings.GitHubLocalAccount = account.Login;
-                    });
-                    if (saved)
+                    await GitHubAppConnection.OfficialLoginGate.WaitAsync(cancel);
+                    try
                     {
-                        repository.Text = pet.Settings.GitHubRepository ?? "";
-                        if (previousId != account.Id) await service.DisconnectAsync(previousId, CancellationToken.None);
-                        signedIn = true;
-                        return true;
+                        signedIn=await GitHubAppConnection.SignInOfficialAsync(pet,
+                            code=>ShowOfficialDeviceCodeAsync(code,cancel),MarkdownLinkMenu.OpenExternally,pet.PersistSettingsAsync,cancel);
+                        if(signedIn)repository.Text=pet.Settings.GitHubRepository??"";
+                        return signedIn;
                     }
-                    if (previousId != account.Id) await service.DisconnectAsync(account.Id, CancellationToken.None);
-                    cancel.ThrowIfCancellationRequested();
-                    return false;
+                    finally { GitHubAppConnection.OfficialLoginGate.Release(); }
                 }, TimeSpan.FromMinutes(15), errorMessage: OfficialErrorMessage,
                     cancelled: () => officialLoginCancelled ? "" : TextResources.Get("gitHubApp.timeout"));
             }
@@ -535,7 +528,7 @@ namespace Dafeiyu
             }, errorMessage: official ? (Func<Exception,string>)OfficialErrorMessage : null);
         }
 
-        static ConnectionSettings PublicConnection(ConnectionSettings previous, string protocol)
+        internal static ConnectionSettings PublicConnection(ConnectionSettings previous, string protocol)
         {
             return new ConnectionSettings
             {
@@ -618,6 +611,7 @@ namespace Dafeiyu
         {
             if (disposed) return;
             disposed = true;
+            pet.ModelSettingsChanged -= RefreshConnection;
             if (pending != null) pending.Cancel();
             if (management != null) management.Close();
             else token.Clear();
@@ -626,6 +620,83 @@ namespace Dafeiyu
 
     internal static class GitHubAppConnection
     {
+        internal static readonly SemaphoreSlim OfficialLoginGate = new SemaphoreSlim(1);
+
+        internal static async Task<bool> SignInOfficialAsync(PetWindow pet,Func<string,Task> showCode,Action<Uri> openBrowser,
+            Func<Action<PetSettings>,Task<bool>> persist,CancellationToken cancel)
+        {
+            string previousId=OfficialAccountId(pet.Settings);
+            var service=GitHubOfficialApp.Default;
+            var account=await service.LoginAsync(GitHubClient.ConfiguredProxyAddress(pet.Settings.GitHub),showCode,openBrowser,cancel);
+            bool saved=false;
+            Exception failure=null;
+            try
+            {
+                cancel.ThrowIfCancellationRequested();
+                saved=await persist(settings => {
+                    var next=GitHubAppPanel.PublicConnection(settings.GitHub,GitHubClient.OfficialAppProtocol);
+                    next.OAuthRegistrationId=account.Id;
+                    if(previousId!=null && previousId!=account.Id)settings.GitHubRepository="";
+                    settings.GitHub=next;
+                    settings.GitHubLocalAccount=account.Login;
+                });
+            }
+            catch(Exception error) { failure=error; }
+            if(previousId!=account.Id)await service.DisconnectAsync(saved?previousId:account.Id,CancellationToken.None);
+            if(failure!=null)ExceptionDispatchInfo.Capture(failure).Throw();
+            return saved;
+        }
+
+        internal static Task<GitHubClient> ConnectFromWorkAsync(PetWindow pet,AgentQuestionRequest request,CancellationToken cancel)
+        {
+            return pet.Dispatcher.InvokeAsync(() => ConnectOnDispatcherAsync(pet,request,cancel)).Task.Unwrap();
+        }
+
+        static async Task<GitHubClient> ConnectOnDispatcherAsync(PetWindow pet,AgentQuestionRequest request,CancellationToken cancel)
+        {
+            await OfficialLoginGate.WaitAsync(cancel);
+            try
+            {
+                if(IsConnected(pet.Settings))return GitHubClient.ForConnection(pet.Settings.GitHubRepository,pet.Settings);
+                var initial=pet.Settings.Copy();
+                using(var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel))
+                {
+                    Task prompt=null;
+                    Exception failure=null;
+                    GitHubClient client=null;
+                    try
+                    {
+                        bool saved=await SignInOfficialAsync(pet,async code=> {
+                            request.Question=TextResources.Get("gitHubApp.officialMethod");
+                            request.GitHubDeviceCode=code;
+                            request.AllowFreeInput=false;
+                            prompt=ObserveWorkPromptAsync(pet.QuestionController.AskAsync(request,lifetime.Token),lifetime);
+                            await AuthorizationCenterPanel.CopyDeviceCodeAsync(pet.Dispatcher,code);
+                        },uri=>{},change=>pet.RunSettingsEditAsync(null,()=> {
+                            if(!SameConnection(initial,pet.Settings))return Task.FromResult(false);
+                            return pet.PersistSettingsAsync(change);
+                        }),lifetime.Token);
+                        if(!saved)throw new ApiException(TextResources.Get("gitHubApp.saveFailed"));
+                        client=GitHubClient.ForConnection(pet.Settings.GitHubRepository,pet.Settings);
+                    }
+                    catch(OperationCanceledException error) { if(cancel.IsCancellationRequested)failure=error; }
+                    catch(Exception error) { failure=error; }
+                    finally { lifetime.Cancel(); }
+                    if(prompt!=null)await prompt;
+                    if(failure!=null)ExceptionDispatchInfo.Capture(failure).Throw();
+                    return client;
+                }
+            }
+            finally { OfficialLoginGate.Release(); }
+        }
+
+        static async Task ObserveWorkPromptAsync(Task<AgentQuestionAnswer> prompt,CancellationTokenSource lifetime)
+        {
+            try { if((await prompt).Skipped)lifetime.Cancel(); }
+            catch(OperationCanceledException) { }
+            catch(ObjectDisposedException) { }
+        }
+
         internal static string OfficialAccountId(PetSettings settings)
         {
             return GitHubClient.UsesOfficialApp(settings) ? settings.GitHub.OAuthRegistrationId : null;

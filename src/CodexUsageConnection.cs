@@ -125,7 +125,8 @@ namespace Dafeiyu
         }
         static async Task InitializeAsync(CodexRpcPeer peer,CancellationToken token)
         {
-            await peer.CallAsync("initialize",new { clientInfo=new { name="deskpet",title="DeskPet",version=ReleaseInfo.DisplayVersion } },token).ConfigureAwait(false);
+            await peer.CallAsync("initialize",new { clientInfo=new { name="deskpet",title="DeskPet",version=ReleaseInfo.DisplayVersion },
+                capabilities=new { experimentalApi=true } },token).ConfigureAwait(false);
             peer.Notify("initialized");
         }
 
@@ -178,12 +179,20 @@ namespace Dafeiyu
         {
             var rows=new List<AuthorizationUsageRow>();
             var buckets=CodexRpcPeer.Object(payload,"rateLimitsByLimitId");
-            if (buckets!=null && buckets.Count>0)
+            var codexBucket=CodexRpcPeer.Object(buckets,"codex");
+            AddBucket(rows,"codex",codexBucket);
+            if(rows.Count==0)
+            {
+                var legacy=CodexRpcPeer.Object(payload,"rateLimits");
+                string legacyKey=CodexRpcPeer.String(legacy,"limitId");
+                if(legacyKey.Length==0 || legacyKey=="codex" || CodexRpcPeer.Object(buckets,legacyKey)==null)
+                    AddBucket(rows,legacyKey.Length==0?"codex":legacyKey,legacy);
+            }
+            if (buckets!=null)
             {
                 foreach(var bucket in buckets.OrderBy(item=>item.Key,StringComparer.Ordinal))
-                    AddBucket(rows,bucket.Key,bucket.Value as IDictionary<string,object>);
+                    if(bucket.Key!="codex")AddBucket(rows,bucket.Key,bucket.Value as IDictionary<string,object>);
             }
-            else AddBucket(rows,"codex",CodexRpcPeer.Object(payload,"rateLimits"));
             var credits=CodexRpcPeer.Object(payload,"rateLimitResetCredits");
             var count=ReadNumber(CodexRpcPeer.Value(credits,"availableCount"));
             int? cards=count.HasValue && count.Value>=0 && count.Value<=Int32.MaxValue && count.Value==Math.Truncate(count.Value)

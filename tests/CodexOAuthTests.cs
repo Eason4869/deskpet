@@ -380,6 +380,10 @@ namespace Dafeiyu.Tests
                     subscription.Copy().Connection.OAuthRegistrationId==registered.Id,"authorization storage owner is separate from the model route");
                 var usage=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300}},\"rateLimitResetCredits\":{\"availableCount\":0}}"));
                 Check(usage.Rows.Single().RemainingPercent==0 && usage.ResetCards==0,"zero remaining allowance and zero reset cards are actual values");
+                var partialBuckets=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":25}},"+
+                    "\"rateLimitsByLimitId\":{\"codex\":{\"primary\":null},\"other\":{\"primary\":{\"usedPercent\":60}}}}"));
+                Check(partialBuckets.Rows.Select(row=>row.RemainingPercent).SequenceEqual(new double?[] {75,40}),
+                    "an incomplete multi-bucket response preserves the primary Codex quota and other returned quotas");
                 Check(CodexUsageConnection.Parse(CodexOAuth.Parse("{}")).ResetCards==null,"missing reset cards are unknown");
                 var cards=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimitResetCredits\":{\"availableCount\":2,\"credits\":["+
                     "{\"status\":\"redeemed\",\"expiresAt\":\"2090-01-01T00:00:00Z\"},"+
@@ -391,6 +395,8 @@ namespace Dafeiyu.Tests
                 codexRecord.WorkspaceId=workspace.ToString("D");
                 Check(CodexUsageConnection.HasVerifiableIdentity(codexRecord),"registration with matching identity can connect to Codex usage");
                 Check(CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{}"),workspace),"legacy app server relies on the forced workspace");
+                Check(!CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{\"workspaceRouting\":null}"),workspace),
+                    "an explicit missing workspace from a modern runtime cannot be used for quota");
                 Check(CodexUsageConnection.MatchesReportedWorkspace(
                     CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace+"\"}}"),workspace),"reported workspace matches the registered workspace");
                 Check(!CodexUsageConnection.MatchesReportedWorkspace(

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 namespace Dafeiyu
 {
@@ -54,6 +55,7 @@ namespace Dafeiyu
         public Func<string> RelationshipCompanion {get;set;}
         public IAgentApprovalProvider ApprovalProvider {get;set;}
         public IAgentQuestionProvider QuestionProvider {get;set;}
+        internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
         public GeneratedImageStore ImageStore {get;set;}
         public ImageGenerationClient ImageClient {get;set;}
         public ImageGenerationTaskManager ImageTasks {get;set;}
@@ -78,6 +80,7 @@ namespace Dafeiyu
                 workspace.Session.ConfigureRelationships(Relationships,RelationshipCompanion);
                 workspace.Session.ApprovalProvider=ApprovalProvider;
                 workspace.Session.QuestionProvider=QuestionProvider;
+                workspace.Session.GitHubConnectionRequest=GitHubConnectionRequest;
                 workspace.Session.ImageStore=ImageStore;
                 workspace.Session.ImageClient=ImageClient;
                 workspace.Session.ImageTasks=ImageTasks;

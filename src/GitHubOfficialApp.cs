@@ -45,7 +45,7 @@ namespace Dafeiyu
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DafeiyuDeskPet", "github-app"));
 
         const string ClientId = "Iv23liHylPL1csH1IEhY";
-        const string DeviceUrl = "https://github.com/login/device";
+        internal const string DeviceUrl = "https://github.com/login/device";
         const string OAuthTokenUrl = "https://github.com/login/oauth/access_token";
         const string DeviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
         const string GitHubUser = "https://api.github.com/user";

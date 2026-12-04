@@ -13,15 +13,55 @@ namespace Dafeiyu
     {
         bool githubAutomation, githubLoginStarted, githubHumanApproval, githubUsesCredentialManager, githubOfficialSetupRequired;
         string githubPushProxy;
+        Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> githubConnectionRequest;
+        readonly SemaphoreSlim githubConnectionGate = new SemaphoreSlim(1);
 
         internal void ConfigureGitHubAutomation(PetSettings settings)
         {
             githubAutomation = WindowsCommandRunner.IsWindowsHost;
             githubUsesCredentialManager=GitHubClient.UsesCredentialManager(settings);
-            githubOfficialSetupRequired=settings.GitHub!=null && settings.GitHub.Protocol=="github" &&
+            githubOfficialSetupRequired=settings.GitHub!=null && (settings.GitHub.Protocol=="github" || GitHubClient.UsesOfficialApp(settings)) &&
                 GitHubClient.IsPublicEndpoint(settings.GitHub.BaseUrl) && String.IsNullOrEmpty(settings.GitHub.EncryptedKey);
             githubPushProxy = GitHubClient.ConfiguredProxyAddress(settings.GitHub);
             ConfigureGitHub(GitHubClient.ForConnection(settings.GitHubRepository, settings));
+        }
+
+        internal void ConfigureGitHubConnectionRequest(Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> connect)
+        {
+            githubConnectionRequest=connect;
+            BuildSchemas();
+        }
+
+        internal bool HasCodexGitHubPush
+        {
+            get { return githubConnectionRequest!=null && githubAutomation && githubHumanApproval && !readOnly && PluginAllows("git_push"); }
+        }
+
+        async Task<string> ConnectGitHubForInvocationAsync(AgentToolInvocation invocation,CancellationToken token)
+        {
+            if(githubConnectionRequest==null || !githubOfficialSetupRequired ||
+                (invocation.ToolName!="github_login" && !IsGitHubPushTool(invocation.ToolName)))return null;
+
+            await githubConnectionGate.WaitAsync(token).ConfigureAwait(false);
+            try {
+                if(github!=null && github.CanUseAuthenticatedAccount)return null;
+                if(String.IsNullOrEmpty(invocation.SessionId) || String.IsNullOrEmpty(invocation.TaskId))
+                    return GitHubToolError(TextResources.Get("gitHubApp.officialHint"));
+                var rule=kernelPermissions.Decide(invocation.Action,invocation.Resource);
+                if(kernelPermissions.AccessPolicy!=null)rule=kernelPermissions.AccessPolicy.Decide(invocation,rule);
+                if(rule.Effect==AgentPermissionEffect.Deny)return null;
+                var client=await githubConnectionRequest(new AgentQuestionRequest {
+                    SessionId=invocation.SessionId,TaskId=invocation.TaskId,CallId=invocation.CallId+"-github-connect"
+                },token).ConfigureAwait(false);
+                if(client==null)return GitHubToolError(TextResources.Get("gitHubApp.officialHint"));
+                if(token.IsCancellationRequested) { client.Dispose();token.ThrowIfCancellationRequested(); }
+                await gate.WaitAsync().ConfigureAwait(false);
+                try { ConfigureGitHub(client); }
+                finally { gate.Release(); }
+                return null;
+            }
+            catch(GitHubOfficialAppException error) { return GitHubToolError(error.Message); }
+            finally { githubConnectionGate.Release(); }
         }
 
         static bool IsGitHubAutomationTool(string name)

@@ -220,10 +220,38 @@ namespace Dafeiyu
             heading.Children.Add(headingText);
             header.Children.Add(heading);
             body.Children.Add(header);
-            var question = Ui.Text(request.Question, 14, Ui.Ink);
+            var question = String.IsNullOrEmpty(request.GitHubDeviceCode)
+                ? Ui.Text(request.Question, 14, Ui.Ink)
+                : LocalizedUi.InlineText(() => TextResources.Format("authorizationCenter.providerDeviceCode", "GitHub", request.GitHubDeviceCode), 14, Ui.Ink);
             question.FontWeight = FontWeights.SemiBold;
             question.Margin = new Thickness(0, 0, 0, 8);
             body.Children.Add(question);
+
+            if(!String.IsNullOrEmpty(request.GitHubDeviceCode))
+            {
+                AutomationProperties.SetName(this, TextResources.Get("gitHubApp.officialMethod"));
+                var browser = LocalizedUi.Button(() => TextResources.Get("gitHubApp.management.login"), true);
+                browser.Name = "OpenWorkGitHubAuthorization";
+                browser.Click += delegate { MarkdownLinkMenu.OpenExternally(new Uri(GitHubOfficialApp.DeviceUrl)); };
+                var copy = LocalizedUi.Button(() => TextResources.Get("common.copy"));
+                copy.Click += delegate {
+                    try { Clipboard.SetText(request.GitHubDeviceCode); }
+                    catch(System.Runtime.InteropServices.ExternalException) { }
+                };
+                var install = LocalizedUi.Button(() => TextResources.Get("gitHubApp.officialInstall"));
+                install.Click += delegate { MarkdownLinkMenu.OpenExternally(new Uri(GitHubOfficialApp.InstallationUrl)); };
+                var cancel = LocalizedUi.Button(() => TextResources.Get("common.cancel"));
+                cancel.Name = "CancelWorkGitHubAuthorization";
+                cancel.Click += delegate { Submit(new AgentQuestionAnswer { Skipped = true }); };
+                var controls = new WrapPanel();
+                foreach(var button in new[] { browser, copy, install, cancel })
+                {
+                    button.Margin = new Thickness(0, 0, 6, 4);
+                    controls.Children.Add(button);
+                }
+                body.Children.Add(controls);
+                return;
+            }
 
             for (int i = 0; i < request.Options.Length; i++)
                 options.Children.Add(Option(i));

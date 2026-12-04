@@ -113,6 +113,7 @@ namespace Dafeiyu
         string lastNotice;
         LocalizedMessage localizedNotice;
         public string LastNotice { get{var notice=localizedNotice;return notice==null?lastNotice:notice.Value;} private set{lastNotice=value;localizedNotice=null;} }
+        internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
         void SetLocalizedNotice(LocalizedMessage message){localizedNotice=message;lastNotice=null;}
         string imageHistoryWarning="";
         public string HistoryWarning { get { return String.Join(" ",new[]{store==null?"":store.Warning,kernelWarning,imageHistoryWarning,draftStore==null?"":draftStore.Warning}.Where(s=>!String.IsNullOrEmpty(s))); } }
@@ -455,6 +456,7 @@ namespace Dafeiyu
                 if(op.Snapshot.AgentEnabled && Environment.OSVersion.Platform==PlatformID.Win32NT && agent!=null){
                     var approval=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
                     op.Workspace=OpenAgentWorkspace(op.Snapshot,approval,McpConnections,text);
+                    if(op.PluginRequest==null)op.Workspace.ConfigureGitHubConnectionRequest(GitHubConnectionRequest);
                     if(op.PluginRequest!=null)op.Workspace.ConfigurePlugin(op.PluginRequest);
                     var mail=InteractiveWorkMail;
                     if(mail!=null)op.Workspace.ConfigureWorkMail(mail);

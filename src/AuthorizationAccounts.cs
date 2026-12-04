@@ -361,6 +361,12 @@ namespace Dafeiyu
                     AuthorizationUsage result;
                     try
                     {
+                        if(pending!=null)
+                        {
+                            var last=await pending.ConfigureAwait(false);
+                            if(last.RefreshedAt.HasValue)previous=last;
+                        }
+                        token.ThrowIfCancellationRequested();
                         result=await ReadUsageAsync(selected,open,token,manualRefresh).ConfigureAwait(false);
                         if (result.StatusKey=="refreshFailed") result=(previous??new AuthorizationUsage()).Failure(result.StatusKey);
                         else if (result.Rows.Length!=0||result.ResetCards.HasValue) result.RefreshedAt=DateTimeOffset.UtcNow;

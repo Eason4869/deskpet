@@ -182,6 +182,16 @@ namespace Dafeiyu.Tests
                 controller.CancelSession("first");Until(()=>unrelated.IsCanceled);
                 All<Button>(other).Single(b=>b.Name=="SubmitAgentQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Until(()=>pendingOther.IsCompleted);Check(pendingOther.Result.Text=="指定自定义目录","free answer resumes matching session");
                 using(var cancel=new CancellationTokenSource()){var pending=controller.AskAsync(Request("first","cancel"),cancel.Token);Until(()=>first.IsVisible);cancel.Cancel();Until(()=>pending.IsCanceled&&!first.IsVisible);}
+                var github=new AgentQuestionRequest { SessionId="first",TaskId="task",CallId="github",GitHubDeviceCode="TEST-2345",AllowFreeInput=false };
+                var githubAnswer=controller.AskAsync(github,CancellationToken.None);
+                Until(()=>first.IsVisible);owner.UpdateLayout();
+                Check(!other.IsVisible && All<Button>(first).Any(button=>button.Name=="OpenWorkGitHubAuthorization") &&
+                    All<TextBlock>(first).Any(label=>label.Text.Contains("TEST-2345")) && !All<TextBox>(first).Any(),
+                    "the requesting chat displays a trusted GitHub browser action and code without a free input field");
+                Capture(owner,"github-device-narrow.png");
+                All<Button>(first).Single(button=>button.Name=="CancelWorkGitHubAuthorization").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Until(()=>githubAnswer.IsCompleted&&!first.IsVisible);
+                Check(githubAnswer.Result.Skipped,"the GitHub card dismisses only its pending authorization");
                 var closing=controller.AskAsync(Request("first","closing"),CancellationToken.None);Until(()=>first.IsVisible);owner.Close();controller.Dispose();Until(()=>closing.IsCanceled);Check(controller.Requests.Count==0,"closing owner cancels all pending question waits");
                 ThemeManager.Apply("light");CaptureWorkConversation();Console.WriteLine("AgentQuestionUiSmoke: "+count+" passed");return 0;
             }

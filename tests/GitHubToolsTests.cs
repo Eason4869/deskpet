@@ -535,6 +535,34 @@ namespace Dafeiyu.Tests
                         official.Requests.All(request => !request.RequestUri.AbsolutePath.StartsWith("/repos/")),
                         "an official Push validates the actual approved origin before executing Git even when the default repository is installed");
                 }
+                using (var workspace = new AgentWorkspace(root, true))
+                {
+                    var pushApproval = new GitHubApproval { Allow = false };
+                    int signIns = 0;
+                    bool completeSignIn = false;
+                    workspace.ConfigureGitHubAutomation(new PetSettings());
+                    workspace.ConfigureKernel(profiles.PermissionRuntime("build"), null, pushApproval, null, "github-connect-task");
+                    workspace.ConfigureAgentProfile(profiles.Get("build"));
+                    workspace.AttachKernelSession(new AgentSessionModel("github-connect-session", "", "local-work-test"));
+                    workspace.ConfigureDesktopSession();
+                    workspace.ConfigureGitHubConnectionRequest((request, cancel) => {
+                        Check(request.SessionId == "github-connect-session" && request.TaskId == "github-connect-task" && pushApproval.Requests.Count == 0,
+                            "The GitHub device card belongs to the requesting Work session and opens before any push approval");
+                        signIns++;
+                        return Task.FromResult(completeSignIn ? GitHubClient.ForApp(null, "fixture-token", handler) : null);
+                    });
+                    Check(TextResources.IsToolError(workspace.ExecuteAsync("git_push", "{}", CancellationToken.None).GetAwaiter().GetResult()) &&
+                        signIns == 1 && pushApproval.Requests.Count == 0,
+                        "Canceling GitHub connection stops before push approval");
+                    completeSignIn = true;
+                    workspace.ConfigureGitHubConnectionRequest((request, cancel) => {
+                        signIns++;
+                        return Task.FromResult(GitHubClient.ForApp(null, "fixture-token", handler));
+                    });
+                    Check(TextResources.IsToolError(workspace.ExecuteAsync("git_push", "{}", CancellationToken.None).GetAwaiter().GetResult()) &&
+                        signIns == 2 && pushApproval.Requests.Count == 1 && handler.Requests.Count == 0,
+                        "A completed connection continues to the normal push confirmation without automatically pushing");
+                }
             }
             finally { DeleteGitFixture(root); }
         }
