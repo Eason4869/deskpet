@@ -99,9 +99,11 @@ namespace Dafeiyu
     // This is shared by manual and automatic Windows capture; no replacement worker on timeout.
     internal sealed class DesktopCaptureWorker
     {
+        internal const int DefaultTimeoutMilliseconds = 2000;
         private int busy;
         public bool IsBusy { get { return Interlocked.CompareExchange(ref busy, 0, 0) != 0; } }
-        public async Task<byte[]> RunAsync(Func<CancellationToken, byte[]> operation, CancellationToken cancel)
+        public async Task<byte[]> RunAsync(Func<CancellationToken, byte[]> operation, CancellationToken cancel,
+            int timeoutMilliseconds = DefaultTimeoutMilliseconds)
         {
             cancel.ThrowIfCancellationRequested();
             if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new InvalidOperationException(TextResources.Get("applicationSnapshots.captureAsync.text"));
@@ -127,7 +129,7 @@ namespace Dafeiyu
                 }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
             catch { lifetime.Dispose(); Interlocked.Exchange(ref busy, 0); throw; }
-            try { return await WaitAsync(capture, cancel).ConfigureAwait(false); }
+            try { return await WaitAsync(capture, cancel, timeoutMilliseconds).ConfigureAwait(false); }
             catch
             {
                 lifetime.Cancel();
@@ -147,11 +149,12 @@ namespace Dafeiyu
         {
             capture.ContinueWith(cleanup, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
-        internal static async Task<byte[]> WaitAsync(Task<byte[]> capture, CancellationToken cancel)
+        internal static async Task<byte[]> WaitAsync(Task<byte[]> capture, CancellationToken cancel,
+            int timeoutMilliseconds = DefaultTimeoutMilliseconds)
         {
             using (var timer = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
-                Task finished = await Task.WhenAny(capture, Task.Delay(2000, timer.Token)).ConfigureAwait(false);
+                Task finished = await Task.WhenAny(capture, Task.Delay(timeoutMilliseconds, timer.Token)).ConfigureAwait(false);
                 if (finished == capture)
                 {
                     timer.Cancel(); cancel.ThrowIfCancellationRequested(); return await capture.ConfigureAwait(false);
