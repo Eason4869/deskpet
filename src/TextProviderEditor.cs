@@ -409,7 +409,7 @@ namespace Dafeiyu
             var added=new TextProviderSettings{BrandId=preset.BrandId,Name=ProviderIdentity.UniqueName(preset.Name,drafts),Connection=draft};
             if(IsSubscription(added)){
                 added.Connection.AccountProviderId=added.Id;
-                if(SubscriptionCli.IsCli(added.Connection.Protocol))
+                if(SubscriptionCli.IsCli(added.Connection.Protocol) || added.Connection.Protocol==DeepSeekHarnessAuth.Protocol)
                     added.Connection.AuthorizationProviderId=AuthorizationAccounts.DefaultProvider(added.Connection.Protocol).Id;
             }
             return EditConnection(added)?added:null;

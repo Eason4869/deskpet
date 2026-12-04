@@ -61,8 +61,11 @@ namespace Dafeiyu.Tests
             search.Text=(string)((ListBoxItem)navigation.Items[0]).Content;Key(search,System.Windows.Input.Key.Enter);await Task.Delay(30);Check(chat.CurrentPage=="settings"&&page.SelectedNavigationIndex==0,"exact category title keeps ordinary companion settings route");
             search.Text="Copilot";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
             Check(page.SelectedNavigationIndex==8&&Named<FrameworkElement>(page,"AuthorizationCenter").IsVisible,"subscription provider search opens the authorization center");
-            foreach(string brand in new[]{"codex","copilot","antigravity","grok"})
+            foreach(string brand in new[]{"codex","copilot","deepseek","antigravity","grok"})
                 Check(Named<Image>(page,"ProviderLogo_"+brand).Source!=null,"authorization provider logo "+brand);
+            search.Text="DeepSeek Harness";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
+            Check(page.SelectedNavigationIndex==8&&Named<FrameworkElement>(page,"AuthorizationCenter").IsVisible,
+                "DeepSeek Harness has a direct settings search result");
             search.Text="";page.SelectAiSection(0);if(!layoutBoundary)await Task.Delay(40);var model=Named<TextProviderEditor>(page,"GuideTextProviderSection");string modelBefore=ProviderDraftModal.Name(model,"S3 unsaved provider");
             page.SelectGeneralSection(1);await Task.Delay(40);var shortcut=Named<TextBox>(page,"Hotkeytab");string shortcutBefore=shortcut.Text;shortcut.Text="Ctrl+Alt+Shift+F12";
             string[] labels={TextResources.Get("dataManagement.title"),TextResources.Get("dataManagement.clearHistory"),TextResources.Get("dataManagement.restorePreferences")};

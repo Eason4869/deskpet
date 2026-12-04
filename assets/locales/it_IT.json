@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "Accedi di nuovo a GitHub",
   "gitHubApp.officialFailed": "Impossibile accedere all’app GitHub. Controlla la connessione e riprova.",
   "gitHubApp.officialDeviceDisabled": "Il flusso per dispositivi è disattivato nelle impostazioni dell’app GitHub di DeskPet.",
-  "gitHubApp.officialRepositoryUnavailable": "L’app GitHub di DeskPet non è autorizzata ad accedere a questo repository. Verifica l’accesso su GitHub."
+  "gitHubApp.officialRepositoryUnavailable": "L’app GitHub di DeskPet non è autorizzata ad accedere a questo repository. Verifica l’accesso su GitHub.",
+  "authorizationCenter.providerDeviceCode": "Inserisci questo codice su {0}: {1}",
+  "authorizationCenter.deepseekWallet": "Saldo",
+  "authorizationCenter.deepseekBonusWallet": "Saldo bonus",
+  "authorizationCenter.deepseekSignInFailed": "Impossibile accedere a DeepSeek. Riprova."
 }

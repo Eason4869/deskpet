@@ -21,18 +21,19 @@ namespace Dafeiyu
         internal sealed class Account
         {
             internal readonly AccountStatus Status;
-            internal readonly string Identity, Label, Plan;
+            internal readonly string Identity, Label, Plan, AvatarUrl;
             internal readonly QuotaState QuotaStatus;
             internal readonly IReadOnlyList<QuotaWindow> Quota;
 
             internal Account(AccountStatus status, QuotaState quotaStatus=QuotaState.Unsupported, string identity=null,
-                string label=null, string plan=null, IReadOnlyList<QuotaWindow> quota=null)
+                string label=null, string plan=null, IReadOnlyList<QuotaWindow> quota=null,string avatarUrl=null)
             {
                 Status=status;
                 QuotaStatus=quotaStatus;
                 Identity=identity;
                 Label=label;
                 Plan=plan;
+                AvatarUrl=avatarUrl;
                 Quota=quota??new QuotaWindow[0];
             }
         }
@@ -56,12 +57,20 @@ namespace Dafeiyu
             }
         }
 
-        internal static async Task<Account> LoginAsync(ConnectionSettings settings,CancellationToken cancel)
+        internal static async Task<Account> LoginAsync(ConnectionSettings settings,CancellationToken cancel,Func<string,Uri,Task> showDevice=null)
         {
             cancel.ThrowIfCancellationRequested();
             if (settings.Protocol=="grok-cli") {
                 RequireGrokProfile(settings);
-                await RunAccountCommandAsync(settings,"login",false,cancel).ConfigureAwait(false);
+                string action="login";
+                if(showDevice!=null) {
+                    try {
+                        string help=await RunAccountCommandAsync(settings,"login-help",true,cancel).ConfigureAwait(false);
+                        if(help.Contains("--device-auth"))action="login-device";
+                        else if(help.Contains("--device-code"))action="login-device-code";
+                    } catch(ApiException) { cancel.ThrowIfCancellationRequested(); }
+                }
+                await RunAccountCommandAsync(settings,action,false,cancel,action=="login"?null:showDevice).ConfigureAwait(false);
                 var account=await ReadAccountAsync(settings,cancel).ConfigureAwait(false);
                 // The browser command confirms login even on versions that omit principal metadata.
                 return account.Status==AccountStatus.Unverified?new Account(AccountStatus.SignedIn):account;
@@ -220,6 +229,7 @@ namespace Dafeiyu
             }
             if (!MatchesGrokAccount(current,identity)) return new Account(AccountStatus.Unverified);
 
+            string avatar=CodexRpcPeer.String(current,"profileImageUrl");
             string plan=CodexRpcPeer.String(billing,"subscriptionTier");
             var config=CodexRpcPeer.Object(billing,"config");
             var period=CodexRpcPeer.Object(config,"currentPeriod");
@@ -229,16 +239,16 @@ namespace Dafeiyu
             if (used==null) {
                 double? legacyLimit=GrokCents(config,"monthlyLimit");
                 double? legacyUsed=GrokCents(config,"used");
-                if (legacyLimit==0) return new Account(AccountStatus.SignedIn,QuotaState.NoEntitlement,identity,email,plan);
+                if (legacyLimit==0) return new Account(AccountStatus.SignedIn,QuotaState.NoEntitlement,identity,email,plan,avatarUrl:avatar);
                 if (legacyLimit>0 && legacyUsed>=0) {
                     used=legacyUsed/legacyLimit*100;
                     if (bucket.Length==0) bucket="USAGE_PERIOD_TYPE_MONTHLY";
                     if (reset.Length==0) reset=CodexRpcPeer.String(config,"billingPeriodEnd");
                 }
             }
-            if (used==null || used<0) return new Account(AccountStatus.SignedIn,missingQuota,identity,email,plan);
+            if (used==null || used<0) return new Account(AccountStatus.SignedIn,missingQuota,identity,email,plan,avatarUrl:avatar);
             return new Account(AccountStatus.SignedIn,QuotaState.Available,identity,email,plan,
-                new[]{new QuotaWindow(bucket,Math.Max(0,100-used.Value),QuotaTime(reset))});
+                new[]{new QuotaWindow(bucket,Math.Max(0,100-used.Value),QuotaTime(reset))},avatar);
         }
 
         static DateTimeOffset? QuotaTime(string value)
@@ -281,10 +291,41 @@ namespace Dafeiyu
                 throw new ApiException(TextResources.Get("modelSettings.subscription.invalidAccount"));
         }
 
-        static async Task<string> RunAccountCommandAsync(ConnectionSettings settings,string action,bool capture,CancellationToken cancel)
+        internal sealed class GrokDeviceOutput
+        {
+            static readonly Regex CodeFormat=new Regex(@"\A[A-Z0-9]{4,8}-[A-Z0-9]{4,8}\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            static readonly Regex ColorEscape=new Regex(@"\x1B\[[0-9;]*m");
+            Uri verification;
+            bool reported;
+
+            internal bool Read(string output,out string code,out Uri page)
+            {
+                code=null;page=null;
+                if(reported || String.IsNullOrEmpty(output) || output.Length>2048)return false;
+                string line=ColorEscape.Replace(output,"").Trim();
+                Uri url;
+                if(Uri.TryCreate(line,UriKind.Absolute,out url)) {
+                    if(url.Scheme!="https" || !url.IsDefaultPort || url.UserInfo.Length!=0 || url.Fragment.Length!=0 ||
+                        (url.Host!="accounts.x.ai" && url.Host!="auth.x.ai") || url.AbsolutePath!="/oauth2/device")return false;
+                    const string prefix="?user_code=";
+                    if(url.Query.Length==0) { verification=url;return false; }
+                    if(!url.Query.StartsWith(prefix,StringComparison.Ordinal))return false;
+                    line=url.Query.Substring(prefix.Length);
+                    verification=CodeFormat.IsMatch(line)?url:null;
+                }
+                if(verification==null || !CodeFormat.IsMatch(line))return false;
+                page=verification;
+                code=line;
+                reported=true;
+                return true;
+            }
+        }
+
+        static async Task<string> RunAccountCommandAsync(ConnectionSettings settings,string action,bool capture,CancellationToken cancel,
+            Func<string,Uri,Task> showDevice=null)
         {
             using (var lifetime=CancellationTokenSource.CreateLinkedTokenSource(cancel)) {
-                lifetime.CancelAfter(action=="login"?TimeSpan.FromMinutes(5):TimeSpan.FromSeconds(25));
+                lifetime.CancelAfter(action=="login" || showDevice!=null?TimeSpan.FromMinutes(5):TimeSpan.FromSeconds(25));
                 var start=ManagedStart(settings,ChatDirectory(),action);
                 start.CreateNoWindow=true;
                 start.RedirectStandardInput=true;
@@ -295,6 +336,15 @@ namespace Dafeiyu
                     var exited=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     var cancelled=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     process.Exited+=delegate {exited.TrySetResult(true);};
+                    if(showDevice!=null) {
+                        var prompt=new GrokDeviceOutput();
+                        process.ErrorDataReceived+=async delegate(object sender,DataReceivedEventArgs line) {
+                            string code;Uri page;
+                            if(lifetime.IsCancellationRequested || !prompt.Read(line.Data,out code,out page))return;
+                            try { await showDevice(code,page).ConfigureAwait(false); }
+                            catch(OperationCanceledException) { }
+                        };
+                    }
                     lifetime.Token.ThrowIfCancellationRequested();
                     if (!process.Start()) throw new ApiException(TextResources.Get("modelSettings.subscription.requestRejected"));
                     process.StandardInput.Close();

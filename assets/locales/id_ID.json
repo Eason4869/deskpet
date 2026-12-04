@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "Masuk kembali ke GitHub",
   "gitHubApp.officialFailed": "Gagal masuk ke aplikasi GitHub. Periksa koneksi lalu coba lagi.",
   "gitHubApp.officialDeviceDisabled": "Alur perangkat dinonaktifkan di pengaturan aplikasi GitHub DeskPet.",
-  "gitHubApp.officialRepositoryUnavailable": "Repositori ini belum mengizinkan akses aplikasi GitHub DeskPet. Periksa aksesnya di GitHub."
+  "gitHubApp.officialRepositoryUnavailable": "Repositori ini belum mengizinkan akses aplikasi GitHub DeskPet. Periksa aksesnya di GitHub.",
+  "authorizationCenter.providerDeviceCode": "Masukkan kode ini di {0}: {1}",
+  "authorizationCenter.deepseekWallet": "Saldo",
+  "authorizationCenter.deepseekBonusWallet": "Saldo bonus",
+  "authorizationCenter.deepseekSignInFailed": "Gagal masuk ke DeepSeek. Coba lagi."
 }

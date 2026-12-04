@@ -69,7 +69,17 @@ namespace Dafeiyu
                         default: args="acp --sandbox"; break;
                     }
                     break;
-                case "grok-cli": name="grok"; args=action=="login"?"login":action=="logout"?"logout":"agent stdio"; package="@xai-official/grok"; entry="bin/grok"; break;
+                case "grok-cli":
+                    name="grok";package="@xai-official/grok";entry="bin/grok";
+                    switch(action) {
+                        case "login": args="login";break;
+                        case "login-help": args="login --help";break;
+                        case "login-device": args="login --device-auth";break;
+                        case "login-device-code": args="login --device-code";break;
+                        case "logout": args="logout";break;
+                        default: args="agent stdio";break;
+                    }
+                    break;
                 default: throw new ArgumentException("Unknown subscription protocol");
             }
             bool windows=WindowsCommandRunner.IsWindowsHost;

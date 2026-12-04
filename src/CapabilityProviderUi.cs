@@ -31,6 +31,7 @@ namespace Dafeiyu
         static bool IsSubscription(TextProviderSettings provider)
         {
             return CodexOAuth.IsCodex(provider.Connection) ||
+                provider.Connection.Protocol==DeepSeekHarnessAuth.Protocol ||
                 (provider.Connection.Protocol??"").EndsWith("-cli",StringComparison.Ordinal);
         }
 
@@ -152,7 +153,7 @@ namespace Dafeiyu
         internal static bool EditProviderConnection(Window owner,TextProviderSettings provider,string kind,string prefix,IEnumerable<TextProviderSettings> peers)
         {
             var dialog=new Window{Name=prefix+"ConnectionDialog",ShowInTaskbar=false};
-            var subscription=SubscriptionCli.IsCli(provider.Connection.Protocol)
+            var subscription=(SubscriptionCli.IsCli(provider.Connection.Protocol) || provider.Connection.Protocol==DeepSeekHarnessAuth.Protocol)
                 ? ServicePresets.Subscriptions().First(p=>p.Protocol==provider.Connection.Protocol) : null;
             Ui.Window(dialog,subscription==null?TextResources.Get("textProviderEditor.show.text.alternativeA"):subscription.Name,520,subscription==null?600:520);
             if(subscription!=null){dialog.MinWidth=340;dialog.MinHeight=340;dialog.SizeToContent=SizeToContent.Height;}
@@ -193,6 +194,7 @@ namespace Dafeiyu
                 };
                 var runtime=Ui.Text("",12,Ui.Muted);runtime.Name=prefix+"CliStatus";runtime.TextWrapping=TextWrapping.Wrap;
                 Action refreshRuntime=delegate{
+                    if(provider.Connection.Protocol==DeepSeekHarnessAuth.Protocol)return;
                     if(provider.Connection.Protocol=="copilot-cli"){
                         runtime.Text=AuthorizationAccounts.Text("copilotRuntime");runtime.ToolTip=null;return;
                     }
@@ -203,7 +205,8 @@ namespace Dafeiyu
                     }catch(ApiException ex){runtime.Text=ex.Message;runtime.ToolTip=null;}
                 };
                 refreshRuntime();
-                LocalizedUi.Label(fields,()=>AuthorizationAccounts.Text("runtime"),runtime);
+                if(provider.Connection.Protocol!=DeepSeekHarnessAuth.Protocol)
+                    LocalizedUi.Label(fields,()=>AuthorizationAccounts.Text("runtime"),runtime);
                 var accountPicker=new ComboBox{MinHeight=31,DisplayMemberPath="Label"};
                 accountPicker.Name=prefix+"SubscriptionAccount";
                 LocalizedUi.Label(fields,()=>AuthorizationAccounts.Text("chooseAccount"),accountPicker);
@@ -212,6 +215,9 @@ namespace Dafeiyu
                     updatingAccounts=true;
                     try {
                         var choices=AuthorizationAccounts.Default.Accounts(draft).Where(item=>item.SignedIn).ToArray();
+                        if(draft.Connection.Protocol==DeepSeekHarnessAuth.Protocol && choices.Length==1 &&
+                            String.IsNullOrEmpty(draft.Connection.OAuthRegistrationId))
+                            AuthorizationAccounts.Bind(draft,choices[0]);
                         accountPicker.ItemsSource=choices;
                         accountPicker.SelectedItem=choices.FirstOrDefault(item=>item.Id==draft.Connection.OAuthRegistrationId);
                     } finally { updatingAccounts=false; }
@@ -223,10 +229,10 @@ namespace Dafeiyu
                 Action accountChange=()=>dialog.Dispatcher.BeginInvoke(new Action(()=>{if(dialog.IsLoaded&&!operation.IsCancellationRequested)refreshAccounts();}));
                 dialog.Loaded+=delegate{AuthorizationAccounts.Default.Changed+=accountChange;};
                 dialog.Closed+=delegate{AuthorizationAccounts.Default.Changed-=accountChange;};
-                if(provider.Connection.Protocol=="copilot-cli"){
+                if(provider.Connection.Protocol=="copilot-cli" || provider.Connection.Protocol=="grok-cli"){
                     Action showCode=()=>dialog.Dispatcher.BeginInvoke(new Action(()=>{
-                        string code=AuthorizationAccounts.Default.DeviceCode;
-                        if(!String.IsNullOrEmpty(code))notice.Text=TextResources.Format("authorizationCenter.deviceCode",code);
+                        var prompt=AuthorizationAccounts.Default.DevicePrompt;
+                        if(prompt!=null && prompt.Protocol==draft.Connection.Protocol)notice.Text=prompt.Label();
                     }));
                     dialog.Loaded+=delegate{AuthorizationAccounts.Default.DeviceCodeChanged+=showCode;};
                     dialog.Closed+=delegate{AuthorizationAccounts.Default.DeviceCodeChanged-=showCode;};

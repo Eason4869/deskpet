@@ -74,6 +74,8 @@ namespace Dafeiyu
                 return uri.Host=="cdn.auth0.com" || uri.Host=="images.openai.com" || uri.Host=="files.oaiusercontent.com" ||
                     uri.Host.EndsWith(".oaistatic.com",StringComparison.Ordinal) || IsGoogleAvatar(uri.Host);
             if(protocol=="antigravity-cli")return IsGoogleAvatar(uri.Host);
+            if(protocol==DeepSeekHarnessAuth.Protocol)return uri.Host=="deepseek.com" ||
+                uri.Host.EndsWith(".deepseek.com",StringComparison.Ordinal);
             if(protocol=="grok-cli")return uri.Host=="imagedelivery.net" || uri.Host=="pbs.twimg.com" ||
                 uri.Host.EndsWith(".x.ai",StringComparison.Ordinal);
             return false;

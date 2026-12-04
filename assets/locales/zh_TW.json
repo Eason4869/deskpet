@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "重新登入 GitHub",
   "gitHubApp.officialFailed": "GitHub 應用程式登入失敗。請檢查網路連線後再試一次。",
   "gitHubApp.officialDeviceDisabled": "DeskPet GitHub 應用程式尚未啟用裝置授權（Device Flow）。",
-  "gitHubApp.officialRepositoryUnavailable": "這個存放庫尚未授權給 DeskPet GitHub 應用程式。請在 GitHub 檢查存放庫存取權。"
+  "gitHubApp.officialRepositoryUnavailable": "這個存放庫尚未授權給 DeskPet GitHub 應用程式。請在 GitHub 檢查存放庫存取權。",
+  "authorizationCenter.providerDeviceCode": "在 {0} 頁面輸入裝置碼 {1}",
+  "authorizationCenter.deepseekWallet": "餘額",
+  "authorizationCenter.deepseekBonusWallet": "贈送餘額",
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek 登入失敗，請再試一次。"
 }

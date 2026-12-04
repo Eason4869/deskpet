@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "GitHub に再サインイン",
   "gitHubApp.officialFailed": "GitHub App へのサインインに失敗しました。接続を確認してもう一度お試しください。",
   "gitHubApp.officialDeviceDisabled": "DeskPet の GitHub App でデバイスフローが無効になっています。",
-  "gitHubApp.officialRepositoryUnavailable": "このリポジトリへのアクセスは DeskPet の GitHub App に許可されていません。GitHub でアクセス権を確認してください。"
+  "gitHubApp.officialRepositoryUnavailable": "このリポジトリへのアクセスは DeskPet の GitHub App に許可されていません。GitHub でアクセス権を確認してください。",
+  "authorizationCenter.providerDeviceCode": "{0} でこのコードを入力：{1}",
+  "authorizationCenter.deepseekWallet": "残高",
+  "authorizationCenter.deepseekBonusWallet": "ボーナス残高",
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek にサインインできませんでした。もう一度お試しください。"
 }

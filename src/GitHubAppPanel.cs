@@ -251,7 +251,8 @@ namespace Dafeiyu
             LocalizedUi.Set(connection, "Text", label);
             LocalizedUi.Set(dialogConnection, "Text", label);
             disconnect.Visibility = connected || official ? Visibility.Visible : Visibility.Collapsed;
-            LocalizedUi.Set(connectOfficial, "Content", () => TextResources.Get(official ? "gitHubApp.officialReauthorize" : "gitHubApp.connect"));
+            LocalizedUi.Set(connectOfficial, "Content", () => official
+                ? TextResources.Get("gitHubApp.officialReauthorize") : TextResources.Get("gitHubApp.connect"));
             officialRepositoryOptions.Visibility = official && connected ? Visibility.Visible : Visibility.Collapsed;
             manualRepository.Visibility = official ? Visibility.Collapsed : Visibility.Visible;
             string currentOfficialAccount = official && connected ? pet.Settings.GitHub.OAuthRegistrationId : null;
@@ -340,7 +341,7 @@ namespace Dafeiyu
         async Task RefreshOfficialRepositoriesAsync()
         {
             if (!GitHubClient.UsesOfficialApp(pet.Settings) || !GitHubAppConnection.IsConnected(pet.Settings)) return;
-            string message = "";
+            Func<string> message = () => "";
             await RunAsync("refreshOfficialGitHubAppRepositories", async cancel => {
                 officialRepository.ItemsSource = null;
                 var snapshot = pet.Settings.Copy();
@@ -349,14 +350,14 @@ namespace Dafeiyu
                     available = await client.ListInstalledRepositoriesAsync(cancel);
                 cancel.ThrowIfCancellationRequested();
                 if (!GitHubAppConnection.SameConnection(snapshot, pet.Settings))
-                    throw new GitHubOfficialAppException("gitHubApp.officialReauthorize");
+                    throw new ApiException(TextResources.Get("gitHubApp.officialReauthorize"));
                 officialRepository.ItemsSource = available;
                 SelectSavedOfficialRepository();
-                if (available.Length == 0) message = "gitHubApp.officialNoRepositories";
+                if (available.Length == 0) message = () => TextResources.Get("gitHubApp.officialNoRepositories");
                 else if (!String.IsNullOrWhiteSpace(pet.Settings.GitHubRepository) && officialRepository.SelectedItem == null)
-                    message = "gitHubApp.officialRepositoryUnavailable";
+                    message = () => TextResources.Get("gitHubApp.officialRepositoryUnavailable");
                 return true;
-            }, success: () => message.Length == 0 ? "" : TextResources.Get(message), errorMessage: OfficialErrorMessage);
+            }, success: () => message(), errorMessage: OfficialErrorMessage);
         }
 
         void SelectSavedOfficialRepository()
@@ -526,7 +527,7 @@ namespace Dafeiyu
                         await client.ConfirmRepositoryAsync(normalized, cancel);
                     cancel.ThrowIfCancellationRequested();
                     if (!GitHubAppConnection.SameConnection(snapshot, pet.Settings))
-                        throw new GitHubOfficialAppException("gitHubApp.officialReauthorize");
+                        throw new ApiException(TextResources.Get("gitHubApp.officialReauthorize"));
                 }
                 if (!await pet.PersistSettingsAsync(settings => settings.GitHubRepository = normalized)) return false;
                 repository.Text = normalized;
@@ -567,7 +568,7 @@ namespace Dafeiyu
         static string OfficialErrorMessage(Exception error)
         {
             var officialError = error as GitHubOfficialAppException;
-            if (officialError != null) return TextResources.Get(officialError.Key);
+            if (officialError != null) return officialError.Message;
             var apiError = error as ApiException;
             return apiError == null ? TextResources.Get("gitHubApp.officialFailed") : apiError.Message;
         }

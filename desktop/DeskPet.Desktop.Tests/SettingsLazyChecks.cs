@@ -41,8 +41,8 @@ internal static class SettingsLazyChecks
             Check(nav.ItemCount==7&&((ListBoxItem)nav.Items[1]!).Name=="AuthorizationNavigation","native authorization entry sits between Partner and Model Configuration");
             var settingsSearch=Named<TextBox>(window,"SettingsCategorySearch");settingsSearch.Text="Copilot";Dispatcher.UIThread.RunJobs();
             Named<Button>(window,"SettingsSearchAuthorization").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
-            Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==4,"settings search opens the four-provider authorization center");
-            foreach (var brand in new[] { "codex", "copilot", "antigravity", "grok" })
+            Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==5,"settings search opens the five-provider authorization center");
+            foreach (var brand in new[] { "codex", "copilot", "deepseek", "antigravity", "grok" })
                 Check(Named<Image>(window,"ProviderLogo_"+brand).Source != null, "native authorization provider logo " + brand);
             settingsSearch.Text="GitHub";Dispatcher.UIThread.RunJobs();
             Named<Button>(window,"SettingsSearchGitHub").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
@@ -56,7 +56,19 @@ internal static class SettingsLazyChecks
             window.SelectSection("text");Dispatcher.UIThread.RunJobs();Check(editors.Count==1,"text editor is created once on first text visit");
             var subscriptionPresets = Named<ComboBox>(window, "ModelProviderPreset");
             var subscriptionChoices = subscriptionPresets.Items.OfType<ServicePreset>().Where(preset => preset.Group == "subscription").ToArray();
-            Check(subscriptionChoices.Length == 4, "native model configuration offers all four subscription presets");
+            Check(subscriptionChoices.Length == 5 && subscriptionChoices.Any(preset => preset.Protocol == DeepSeekHarnessAuth.Protocol),
+                "native model configuration offers DeepSeek Harness and the existing subscription presets");
+            subscriptionPresets.SelectedItem = subscriptionChoices.Single(preset => preset.Protocol == DeepSeekHarnessAuth.Protocol);
+            Dispatcher.UIThread.RunJobs();
+            Check(Named<ComboBox>(window, "ModelSubscriptionAccount").IsVisible,
+                "DeepSeek Harness uses the shared subscription account picker");
+            bool deepseekRequiresAccount = false;
+            try
+            {
+                owner.Api.ListModelsAsync(new ConnectionSettings { Protocol = DeepSeekHarnessAuth.Protocol },CancellationToken.None).GetAwaiter().GetResult();
+            }
+            catch (ApiException error) { deepseekRequiresAccount = error.Message == AuthorizationAccounts.Text("signedOut"); }
+            Check(deepseekRequiresAccount,"unbound DeepSeek Harness requests sign-in before using the network");
             foreach (var preset in subscriptionChoices.Where(preset => preset.Protocol.EndsWith("-cli", StringComparison.Ordinal)))
             {
                 bool requiresAccount = false;

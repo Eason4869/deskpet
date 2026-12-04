@@ -173,9 +173,9 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
     private void UpdateDeviceCode()
     {
         if (disposed) return;
-        string code = authorization.DeviceCode;
-        deviceCode.IsVisible = selected?.Connection.Protocol == "copilot-cli" && !string.IsNullOrEmpty(code);
-        LocalizedUi.Set(deviceCode, "Text", () => deviceCode.IsVisible ? TextResources.Format("authorizationCenter.deviceCode", code) : "");
+        var prompt = authorization.DevicePrompt;
+        deviceCode.IsVisible = prompt != null && selected?.Connection.Protocol == prompt.Protocol;
+        LocalizedUi.Set(deviceCode, "Text", () => deviceCode.IsVisible ? prompt?.Label() ?? "" : "");
     }
 
     private void RefreshAccounts()

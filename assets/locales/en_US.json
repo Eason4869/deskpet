@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "Sign in to GitHub again",
   "gitHubApp.officialFailed": "GitHub App sign-in failed. Check your connection and try again.",
   "gitHubApp.officialDeviceDisabled": "Device Flow is disabled in the DeskPet GitHub App settings.",
-  "gitHubApp.officialRepositoryUnavailable": "This repository is not authorized for the DeskPet GitHub App. Check its repository access on GitHub."
+  "gitHubApp.officialRepositoryUnavailable": "This repository is not authorized for the DeskPet GitHub App. Check its repository access on GitHub.",
+  "authorizationCenter.providerDeviceCode": "Enter this code on {0}: {1}",
+  "authorizationCenter.deepseekWallet": "Balance",
+  "authorizationCenter.deepseekBonusWallet": "Bonus balance",
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek sign-in failed. Try again."
 }

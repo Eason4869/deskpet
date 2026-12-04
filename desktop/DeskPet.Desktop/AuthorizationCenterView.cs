@@ -18,6 +18,7 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
     private readonly AuthorizationAccounts authorization = AuthorizationAccounts.Default;
     private readonly StackPanel cards = new() { Name = "AuthorizationCenterProviders", Spacing = 14 };
     private readonly Button cancel;
+    private readonly Button reopenDevice;
     private readonly TextBlock progress;
     private readonly TextBlock deviceCode = SettingsVisual.Text("", 13);
     private CancellationTokenSource? operation;
@@ -36,12 +37,17 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         progress.IsVisible = false;
         cancel = SettingsVisual.Button(() => TextResources.Get("common.cancel"), () => operation?.Cancel());
         cancel.IsVisible = false;
+        reopenDevice = SettingsVisual.Button(() => TextResources.Get("codexOAuth.reopen"), () =>
+        {
+            if (authorization.DevicePrompt?.VerificationUri is { } uri) open(uri);
+        });
+        reopenDevice.IsVisible = false;
         Children.Add(SettingsVisual.Header("authorization", () => TextResources.Get("authorizationCenter.title"), 22));
         Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.description"), 13, true));
         var refreshAll = SettingsVisual.Button(() => TextResources.Get("authorizationCenter.refreshAll"), () => Begin(token => RefreshAllAsync(token, true)));
         refreshAll.Name = "AuthorizationRefreshAll";
         Children.Add(SettingsVisual.Wrap(refreshAll, cancel, progress));
-        Children.Add(deviceCode);
+        Children.Add(SettingsVisual.Wrap(deviceCode, reopenDevice));
         Children.Add(cards);
         authorization.Changed += RefreshView;
         authorization.DeviceCodeChanged += DeviceCodeChanged;
@@ -94,9 +100,10 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
     private void UpdateDeviceCode()
     {
         if (disposed) return;
-        string code = authorization.DeviceCode;
-        deviceCode.IsVisible = !string.IsNullOrEmpty(code);
-        LocalizedUi.Set(deviceCode, "Text", () => deviceCode.IsVisible ? TextResources.Format("authorizationCenter.deviceCode", code) : "");
+        var prompt = authorization.DevicePrompt;
+        deviceCode.IsVisible = prompt != null;
+        reopenDevice.IsVisible = prompt?.VerificationUri != null;
+        LocalizedUi.Set(deviceCode, "Text", () => prompt?.Label() ?? "");
     }
 
     private void Rebuild()
@@ -322,14 +329,23 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
             if (quota.ResetsAt is { } reset) details.Children.Add(SettingsVisual.Text(() => TextResources.Format("authorizationCenter.resetsAt", LocalTime(reset)), 11, true));
             if (!remaining.HasValue)
             {
-                account.Children.Add(details);
+                if (string.IsNullOrEmpty(quota.Amount)) account.Children.Add(details);
+                else
+                {
+                    var wallet = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12, Children = { details } };
+                    var value = SettingsVisual.Text(quota.Amount, 12);
+                    value.FontWeight = FontWeight.SemiBold;
+                    Grid.SetColumn(value, 1);
+                    wallet.Children.Add(value);
+                    account.Children.Add(wallet);
+                }
                 continue;
             }
             var line = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,2*"), ColumnSpacing = 12, Children = { details } };
             line.ColumnDefinitions[1].MaxWidth = 132;
             var bar = new ProgressBar
             {
-                Height = 5, Minimum = 0, Maximum = 100, Value = Math.Clamp(remaining.Value, 0, 100),
+                Height = 5, MinWidth = 0, MaxWidth = 132, Minimum = 0, Maximum = 100, Value = Math.Clamp(remaining.Value, 0, 100),
                 Background = DesktopTheme.Brush("#DCE5F4", "#52637C"), Foreground = SettingsVisual.Accent,
                 VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
             };

@@ -20,6 +20,7 @@ namespace Dafeiyu
         readonly StackPanel cards = new StackPanel();
         readonly TextBlock notice = Ui.Text("",12,Ui.Muted);
         readonly TextBlock deviceCode = Ui.Text("",13,Ui.PageInk);
+        readonly Button reopenDevice;
         readonly AuthorizationAccounts accounts = AuthorizationAccounts.Default;
         CancellationTokenSource operation;
         bool initialRefresh;
@@ -45,6 +46,14 @@ namespace Dafeiyu
             Children.Add(cancel);
             Children.Add(notice);
             Children.Add(deviceCode);
+            reopenDevice=Button(()=>TextResources.Get("codexOAuth.reopen"),()=>{
+                var prompt=accounts.DevicePrompt;
+                if(prompt!=null && prompt.VerificationUri!=null)Open(prompt.VerificationUri);
+                return Task.CompletedTask;
+            });
+            reopenDevice.HorizontalAlignment=HorizontalAlignment.Left;
+            reopenDevice.Visibility=Visibility.Collapsed;
+            Children.Add(reopenDevice);
             Children.Add(cards);
             Loaded+=async delegate {
                 accounts.Changed+=Update;
@@ -64,8 +73,9 @@ namespace Dafeiyu
         void ShowDeviceCode()
         {
             Dispatcher.BeginInvoke(new Action(()=>{
-                var code=accounts.DeviceCode;
-                deviceCode.Text=String.IsNullOrEmpty(code)?"":TextResources.Format("authorizationCenter.deviceCode",code);
+                var prompt=accounts.DevicePrompt;
+                LocalizedUi.Set(deviceCode,"Text",()=>prompt==null?"":prompt.Label());
+                reopenDevice.Visibility=prompt!=null && prompt.VerificationUri!=null ? Visibility.Visible : Visibility.Collapsed;
             }));
         }
 
@@ -82,7 +92,13 @@ namespace Dafeiyu
                 var section=new StackPanel();
                 var tools=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right };
                 tools.Children.Add(Button("addAccount",()=>RunAsync(async token=>{
-                    await accounts.LoginAsync(provider,true,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
+                    var account=await accounts.LoginAsync(provider,true,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
+                    if(protocol==DeepSeekHarnessAuth.Protocol)
+                    {
+                        var candidates=pet.Settings.TextProviders.Where(item=>item.Connection.Protocol==protocol).Take(2).ToArray();
+                        if(candidates.Length==1 && String.IsNullOrEmpty(candidates[0].Connection.OAuthRegistrationId))
+                            await BindAsync(candidates[0],account);
+                    }
                 })));
                 tools.Children.Add(Button(()=>AuthorizationAccounts.OfficialLabel(protocol),
                     ()=>{Open(AuthorizationAccounts.Help(protocol));return Task.CompletedTask;}));
@@ -197,6 +213,14 @@ namespace Dafeiyu
                 Grid.SetColumn(progress,1);
                 AutomationProperties.SetLabeledBy(progress,detail);
                 line.Children.Add(progress);
+            }
+            else if(!String.IsNullOrEmpty(allowance.Amount))
+            {
+                var value=Ui.Text(allowance.Amount,12);
+                value.HorizontalAlignment=HorizontalAlignment.Right;
+                value.FontWeight=FontWeights.SemiBold;
+                Grid.SetColumn(value,1);
+                line.Children.Add(value);
             }
             else Grid.SetColumnSpan(detail,2);
             return line;

@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "Volver a iniciar sesión en GitHub",
   "gitHubApp.officialFailed": "No se pudo iniciar sesión en la aplicación de GitHub. Revisa tu conexión y vuelve a intentarlo.",
   "gitHubApp.officialDeviceDisabled": "El flujo de dispositivo está desactivado en la configuración de la aplicación de GitHub de DeskPet.",
-  "gitHubApp.officialRepositoryUnavailable": "Este repositorio no está autorizado para la aplicación de GitHub de DeskPet. Revisa el acceso al repositorio en GitHub."
+  "gitHubApp.officialRepositoryUnavailable": "Este repositorio no está autorizado para la aplicación de GitHub de DeskPet. Revisa el acceso al repositorio en GitHub.",
+  "authorizationCenter.providerDeviceCode": "Ingresa este código en {0}: {1}",
+  "authorizationCenter.deepseekWallet": "Saldo",
+  "authorizationCenter.deepseekBonusWallet": "Saldo de bonificación",
+  "authorizationCenter.deepseekSignInFailed": "No se pudo iniciar sesión en DeepSeek. Vuelve a intentarlo."
 }

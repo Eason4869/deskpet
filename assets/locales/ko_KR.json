@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "GitHub에 다시 로그인",
   "gitHubApp.officialFailed": "GitHub 앱에 로그인하지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
   "gitHubApp.officialDeviceDisabled": "DeskPet GitHub 앱 설정에서 기기 인증 흐름이 꺼져 있습니다.",
-  "gitHubApp.officialRepositoryUnavailable": "이 저장소는 DeskPet GitHub 앱에 접근 권한을 부여하지 않았습니다. GitHub에서 저장소 접근 권한을 확인하세요."
+  "gitHubApp.officialRepositoryUnavailable": "이 저장소는 DeskPet GitHub 앱에 접근 권한을 부여하지 않았습니다. GitHub에서 저장소 접근 권한을 확인하세요.",
+  "authorizationCenter.providerDeviceCode": "{0}에 이 코드를 입력하세요: {1}",
+  "authorizationCenter.deepseekWallet": "잔액",
+  "authorizationCenter.deepseekBonusWallet": "보너스 잔액",
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek에 로그인하지 못했습니다. 다시 시도하세요."
 }

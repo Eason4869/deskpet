@@ -30,8 +30,6 @@ namespace Dafeiyu
         internal readonly string Key;
         internal readonly bool Transient;
 
-        internal GitHubOfficialAppException(string key) : this(key, TextResources.Get(key), false) { }
-
         internal GitHubOfficialAppException(string key, string message, bool transient) : base(message)
         {
             Key = key;

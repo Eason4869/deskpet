@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "Se reconnecter à GitHub",
   "gitHubApp.officialFailed": "La connexion à l’application GitHub a échoué. Vérifiez votre connexion et réessayez.",
   "gitHubApp.officialDeviceDisabled": "L’autorisation par code d’appareil est désactivée dans les paramètres de l’application GitHub DeskPet.",
-  "gitHubApp.officialRepositoryUnavailable": "L’application GitHub DeskPet n’est pas autorisée à accéder à ce dépôt. Vérifiez les droits d’accès sur GitHub."
+  "gitHubApp.officialRepositoryUnavailable": "L’application GitHub DeskPet n’est pas autorisée à accéder à ce dépôt. Vérifiez les droits d’accès sur GitHub.",
+  "authorizationCenter.providerDeviceCode": "Saisissez ce code sur {0} : {1}",
+  "authorizationCenter.deepseekWallet": "Solde",
+  "authorizationCenter.deepseekBonusWallet": "Solde bonus",
+  "authorizationCenter.deepseekSignInFailed": "La connexion à DeepSeek a échoué. Réessayez."
 }

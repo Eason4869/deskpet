@@ -86,9 +86,10 @@ namespace Dafeiyu
         }
         public static void ValidateConnection(ConnectionSettings settings,string suffix)
         {
-            if(settings!=null && (SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings))) {
+            if(settings!=null && (SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings) || settings.Protocol==DeepSeekHarnessAuth.Protocol)) {
                 if(string.IsNullOrWhiteSpace(settings.Model)) throw new ApiException(TextResources.Get("apiClient.endpoint.text"));
                 if(CodexOAuth.IsCodex(settings) && string.IsNullOrEmpty(settings.OAuthRegistrationId)) throw new ApiException(TextResources.Get("codexWork.connect"));
+                if(settings.Protocol==DeepSeekHarnessAuth.Protocol)AuthorizationAccounts.RequireDeepSeekAccount(settings);
                 return;
             }
             Uri endpoint=Endpoint(settings,suffix); string key=settings.ApiKey;
@@ -100,7 +101,7 @@ namespace Dafeiyu
             ValidateConnection(settings,suffix);
             if(CodexOAuth.IsCodex(settings) && (suffix=="audio/transcriptions" || suffix=="audio/speech"))
                 return new HttpRequestMessage(HttpMethod.Post,CodexOAuth.Resource+"/"+suffix){Content=content};
-            if(SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings))
+            if(SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings) || settings.Protocol==DeepSeekHarnessAuth.Protocol)
                 throw new ApiException(TextResources.Get("modelSettings.subscription.unsupportedHttp"));
             Uri endpoint = Endpoint(settings, suffix);
             string key = settings.ApiKey;
@@ -123,6 +124,8 @@ namespace Dafeiyu
                 var subscriptionModels=await CodexOAuth.Default.ModelsAsync(CodexOAuth.Account(settings),cancel,contextWindows).ConfigureAwait(false);
                 return subscriptionModels.ConvertAll(pair=>pair.Key);
             }
+            if(settings.Protocol==DeepSeekHarnessAuth.Protocol)
+                return await DeepSeekHarnessModels.Default.ModelsAsync(settings,AuthorizationAccounts.RequireDeepSeekAccount(settings),cancel).ConfigureAwait(false);
             if(AuthorizationCopilot.IsBound(settings)) return await AuthorizationCopilot.Default.ModelsAsync(settings,cancel).ConfigureAwait(false);
             if(SubscriptionCli.IsCli(settings.Protocol)) return await SubscriptionCli.RunAsync(settings,null,null,SubscriptionChatDirectory(settings),cancel).ConfigureAwait(false);
 
@@ -182,6 +185,8 @@ namespace Dafeiyu
         {
             if(ExtendedProtocol(settings))return await ExtendedChatAsync(settings,messages,null,onReasoning,false,cancel).ConfigureAwait(false);
             if(CodexOAuth.IsCodex(settings)) return await CodexOAuth.Default.ChatAsync(CodexOAuth.Account(settings),settings.Model,messages,null,cancel).ConfigureAwait(false);
+            if(settings.Protocol==DeepSeekHarnessAuth.Protocol)
+                return await DeepSeekHarnessModels.Default.ChatAsync(settings,AuthorizationAccounts.RequireDeepSeekAccount(settings),messages,null,cancel).ConfigureAwait(false);
             if(AuthorizationCopilot.IsBound(settings)) return await AuthorizationCopilot.Default.ChatAsync(settings,messages,null,cancel).ConfigureAwait(false);
             if(SubscriptionCli.IsCli(settings.Protocol)) return (await SubscriptionCli.RunAsync(settings,messages,null,SubscriptionChatDirectory(settings),cancel).ConfigureAwait(false))[0];
 
@@ -228,6 +233,8 @@ namespace Dafeiyu
         {
             if(ExtendedProtocol(settings))return await ExtendedChatAsync(settings,messages,onDelta,onReasoning,true,cancel).ConfigureAwait(false);
             if(CodexOAuth.IsCodex(settings)) return await CodexOAuth.Default.ChatAsync(CodexOAuth.Account(settings),settings.Model,messages,onDelta,cancel).ConfigureAwait(false);
+            if(settings.Protocol==DeepSeekHarnessAuth.Protocol)
+                return await DeepSeekHarnessModels.Default.ChatAsync(settings,AuthorizationAccounts.RequireDeepSeekAccount(settings),messages,onDelta,cancel).ConfigureAwait(false);
             if(AuthorizationCopilot.IsBound(settings)) return await AuthorizationCopilot.Default.ChatAsync(settings,messages,onDelta,cancel).ConfigureAwait(false);
             if(SubscriptionCli.IsCli(settings.Protocol)) return (await SubscriptionCli.RunAsync(settings,messages,onDelta,SubscriptionChatDirectory(settings),cancel).ConfigureAwait(false))[0];
 

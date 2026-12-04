@@ -17,7 +17,7 @@ namespace Dafeiyu
 
     internal sealed class AuthorizationUsageRow
     {
-        internal string Label;
+        internal string Label, Amount;
         internal double? RemainingPercent;
         internal DateTimeOffset? ResetsAt;
     }
@@ -43,10 +43,25 @@ namespace Dafeiyu
         public long ExpiresAt;
     }
 
+    internal sealed class AuthorizationDevicePrompt
+    {
+        internal readonly string Protocol, Code;
+        internal readonly Uri VerificationUri;
+
+        internal AuthorizationDevicePrompt(string protocol,string code,Uri verificationUri)
+        { Protocol=protocol;Code=code;VerificationUri=verificationUri; }
+
+        internal string Label()
+        {
+            return Protocol=="grok-cli"?TextResources.Format("authorizationCenter.providerDeviceCode","xAI",Code):
+                TextResources.Format("authorizationCenter.deviceCode",Code);
+        }
+    }
+
     internal sealed class AuthorizationAccounts
     {
         internal static readonly AuthorizationAccounts Default = new AuthorizationAccounts();
-        internal static readonly string[] Protocols = { "codex-oauth", "copilot-cli", "antigravity-cli", "grok-cli" };
+        internal static readonly string[] Protocols = { "codex-oauth", "copilot-cli", DeepSeekHarnessAuth.Protocol, "antigravity-cli", "grok-cli" };
         internal static readonly string StorageDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DafeiyuDeskPet", "subscription-accounts");
         readonly object gate = new object();
@@ -55,10 +70,11 @@ namespace Dafeiyu
         readonly SemaphoreSlim changes = new SemaphoreSlim(1, 1);
         internal event Action Changed;
         internal event Action DeviceCodeChanged;
-        internal string DeviceCode { get; private set; }
-        internal void SetDeviceCode(string code)
+        internal AuthorizationDevicePrompt DevicePrompt { get; private set; }
+        internal string DeviceCode { get { var prompt=DevicePrompt;return prompt==null?null:prompt.Code; } }
+        internal void SetDeviceCode(string code,string protocol="copilot-cli",Uri verificationUri=null)
         {
-            DeviceCode=code;
+            DevicePrompt=String.IsNullOrEmpty(code)?null:new AuthorizationDevicePrompt(protocol,code,verificationUri);
             var changed=DeviceCodeChanged;
             if(changed!=null)changed();
         }
@@ -115,7 +131,7 @@ namespace Dafeiyu
         }
         internal static string OfficialLabel(string protocol)
         {
-            return protocol=="codex-oauth"?TextResources.Get("codexOAuth.usage"):Text("openOfficial");
+            return protocol=="codex-oauth" || protocol==DeepSeekHarnessAuth.Protocol?TextResources.Get("codexOAuth.usage"):Text("openOfficial");
         }
         internal static Uri Help(string protocol)
         {
@@ -123,6 +139,7 @@ namespace Dafeiyu
             {
                 case "codex-oauth": return new Uri("https://chatgpt.com/codex/settings/usage");
                 case "copilot-cli": return new Uri("https://github.com/settings/billing/usage");
+                case DeepSeekHarnessAuth.Protocol: return new Uri("https://platform.deepseek.com/usage");
                 case "antigravity-cli": return new Uri("https://antigravity.google/docs/cli/commands/usage/");
                 case "grok-cli": return new Uri("https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/02-authentication.md");
                 default: throw new ArgumentException("protocol");
@@ -186,13 +203,30 @@ namespace Dafeiyu
                     AuthorizationLocalRecord record;
                     if (protocol == "copilot-cli")
                         record=await AuthorizationCopilot.Default.LoginAsync(selected.Connection, open, token, copyDeviceCode).ConfigureAwait(false);
+                    else if (protocol == DeepSeekHarnessAuth.Protocol)
+                    {
+                        record=await DeepSeekHarnessAuth.Default.LoginAsync(selected.Connection,open,token).ConfigureAwait(false);
+                        if(old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
+                        {
+                            await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                            throw new ApiException(Text("differentAccount"));
+                        }
+                    }
                     else
                     {
-                        var fresh=await LoginRuntimeAsync(selected.Connection,old,token).ConfigureAwait(false);
+                        var fresh=await LoginRuntimeAsync(selected.Connection,old,token,async (code,page)=>{
+                            token.ThrowIfCancellationRequested();
+                            SetDeviceCode(code,"grok-cli",page);
+                            if(copyDeviceCode!=null)
+                            {
+                                try { await copyDeviceCode(code).ConfigureAwait(false); }
+                                catch(Exception) { } // The code and official verification link remain available.
+                            }
+                        }).ConfigureAwait(false);
                         string id=fresh.Item1;
                         var runtime=fresh.Item2;
                         record = new AuthorizationLocalRecord { Id=id, Label=String.IsNullOrWhiteSpace(runtime.Label) ? Name(protocol) : runtime.Label,
-                            Plan=runtime.Plan, Identity=runtime.Identity,RuntimeProfileId=fresh.Item3 };
+                            Plan=runtime.Plan, Identity=runtime.Identity,RuntimeProfileId=fresh.Item3,AvatarUrl=runtime.AvatarUrl };
                     }
                     if (old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
                         throw new ApiException(Text("differentAccount"));
@@ -200,8 +234,10 @@ namespace Dafeiyu
                     try { Save(record); }
                     catch(Exception error)
                     {
-                        if(protocol!="copilot-cli" || !(error is IOException || error is UnauthorizedAccessException ||
+                        if(!(error is IOException || error is UnauthorizedAccessException ||
                             error is System.Security.Cryptography.CryptographicException))throw;
+                        if(protocol==DeepSeekHarnessAuth.Protocol)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
+                        if(protocol!="copilot-cli")throw;
                         throw AuthorizationCopilot.SignInFailure("storage","storage");
                     }
                     if (old!=null && protocol=="grok-cli")
@@ -213,19 +249,25 @@ namespace Dafeiyu
                     result = new AuthorizationAccount { Id=record.Id, ProviderId=DefaultProvider(protocol).Id, Label=record.Label, Plan=record.Plan, SignedIn=true };
                 }
             }
-            finally { changes.Release(); }
+            finally
+            {
+                var prompt=DevicePrompt;
+                if(prompt!=null && prompt.Protocol=="grok-cli")SetDeviceCode(null);
+                changes.Release();
+            }
             Invalidate(result.ProviderId, result.Id);
             var refreshProvider=provider.Copy();
             Bind(refreshProvider,result);
             RefreshAfterLogin(refreshProvider,result.Id);
             return result;
         }
-        static async Task<Tuple<string,SubscriptionCli.Account,string>> LoginRuntimeAsync(ConnectionSettings settings,AuthorizationLocalRecord old,CancellationToken token)
+        static async Task<Tuple<string,SubscriptionCli.Account,string>> LoginRuntimeAsync(ConnectionSettings settings,AuthorizationLocalRecord old,CancellationToken token,
+            Func<string,Uri,Task> showDevice)
         {
             bool grok=settings.Protocol=="grok-cli";
             string profile=grok?Guid.NewGuid().ToString("N"):"antigravity";
             var isolated=CliConnection(settings,profile);
-            var runtime=await SubscriptionCli.LoginAsync(isolated,token).ConfigureAwait(false);
+            var runtime=await SubscriptionCli.LoginAsync(isolated,token,grok?showDevice:null).ConfigureAwait(false);
             if (runtime.Status!=SubscriptionCli.AccountStatus.SignedIn)throw new ApiException(Text("signedOut"));
             if (old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=runtime.Identity)
             {
@@ -261,6 +303,12 @@ namespace Dafeiyu
                     if (record==null) return;
                     if (protocol=="copilot-cli")
                         await AuthorizationCopilot.Default.DetachAsync(()=>File.Delete(RecordPath(protocol,accountId)),token).ConfigureAwait(false);
+                    else if (protocol==DeepSeekHarnessAuth.Protocol)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        File.Delete(RecordPath(protocol,accountId));
+                        await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                    }
                     else
                     {
                         await SubscriptionCli.LogoutAsync(CliConnection(selected.Connection,RuntimeProfile(record)),token).ConfigureAwait(false);
@@ -332,6 +380,8 @@ namespace Dafeiyu
             if(record==null) return new AuthorizationUsage { StatusKey="signedOut" };
             if(protocol=="copilot-cli")
                 return await AuthorizationCopilot.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
+            if(protocol==DeepSeekHarnessAuth.Protocol)
+                return await DeepSeekHarnessAuth.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
             var result=await SubscriptionCli.ReadAccountAsync(CliConnection(selected.Connection,RuntimeProfile(record)),token,manualRefresh).ConfigureAwait(false);
             if (result.Status==SubscriptionCli.AccountStatus.SignedOut) return new AuthorizationUsage { StatusKey="signedOut" };
             if (!String.IsNullOrEmpty(record.Identity) && result.Identity!=record.Identity) return new AuthorizationUsage { StatusKey="differentAccount" };
@@ -413,6 +463,13 @@ namespace Dafeiyu
             if (String.IsNullOrEmpty(id)) return null;
             string path=RecordPath(protocol,id);
             return File.Exists(path)?Read(path):null;
+        }
+
+        internal static AuthorizationLocalRecord RequireDeepSeekAccount(ConnectionSettings settings)
+        {
+            var record=FindExternal(DeepSeekHarnessAuth.Protocol,settings.OAuthRegistrationId);
+            if(record==null || String.IsNullOrEmpty(record.AccessToken))throw new ApiException(Text("signedOut"));
+            return record;
         }
         static AuthorizationLocalRecord Read(string path)
         {

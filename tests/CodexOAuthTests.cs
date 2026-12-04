@@ -404,6 +404,19 @@ namespace Dafeiyu.Tests
                     !AuthorizationAvatar.TryGetUri("codex-oauth","https://127.0.0.1/avatar",out avatar) &&
                     AuthorizationAvatar.TryGetUri("codex-oauth","https://lh3.googleusercontent.com/avatar",out avatar),
                     "account avatars use approved HTTPS profile-image origins");
+                var grokPrompt=new SubscriptionCli.GrokDeviceOutput();
+                string grokUserCode;Uri grokPage;
+                Check(!grokPrompt.Read("https://accounts.x.ai.evil/oauth2/device?user_code=TEST-1234",out grokUserCode,out grokPage) &&
+                    !grokPrompt.Read("https://auth.x.ai/oauth2/device?user_code=TEST-1234&next=evil",out grokUserCode,out grokPage),
+                    "Grok device prompts reject third-party hosts and unexpected query parameters");
+                Check(grokPrompt.Read("  https://accounts.x.ai/oauth2/device?user_code=TEST-1234",out grokUserCode,out grokPage) &&
+                    grokUserCode=="TEST-1234" && grokPage.Host=="accounts.x.ai" &&
+                    !grokPrompt.Read("TEST-1234",out grokUserCode,out grokPage),
+                    "Grok complete links publish and copy the one-time code once");
+                var grokSplit=new SubscriptionCli.GrokDeviceOutput();
+                Check(!grokSplit.Read("https://auth.x.ai/oauth2/device",out grokUserCode,out grokPage) &&
+                    grokSplit.Read("  TEST-1234",out grokUserCode,out grokPage) && grokUserCode=="TEST-1234" &&
+                    grokPage.Host=="auth.x.ai","Grok runtimes can return a separate verification URL and device code");
                 CopilotLoginAsync().GetAwaiter().GetResult();
                 ExerciseAsync().GetAwaiter().GetResult();
                 return 0;

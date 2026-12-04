@@ -71,6 +71,7 @@ namespace Dafeiyu
             return new List<ServicePreset>{
                 Preset("codex","Codex","codex","https://api.openai.com/v1","codex-oauth",group:"subscription"),
                 Preset("copilot","GitHub Copilot","copilot","","copilot-cli",group:"subscription"),
+                Preset("deepseek-harness","DeepSeek Harness","deepseek","",DeepSeekHarnessAuth.Protocol,group:"subscription"),
                 Preset("antigravity","Google Antigravity","antigravity","","antigravity-cli",group:"subscription"),
                 Preset("grok","Grok Build","grok","","grok-cli",group:"subscription")
             };

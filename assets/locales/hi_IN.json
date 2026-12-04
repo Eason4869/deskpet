@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "GitHub में फिर से साइन इन करें",
   "gitHubApp.officialFailed": "GitHub ऐप में साइन इन नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
   "gitHubApp.officialDeviceDisabled": "DeskPet के GitHub ऐप की सेटिंग में डिवाइस फ़्लो बंद है।",
-  "gitHubApp.officialRepositoryUnavailable": "इस रिपॉज़िटरी के लिए DeskPet के GitHub ऐप को अनुमति नहीं है। GitHub पर इसका ऐक्सेस जाँचें।"
+  "gitHubApp.officialRepositoryUnavailable": "इस रिपॉज़िटरी के लिए DeskPet के GitHub ऐप को अनुमति नहीं है। GitHub पर इसका ऐक्सेस जाँचें।",
+  "authorizationCenter.providerDeviceCode": "{0} पर यह कोड डालें: {1}",
+  "authorizationCenter.deepseekWallet": "शेष राशि",
+  "authorizationCenter.deepseekBonusWallet": "बोनस राशि",
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek में साइन इन नहीं हो सका। फिर से कोशिश करें।"
 }

@@ -5982,5 +5982,9 @@
   "gitHubApp.officialReauthorize": "Erneut bei GitHub anmelden",
   "gitHubApp.officialFailed": "Die Anmeldung bei der GitHub-App ist fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
   "gitHubApp.officialDeviceDisabled": "Der Gerätefluss ist in den Einstellungen der DeskPet-GitHub-App deaktiviert.",
-  "gitHubApp.officialRepositoryUnavailable": "Dieses Repository ist für die DeskPet-GitHub-App nicht autorisiert. Prüfe den Repository-Zugriff auf GitHub."
+  "gitHubApp.officialRepositoryUnavailable": "Dieses Repository ist für die DeskPet-GitHub-App nicht autorisiert. Prüfe den Repository-Zugriff auf GitHub.",
+  "authorizationCenter.providerDeviceCode": "Diesen Code auf {0} eingeben: {1}",
+  "authorizationCenter.deepseekWallet": "Guthaben",
+  "authorizationCenter.deepseekBonusWallet": "Bonusguthaben",
+  "authorizationCenter.deepseekSignInFailed": "Die Anmeldung bei DeepSeek ist fehlgeschlagen. Versuche es erneut."
 }
