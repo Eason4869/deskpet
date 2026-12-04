@@ -1,41 +1,24 @@
-name: Build verified Windows release
+name: Build DeskPet Windows review installer
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Existing immutable vX.Y.Z or vX.Y.Z-dev.N tag
+      source_commit:
+        description: Exact DeskPet preview commit
         required: true
         type: string
-      publish:
-        description: Publish after verification (default is build only)
-        default: false
-        type: boolean
-      sign_windows:
-        description: Use the configured Azure Artifact Signing publisher
-        default: false
-        type: boolean
-      draft_only:
-        description: Retain verified draft for macOS asset promotion before publication
-        default: false
-        type: boolean
 permissions:
   contents: read
-env:
-  PYTHONUTF8: '1'
 concurrency:
-  group: windows-release-${{ inputs.tag }}
+  group: deskpet-v1012-windows-review
   cancel-in-progress: false
 jobs:
-  build:
+  preview:
     runs-on: windows-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      id-token: write
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.source_commit }}
           fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
@@ -43,244 +26,92 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: desktop/global.json
-      - name: Verify tag and source identity
+      - name: Audit source resources and prepare dependencies
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: |
-          git fetch origin main dev --tags
-          if ($LASTEXITCODE) { throw 'Fetch failed' }
-          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[1-9][0-9]*)?$') { throw 'Invalid release tag' }
-          $sourceBranch = if ($env:RELEASE_TAG.Contains('-dev.')) { 'dev' } else { 'main' }
-          $head = git rev-parse HEAD
-          $tagCommit = git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}"
-          if ($LASTEXITCODE -or $head -ne $tagCommit) { throw 'Checked-out commit does not match the release tag' }
-          git merge-base --is-ancestor $head "refs/remotes/origin/$sourceBranch"
-          if ($LASTEXITCODE) { throw 'Release tag is outside the expected source branch' }
-          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/release-metadata.json
-          if ($LASTEXITCODE) { throw 'Release identity validation failed' }
-      - name: Build and test
-        shell: pwsh
-        run: |
-          python -m pip install Pillow
-          if ($LASTEXITCODE) { throw 'Dependency installation failed' }
-          foreach ($target in @('CompanionStartupTests','ReleaseVersionTests','ReleaseIdentityTests','UpdateChannelTests','UpdateTests','UpdateApplyTests','UpdateScheduleTests','AutoUpdateSmoke')) {
-            & ./Build.ps1 -Target $target
-            if ($LASTEXITCODE) { throw "Failed: $target" }
-          }
-          python -X utf8 tests/CopilotRuntimePackagingTests.py
-          if ($LASTEXITCODE) { throw 'Copilot split-download packaging tests failed' }
-          python tests/RuntimePackageTests.py
-          if ($LASTEXITCODE) { throw 'Runtime staging checks failed' }
-          python tests/ReleaseAssetTests.py
-          if ($LASTEXITCODE) { throw 'Asset checks failed' }
-          python tests/WindowsReleaseTests.py
-          if ($LASTEXITCODE) { throw 'Publication guard checks failed' }
-          if (Test-Path -LiteralPath './tests/WindowsPublisherSigningTests.ps1') {
-            ./tests/WindowsPublisherSigningTests.ps1
-          }
-      - name: Prepare Artifact Signing client
-        if: ${{ inputs.sign_windows }}
-        shell: pwsh
-        env:
-          SIGNING_ENDPOINT: ${{ vars.DESKPET_SIGNING_ENDPOINT }}
-          SIGNING_ACCOUNT: ${{ vars.DESKPET_SIGNING_ACCOUNT }}
-          SIGNING_PROFILE: ${{ vars.DESKPET_SIGNING_PROFILE }}
-          SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
-        run: |
-          if ($env:SIGNING_ENDPOINT -notmatch '^https://[a-z0-9]+\.codesigning\.azure\.net/?$' -or
-              !$env:SIGNING_ACCOUNT -or !$env:SIGNING_PROFILE -or [string]::IsNullOrWhiteSpace($env:SIGNING_SUBJECT)) {
-            throw 'Configure the Azure Artifact Signing endpoint, account, profile and expected publisher subject.'
-          }
-          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin/10.0.26100.0/x64/signtool.exe'
-          if (!(Test-Path -LiteralPath $sdk -PathType Leaf)) { throw 'Windows SDK x64 SignTool was not found.' }
-          $client = Join-Path $env:RUNNER_TEMP 'DeskPetArtifactSigning'
-          nuget install Microsoft.ArtifactSigning.Client -Version 1.0.151 -ExcludeVersion -NonInteractive -OutputDirectory $client -Source https://api.nuget.org/v3/index.json
-          if ($LASTEXITCODE) { throw 'Artifact Signing client installation failed.' }
-          $dlib = Join-Path $client 'Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll'
-          if (!(Test-Path -LiteralPath $dlib -PathType Leaf)) { throw 'Artifact Signing x64 client was not found.' }
-          $clientSignature = Get-AuthenticodeSignature -LiteralPath $dlib
-          if ($clientSignature.Status -ne 'Valid' -or
-              $clientSignature.SignerCertificate.GetNameInfo('SimpleName', $false) -cne 'Microsoft Corporation') {
-            throw 'The Artifact Signing client does not have a valid Microsoft publisher signature.'
-          }
-          $metadata = Join-Path $client 'metadata.json'
-          @{
-            Endpoint = $env:SIGNING_ENDPOINT
-            CodeSigningAccountName = $env:SIGNING_ACCOUNT
-            CertificateProfileName = $env:SIGNING_PROFILE
-            CorrelationId = ('DeskPet-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT)
-            ExcludeCredentials = @('EnvironmentCredential','ManagedIdentityCredential','WorkloadIdentityCredential',
-              'SharedTokenCacheCredential','VisualStudioCredential','VisualStudioCodeCredential',
-              'AzurePowerShellCredential','AzureDeveloperCliCredential','InteractiveBrowserCredential')
-          } | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding utf8
-          @("DESKPET_SIGNING_TOOL=$sdk", "DESKPET_SIGNING_DLIB=$dlib", "DESKPET_SIGNING_METADATA=$metadata") |
-            Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8
-      - name: Sign in to Azure with OIDC
-        if: ${{ inputs.sign_windows }}
-        uses: azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
-        with:
-          client-id: ${{ vars.DESKPET_SIGNING_CLIENT_ID }}
-          tenant-id: ${{ vars.DESKPET_SIGNING_TENANT_ID }}
-          allow-no-subscriptions: true
-      - name: Package verified artifacts
-        shell: pwsh
-        env:
-          DESKPET_GMAIL_OAUTH_CLIENT_JSON: ${{ secrets.DESKPET_GMAIL_OAUTH_CLIENT_JSON }}
-          DESKPET_COPILOT_CLIENT_ID: ${{ vars.DESKPET_COPILOT_CLIENT_ID }}
-          SIGN_WINDOWS: ${{ inputs.sign_windows }}
-          SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
-        run: |
-          $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
-          $env:DESKPET_COPILOT_ARCHIVE = Join-Path $env:RUNNER_TEMP 'deskpet-copilot-runtime.zip'
-          ./tools/BuildCopilotRuntime.ps1 -OutputFile $env:DESKPET_COPILOT_ARCHIVE
-          $appBuild = @{ Target = 'App'; OutputDirectory = (Join-Path $artifacts 'DafeiyuDeskPet') }
-          $compatApp = Join-Path $artifacts 'UpdateApp'
-          $gmailManifest = $null
-          try {
-            if ($env:DESKPET_GMAIL_OAUTH_CLIENT_JSON) {
-              $gmailManifest = Join-Path $env:RUNNER_TEMP ('deskpet-gmail-oauth-' + [Guid]::NewGuid().ToString('N') + '.json')
-              [IO.File]::WriteAllText($gmailManifest, $env:DESKPET_GMAIL_OAUTH_CLIENT_JSON)
-              Remove-Item Env:DESKPET_GMAIL_OAUTH_CLIENT_JSON
-              $appBuild.GmailOAuthClientManifest = $gmailManifest
-            }
-            & ./Build.ps1 @appBuild
-            if ($LASTEXITCODE) { throw 'Application build failed' }
-            $compatBuild = $appBuild.Clone()
-            $compatBuild.OutputDirectory = $compatApp
-            $compatBuild.CopilotRuntimeDownloadArchive = $env:DESKPET_COPILOT_ARCHIVE
-            & ./Build.ps1 @compatBuild
-            if ($LASTEXITCODE) { throw 'Compatible application build failed' }
-          } finally {
-            if ($gmailManifest -and (Test-Path -LiteralPath $gmailManifest)) { Remove-Item -LiteralPath $gmailManifest }
-          }
-          $installer = @{ OutputDirectory = $artifacts }
-          if ($env:SIGN_WINDOWS -eq 'true') {
-            . ./tools/WindowsPublisherSigning.ps1
-            $signingParameters = @{
-              SignToolPath = $env:DESKPET_SIGNING_TOOL
-              ArtifactSigningDlibPath = $env:DESKPET_SIGNING_DLIB
-              ArtifactSigningMetadataPath = $env:DESKPET_SIGNING_METADATA
-              ArtifactSigningPublisherSubject = $env:SIGNING_SUBJECT
-            }
-            $signing = Get-DeskPetSigningContext @signingParameters
-            foreach ($appDirectory in @($appBuild.OutputDirectory, $compatApp)) {
-              foreach ($name in @('桌面伙伴.exe','DeskPet.Update.exe')) {
-                Set-DeskPetPublisherSignature (Join-Path $appDirectory $name) $signing
-              }
-            }
-            $installer += $signingParameters
-          }
-          python Package.py --output-directory $artifacts --compat-app-directory $compatApp --copilot-runtime-archive $env:DESKPET_COPILOT_ARCHIVE
-          if ($LASTEXITCODE) { throw 'Packaging failed' }
-          & ./BuildInstaller.ps1 @installer
-          if ($LASTEXITCODE) { throw 'Installer build failed' }
-          & ./BuildInstaller.ps1 @installer -Compatibility -AppDirectory $compatApp
-          if ($LASTEXITCODE) { throw 'Compatible installer build failed' }
-          Copy-Item work/release-metadata.json $artifacts
-      - name: Upgrade genuine v1.0.10, v1.0.11-dev.2 and v1.0.11
-        if: ${{ inputs.tag == 'v1.0.12' }}
-        shell: pwsh
-        run: |
-          $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
-          python tests/LegacyWindowsCompatibilitySmoke.py --portable (Join-Path $artifacts 'DeskPet-Windows-1.0.12.zip') --setup (Join-Path $artifacts 'DeskPet-Setup-1.0.12.exe') --full-setup (Join-Path $artifacts 'DeskPet-Windows-Setup-1.0.12.exe') --work-directory $env:RUNNER_TEMP
-          if ($LASTEXITCODE) { throw 'Genuine legacy Windows upgrade acceptance failed' }
-      - uses: actions/upload-artifact@v6
-        with:
-          name: verified-windows-release
-          path: |
-            ${{ runner.temp }}/DeskPetArtifacts/*.zip
-            ${{ runner.temp }}/DeskPetArtifacts/*.exe
-            ${{ runner.temp }}/DeskPetArtifacts/DeskPet-Companions-*.json
-            ${{ runner.temp }}/DeskPetArtifacts/SHA256.txt
-            ${{ runner.temp }}/DeskPetArtifacts/release-metadata.json
-            ${{ runner.temp }}/DeskPetArtifacts/DafeiyuDeskPet/桌面伙伴.exe
-          if-no-files-found: error
-  publish:
-    if: ${{ inputs.publish }}
-    needs: build
-    concurrency:
-      group: windows-release-publication
-      cancel-in-progress: false
-    runs-on: windows-latest
-    environment: release
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.tag }}
-          fetch-depth: 0
-      - uses: actions/download-artifact@v7
-        with:
-          name: verified-windows-release
-          path: work/artifacts
-      - name: Verify, create draft, verify uploaded digests, then publish
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
-          RELEASE_DRAFT_ONLY: ${{ inputs.draft_only }}
-          SIGN_WINDOWS: ${{ inputs.sign_windows }}
-          SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
+          PREVIEW_SOURCE: ${{ inputs.source_commit }}
         run: |
           $ErrorActionPreference = 'Stop'
-          git fetch origin main dev --tags
-          if ($LASTEXITCODE) { throw 'Fetch failed' }
-          function LatestArguments {
-            $reply = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" 2>work/latest-error.txt
-            if ($LASTEXITCODE -eq 0) { return @('--latest', ($reply | ConvertFrom-Json).tag_name) }
-            try { $errorBody = $reply | ConvertFrom-Json } catch { throw 'Latest release query failed' }
-            if ($errorBody.status -ne '404') { throw 'Latest release query failed; publication stopped' }
-            $repository = gh api "repos/$env:GITHUB_REPOSITORY" --jq .full_name
-            if ($LASTEXITCODE -ne 0 -or $repository -ne $env:GITHUB_REPOSITORY) { throw 'Repository access failed' }
-            return @()
-          }
-          $latestArguments = @(LatestArguments)
-          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/checked.json @latestArguments
-          if ($LASTEXITCODE) { throw 'Publication guard failed' }
-          $expected = Get-Content work/checked.json -Raw | ConvertFrom-Json
-          $built = Get-Content work/artifacts/release-metadata.json -Raw | ConvertFrom-Json
-          if ($expected.commit -ne $built.commit -or $expected.version -ne $built.version) { throw 'Artifact identity mismatch' }
-          $files = @()
-          $hashes = @{}
-          foreach ($line in Get-Content work/artifacts/SHA256.txt) {
-            $digest, $name = $line -split '  ', 2
-            $path = [IO.Path]::GetFullPath((Join-Path "$PWD/work/artifacts" $name))
-            if (!$path.StartsWith([IO.Path]::GetFullPath("$PWD/work/artifacts") + [IO.Path]::DirectorySeparatorChar)) { throw 'Artifact path escapes root' }
-            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) { throw "Bad digest: $name" }
-            $files += $path
-            $hashes[[IO.Path]::GetFileName($path)] = $digest
-          }
-          if ($env:SIGN_WINDOWS -eq 'true') {
-            . ./tools/WindowsPublisherSigning.ps1
-            $publisher = @{ Subject = $env:SIGNING_SUBJECT }
-            foreach ($name in @("DeskPet-Windows-Setup-$($expected.version).exe", "DeskPet-Setup-$($expected.version).exe", "DeskPet-Windows-App-$($expected.version).exe")) {
-              if (!$hashes.ContainsKey($name)) { throw "Signed release is missing ${name}." }
-              Assert-DeskPetPublisherSignature (Join-Path "$PWD/work/artifacts" $name) $publisher
-            }
-          }
-          $flags = @('--draft','--verify-tag','--title',("DeskPet " + $expected.version),'--notes-file','CHANGELOG.md')
-          if ($expected.prerelease) { $flags += '--prerelease' }
-          gh release create $env:RELEASE_TAG @flags
-          if ($LASTEXITCODE) { throw 'Draft creation failed (existing releases are never overwritten)' }
-          gh release upload $env:RELEASE_TAG @files work/artifacts/SHA256.txt
-          if ($LASTEXITCODE) { throw 'Upload failed; draft retained' }
-          $draftId = gh release view $env:RELEASE_TAG --json databaseId --jq .databaseId
-          if ($LASTEXITCODE -or $draftId -notmatch '^[1-9][0-9]*$') { throw 'Draft ID lookup failed; draft retained' }
-          $remote = gh api "repos/$env:GITHUB_REPOSITORY/releases/$draftId" | ConvertFrom-Json
-          if ($LASTEXITCODE) { throw 'Uploaded release lookup failed' }
-          if (!$remote.draft -or $remote.tag_name -ne $env:RELEASE_TAG -or [bool]$remote.prerelease -ne [bool]$expected.prerelease) { throw 'Draft release identity mismatch' }
-          foreach ($name in $hashes.Keys) {
-            $asset = @($remote.assets | Where-Object name -eq $name)
-            if ($asset.Count -ne 1 -or $asset[0].digest -ne ('sha256:' + $hashes[$name])) { throw "Remote digest mismatch: $name; draft retained" }
-          }
-          $latestArguments = @(LatestArguments)
-          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/checked-final.json @latestArguments
-          if ($LASTEXITCODE) { throw 'Latest changed; draft retained' }
-          if ($env:RELEASE_DRAFT_ONLY -eq 'true') {
-            Write-Output 'Verified draft retained for platform asset promotion.'
-            exit 0
-          }
-          gh release edit $env:RELEASE_TAG --draft=false "--latest=$($expected.make_latest)"
-          if ($LASTEXITCODE) { throw 'Publish failed; inspect draft state' }
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -or $env:PREVIEW_SOURCE -cnotmatch '^[a-f0-9]{40}$' -or $head -cne $env:PREVIEW_SOURCE) { throw 'Preview source mismatch' }
+          python -X utf8 tools/verify_localization.py check
+          if ($LASTEXITCODE) { throw 'Localization evidence failed' }
+          python -m pip install Pillow
+          if ($LASTEXITCODE) { throw 'Pillow installation failed' }
+          $env:DESKPET_COPILOT_ARCHIVE = Join-Path $env:RUNNER_TEMP 'deskpet-copilot-review.zip'
+          ./tools/BuildCopilotRuntime.ps1 -OutputFile $env:DESKPET_COPILOT_ARCHIVE
+      - name: Build and smoke-test isolated review installer
+        shell: pwsh
+        env:
+          PREVIEW_SOURCE: ${{ inputs.source_commit }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DESKPET_COPILOT_ARCHIVE = Join-Path $env:RUNNER_TEMP 'deskpet-copilot-review.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'DeskPetReview'
+          $app = Join-Path $root 'app'
+          $out = Join-Path $root 'package'
+          New-Item -ItemType Directory -Path $root,$out -Force | Out-Null
+          ./Build.ps1 -Target App -IndependentPreview -OutputDirectory $app
+          if ($LASTEXITCODE) { throw 'Independent review app compilation failed' }
+          $previewExe = Join-Path $app 'DeskPet-IndependentPreview.exe'
+          $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo($previewExe).ProductVersion
+          if ($identity -cne ('1.0.12-dev.1+'+$env:PREVIEW_SOURCE)) { throw 'Independent build identity differs' }
+          $compiler = @((Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),(Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$compiler) { throw 'Inno Setup compiler unavailable' }
+          $iss = Join-Path $root 'Review.iss'
+          $template = @'
+          [Setup]
+          AppId={{96EB5555-C011-44E4-9DD6-323337F73012}
+          AppName=DeskPet 1.0.12 审核预览
+          AppVersion=1.0.12-dev.1
+          AppPublisher=彧晟Eason
+          DefaultDirName={localappdata}\Programs\EbaoDeskPet-1.0.12-Review
+          DefaultGroupName=DeskPet 1.0.12 审核预览
+          DisableProgramGroupPage=yes
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible and not arm64
+          OutputDir=__OUT__
+          OutputBaseFilename=DeskPet-Windows-Setup-1.0.12-dev.1-review
+          SetupIconFile=__ICON__
+          UninstallDisplayIcon={app}\DeskPet-IndependentPreview.exe
+          WizardStyle=modern
+          Compression=lzma2
+          SolidCompression=yes
+          [Languages]
+          Name: "chinesesimplified"; MessagesFile: "__LANGUAGE__"
+          [Files]
+          Source: "__APP__\DeskPet-IndependentPreview.exe"; DestDir: "{app}"; Flags: ignoreversion
+          Source: "__APP__\DeskPet-IndependentPreview.exe.config"; DestDir: "{app}"; Flags: ignoreversion
+          [Icons]
+          Name: "{group}\DeskPet 1.0.12 审核预览"; Filename: "{app}\DeskPet-IndependentPreview.exe"; WorkingDir: "{app}"
+          [Code]
+          function PrepareToInstall(var NeedsRestart: Boolean): String;
+          begin
+            Result := '';
+            if FileExists(AddBackslash(ExpandConstant('{app}')) + '桌面伙伴.exe') then
+              Result := '请选择与正式版分开的安装目录。';
+          end;
+          '@
+          $resource = (Resolve-Path -LiteralPath 'assets/pet.ico').Path
+          $language = (Resolve-Path -LiteralPath 'installer/ChineseSimplified.isl').Path
+          $issText = $template.Replace('__APP__',$app).Replace('__OUT__',$out).Replace('__ICON__',$resource).Replace('__LANGUAGE__',$language)
+          [IO.File]::WriteAllText($iss,$issText,[Text.UTF8Encoding]::new($true))
+          & $compiler /Qp $iss
+          if ($LASTEXITCODE) { throw 'Review installer compilation failed' }
+          $setup = Join-Path $out 'DeskPet-Windows-Setup-1.0.12-dev.1-review.exe'
+          $isolated = Join-Path $root 'smoke-install'
+          $test = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $isolated + '"')) -WindowStyle Hidden -Wait -PassThru
+          if ($test.ExitCode -or !(Test-Path -LiteralPath (Join-Path $isolated 'DeskPet-IndependentPreview.exe')) -or (Test-Path -LiteralPath (Join-Path $isolated '桌面伙伴.exe')) -or (Test-Path -LiteralPath (Join-Path $isolated 'DeskPet.Update.exe'))) { throw 'Preview installer isolation smoke failed' }
+          if ((Get-FileHash (Join-Path $isolated 'DeskPet-IndependentPreview.exe')).Hash -ne (Get-FileHash $previewExe).Hash) { throw 'Installed review binary did not match the build' }
+          $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $setup).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path $out 'SHA256.txt'),"$hash  $([IO.Path]::GetFileName($setup))`n")
+          Write-Output "Verified preview installer: SHA-256 $hash, $((Get-Item -LiteralPath $setup).Length) bytes"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: DeskPet-1.0.12-dev.1-Windows-review-installer
+          path: |
+            ${{ runner.temp }}/DeskPetReview/package/DeskPet-Windows-Setup-1.0.12-dev.1-review.exe
+            ${{ runner.temp }}/DeskPetReview/package/SHA256.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
