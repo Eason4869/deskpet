@@ -306,7 +306,18 @@ namespace Dafeiyu
             }
         }
 
-        static ApiException Error(string key) { return new ApiException(TextResources.Get(key)); }
+        static ApiException Error(string key)
+        {
+            switch(key)
+            {
+                case "authorizationCenter.xaiClientMissing": return new ApiException(TextResources.Get("authorizationCenter.xaiClientMissing"));
+                case "authorizationCenter.xaiClientRejected": return new ApiException(TextResources.Get("authorizationCenter.xaiClientRejected"));
+                case "authorizationCenter.signedOut": return new ApiException(TextResources.Get("authorizationCenter.signedOut"));
+                case "codexOAuth.errorTimeout": return new ApiException(TextResources.Get("codexOAuth.errorTimeout"));
+                case "codexOAuth.errorNetwork": return new ApiException(TextResources.Get("codexOAuth.errorNetwork"));
+                default: return new ApiException(TextResources.Get("codexOAuth.errorInvalidResponse"));
+            }
+        }
 
         sealed class OAuthReply
         {
