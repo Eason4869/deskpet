@@ -263,6 +263,8 @@ namespace Dafeiyu
 
         private async Task<AgentReply> ReadAgentStreamResponseAsync(ConnectionSettings settings,HttpRequestMessage request,bool anthropic,Action<string> onDelta,Action<string> onReasoning,CancellationToken cancel,bool responses)
         {
+            if (settings.Protocol == XaiDeviceOAuth.Protocol)
+                await AuthorizeXaiAsync(settings, request, cancel).ConfigureAwait(false);
             request.Headers.Accept.Clear();request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
             using(var proxyHttp=settings.UseProxy?ProxyConfiguration.CreateHttpClient(settings.ProxyAddress,false):null)
             using(var bounded=CancellationTokenSource.CreateLinkedTokenSource(cancel))

@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "Saisissez ce code sur {0} : {1}",
   "authorizationCenter.deepseekWallet": "Solde",
   "authorizationCenter.deepseekBonusWallet": "Solde bonus",
-  "authorizationCenter.deepseekSignInFailed": "La connexion à DeepSeek a échoué. Réessayez."
+  "authorizationCenter.deepseekSignInFailed": "La connexion à DeepSeek a échoué. Réessayez.",
+  "authorizationCenter.codexUsageWorkspace": "Espace de travail officiel pour l’utilisation de Codex : {0}",
+  "authorizationCenter.xaiClientMissing": "La connexion xAI par appareil nécessite un ID client OAuth enregistré pour DeskPet (DESKPET_XAI_OAUTH_CLIENT_ID).",
+  "authorizationCenter.xaiClientRejected": "xAI a refusé l’ID client. Vérifiez que la connexion par appareil est activée pour ce client.",
+  "authorizationCenter.xaiLocalDisconnect": "Les identifiants locaux ont été supprimés. La révocation chez xAI n’a pas pu être confirmée.",
+  "authorizationCenter.xaiApiBilling": "L’utilisation de l’API xAI est facturée séparément."
 }

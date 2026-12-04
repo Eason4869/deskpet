@@ -390,10 +390,34 @@ namespace Dafeiyu.Tests
                     "{\"status\":\"available\",\"expiresAt\":\"2090-02-01T00:00:00Z\"}]}}"));
                 Check(cards.ResetCards==2&&cards.ResetCardExpiry.Value.Month==2,"reset card expiry uses available cards while count remains authoritative");
                 var workspace=Guid.NewGuid();
-                var codexRecord=new CodexRegistration{IdToken="fixture",Email="fixture@example.com"};
-                Check(!CodexUsageConnection.HasVerifiableIdentity(codexRecord),"registration without workspace falls back to the official usage page");
+                var codexRecord=new CodexRegistration{IdToken="fixture",Email="fixture@example.com",
+                    RegistrationId=CodexOAuthStore.Digest(Guid.NewGuid().ToString("D"))};
+                Check(CodexUsageConnection.ReadAsync(codexRecord,new ConnectionSettings(),null,CancellationToken.None)
+                    .GetAwaiter().GetResult().StatusKey=="usageConnectionNeeded",
+                    "a signed-in registration without a workspace awaits an explicit Codex usage connection");
+                Check(CodexUsageConnection.CanConnect(codexRecord),"a verified SIWC email can connect to Codex without an SIWC workspace");
+                var modernAccount=CodexOAuth.Parse("{\"account\":{\"type\":\"chatgpt\",\"email\":\"FIXTURE@example.com\"},"+
+                    "\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace.ToString("B").ToUpperInvariant()+"\"}}");
+                Guid selectedWorkspace;
+                Check(CodexUsageConnection.TryGetSelectedWorkspace(modernAccount,null,codexRecord.Email,out selectedWorkspace) && selectedWorkspace==workspace,
+                    "first Codex usage login verifies the email and resolves the selected workspace");
+                Check(!CodexUsageConnection.TryGetSelectedWorkspace(modernAccount,null,"different@example.com",out selectedWorkspace),
+                    "an otherwise valid Codex workspace cannot be linked to a different email");
+                var oldAccount=CodexOAuth.Parse("{\"account\":{\"type\":\"chatgpt\",\"email\":\"fixture@example.com\"}}");
+                Check(!CodexUsageConnection.TryGetSelectedWorkspace(oldAccount,null,codexRecord.Email,out selectedWorkspace),
+                    "an older account response alone has no selected workspace to link");
+                var activeSession=CodexOAuth.Parse("{\"activeSessionId\":\"active-fixture\",\"sessions\":["+
+                    "{\"sessionId\":\"inactive-fixture\",\"email\":\"fixture@example.com\",\"isActive\":false,\"selectedWorkspaceAccountId\":\""+Guid.NewGuid()+"\"},"+
+                    "{\"sessionId\":\"active-fixture\",\"email\":\"fixture@example.com\",\"isActive\":true,\"selectedWorkspaceAccountId\":\""+workspace+"\"}]}");
+                Check(CodexUsageConnection.TryGetSelectedWorkspace(oldAccount,activeSession,codexRecord.Email,out selectedWorkspace) && selectedWorkspace==workspace,
+                    "older account replies can use the official active session's selected workspace when available");
+                oldAccount["workspaceRouting"]=null;
+                Check(!CodexUsageConnection.TryGetSelectedWorkspace(oldAccount,activeSession,codexRecord.Email,out selectedWorkspace),
+                    "an explicit null workspace on modern runtimes cannot be replaced by a compatibility response");
                 codexRecord.WorkspaceId=workspace.ToString("D");
-                Check(CodexUsageConnection.HasVerifiableIdentity(codexRecord),"registration with matching identity can connect to Codex usage");
+                Check(CodexUsageConnection.CanConnect(codexRecord),"registration with a known SIWC workspace can connect to Codex usage");
+                codexRecord.WorkspaceId="unrecognized-workspace";
+                Check(!CodexUsageConnection.CanConnect(codexRecord),"a malformed registered workspace cannot be replaced by connecting another workspace");
                 Check(CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{}"),workspace),"legacy app server relies on the forced workspace");
                 Check(!CodexUsageConnection.MatchesReportedWorkspace(CodexOAuth.Parse("{\"workspaceRouting\":null}"),workspace),
                     "an explicit missing workspace from a modern runtime cannot be used for quota");
@@ -401,6 +425,10 @@ namespace Dafeiyu.Tests
                     CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace+"\"}}"),workspace),"reported workspace matches the registered workspace");
                 Check(!CodexUsageConnection.MatchesReportedWorkspace(
                     CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+Guid.NewGuid()+"\"}}"),workspace),"a different reported workspace prevents usage access");
+                Check(CodexUsageConnection.MatchesUsageWorkspace(CodexOAuth.Parse("{}"),workspace),
+                    "historical quota data can use the independently confirmed workspace without a snapshot account ID");
+                Check(!CodexUsageConnection.MatchesUsageWorkspace(CodexOAuth.Parse("{\"accountId\":\""+Guid.NewGuid()+"\"}"),workspace),
+                    "a quota snapshot tagged for another workspace is never accepted");
                 Uri avatar;
                 Check(AuthorizationAvatar.GitHubProfile("123",null)=="https://avatars.githubusercontent.com/u/123?s=80",
                     "an existing Copilot credential can display the public avatar for its verified numeric account");

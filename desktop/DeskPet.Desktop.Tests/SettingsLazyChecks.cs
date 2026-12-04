@@ -41,8 +41,8 @@ internal static class SettingsLazyChecks
             Check(nav.ItemCount==7&&((ListBoxItem)nav.Items[1]!).Name=="AuthorizationNavigation","native authorization entry sits between Partner and Model Configuration");
             var settingsSearch=Named<TextBox>(window,"SettingsCategorySearch");settingsSearch.Text="Copilot";Dispatcher.UIThread.RunJobs();
             Named<Button>(window,"SettingsSearchAuthorization").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
-            Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==5,"settings search opens the five-provider authorization center");
-            foreach (var brand in new[] { "codex", "copilot", "deepseek", "antigravity", "grok" })
+            Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==6,"settings search opens the six-provider authorization center");
+            foreach (var brand in new[] { "codex", "copilot", "deepseek", "antigravity", "xai", "grok" })
                 Check(Named<Image>(window,"ProviderLogo_"+brand).Source != null, "native authorization provider logo " + brand);
             settingsSearch.Text="GitHub";Dispatcher.UIThread.RunJobs();
             Named<Button>(window,"SettingsSearchGitHub").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
@@ -56,8 +56,14 @@ internal static class SettingsLazyChecks
             window.SelectSection("text");Dispatcher.UIThread.RunJobs();Check(editors.Count==1,"text editor is created once on first text visit");
             var subscriptionPresets = Named<ComboBox>(window, "ModelProviderPreset");
             var subscriptionChoices = subscriptionPresets.Items.OfType<ServicePreset>().Where(preset => preset.Group == "subscription").ToArray();
-            Check(subscriptionChoices.Length == 5 && subscriptionChoices.Any(preset => preset.Protocol == DeepSeekHarnessAuth.Protocol),
-                "native model configuration offers DeepSeek Harness and the existing subscription presets");
+            Check(subscriptionChoices.Length == 6 && subscriptionChoices.Any(preset => preset.Protocol == DeepSeekHarnessAuth.Protocol) &&
+                subscriptionChoices.Any(preset => preset.Protocol == XaiDeviceOAuth.Protocol),
+                "native model configuration offers DeepSeek Harness, xAI and the existing subscription presets");
+            subscriptionPresets.SelectedItem = subscriptionChoices.Single(preset => preset.Protocol == XaiDeviceOAuth.Protocol);
+            Dispatcher.UIThread.RunJobs();
+            Check(Named<TextBlock>(window, "ModelXaiApiBilling").IsVisible &&
+                Named<TextBlock>(window, "ModelXaiApiBilling").Text == TextResources.Get("authorizationCenter.xaiApiBilling"),
+                "native xAI model settings disclose separate API billing");
             subscriptionPresets.SelectedItem = subscriptionChoices.Single(preset => preset.Protocol == DeepSeekHarnessAuth.Protocol);
             Dispatcher.UIThread.RunJobs();
             Check(Named<ComboBox>(window, "ModelSubscriptionAccount").IsVisible,
@@ -88,12 +94,34 @@ internal static class SettingsLazyChecks
             var textName = Named<TextBox>(window, "ModelProviderName");
             textName.Text = "Unsaved Codex name";
             var account = new AuthorizationAccount { Id = new string('c', 64), ProviderId = AuthorizationAccounts.DefaultProvider("codex-oauth").Id, Label = "Fixture", SignedIn = true };
-            owner.BindSubscription(providerId, "codex-oauth", account);
+            var sibling = new TextProviderSettings { Id = "unbound-codex", Name = "Unbound Codex", Connection = new ConnectionSettings { Protocol = "codex-oauth" } };
+            var other = new TextProviderSettings { Id = "other-codex", Name = "Other Codex", Connection = new ConnectionSettings { Protocol = "codex-oauth" } };
+            var explicitAccount = new AuthorizationAccount { Id = new string('d', 64), ProviderId = other.Id, Label = "Other account", SignedIn = true };
+            AuthorizationAccounts.Bind(other, explicitAccount);
+            owner.Settings.TextProviders.Add(sibling);
+            owner.Settings.TextProviders.Add(other);
+            owner.BindAvailableSubscription("codex-oauth", new[] { account, explicitAccount });
+            Check(!AuthorizationCenterView.IsBound(owner.Settings.TextProviders.Single(item => item.Id == providerId), account),
+                "two eligible accounts require a model account choice");
+            owner.BindAvailableSubscription("codex-oauth", new[] { account });
+            Check(AuthorizationCenterView.IsBound(owner.Settings.TextProviders.Single(item => item.Id == sibling.Id), account) &&
+                AuthorizationCenterView.IsBound(owner.Settings.TextProviders.Single(item => item.Id == other.Id), explicitAccount),
+                "the only eligible account binds matching unbound providers and preserves existing bindings");
             Check(textName.Text == "Unsaved Codex name", "authorization synchronization preserves an unsaved model provider label");
             Named<Button>(window, "SaveTextProvider").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             var bound = new SettingsStore(Path.Combine(directory,"settings.json")).Load().TextProviders.Single(item => item.Id == providerId);
             Check(bound.Name == "Unsaved Codex name" && bound.Connection.OAuthProxyMode == "manual" && AuthorizationCenterView.IsBound(bound, account),
                 "saving the model draft retains the newer shared authorization binding and proxy mode");
+            textName.Text = "Pending rename after account removal";
+            owner.RemoveSubscriptionBinding("codex-oauth", account);
+            owner.BindAvailableSubscription("codex-oauth", new[] { explicitAccount });
+            var disconnected = new SettingsStore(Path.Combine(directory,"settings.json")).Load().TextProviders.Single(item => item.Id == providerId);
+            Check(disconnected.Connection.SubscriptionAccountDisconnected && string.IsNullOrEmpty(disconnected.Connection.OAuthRegistrationId) &&
+                textName.Text == "Pending rename after account removal",
+                "account removal unbinds the saved macOS model, retains its draft and blocks silent account replacement");
+            owner.BindUnassignedSubscription("codex-oauth", account, true);
+            Check(AuthorizationCenterView.IsBound(owner.Settings.TextProviders.Single(item => item.Id == providerId), account),
+                "an explicit authorization after disconnect binds the selected macOS model again");
             window.SelectSection("channels");Dispatcher.UIThread.RunJobs();var channel=Named<TextBox>(window,"ImChannelName");channel.Text="unsaved native channel";var channels=pages[5];
             window.SelectSection("partner");window.SelectSection("channels");Dispatcher.UIThread.RunJobs();
             Check(ReferenceEquals(channels,pages[5])&&channel.Text=="unsaved native channel","channel view and draft are reused");

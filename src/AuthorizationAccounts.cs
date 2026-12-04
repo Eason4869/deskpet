@@ -12,7 +12,7 @@ namespace Dafeiyu
     internal sealed class AuthorizationAccount
     {
         internal string Id, ProviderId, Label, Plan, AvatarUrl;
-        internal bool SignedIn, CanVerifyCodexWorkspace, PlanAllowed = true;
+        internal bool SignedIn, CanConnectCodexUsage, PlanAllowed = true;
     }
 
     internal sealed class AuthorizationUsageRow
@@ -27,13 +27,13 @@ namespace Dafeiyu
         internal AuthorizationUsageRow[] Rows = new AuthorizationUsageRow[0];
         internal int? ResetCards;
         internal DateTimeOffset? ResetCardExpiry, RefreshedAt;
-        internal string StatusKey, Plan;
-        internal bool Stale;
+        internal string StatusKey, Plan, CodexUsageWorkspace, ProfileAvatarUrl;
+        internal bool Stale, ProfileRead;
         internal string Status { get { return String.IsNullOrEmpty(StatusKey) ? "" : AuthorizationAccounts.Text(StatusKey); } }
         internal AuthorizationUsage Failure(string key)
         {
             return new AuthorizationUsage { Rows=Rows, ResetCards=ResetCards, ResetCardExpiry=ResetCardExpiry,
-                RefreshedAt=RefreshedAt, Plan=Plan, StatusKey=key, Stale=RefreshedAt.HasValue };
+                RefreshedAt=RefreshedAt, Plan=Plan, CodexUsageWorkspace=CodexUsageWorkspace, StatusKey=key, Stale=RefreshedAt.HasValue };
         }
     }
 
@@ -53,7 +53,7 @@ namespace Dafeiyu
 
         internal string Label()
         {
-            return Protocol=="grok-cli"?TextResources.Format("authorizationCenter.providerDeviceCode","xAI",Code):
+            return Protocol=="grok-cli" || Protocol==XaiDeviceOAuth.Protocol?TextResources.Format("authorizationCenter.providerDeviceCode","xAI",Code):
                 TextResources.Format("authorizationCenter.deviceCode",Code);
         }
     }
@@ -61,7 +61,7 @@ namespace Dafeiyu
     internal sealed class AuthorizationAccounts
     {
         internal static readonly AuthorizationAccounts Default = new AuthorizationAccounts();
-        internal static readonly string[] Protocols = { "codex-oauth", "copilot-cli", DeepSeekHarnessAuth.Protocol, "antigravity-cli", "grok-cli" };
+        internal static readonly string[] Protocols = { "codex-oauth", "copilot-cli", DeepSeekHarnessAuth.Protocol, "antigravity-cli", XaiDeviceOAuth.Protocol, "grok-cli" };
         internal static readonly string StorageDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DafeiyuDeskPet", "subscription-accounts");
         readonly object gate = new object();
@@ -141,6 +141,7 @@ namespace Dafeiyu
                 case "copilot-cli": return new Uri("https://github.com/settings/billing/usage");
                 case DeepSeekHarnessAuth.Protocol: return new Uri("https://platform.deepseek.com/usage");
                 case "antigravity-cli": return new Uri("https://antigravity.google/docs/cli/commands/usage/");
+                case XaiDeviceOAuth.Protocol: return new Uri("https://docs.x.ai/");
                 case "grok-cli": return new Uri("https://github.com/xai-org/grok-build/blob/main/crates/codegen/xai-grok-pager/docs/user-guide/02-authentication.md");
                 default: throw new ArgumentException("protocol");
             }
@@ -159,6 +160,87 @@ namespace Dafeiyu
         {
             provider.Connection.AuthorizationProviderId=account==null ? null : account.ProviderId;
             provider.Connection.OAuthRegistrationId=account==null ? null : account.Id;
+            provider.Connection.SubscriptionAccountDisconnected=false;
+        }
+        internal static AuthorizationAccount OnlyEligibleAccount(IEnumerable<AuthorizationAccount> accounts)
+        {
+            var eligible=accounts.Where(account=>account.SignedIn && account.PlanAllowed).Take(2).ToArray();
+            return eligible.Length==1 ? eligible[0] : null;
+        }
+        internal static bool TryBindUnassigned(TextProviderSettings provider,string protocol,AuthorizationAccount account,bool authorized=false)
+        {
+            if(account==null || !account.SignedIn || !account.PlanAllowed || !NeedsAccount(provider,protocol,authorized))return false;
+            Bind(provider,account);
+            return true;
+        }
+        internal static bool NeedsAccount(TextProviderSettings provider,string protocol,bool authorized=false)
+        {
+            return provider.Connection.Protocol==protocol && String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) &&
+                (authorized || !provider.Connection.SubscriptionAccountDisconnected);
+        }
+        internal static bool IsBound(TextProviderSettings provider,AuthorizationAccount account)
+        {
+            return IsBound(provider.Connection,provider.Id,account);
+        }
+        static bool IsBound(ConnectionSettings connection,string providerId,AuthorizationAccount account)
+        {
+            if(connection==null || connection.OAuthRegistrationId!=account.Id)return false;
+            string owner=connection.AuthorizationProviderId;
+            if(String.IsNullOrEmpty(owner))owner=connection.AccountProviderId;
+            return (String.IsNullOrEmpty(owner)?providerId:owner)==account.ProviderId;
+        }
+        internal static bool RemoveBinding(TextProviderSettings provider,string protocol,AuthorizationAccount account)
+        {
+            if(provider.Connection.Protocol!=protocol || !IsBound(provider,account))return false;
+            ClearBinding(provider);
+            return true;
+        }
+        internal static void ClearBinding(TextProviderSettings provider)
+        {
+            ClearBinding(provider.Connection);
+        }
+        static void ClearBinding(ConnectionSettings connection)
+        {
+            connection.AuthorizationProviderId=null;
+            connection.OAuthRegistrationId=null;
+            connection.SubscriptionAccountDisconnected=true;
+        }
+        internal static bool RemoveBindings(PetSettings settings,string protocol,AuthorizationAccount account)
+        {
+            var owners=new HashSet<string>(settings.TextProviders.Where(provider=>provider.Connection.Protocol==protocol && IsBound(provider,account)).Select(provider=>provider.Id));
+            bool changed=false;
+            Action<ConnectionSettings,string> remove=(connection,id)=>{
+                if(IsBound(connection,id,account) && (connection.Protocol==protocol || owners.Contains(connection.AccountProviderId))){
+                    ClearBinding(connection);
+                    changed=true;
+                }
+            };
+            foreach(var provider in settings.TextProviders)remove(provider.Connection,provider.Id);
+            remove(settings.Text,settings.ActiveTextProviderId);
+            foreach(var group in settings.AudioProviders.Values)
+                if(group!=null && group.Providers!=null)
+                    foreach(var provider in group.Providers)remove(provider.Connection,provider.Id);
+            ServiceProviderSettings active;
+            remove(settings.Transcription,settings.AudioProviders.TryGetValue("asr",out active) && active!=null?active.ActiveProviderId:null);
+            remove(settings.Speech,settings.AudioProviders.TryGetValue("speech",out active) && active!=null?active.ActiveProviderId:null);
+            remove(settings.Live,settings.AudioProviders.TryGetValue("live",out active) && active!=null?active.ActiveProviderId:null);
+            foreach(var provider in settings.ImageProviders)remove(provider.Connection,provider.Id);
+            return changed;
+        }
+        internal static string LocalDisconnectNotice(string protocol)
+        {
+            return protocol==XaiDeviceOAuth.Protocol?TextResources.Get("authorizationCenter.xaiLocalDisconnect"):CodexOAuth.Text("localOnly");
+        }
+        internal static bool SameBinding(ConnectionSettings first,ConnectionSettings second)
+        {
+            return first.AuthorizationProviderId==second.AuthorizationProviderId && first.OAuthRegistrationId==second.OAuthRegistrationId &&
+                first.SubscriptionAccountDisconnected==second.SubscriptionAccountDisconnected;
+        }
+        internal static void CopyBinding(ConnectionSettings destination,ConnectionSettings source)
+        {
+            destination.AuthorizationProviderId=source.AuthorizationProviderId;
+            destination.OAuthRegistrationId=source.OAuthRegistrationId;
+            destination.SubscriptionAccountDisconnected=source.SubscriptionAccountDisconnected;
         }
         internal AuthorizationAccount[] Accounts(TextProviderSettings provider)
         {
@@ -169,7 +251,7 @@ namespace Dafeiyu
                     var entry=new CodexAccountChoice(record);
                     return new AuthorizationAccount { Id=entry.RegistrationId, ProviderId=record.ProviderId, Label=entry.Label,
                         SignedIn=entry.SignedIn, PlanAllowed=entry.PlanAllowed,
-                        CanVerifyCodexWorkspace=CodexUsageConnection.HasVerifiableIdentity(record),
+                        CanConnectCodexUsage=CodexUsageConnection.CanConnect(record),
                         AvatarUrl=entry.SignedIn?CodexOAuth.RegisteredPicture(record):null };
                 }).ToArray();
             }
@@ -203,6 +285,16 @@ namespace Dafeiyu
                     AuthorizationLocalRecord record;
                     if (protocol == "copilot-cli")
                         record=await AuthorizationCopilot.Default.LoginAsync(selected.Connection, open, token, copyDeviceCode).ConfigureAwait(false);
+                    else if (protocol == XaiDeviceOAuth.Protocol)
+                    {
+                        record=await XaiDeviceOAuth.Default.LoginAsync(selected.Connection,open,
+                            (code,page)=>ShowSubscriptionDeviceCodeAsync(protocol,code,page,copyDeviceCode,token),token).ConfigureAwait(false);
+                        if(old!=null && old.Id!=record.Id)
+                        {
+                            await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                            throw new ApiException(Text("differentAccount"));
+                        }
+                    }
                     else if (protocol == DeepSeekHarnessAuth.Protocol)
                     {
                         record=await DeepSeekHarnessAuth.Default.LoginAsync(selected.Connection,open,token).ConfigureAwait(false);
@@ -214,15 +306,8 @@ namespace Dafeiyu
                     }
                     else
                     {
-                        var fresh=await LoginRuntimeAsync(selected.Connection,old,token,async (code,page)=>{
-                            token.ThrowIfCancellationRequested();
-                            SetDeviceCode(code,"grok-cli",page);
-                            if(copyDeviceCode!=null)
-                            {
-                                try { await copyDeviceCode(code).ConfigureAwait(false); }
-                                catch(Exception) { } // The code and official verification link remain available.
-                            }
-                        }).ConfigureAwait(false);
+                        var fresh=await LoginRuntimeAsync(selected.Connection,old,token,
+                            (code,page)=>ShowSubscriptionDeviceCodeAsync(protocol,code,page,copyDeviceCode,token)).ConfigureAwait(false);
                         string id=fresh.Item1;
                         var runtime=fresh.Item2;
                         record = new AuthorizationLocalRecord { Id=id, Label=String.IsNullOrWhiteSpace(runtime.Label) ? Name(protocol) : runtime.Label,
@@ -231,10 +316,11 @@ namespace Dafeiyu
                     if (old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
                         throw new ApiException(Text("differentAccount"));
                     record.Protocol=protocol;
+                    bool replacingXai=protocol==XaiDeviceOAuth.Protocol && File.Exists(RecordPath(protocol,record.Id));
                     Exception saveError=null;
                     try
                     {
-                        if(protocol==DeepSeekHarnessAuth.Protocol)token.ThrowIfCancellationRequested();
+                        if(protocol==DeepSeekHarnessAuth.Protocol || protocol==XaiDeviceOAuth.Protocol)token.ThrowIfCancellationRequested();
                         Save(record);
                     }
                     catch(Exception error) { saveError=error; }
@@ -245,6 +331,11 @@ namespace Dafeiyu
                         if(protocol==DeepSeekHarnessAuth.Protocol)
                         {
                             await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                            if(storageFailure)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
+                        }
+                        if(protocol==XaiDeviceOAuth.Protocol)
+                        {
+                            if(!replacingXai)await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                             if(storageFailure)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
                         }
                         if(protocol=="copilot-cli" && storageFailure)throw AuthorizationCopilot.SignInFailure("storage","storage");
@@ -262,7 +353,7 @@ namespace Dafeiyu
             finally
             {
                 var prompt=DevicePrompt;
-                if(prompt!=null && prompt.Protocol=="grok-cli")SetDeviceCode(null);
+                if(prompt!=null && (prompt.Protocol=="grok-cli" || prompt.Protocol==XaiDeviceOAuth.Protocol))SetDeviceCode(null);
                 changes.Release();
             }
             Invalidate(result.ProviderId, result.Id);
@@ -270,6 +361,18 @@ namespace Dafeiyu
             Bind(refreshProvider,result);
             RefreshAfterLogin(refreshProvider,result.Id);
             return result;
+        }
+
+        async Task ShowSubscriptionDeviceCodeAsync(string protocol,string code,Uri page,Func<string,Task> copy,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            SetDeviceCode(code,protocol,page);
+            if(copy==null)return;
+            try { await copy(code).ConfigureAwait(false); }
+            catch(System.Runtime.InteropServices.ExternalException) { }
+            catch(InvalidOperationException) { }
+            catch(System.Security.SecurityException) { }
+            catch(UnauthorizedAccessException) { }
         }
         static async Task<Tuple<string,SubscriptionCli.Account,string>> LoginRuntimeAsync(ConnectionSettings settings,AuthorizationLocalRecord old,CancellationToken token,
             Func<string,Uri,Task> showDevice)
@@ -292,7 +395,7 @@ namespace Dafeiyu
             catch (ApiException) { }
             catch (IOException) { }
         }
-        internal async Task DisconnectAsync(TextProviderSettings provider, string accountId, CancellationToken token)
+        internal async Task<bool> DisconnectAsync(TextProviderSettings provider, string accountId, CancellationToken token)
         {
             var selected = SelectAccount(provider, accountId);
             string protocol=provider.Connection.Protocol;
@@ -303,14 +406,17 @@ namespace Dafeiyu
                 if (CodexOAuth.IsCodex(selected.Connection))
                 {
                     selected.Id=Owner(selected);
-                    var registration=CodexOAuth.Default.Registration(selected,accountId);
-                    confirmedDisconnect=await CodexUsageConnection.DetachAsync(registration,selected.Connection,token).ConfigureAwait(false);
-                    confirmedDisconnect=await CodexOAuth.Default.DisconnectAsync(selected,token).ConfigureAwait(false)&&confirmedDisconnect;
+                    var registration=CodexOAuth.Default.AllAccounts().FirstOrDefault(item=>item.ProviderId==selected.Id && item.RegistrationId==accountId);
+                    if(registration!=null)
+                    {
+                        confirmedDisconnect=await CodexUsageConnection.DetachAsync(registration,selected.Connection,token).ConfigureAwait(false);
+                        confirmedDisconnect=await CodexOAuth.Default.DisconnectAsync(selected,token,true).ConfigureAwait(false)&&confirmedDisconnect;
+                    }
                 }
                 else
                 {
                     var record=FindExternal(protocol,accountId);
-                    if (record==null) return;
+                    if (record==null) return true;
                     if (protocol=="copilot-cli")
                         await AuthorizationCopilot.Default.DetachAsync(()=>File.Delete(RecordPath(protocol,accountId)),token).ConfigureAwait(false);
                     else if (protocol==DeepSeekHarnessAuth.Protocol)
@@ -318,6 +424,12 @@ namespace Dafeiyu
                         token.ThrowIfCancellationRequested();
                         File.Delete(RecordPath(protocol,accountId));
                         await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                    }
+                    else if (protocol==XaiDeviceOAuth.Protocol)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        File.Delete(RecordPath(protocol,accountId));
+                        confirmedDisconnect=await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                     }
                     else
                     {
@@ -328,7 +440,7 @@ namespace Dafeiyu
             }
             finally { changes.Release(); }
             Invalidate(Owner(selected),accountId);
-            if(!confirmedDisconnect)throw new ApiException(CodexOAuth.Text("localOnly"));
+            return confirmedDisconnect;
         }
         internal AuthorizationUsage Usage(TextProviderSettings provider, string accountId)
         {
@@ -396,13 +508,56 @@ namespace Dafeiyu
             if(record==null) return new AuthorizationUsage { StatusKey="signedOut" };
             if(protocol=="copilot-cli")
                 return await AuthorizationCopilot.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
+            if(protocol==XaiDeviceOAuth.Protocol)
+            {
+                var active=await ReadXaiAccountAsync(selected.Connection,token).ConfigureAwait(false);
+                return new AuthorizationUsage { StatusKey=active==null?"signedOut":"unknownUsage" };
+            }
             if(protocol==DeepSeekHarnessAuth.Protocol)
-                return await DeepSeekHarnessAuth.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
+            {
+                var deepSeek=await DeepSeekHarnessAuth.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
+                if(deepSeek.ProfileRead && deepSeek.ProfileAvatarUrl!=record.AvatarUrl)
+                    await UpdateDeepSeekAvatarAsync(record,deepSeek.ProfileAvatarUrl,token).ConfigureAwait(false);
+                return deepSeek;
+            }
             var result=await SubscriptionCli.ReadAccountAsync(CliConnection(selected.Connection,RuntimeProfile(record)),token,manualRefresh).ConfigureAwait(false);
             if (result.Status==SubscriptionCli.AccountStatus.SignedOut) return new AuthorizationUsage { StatusKey="signedOut" };
             if (!String.IsNullOrEmpty(record.Identity) && result.Identity!=record.Identity) return new AuthorizationUsage { StatusKey="differentAccount" };
             return new AuthorizationUsage { Plan=result.Plan, StatusKey=SubscriptionCliStatus(result), Rows=result.Quota.Select(row=>
                 new AuthorizationUsageRow { Label=row.Label, RemainingPercent=row.RemainingPercent, ResetsAt=row.ResetAt }).ToArray() };
+        }
+
+        internal static async Task<string> GetXaiAccessTokenAsync(ConnectionSettings settings,CancellationToken token)
+        {
+            var record=await Default.ReadXaiAccountAsync(settings,token).ConfigureAwait(false);
+            if(record==null || String.IsNullOrEmpty(record.AccessToken))throw new ApiException(Text("signedOut"));
+            return record.AccessToken;
+        }
+
+        async Task<AuthorizationLocalRecord> ReadXaiAccountAsync(ConnectionSettings settings,CancellationToken token)
+        {
+            AuthorizationLocalRecord active;
+            bool updated=false;
+            await changes.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var record=FindExternal(XaiDeviceOAuth.Protocol,settings.OAuthRegistrationId);
+                if(record==null)return null;
+                active=await XaiDeviceOAuth.Default.RefreshAsync(settings,record,token).ConfigureAwait(false);
+                if(active==null)
+                {
+                    File.Delete(RecordPath(record.Protocol,record.Id));
+                    updated=true;
+                }
+                else if(!ReferenceEquals(active,record))
+                {
+                    Save(active);
+                    updated=true;
+                }
+            }
+            finally { changes.Release(); }
+            if(updated)NotifyChanged();
+            return active;
         }
         static string SubscriptionCliStatus(SubscriptionCli.Account account)
         {
@@ -414,6 +569,22 @@ namespace Dafeiyu
                 default: return "unknownUsage";
             }
         }
+
+        async Task UpdateDeepSeekAvatarAsync(AuthorizationLocalRecord profile,string avatar,CancellationToken token)
+        {
+            await changes.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var latest=FindExternal(profile.Protocol,profile.Id);
+                if(latest==null || latest.Identity!=profile.Identity || latest.AccessToken!=profile.AccessToken)return;
+                latest.AvatarUrl=avatar;
+                Save(latest);
+            }
+            catch(IOException) { }
+            catch(UnauthorizedAccessException) { }
+            catch(System.Security.Cryptography.CryptographicException) { }
+            finally { changes.Release(); }
+        }
         static ConnectionSettings CliConnection(ConnectionSettings connection,string id)
         {
             var copy=connection.Copy();
@@ -424,7 +595,7 @@ namespace Dafeiyu
         {
             if (String.IsNullOrEmpty(connection.OAuthRegistrationId))
             {
-                if(!String.IsNullOrEmpty(connection.AuthorizationProviderId))throw new ApiException(Text("signedOut"));
+                if(connection.SubscriptionAccountDisconnected || !String.IsNullOrEmpty(connection.AuthorizationProviderId))throw new ApiException(Text("signedOut"));
                 return connection;
             }
             var account=FindExternal(connection.Protocol,connection.OAuthRegistrationId);

@@ -1289,6 +1289,11 @@ namespace Dafeiyu
             }));
         }
         public void RefreshChatAppearance(){CancelPendingGreeting();if(chat!=null)chat.RefreshAppearance();if(quick!=null)quick.RefreshPersona();if(preferences!=null)preferences.RefreshTextProviders();}
+        internal void RefreshSubscriptionRemoval(string protocol,AuthorizationAccount account)
+        {
+            if(preferences!=null)preferences.RemoveDraftSubscriptionBinding(protocol,account);
+            RefreshChatAppearance();
+        }
         internal void SetChatArtworkOpacity(int opacity)
         {
             if(Settings.ChatArtworkOpacity==opacity)return;

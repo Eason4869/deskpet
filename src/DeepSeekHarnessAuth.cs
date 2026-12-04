@@ -117,20 +117,25 @@ namespace Dafeiyu
             string grant = Grant(record);
             if (grant == null) return new AuthorizationUsage { StatusKey = "signedOut" };
             var headers = new ClientMetadata();
+            var usage = new AuthorizationUsage();
             try
             {
                 using (var http = Client(settings))
                 {
                     var profile = await ReadProfileAsync(http, headers, grant, token).ConfigureAwait(false);
                     if (profile.Identity != record.Identity) return new AuthorizationUsage { StatusKey = "differentAccount" };
+                    usage.ProfileRead = true;
+                    usage.ProfileAvatarUrl = profile.AvatarUrl;
                     var balance = await RequestAsync(http, HttpMethod.Get, BalancePath, headers, grant, null, token).ConfigureAwait(false);
                     var rows = new List<AuthorizationUsageRow>();
                     AddWallets(rows, Value(balance, "normal_wallets"), false);
                     AddWallets(rows, Value(balance, "bonus_wallets"), true);
-                    return new AuthorizationUsage { Rows = rows.ToArray(), RefreshedAt = DateTimeOffset.UtcNow };
+                    usage.Rows = rows.ToArray();
+                    usage.RefreshedAt = DateTimeOffset.UtcNow;
+                    return usage;
                 }
             }
-            catch (PlatformFailure error) { return new AuthorizationUsage { StatusKey = error.StatusKey }; }
+            catch (PlatformFailure error) { usage.StatusKey=error.StatusKey;return usage; }
         }
 
         internal async Task DisconnectAsync(ConnectionSettings settings, AuthorizationLocalRecord record, CancellationToken token)
@@ -187,16 +192,16 @@ namespace Dafeiyu
             {
                 var wallet = item as Dictionary<string, object>;
                 string currency = Text(wallet, "currency"), amount = Text(wallet, "balance");
-                if ((currency != "CNY" && currency != "USD") || amount == null || amount.Length > 96 || !WalletAmount.IsMatch(amount))
+                decimal balance;
+                if ((currency != "CNY" && currency != "USD") || amount == null || amount.Length > 96 || !WalletAmount.IsMatch(amount) ||
+                    !Decimal.TryParse(amount,NumberStyles.Float,CultureInfo.InvariantCulture,out balance))
                     throw new PlatformFailure();
-                int exponent = amount.IndexOfAny(new[] { 'e', 'E' });
-                string significand = exponent < 0 ? amount : amount.Substring(0, exponent);
-                bool zero = !significand.Any(c => c >= '1' && c <= '9');
-                if (bonus && (zero || amount[0] == '-')) continue;
+                if (bonus && balance<=Decimal.Zero) continue;
+                var rounded=Decimal.Round(balance,2,MidpointRounding.AwayFromZero);
                 rows.Add(new AuthorizationUsageRow
                 {
                     Label = bonus ? TextResources.Get("authorizationCenter.deepseekBonusWallet") : TextResources.Get("authorizationCenter.deepseekWallet"),
-                    Amount = (zero ? "0" : amount) + " " + currency
+                    Amount = (rounded==Decimal.Zero?Decimal.Zero:rounded).ToString("F2",CultureInfo.CurrentCulture) + " " + currency
                 });
             }
         }

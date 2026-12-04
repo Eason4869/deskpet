@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "Masukkan kode ini di {0}: {1}",
   "authorizationCenter.deepseekWallet": "Saldo",
   "authorizationCenter.deepseekBonusWallet": "Saldo bonus",
-  "authorizationCenter.deepseekSignInFailed": "Gagal masuk ke DeepSeek. Coba lagi."
+  "authorizationCenter.deepseekSignInFailed": "Gagal masuk ke DeepSeek. Coba lagi.",
+  "authorizationCenter.codexUsageWorkspace": "Ruang kerja penggunaan resmi Codex: {0}",
+  "authorizationCenter.xaiClientMissing": "Login perangkat xAI memerlukan ID klien OAuth DeskPet yang terdaftar (DESKPET_XAI_OAUTH_CLIENT_ID).",
+  "authorizationCenter.xaiClientRejected": "xAI menolak ID klien. Pastikan login perangkat diaktifkan untuk klien ini.",
+  "authorizationCenter.xaiLocalDisconnect": "Kredensial lokal telah dihapus. Pencabutan di xAI belum dapat dikonfirmasi.",
+  "authorizationCenter.xaiApiBilling": "Penggunaan API xAI ditagih secara terpisah."
 }

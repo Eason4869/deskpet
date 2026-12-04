@@ -55,8 +55,8 @@ namespace Dafeiyu
                 var heading=LocalizedUi.Text(()=>group=="subscription"?TextResources.Get("modelSettings.subscriptions"):group=="local"?TextResources.Get("modelSettings.localServices"):TextResources.Get("modelSettings.apiProviders"),13);
                 heading.FontWeight=FontWeights.SemiBold;heading.Margin=new Thickness(0,results.Children.Count>0?15:0,0,8);results.Children.Add(heading);
                 if(group=="subscription"){
-                    AddTiles(matches.Where(p=>p.Protocol=="codex-oauth"||p.Protocol=="copilot-cli"||p.Protocol==DeepSeekHarnessAuth.Protocol).ToList(),true,TextResources.Get("modelSettings.accountAuthorization"));
-                    AddTiles(matches.Where(p=>p.Protocol!="codex-oauth"&&p.Protocol!="copilot-cli"&&p.Protocol!=DeepSeekHarnessAuth.Protocol).ToList(),true,TextResources.Get("modelSettings.officialCli"));
+                    AddTiles(matches.Where(p=>!SubscriptionCli.IsCli(p.Protocol)||p.Protocol=="copilot-cli").ToList(),true,TextResources.Get("modelSettings.accountAuthorization"));
+                    AddTiles(matches.Where(p=>SubscriptionCli.IsCli(p.Protocol)&&p.Protocol!="copilot-cli").ToList(),true,TextResources.Get("modelSettings.officialCli"));
                 }else AddTiles(matches,false,"");
             }
             if(results.Children.Count==0)results.Children.Add(LocalizedUi.Text(()=>TextResources.Get("modelSettings.noProviders"),12,Ui.Muted));
@@ -77,7 +77,7 @@ namespace Dafeiyu
                     var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
                     var name=Ui.Text(preset.Name,12);name.FontWeight=FontWeights.SemiBold;labels.Children.Add(name);
                     var caption=Ui.Text(preset.Protocol=="codex-oauth"?"ChatGPT OAuth":preset.Protocol=="copilot-cli"?"GitHub OAuth":
-                        preset.Protocol==DeepSeekHarnessAuth.Protocol?"DeepSeek OAuth":"CLI · ACP",10,Ui.Muted);caption.Margin=new Thickness(0,3,0,0);labels.Children.Add(caption);row.Children.Add(labels);tile=row;
+                        preset.Protocol==DeepSeekHarnessAuth.Protocol?"DeepSeek OAuth":preset.Protocol==XaiDeviceOAuth.Protocol?"xAI OAuth":"CLI · ACP",10,Ui.Muted);caption.Margin=new Thickness(0,3,0,0);labels.Children.Add(caption);row.Children.Add(labels);tile=row;
                 }
                 var choice=Ui.Button("");choice.Name="ChooseProvider_"+Identifier(preset.Id.Length>0?preset.Id:preset.Name);
                 choice.Content=tile;choice.Width=account?280:136;choice.MinHeight=account?56:74;choice.Margin=new Thickness(3);choice.Padding=new Thickness(5);choice.ToolTip=preset.Name;

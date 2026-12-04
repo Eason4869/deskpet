@@ -304,17 +304,17 @@ namespace Dafeiyu
                 if(reported || String.IsNullOrEmpty(output) || output.Length>2048)return false;
                 string line=ColorEscape.Replace(output,"").Trim();
                 Uri url;
+                const string prefix="?user_code=";
                 if(Uri.TryCreate(line,UriKind.Absolute,out url)) {
                     if(url.Scheme!="https" || !url.IsDefaultPort || url.UserInfo.Length!=0 || url.Fragment.Length!=0 ||
                         (url.Host!="accounts.x.ai" && url.Host!="auth.x.ai") || url.AbsolutePath!="/oauth2/device")return false;
-                    const string prefix="?user_code=";
                     if(url.Query.Length==0) { verification=url;return false; }
                     if(!url.Query.StartsWith(prefix,StringComparison.Ordinal))return false;
                     line=url.Query.Substring(prefix.Length);
                     verification=CodeFormat.IsMatch(line)?url:null;
                 }
                 if(verification==null || !CodeFormat.IsMatch(line))return false;
-                page=verification;
+                page=verification.Query.Length==0 ? new Uri(verification.AbsoluteUri+prefix+Uri.EscapeDataString(line)) : verification;
                 code=line;
                 reported=true;
                 return true;

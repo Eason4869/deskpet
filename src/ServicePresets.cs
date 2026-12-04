@@ -73,6 +73,7 @@ namespace Dafeiyu
                 Preset("copilot","GitHub Copilot","copilot","","copilot-cli",group:"subscription"),
                 Preset("deepseek-harness","DeepSeek Harness","deepseek","",DeepSeekHarnessAuth.Protocol,group:"subscription"),
                 Preset("antigravity","Google Antigravity","antigravity","","antigravity-cli",group:"subscription"),
+                Preset("xai-device","xAI","xai",XaiDeviceOAuth.Resource,XaiDeviceOAuth.Protocol,group:"subscription"),
                 Preset("grok","Grok Build","grok","","grok-cli",group:"subscription")
             };
         }

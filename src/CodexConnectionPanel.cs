@@ -13,6 +13,9 @@ namespace Dafeiyu
     {
         readonly TextProviderSettings provider;
         readonly Action changed;
+        readonly Func<FrameworkElement,TextProviderSettings,Task> reuseAccountAsync;
+        readonly Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> saveAccountAsync;
+        readonly Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,CancellationToken,Task> disconnectAccountAsync;
         readonly ComboBox mode, accounts, models;
         readonly TextBox address;
         readonly TextBlock status, browserHelp;
@@ -24,9 +27,12 @@ namespace Dafeiyu
         bool updating;
         static string T(string key) { return CodexOAuth.Text(key); }
 
-        internal CodexConnectionPanel(TextProviderSettings provider,Action changed)
+        internal CodexConnectionPanel(TextProviderSettings provider,Action changed,Func<FrameworkElement,TextProviderSettings,Task> reuseAccountAsync=null,
+            Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> saveAccountAsync=null,
+            Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,CancellationToken,Task> disconnectAccountAsync=null)
         {
-            this.provider=provider; this.changed=changed;
+            this.provider=provider; this.changed=changed;this.reuseAccountAsync=reuseAccountAsync;
+            this.saveAccountAsync=saveAccountAsync;this.disconnectAccountAsync=disconnectAccountAsync;
             Margin=new Thickness(10,4,12,12);
             var heading=LocalizedUi.Text(()=> "Codex · "+T("subscription"),17); heading.FontWeight=FontWeights.SemiBold;Children.Add(heading);
             Children.Add(LocalizedUi.Text(()=>T("modes"),11,Ui.Muted));
@@ -82,7 +88,13 @@ namespace Dafeiyu
             status=Ui.Text("",12,Ui.Muted);status.Name="CodexStatus";Children.Add(status);
             inputs.Add(mode);inputs.Add(address);inputs.Add(accounts);inputs.Add(models);
             RefreshAccounts(); RefreshModels();SetEnabled();
-            Loaded+=delegate{AuthorizationAccounts.Default.Changed+=AuthorizationChanged;};
+            Loaded+=async delegate{
+                AuthorizationAccounts.Default.Changed+=AuthorizationChanged;
+                if(reuseAccountAsync==null)return;
+                try{await reuseAccountAsync(this,provider);}
+                catch(ApiException ex){status.Text=ex.Message;}
+                catch(Exception){status.Text=T("Storage");}
+            };
             Unloaded+=delegate{AuthorizationAccounts.Default.Changed-=AuthorizationChanged;Cancel();};
         }
         void AuthorizationChanged()
@@ -109,7 +121,7 @@ namespace Dafeiyu
             bool signedIn=choice!=null&&choice.SignedIn;
             foreach(var input in inputs)input.IsEnabled=!busy;
             accounts.IsEnabled=!busy && accounts.Items.Count>0 && ((ComboBoxItem)accounts.Items[0]).Tag!=null;
-            disconnect.IsEnabled=!busy&&signedIn;
+            disconnect.IsEnabled=!busy&&choice!=null;
             load.IsEnabled=!busy&&signedIn&&choice.PlanAllowed;
             test.IsEnabled=load.IsEnabled&&!String.IsNullOrEmpty(provider.Connection.Model);
             reopen.Visibility=busy&&pendingBrowser!=null?Visibility.Visible:Visibility.Collapsed;
@@ -119,11 +131,13 @@ namespace Dafeiyu
         {
             updating=true;accounts.Items.Clear();
             try {
-                foreach(var entry in AuthorizationAccounts.Default.Accounts(provider)) {
+                var choices=AuthorizationAccounts.Default.Accounts(provider);
+                AuthorizationAccounts.TryBindUnassigned(provider,provider.Connection.Protocol,AuthorizationAccounts.OnlyEligibleAccount(choices));
+                foreach(var entry in choices) {
                     string label=entry.Label+" · "+T("workspace")+" "+entry.Id.Substring(0,8);
                     if(!entry.SignedIn)label+=" · "+T("signedOut");
-                    var item=new ComboBoxItem {Tag=entry,Content=label};accounts.Items.Add(item);
-                    if(entry.Id==provider.Connection.OAuthRegistrationId && entry.ProviderId==AuthorizationAccounts.Owner(provider))accounts.SelectedItem=item;
+                    var item=new ComboBoxItem {Tag=entry,Content=label,IsEnabled=entry.SignedIn && entry.PlanAllowed};accounts.Items.Add(item);
+                    if(AuthorizationAccounts.IsBound(provider,entry))accounts.SelectedItem=item;
                 }
                 if(accounts.Items.Count==0){var empty=new ComboBoxItem {Content=T("signedOut")};accounts.Items.Add(empty);accounts.SelectedItem=empty;}
             } catch(Exception) {status.Text=T("Storage");}finally{updating=false;}
@@ -136,7 +150,7 @@ namespace Dafeiyu
         }
         void SetRegistration(AuthorizationAccount account)
         {
-            if(provider.Connection.OAuthRegistrationId==account.Id && AuthorizationAccounts.Owner(provider)==account.ProviderId)return;
+            if(AuthorizationAccounts.IsBound(provider,account))return;
             AuthorizationAccounts.Bind(provider,account);
             provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";
             RefreshModels();changed();
@@ -159,17 +173,31 @@ namespace Dafeiyu
                     Dispatcher.Invoke(delegate {token.ThrowIfCancellationRequested();pendingBrowser=uri;SetEnabled();Open(uri);});
                 },token);
                 token.ThrowIfCancellationRequested(); pendingBrowser=null;
-                SetRegistration(entry); RefreshAccounts();
                 if(!entry.PlanAllowed)throw new CodexOAuthException(CodexOAuthError.PlanPermission,"scope");
+                SetRegistration(entry);
+                if(saveAccountAsync!=null)await saveAccountAsync(this,provider,entry);
+                RefreshAccounts();
                 await LoadModelsAsync(token);
             },"authorizing","modelsOK");
         }
         Task DisconnectAsync()
         {
+            var item=accounts.SelectedItem as ComboBoxItem;
+            var account=item==null?null:item.Tag as AuthorizationAccount;
+            if(account==null)return Task.FromResult(0);
             if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),T("disconnectButton"),T("disconnectConfirm")))return Task.FromResult(0);
             return RunAsync(async token=>{
-                await AuthorizationAccounts.Default.DisconnectAsync(provider.Copy(),provider.Connection.OAuthRegistrationId,token);
-                token.ThrowIfCancellationRequested(); RefreshAccounts(); provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";RefreshModels();changed();
+                try{
+                    if(disconnectAccountAsync!=null)await disconnectAccountAsync(this,provider.Copy(),account,token);
+                    else if(!await AuthorizationAccounts.Default.DisconnectAsync(provider.Copy(),account.Id,token))
+                        throw new ApiException(AuthorizationAccounts.LocalDisconnectNotice(provider.Connection.Protocol));
+                }finally{
+                    if(!AuthorizationAccounts.Default.Accounts(provider).Any(entry=>entry.Id==account.Id && entry.ProviderId==account.ProviderId)){
+                        AuthorizationAccounts.RemoveBinding(provider,provider.Connection.Protocol,account);
+                        changed();
+                    }
+                    RefreshAccounts();
+                }
                 status.Text=T("signedOut");
             },"disconnect",null);
         }
@@ -187,6 +215,7 @@ namespace Dafeiyu
                     if(complete!=null)status.Text=T(complete);
                 } catch(OperationCanceledException) { status.Text=T(cts.IsCancellationRequested?"cancelled":"Timeout"); }
                 catch(CodexOAuthException error) { status.Text=error.Message; }
+                catch(ApiException error) { status.Text=error.Message; }
                 catch(InvalidOperationException error) { status.Text=error.Message; }
                 catch(Exception) { status.Text=T(cts.IsCancellationRequested?"cancelled":"Network"); }
                 finally { pendingBrowser=null;operation=null;SetEnabled(); }

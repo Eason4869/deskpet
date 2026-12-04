@@ -76,6 +76,9 @@ namespace Dafeiyu
         TextProviderSettings selected;
         bool updating;
         internal Action<TextProviderSettings,bool> SharedAccountChanged;
+        internal Func<FrameworkElement,TextProviderSettings,Task> ReuseSubscriptionAccountAsync;
+        internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> SaveSubscriptionAccountAsync;
+        internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,System.Threading.CancellationToken,Task> DisconnectSubscriptionAccountAsync;
         public event Action Changed;
         public string SelectedProviderId {get{return activeId;}}
         public TextProviderEditor(PetSettings settings,string serviceKind="text")
@@ -409,7 +412,7 @@ namespace Dafeiyu
             var added=new TextProviderSettings{BrandId=preset.BrandId,Name=ProviderIdentity.UniqueName(preset.Name,drafts),Connection=draft};
             if(IsSubscription(added)){
                 added.Connection.AccountProviderId=added.Id;
-                if(SubscriptionCli.IsCli(added.Connection.Protocol) || added.Connection.Protocol==DeepSeekHarnessAuth.Protocol)
+                if(!CodexOAuth.IsCodex(added.Connection))
                     added.Connection.AuthorizationProviderId=AuthorizationAccounts.DefaultProvider(added.Connection.Protocol).Id;
             }
             return EditConnection(added)?added:null;
@@ -523,10 +526,45 @@ namespace Dafeiyu
         public bool RefreshSaved(PetSettings settings)
         {
             // Saving this draft advances the baseline; external changes only replace a clean draft.
-            settings=ViewForEditor(settings);if(MatchesView(settings)){baseline=settings.ProviderSnapshot("text");foreach(var saved in settings.TextProviders)unsavedProviders.Remove(saved.Id);RefreshApplied();ScheduleFetch();return false;}
+            settings=ViewForEditor(settings);
+            MergeSavedAuthorization(settings);
+            if(MatchesView(settings)){baseline=settings.ProviderSnapshot("text");foreach(var saved in settings.TextProviders)unsavedProviders.Remove(saved.Id);RefreshApplied();ScheduleFetch();return false;}
             if(!MatchesProviders(baseline.Providers,baseline.ActiveProviderId))return false;
             settings.EnsureTextProviders();drafts.Clear();foreach(var provider in settings.TextProviders)drafts.Add(provider.Copy());
             baseline=settings.ProviderSnapshot("text");activeId=settings.ActiveTextProviderId;selected=drafts.Find(p=>p.Id==settings.ActiveTextProviderId) ?? drafts[0];Show(selected);RaiseChanged();return true;
+        }
+        void MergeSavedAuthorization(PetSettings settings)
+        {
+            bool changed=false;
+            foreach(var draft in drafts){
+                if(!IsSubscription(draft))continue;
+                var saved=settings.TextProviders.Find(item=>item.Id==draft.Id && item.Connection.Protocol==draft.Connection.Protocol);
+                var original=baseline.Providers.Find(item=>item.Id==draft.Id && item.Connection.Protocol==draft.Connection.Protocol);
+                if(saved==null || original==null || AuthorizationAccounts.SameBinding(saved.Connection,original.Connection))continue;
+                if(AuthorizationAccounts.SameBinding(draft.Connection,original.Connection)){
+                    AuthorizationAccounts.CopyBinding(draft.Connection,saved.Connection);
+                    if(draft==selected && connection!=null){
+                        CancelFetch();
+                        connection.UpdateAuthorizationBinding(saved.Connection);
+                    }
+                    changed=true;
+                }
+                AuthorizationAccounts.CopyBinding(original.Connection,saved.Connection);
+            }
+            if(changed)RefreshProviders();
+        }
+        internal void RemoveDraftSubscriptionBinding(string protocol,AuthorizationAccount account)
+        {
+            bool changed=false;
+            foreach(var draft in drafts){
+                if(!AuthorizationAccounts.RemoveBinding(draft,protocol,account))continue;
+                if(draft==selected && connection!=null){
+                    CancelFetch();
+                    connection.UpdateAuthorizationBinding(draft.Connection);
+                }
+                changed=true;
+            }
+            if(changed)RaiseChanged();
         }
     }
 }

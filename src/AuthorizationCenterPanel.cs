@@ -93,12 +93,7 @@ namespace Dafeiyu
                 var tools=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right };
                 tools.Children.Add(Button("addAccount",()=>RunAsync(async token=>{
                     var account=await accounts.LoginAsync(provider,true,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
-                    if(protocol==DeepSeekHarnessAuth.Protocol)
-                    {
-                        var candidates=pet.Settings.TextProviders.Where(item=>item.Connection.Protocol==protocol).Take(2).ToArray();
-                        if(candidates.Length==1 && String.IsNullOrEmpty(candidates[0].Connection.OAuthRegistrationId))
-                            await BindAsync(candidates[0],account);
-                    }
+                    await ConnectionSettingsPanel.BindAuthorizedSubscriptionAsync(pet,this,protocol,account);
                 })));
                 tools.Children.Add(Button(()=>AuthorizationAccounts.OfficialLabel(protocol),
                     ()=>{Open(AuthorizationAccounts.Help(protocol));return Task.CompletedTask;}));
@@ -121,6 +116,11 @@ namespace Dafeiyu
                 name.VerticalAlignment=VerticalAlignment.Center;
                 title.Children.Add(name);
                 section.Children.Add(title);
+                if(protocol==XaiDeviceOAuth.Protocol)
+                {
+                    if(!XaiDeviceOAuth.IsConfigured)section.Children.Add(LocalizedUi.Text(()=>TextResources.Get("authorizationCenter.xaiClientMissing"),12,Ui.Muted));
+                    section.Children.Add(LocalizedUi.Text(()=>TextResources.Get("authorizationCenter.xaiApiBilling"),12,Ui.Muted));
+                }
                 try
                 {
                     var entries=accounts.Accounts(provider);
@@ -161,6 +161,8 @@ namespace Dafeiyu
                 AuthorizationAccounts.Owner(item)==account.ProviderId).Select(item=>item.Name).ToArray();
             row.Children.Add(LocalizedUi.Text(()=>bound.Length==0?AuthorizationAccounts.Text("notBound"):
                 TextResources.Format("authorizationCenter.bindings",String.Join(", ",bound)),12,Ui.Muted));
+            if(!String.IsNullOrEmpty(usage.CodexUsageWorkspace))
+                row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.codexUsageWorkspace",usage.CodexUsageWorkspace),12,Ui.Muted));
             foreach(var allowance in usage.Rows)row.Children.Add(QuotaRow(allowance));
             if(usage.ResetCards.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.resetCards",usage.ResetCards.Value),12));
             if(usage.ResetCardExpiry.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.resetCardExpiry",Date(usage.ResetCardExpiry.Value)),12,Ui.Muted));
@@ -171,18 +173,19 @@ namespace Dafeiyu
             bool codex=CodexOAuth.IsCodex(provider.Connection);
             if(account.SignedIn)
             {
-                if(!codex || account.CanVerifyCodexWorkspace)
+                if(!codex || account.CanConnectCodexUsage)
                     actions.Children.Add(Button("refresh",()=>RunAsync(token=>accounts.RefreshAsync(selected,account.Id,token,true))));
-                actions.Children.Add(Button("disconnect",()=> {
-                    if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),AuthorizationAccounts.Text("disconnect"),
-                        TextResources.Format("authorizationCenter.disconnectConfirm",account.Label))) return Task.CompletedTask;
-                    return RunAsync(token=>accounts.DisconnectAsync(selected,account.Id,token));
-                }));
             }
+            actions.Children.Add(Button("disconnect",()=> {
+                if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),AuthorizationAccounts.Text("disconnect"),
+                    TextResources.Format("authorizationCenter.disconnectConfirm",account.Label))) return Task.CompletedTask;
+                return RunAsync(token=>ConnectionSettingsPanel.DisconnectSubscriptionAsync(pet,this,selected,account,token));
+            }));
             actions.Children.Add(Button("reauthorize",()=>RunAsync(async token=>{
-                await accounts.LoginAsync(selected,false,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
+                var authorized=await accounts.LoginAsync(selected,false,Open,token,code=>CopyDeviceCodeAsync(Dispatcher,code));
+                await ConnectionSettingsPanel.BindAuthorizedSubscriptionAsync(pet,this,selected.Connection.Protocol,authorized);
             })));
-            if(codex && account.SignedIn && account.CanVerifyCodexWorkspace)
+            if(codex && account.SignedIn && account.CanConnectCodexUsage)
                 actions.Children.Add(Button("connectCodexUsage",()=>RunAsync(token=>accounts.ConnectCodexUsageAsync(selected,account.Id,Open,token))));
             if(account.SignedIn && account.PlanAllowed && providers.Length!=0)
             {
@@ -277,17 +280,9 @@ namespace Dafeiyu
             return avatar;
         }
 
-        async Task BindAsync(TextProviderSettings provider, AuthorizationAccount account)
+        Task BindAsync(TextProviderSettings provider, AuthorizationAccount account)
         {
-            if(provider==null)return;
-            if(!await pet.RunSettingsEditAsync(this,()=>pet.PersistSettingsAsync(settings=>{
-                var target=settings.TextProviders.FirstOrDefault(item=>item.Id==provider.Id);
-                if(target==null || target.Connection.Protocol!=provider.Connection.Protocol)throw new InvalidOperationException(AuthorizationAccounts.Text("signedOut"));
-                AuthorizationAccounts.Bind(target,account);
-                ConnectionSettingsPanel.ApplySharedAccounts(settings,new[]{target},new string[0]);
-            }),"authorization-binding"))throw new ApiException(pet.Notice);
-            pet.RefreshChatAppearance();
-            accounts.BindingChanged();
+            return provider==null?Task.CompletedTask:ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,this,provider.Connection.Protocol,account,provider.Id);
         }
         Task RefreshAllAsync(bool initial)
         {

@@ -20,9 +20,10 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
     private readonly ComboBox subscriptionAccount = new() { Name = "ModelSubscriptionAccount" };
     private readonly ComboBox codexProxyMode = new() { Name = "ModelCodexProxyMode" };
     private readonly TextBlock deviceCode = SettingsVisual.Text("", 13);
+    private readonly TextBlock xaiBilling = SettingsVisual.Text(() => TextResources.Get("authorizationCenter.xaiApiBilling"), 12, true);
     private readonly Action<Uri>? open;
     private readonly AuthorizationAccounts authorization = AuthorizationAccounts.Default;
-    private Button? cancelSignIn, reopenDevice;
+    private Button? cancelSignIn, reopenDevice, disconnectAccount;
     private readonly ComboBox models = new() { MinWidth = 180, MaxWidth = 280, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
     private readonly CheckBox useProxy = new(), stream = new();
     private readonly Control proxyToggle, proxyMode, proxyAddress;
@@ -61,12 +62,6 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
             selected.Name = preset.Name; selected.BrandId = preset.BrandId;
             selected.Connection.BaseUrl = preset.Url; selected.Connection.Model = preset.Model; selected.Connection.Protocol = preset.Protocol;
             selected.Connection.ApiKey = key.Text ?? "";
-            if (IsSubscription(preset.Protocol))
-            {
-                var accounts = authorization.Accounts(selected).Where(account => account.SignedIn && account.PlanAllowed).Take(2).ToArray();
-                if (string.IsNullOrEmpty(selected.Connection.OAuthRegistrationId) && accounts.Length == 1)
-                    AuthorizationAccounts.Bind(selected, accounts[0]);
-            }
             selected.Normalize();
             LoadFields();
         };
@@ -94,6 +89,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
             authorization.Changed += AuthorizationChanged;
             authorization.DeviceCodeChanged += DeviceCodeChanged;
             owner.SavedTextProvidersChanged += SynchronizeBindings;
+            owner.SubscriptionAccountRemoved += SynchronizeRemoval;
         }
         proxyToggle = SettingsVisual.CheckRow(()=>TextResources.Get("providerEditor.useProxy.content"),useProxy);
         Children.Add(proxyToggle);
@@ -142,8 +138,15 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
             reopenDevice.IsVisible = false;
         }
         if (showAuthorization != null) actions.Add(SettingsVisual.Button(() => TextResources.Get("authorizationCenter.manageAccounts"), showAuthorization));
+        disconnectAccount = SettingsVisual.Button(() => TextResources.Get("authorizationCenter.disconnect"), () => owner.Run(DisconnectAsync), true);
+        disconnectAccount.Name = "ModelSubscriptionDisconnect";
+        actions.Add(disconnectAccount);
         subscriptionFields.Children.Add(SettingsVisual.Wrap(actions.ToArray()));
         subscriptionFields.Children.Add(reopenDevice == null ? deviceCode : SettingsVisual.Wrap(deviceCode,reopenDevice));
+        xaiBilling.Name = "ModelXaiApiBilling";
+        xaiBilling.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        xaiBilling.IsVisible = false;
+        subscriptionFields.Children.Add(xaiBilling);
         UpdateDeviceCode();
     }
 
@@ -161,9 +164,11 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
             LocalizedUi.Set(notice,"Text",() => TextResources.Get("authorizationCenter.signInProgress"));
             var account = await authorization.LoginAsync(snapshot, true, open, source.Token,
                 code => AuthorizationCenterView.CopyDeviceCodeAsync(this, code));
-            if (account.SignedIn && account.PlanAllowed && !disposed && view.Providers.Contains(provider) && provider.Connection.Protocol == snapshot.Connection.Protocol &&
-                SameAuthorization(provider.Connection, snapshot.Connection))
+            if (disposed) return;
+            if (account.SignedIn && account.PlanAllowed && view.Providers.Contains(provider) && provider.Connection.Protocol == snapshot.Connection.Protocol &&
+                string.IsNullOrEmpty(provider.Connection.OAuthRegistrationId))
                 SetAccount(provider, account);
+            owner.BindUnassignedSubscription(snapshot.Connection.Protocol, account, true);
         }
         finally
         {
@@ -174,7 +179,18 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         }
     }
 
-    private void AuthorizationChanged() => Dispatcher.UIThread.Post(RefreshAccounts);
+    private void AuthorizationChanged() => Dispatcher.UIThread.Post(() =>
+    {
+        if (signIn == null) AdoptAvailableAccount();
+        RefreshAccounts();
+    });
+    private async Task DisconnectAsync()
+    {
+        if (selected == null || subscriptionAccount.SelectedItem is not ComboBoxItem { Tag: AuthorizationAccount account }) return;
+        var provider = selected.Copy();
+        if (!await AuthorizationCenterView.ConfirmDisconnectAsync(this, account.Label)) return;
+        await owner.DisconnectSubscriptionAsync(provider, account, CancellationToken.None);
+    }
     private void DeviceCodeChanged() => Dispatcher.UIThread.Post(UpdateDeviceCode);
 
     private void UpdateDeviceCode()
@@ -196,6 +212,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
             bool subscription = IsSubscription(selected.Connection.Protocol);
             apiFields.IsVisible = !subscription;
             subscriptionFields.IsVisible = subscription;
+            xaiBilling.IsVisible = selected.Connection.Protocol == XaiDeviceOAuth.Protocol;
             subscriptionAccount.Items.Clear();
             if (!subscription) return;
             var none = LocalizedUi.With(new ComboBoxItem(), "Content", () => TextResources.Get("authorizationCenter.chooseAccount"));
@@ -217,9 +234,27 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
                 subscriptionAccount.Items.Add(current);
             }
             subscriptionAccount.SelectedItem = current ?? none;
+            if (disconnectAccount != null) disconnectAccount.IsEnabled = current?.Tag is AuthorizationAccount;
             UpdateDeviceCode();
         }
         finally { loading = wasLoading; }
+    }
+
+    private void AdoptAvailableAccount()
+    {
+        var provider = selected;
+        if (disposed || provider == null || !IsSubscription(provider.Connection.Protocol) ||
+            !AuthorizationAccounts.NeedsAccount(provider, provider.Connection.Protocol)) return;
+        try
+        {
+            string protocol = provider.Connection.Protocol;
+            var accounts = authorization.Accounts(provider);
+            if (owner.Settings.TextProviders.Any(candidate => candidate.Id == provider.Id && candidate.Connection.Protocol == protocol))
+                owner.BindAvailableSubscription(protocol, accounts);
+            else
+                AuthorizationAccounts.TryBindUnassigned(provider, protocol, AuthorizationAccounts.OnlyEligibleAccount(accounts));
+        }
+        catch (Exception error) { owner.Error(error); }
     }
 
     private void SetAccount(TextProviderSettings provider, AuthorizationAccount? account)
@@ -229,7 +264,8 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         editingBinding = true;
         try
         {
-            AuthorizationAccounts.Bind(provider, account!);
+            if (account == null) AuthorizationAccounts.ClearBinding(provider);
+            else AuthorizationAccounts.Bind(provider, account);
             owner.BindSubscription(provider.Id, provider.Connection.Protocol, account);
             var baseline = providerBaseline.Providers.Find(candidate => candidate.Id == provider.Id && candidate.Connection.Protocol == provider.Connection.Protocol);
             if (baseline != null) CopyAuthorizationFields(baseline.Connection, provider.Connection);
@@ -250,23 +286,30 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         {
             var saved = owner.Settings.TextProviders.Find(candidate => candidate.Id == provider.Id && candidate.Connection.Protocol == provider.Connection.Protocol);
             var baseline = providerBaseline.Providers.Find(candidate => candidate.Id == provider.Id && candidate.Connection.Protocol == provider.Connection.Protocol);
-            if (saved == null || baseline == null) continue;
-            if (ReferenceEquals(provider, selected) && !SameAuthorization(provider.Connection, saved.Connection)) CancelFetch();
-            CopyAuthorizationFields(provider.Connection, saved.Connection);
+            if (saved == null || baseline == null || AuthorizationAccounts.SameBinding(baseline.Connection, saved.Connection)) continue;
+            if (AuthorizationAccounts.SameBinding(provider.Connection, baseline.Connection))
+            {
+                if (ReferenceEquals(provider, selected)) CancelFetch();
+                CopyAuthorizationFields(provider.Connection, saved.Connection);
+            }
             CopyAuthorizationFields(baseline.Connection, saved.Connection);
         }
+        RefreshAccounts();
+    }
+
+    private void SynchronizeRemoval(string protocol, AuthorizationAccount account)
+    {
+        if (disposed) return;
+        foreach (var provider in view.Providers)
+            if (AuthorizationAccounts.RemoveBinding(provider, protocol, account) && ReferenceEquals(provider, selected)) CancelFetch();
         RefreshAccounts();
     }
 
     private static void CopyAuthorizationFields(ConnectionSettings destination, ConnectionSettings source)
     {
         destination.AccountProviderId = source.AccountProviderId;
-        destination.AuthorizationProviderId = source.AuthorizationProviderId;
-        destination.OAuthRegistrationId = source.OAuthRegistrationId;
+        AuthorizationAccounts.CopyBinding(destination, source);
     }
-
-    private static bool SameAuthorization(ConnectionSettings before, ConnectionSettings after) =>
-        before.AuthorizationProviderId == after.AuthorizationProviderId && before.OAuthRegistrationId == after.OAuthRegistrationId;
 
     private string SelectedCodexProxyMode => (codexProxyMode.SelectedItem as ComboBoxItem)?.Tag as string ?? "system";
 
@@ -315,6 +358,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         UpdateProxyVisibility();
         useProxy.IsChecked = selected.Connection.UseProxy; proxy.Text = selected.Connection.ProxyAddress; stream.IsChecked = selected.Connection.StreamReplies;
         models.ItemsSource = null; models.ItemsSource = selected.Models; models.SelectedItem = selected.Connection.Model; loading = false;
+        AdoptAvailableAccount();
         RefreshAccounts();
     }
     private void Capture()
@@ -401,5 +445,6 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         authorization.Changed -= AuthorizationChanged;
         authorization.DeviceCodeChanged -= DeviceCodeChanged;
         owner.SavedTextProvidersChanged -= SynchronizeBindings;
+        owner.SubscriptionAccountRemoved -= SynchronizeRemoval;
     }
 }

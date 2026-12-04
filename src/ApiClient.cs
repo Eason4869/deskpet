@@ -48,12 +48,17 @@ namespace Dafeiyu
             http.Timeout = Timeout.InfiniteTimeSpan;
         }
         public static bool IsMiMo(ConnectionSettings settings) { return settings.Protocol=="mimo" || ((String.IsNullOrEmpty(settings.Protocol) || settings.Protocol=="auto") && (settings.Model ?? "").StartsWith("mimo-",StringComparison.OrdinalIgnoreCase)); }
-        public static string ChatPath(ConnectionSettings settings) { return settings.Protocol=="responses"?"responses":settings.Protocol=="anthropic" ? "messages" : "chat/completions"; }
+        public static string ChatPath(ConnectionSettings settings) { return ResponsesProtocol(settings)?"responses":settings.Protocol=="anthropic" ? "messages" : "chat/completions"; }
         public static string AsrPath(ConnectionSettings settings) { return IsMiMo(settings) ? "chat/completions" : "audio/transcriptions"; }
         public static string SpeechPath(ConnectionSettings settings) { return IsMiMo(settings) ? "chat/completions" : "audio/speech"; }
         public static Uri Endpoint(ConnectionSettings settings, string suffix)
         {
             if (settings == null || String.IsNullOrWhiteSpace(settings.Model)) throw new ApiException(TextResources.Get("apiClient.endpoint.text"));
+            if (settings.Protocol == XaiDeviceOAuth.Protocol)
+            {
+                if (suffix != "models" && suffix != "responses") throw new ApiException(TextResources.Get("modelSettings.subscription.unsupportedHttp"));
+                return new Uri(XaiDeviceOAuth.Resource + "/" + suffix);
+            }
             Uri uri;
             if (!Uri.TryCreate((settings.BaseUrl ?? "").Trim(), UriKind.Absolute, out uri) ||
                 !(uri.Scheme == "https" || (uri.Scheme == "http" && IsLocalService(uri))) ||
@@ -86,6 +91,12 @@ namespace Dafeiyu
         }
         public static void ValidateConnection(ConnectionSettings settings,string suffix)
         {
+            if (settings != null && settings.Protocol == XaiDeviceOAuth.Protocol)
+            {
+                Endpoint(settings, suffix);
+                if (String.IsNullOrEmpty(settings.OAuthRegistrationId)) throw new ApiException(AuthorizationAccounts.Text("signedOut"));
+                return;
+            }
             if(settings!=null && (SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings) || settings.Protocol==DeepSeekHarnessAuth.Protocol)) {
                 if(string.IsNullOrWhiteSpace(settings.Model)) throw new ApiException(TextResources.Get("apiClient.endpoint.text"));
                 if(CodexOAuth.IsCodex(settings) && string.IsNullOrEmpty(settings.OAuthRegistrationId)) throw new ApiException(TextResources.Get("codexWork.connect"));
@@ -104,8 +115,9 @@ namespace Dafeiyu
             if(SubscriptionCli.IsCli(settings.Protocol) || CodexOAuth.IsCodex(settings) || settings.Protocol==DeepSeekHarnessAuth.Protocol)
                 throw new ApiException(TextResources.Get("modelSettings.subscription.unsupportedHttp"));
             Uri endpoint = Endpoint(settings, suffix);
-            string key = settings.ApiKey;
-            if (key.Length == 0 && !IsLocalService(endpoint)) throw new ApiException(TextResources.Get("apiClient.request.text"));
+            bool xaiOAuth = settings.Protocol == XaiDeviceOAuth.Protocol;
+            string key = xaiOAuth ? "" : settings.ApiKey;
+            if (!xaiOAuth && key.Length == 0 && !IsLocalService(endpoint)) throw new ApiException(TextResources.Get("apiClient.request.text"));
             var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
             if(settings.Protocol=="anthropic")
             { if(key.Length>0) request.Headers.Add("x-api-key",key); request.Headers.Add("anthropic-version","2023-06-01"); }
@@ -389,10 +401,20 @@ namespace Dafeiyu
         { return (Dictionary<string,object>)((Dictionary<string,object>)((object[])json["choices"])[0])["message"]; }
         private static string RecognizedText(string text) { if(String.IsNullOrWhiteSpace(text) || text.Length>8000) throw new FormatException(); return text.Trim(); }
         private static bool Malformed(Exception e) { return e is ArgumentException || e is InvalidCastException || e is KeyNotFoundException || e is FormatException || e is IndexOutOfRangeException || e is NullReferenceException; }
+        static async Task AuthorizeXaiAsync(ConnectionSettings settings, HttpRequestMessage request, CancellationToken token)
+        {
+            string resource = request.RequestUri.GetLeftPart(UriPartial.Path);
+            if (resource != XaiDeviceOAuth.Resource + "/responses" && resource != XaiDeviceOAuth.Resource + "/models")
+                throw new ApiException(TextResources.Get("modelSettings.subscription.officialEndpoint"));
+            string access = await AuthorizationAccounts.GetXaiAccessTokenAsync(settings, token).ConfigureAwait(false);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        }
         private async Task<byte[]> SendAsync(ConnectionSettings settings,HttpRequestMessage request, int maximum, CancellationToken cancel)
         {
             if(CodexOAuth.IsCodex(settings))
                 await CodexOAuth.AuthorizeMediaAsync(settings,request,cancel).ConfigureAwait(false);
+            else if (settings.Protocol == XaiDeviceOAuth.Protocol)
+                await AuthorizeXaiAsync(settings, request, cancel).ConfigureAwait(false);
             using(var proxyHttp=CodexOAuth.IsCodex(settings)?CodexOAuth.CreateClient(settings):settings.UseProxy?ProxyConfiguration.CreateHttpClient(settings.ProxyAddress,false):null)
             using(var bounded=CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {

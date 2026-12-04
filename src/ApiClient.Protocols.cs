@@ -11,10 +11,11 @@ namespace Dafeiyu
 {
     public sealed partial class ApiClient
     {
-        static bool ExtendedProtocol(ConnectionSettings settings){return settings.Protocol=="responses"||settings.Protocol=="gemini";}
+        static bool ResponsesProtocol(ConnectionSettings settings){return settings.Protocol=="responses"||settings.Protocol==XaiDeviceOAuth.Protocol;}
+        static bool ExtendedProtocol(ConnectionSettings settings){return ResponsesProtocol(settings)||settings.Protocol=="gemini";}
         async Task<string> ExtendedChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,Action<string> delta,Action<string> reasoning,bool stream,CancellationToken cancel)
         {
-            if(settings.Protocol=="responses"){
+            if(ResponsesProtocol(settings)){
                 var history=messages.Select(m=>(object)new{role=m.Role,content=ChatAttachment.Content(m,false)}).ToList();
                 var body=new AgentResponsesHistory().Body(settings,history,new object[0],stream);
                 using(var request=Request(settings,"responses",Json(body)))

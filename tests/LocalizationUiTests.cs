@@ -1,6 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -24,6 +30,28 @@ namespace Dafeiyu.Tests
                 AutomationProperties.GetLabeledBy(progress)==detail,"quota detail wraps on the left and labels the progress bar on the right");
             var missing=AuthorizationCenterPanel.QuotaRow(new AuthorizationUsageRow { Label="Quota allowance" });
             Check(missing.Children.Count==1&&((TextBlock)missing.Children[0]).Text=="Quota allowance","unknown quota has neither a bar nor a percentage");
+            var wallets=new List<AuthorizationUsageRow>();
+            var payload=new object[] {
+                new Dictionary<string,object> { {"currency","CNY"}, {"balance","26.1727757600000000"} },
+                new Dictionary<string,object> { {"currency","USD"}, {"balance","0E-16"} }
+            };
+            typeof(DeepSeekHarnessAuth).GetMethod("AddWallets",BindingFlags.Static|BindingFlags.NonPublic)
+                .Invoke(null,new object[] { wallets,payload,false });
+            Check(wallets.Count==2 && wallets[0].Amount==26.17m.ToString("F2",CultureInfo.CurrentCulture)+" CNY" &&
+                wallets[1].Amount==0m.ToString("F2",CultureInfo.CurrentCulture)+" USD","DeepSeek renders decimal and exponent balances to exactly two places");
+            var bytes=new byte[]{0xff,0xd8,0xff,0xe0};
+            Check(ReadBinaryAvatar("static.deepseek.com",bytes).SequenceEqual(bytes) && ReadBinaryAvatar("platform.deepseek.com",bytes)==null &&
+                ReadBinaryAvatar("static.deepseek.com",System.Text.Encoding.ASCII.GetBytes("<html>error</html>"))==null,
+                "the DeepSeek avatar CDN accepts generic binary images with a valid signature and rejects HTML");
+        }
+        static byte[] ReadBinaryAvatar(string host,byte[] bytes)
+        {
+            using(var response=new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(bytes)})
+            {
+                response.Content.Headers.ContentType=new MediaTypeHeaderValue("binary/octet-stream");
+                return AuthorizationAvatar.ReadImageResponseAsync(new Uri("https://"+host+"/avatar"),response,CancellationToken.None)
+                    .GetAwaiter().GetResult();
+            }
         }
         [STAThread]public static int Main()
         {
@@ -40,6 +68,14 @@ namespace Dafeiyu.Tests
                 Check(method.ReturnType==typeof(System.Threading.Tasks.Task<bool>),"speech preview exposes success result instead of notice comparison");
                 Check(typeof(ConversationRenameDialog).GetConstructors()[0].GetParameters().Length==4,"rename dialog has explicit section purpose");
                 CheckAuthorizationQuota();
+                var picker=new ProviderPickerWindow(null);
+                var results=(StackPanel)typeof(ProviderPickerWindow).GetField("results",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(picker);
+                var subscriptionTiles=results.Children.OfType<WrapPanel>().Take(2).ToArray();
+                Check(subscriptionTiles.Length==2 && subscriptionTiles[0].Children.OfType<Button>().Select(button=>button.Name)
+                    .SequenceEqual(new[]{"ChooseProvider_codex","ChooseProvider_copilot","ChooseProvider_deepseek_harness","ChooseProvider_xai_device"}) &&
+                    subscriptionTiles[1].Children.OfType<Button>().Any(button=>button.Name=="ChooseProvider_grok"),
+                    "xAI fills the fourth account-authorization tile while Grok Build stays in the CLI group");
+                picker.Close();
                 using(var pane=new BrowserPane())
                 {
                     var flags=BindingFlags.Instance|BindingFlags.NonPublic;

@@ -211,6 +211,63 @@ namespace Dafeiyu.Tests
                 }
             }
         }
+        static void VerifySubscriptionBinding()
+        {
+            var provider=Provider("copilot","Copilot","gpt-4.1","copilot-cli");
+            var sibling=Provider("copilot","Second Copilot","gpt-4.1","copilot-cli");
+            var linked=Provider("copilot","Linked Copilot","gpt-4.1","copilot-cli");
+            var unchanged=Provider("openai","OpenAI","gpt-4.1");
+            var settings=new PetSettings();
+            settings.ApplyProviders("text",new List<TextProviderSettings>{provider,sibling,linked,unchanged},provider.Id,provider.Connection.Copy());
+            var account=new AuthorizationAccount{Id="fixture",ProviderId="owner",SignedIn=true};
+            var explicitAccount=new AuthorizationAccount{Id="fixture",ProviderId="other-owner",SignedIn=true};
+            AuthorizationAccounts.Bind(sibling,explicitAccount);
+            var store=new SettingsStore(Path.Combine(folder,"subscription-binding","settings.json"));
+            store.Save(settings);
+            var pet=new PetWindow(null,settings,store,null);
+            using(var shell=new SubscriptionDialogHost()){
+                try{
+                    var editor=new TextProviderEditor(settings);
+                    shell.Window.Content=editor;shell.Window.UpdateLayout();
+                    var draft=Find<ListBox>(editor,"TextProviderList").Items.OfType<ListBoxItem>()
+                        .Select(row=>row.Tag as TextProviderSettings).Single(item=>item!=null && item.Id==provider.Id);
+                    draft.Models.Add("unsaved-model");
+                    Action<System.Threading.Tasks.Task> wait=operation=>{
+                        var deadline=DateTime.UtcNow.AddSeconds(15);
+                        while(!operation.IsCompleted){
+                            if(DateTime.UtcNow>deadline)throw new TimeoutException("Subscription binding persistence");
+                            Pump();System.Threading.Thread.Sleep(1);
+                        }
+                        operation.GetAwaiter().GetResult();
+                    };
+                    wait(ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,editor,"copilot-cli",account));
+                    var saved=store.Load();
+                    Check(saved.Text.OAuthRegistrationId==account.Id && saved.Text.AuthorizationProviderId==account.ProviderId,
+                        "first subscription account persists into the active Windows model snapshot");
+                    Check(AuthorizationAccounts.IsBound(saved.TextProviders.Single(item=>item.Id==sibling.Id),explicitAccount) &&
+                        String.IsNullOrEmpty(saved.TextProviders.Single(item=>item.Id==unchanged.Id).Connection.OAuthRegistrationId),
+                        "Windows keeps explicit account bindings and leaves other protocols alone");
+                    editor.RefreshSaved(pet.Settings);
+                    var refreshed=editor.ReadProviders().Single(item=>item.Id==provider.Id);
+                    Check(refreshed.Connection.OAuthRegistrationId==account.Id && refreshed.Models.Contains("unsaved-model"),
+                        "open Windows model draft gets the shared binding and retains unsaved model edits");
+                    wait(ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,editor,"copilot-cli",account,remove:true));
+                    wait(ConnectionSettingsPanel.PersistSubscriptionBindingAsync(pet,editor,"copilot-cli",explicitAccount));
+                    var cleared=store.Load();
+                    Check(cleared.Text.SubscriptionAccountDisconnected && String.IsNullOrEmpty(cleared.Text.OAuthRegistrationId) &&
+                        cleared.TextProviders.Single(item=>item.Id==linked.Id).Connection.SubscriptionAccountDisconnected &&
+                        AuthorizationAccounts.IsBound(cleared.TextProviders.Single(item=>item.Id==sibling.Id),explicitAccount),
+                        "removing a Windows account clears its exact bindings without switching to the remaining account");
+                    editor.RefreshSaved(pet.Settings);
+                    refreshed=editor.ReadProviders().Single(item=>item.Id==provider.Id);
+                    Check(refreshed.Connection.SubscriptionAccountDisconnected && refreshed.Models.Contains("unsaved-model"),
+                        "open Windows model draft clears the deleted account and retains unsaved models");
+                    wait(ConnectionSettingsPanel.BindAuthorizedSubscriptionAsync(pet,editor,"copilot-cli",account));
+                    Check(AuthorizationAccounts.IsBound(store.Load().TextProviders.Single(item=>item.Id==provider.Id),account),
+                        "an explicit authorization after disconnect binds Windows models again");
+                }finally{pet.Close();}
+            }
+        }
         sealed class SubscriptionDialogHost:IDisposable
         {
             internal readonly Window Window=new Window{Width=600,Height=560,ShowInTaskbar=false};
@@ -224,6 +281,7 @@ namespace Dafeiyu.Tests
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             Window host=null;PetWindow pet=null;
             try{
+                if(args.Contains("--subscription-bindings")){VerifySubscriptionBinding();Console.WriteLine("Subscription bindings: "+checks+" passed");return 0;}
                 if(args.Contains("--cli-dialogs")){SubscriptionDialogs();Console.WriteLine("CLI dialogs: "+checks+" passed");return 0;}
                 var settings=new PetSettings{UseCloudVoice=false,HideOnFullscreen=false,Wander=false,SaveChatHistory=false};
                 var chat=Provider("openai","OpenAI","gpt-4.1");chat.Models.Add("gpt-4.1-mini");chat.Models.Add("gpt-4.1-nano");chat.ModelContextWindows["gpt-4.1"]=1047576;

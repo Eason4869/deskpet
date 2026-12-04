@@ -127,15 +127,18 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
                 OperationButton("addAccount", async token =>
                 {
                     var account = await authorization.LoginAsync(group.Provider, true, open, token, code => CopyDeviceCodeAsync(this, code));
-                    var current = owner.Settings.TextProviders.Find(provider => provider.Id == group.Provider.Id && provider.Connection.Protocol == protocol);
-                    if (account.SignedIn && account.PlanAllowed && current != null && string.IsNullOrEmpty(current.Connection.OAuthRegistrationId))
-                        owner.BindSubscription(current.Id, protocol, account);
+                    owner.BindUnassignedSubscription(protocol, account, true);
                 }),
                 SettingsVisual.Button(() => AuthorizationAccounts.OfficialLabel(protocol), () => open(AuthorizationAccounts.Help(protocol))),
             };
             if (Uri.TryCreate(SubscriptionCli.InstallUrl(protocol), UriKind.Absolute, out var installer))
                 providerActions.Add(SettingsVisual.Button(() => TextResources.Get("authorizationCenter.runtimeHelp"), () => open(installer)));
             body.Children.Add(SettingsVisual.Wrap(providerActions.ToArray()));
+            if (protocol == XaiDeviceOAuth.Protocol)
+            {
+                if (!XaiDeviceOAuth.IsConfigured) body.Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.xaiClientMissing"), 12, true));
+                body.Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.xaiApiBilling"), 12, true));
+            }
             if (group.Accounts.Length == 0)
                 body.Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.noAccounts"), 12, true));
             foreach (var account in group.Accounts) body.Children.Add(AccountRow(group, account));
@@ -188,7 +191,7 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         var provider = AccountProvider(group, account);
         var names = group.Bindings.Where(binding => IsBound(binding, account)).Select(ProviderIdentity.DisplayName).ToArray();
         var usage = authorization.Usage(provider, account.Id);
-        var plan = string.IsNullOrWhiteSpace(usage?.Plan) ? account.Plan : usage.Plan;
+        var plan = string.IsNullOrWhiteSpace(usage.Plan) ? account.Plan : usage.Plan;
         var identity = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = {
             SettingsVisual.Text(AccountLabel(account, group.Accounts), 14),
             SettingsVisual.Text(() => string.Join(" · ", new[] { plan, AccountStatus(account) }.Where(value => !string.IsNullOrWhiteSpace(value))), 12, true)
@@ -201,18 +204,20 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
             header,
             SettingsVisual.Text(() => names.Length == 0 ? TextResources.Get("authorizationCenter.notBound") : TextResources.Format("authorizationCenter.bindings", string.Join(", ", names)), 12, true),
         } };
+        if (!string.IsNullOrEmpty(usage.CodexUsageWorkspace))
+            row.Children.Add(SettingsVisual.Text(() => TextResources.Format("authorizationCenter.codexUsageWorkspace", usage.CodexUsageWorkspace), 12, true));
         AppendUsage(row, usage);
         var actions = SettingsVisual.Wrap(OperationButton("reauthorize", async token =>
         {
-            await authorization.LoginAsync(provider, false, open, token, code => CopyDeviceCodeAsync(this, code));
+            var authorized = await authorization.LoginAsync(provider, false, open, token, code => CopyDeviceCodeAsync(this, code));
+            owner.BindUnassignedSubscription(provider.Connection.Protocol, authorized, true);
         }));
         if (account.SignedIn)
         {
             bool codex = CodexOAuth.IsCodex(provider.Connection);
-            if (!codex || account.CanVerifyCodexWorkspace)
+            if (!codex || account.CanConnectCodexUsage)
                 actions.Children.Add(OperationButton("refresh", async token => { await authorization.RefreshAsync(provider, account.Id, token, true); }));
-            actions.Children.Add(OperationButton("disconnect", token => authorization.DisconnectAsync(provider, account.Id, token), true));
-            if (codex && account.CanVerifyCodexWorkspace)
+            if (codex && account.CanConnectCodexUsage)
                 actions.Children.Add(OperationButton("connectCodexUsage", async token => { await authorization.ConnectCodexUsageAsync(provider, account.Id, open, token); }));
             if (account.PlanAllowed && group.Bindings.Any(binding => binding.Id == group.Provider.Id) && !IsBound(group.Provider, account))
             {
@@ -222,6 +227,11 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
                 actions.Children.Add(select);
             }
         }
+        actions.Children.Add(OperationButton("disconnect", async token =>
+        {
+            if (await ConfirmDisconnectAsync(this, account.Label))
+                await owner.DisconnectSubscriptionAsync(provider, account, token);
+        }, true));
         row.Children.Add(actions);
         return row;
     }
@@ -295,13 +305,19 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         }
     }
 
-    internal static bool IsBound(TextProviderSettings provider, AuthorizationAccount account)
+    internal static Task<bool> ConfirmDisconnectAsync(Control source, string label)
     {
-        if (provider.Connection.OAuthRegistrationId != account.Id) return false;
-        string? owner = provider.Connection.AuthorizationProviderId;
-        if (string.IsNullOrEmpty(owner)) owner = provider.Connection.AccountProviderId;
-        return (string.IsNullOrEmpty(owner) ? provider.Id : owner) == account.ProviderId;
+        if (TopLevel.GetTopLevel(source) is not Window host) return Task.FromResult(false);
+        var dialog = LocalizedUi.Window(() => TextResources.Get("authorizationCenter.disconnect"), Ui.Text(""), 460, 230);
+        dialog.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        dialog.Content = new Border { Padding = new Thickness(20), Child = Ui.Column(
+            SettingsVisual.Text(() => TextResources.Format("authorizationCenter.disconnectConfirm", label), 14),
+            SettingsVisual.Wrap(SettingsVisual.Button(() => TextResources.Get("common.cancel"), () => dialog.Close(false)),
+                SettingsVisual.Button(() => TextResources.Get("authorizationCenter.disconnect"), () => dialog.Close(true), true))) };
+        return dialog.ShowDialog<bool>(host);
     }
+
+    internal static bool IsBound(TextProviderSettings provider, AuthorizationAccount account) => AuthorizationAccounts.IsBound(provider, account);
 
     internal static string AccountStatus(AuthorizationAccount account)
     {

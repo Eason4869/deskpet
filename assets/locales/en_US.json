@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "Enter this code on {0}: {1}",
   "authorizationCenter.deepseekWallet": "Balance",
   "authorizationCenter.deepseekBonusWallet": "Bonus balance",
-  "authorizationCenter.deepseekSignInFailed": "DeepSeek sign-in failed. Try again."
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek sign-in failed. Try again.",
+  "authorizationCenter.codexUsageWorkspace": "Official Codex usage workspace: {0}",
+  "authorizationCenter.xaiClientMissing": "xAI device sign-in requires a registered DeskPet OAuth Client ID (DESKPET_XAI_OAUTH_CLIENT_ID).",
+  "authorizationCenter.xaiClientRejected": "xAI rejected the Client ID. Check that device sign-in is enabled for this client.",
+  "authorizationCenter.xaiLocalDisconnect": "Local credentials cleared. xAI remote revocation was unconfirmed.",
+  "authorizationCenter.xaiApiBilling": "xAI API usage is billed separately."
 }

@@ -76,7 +76,7 @@ namespace Dafeiyu
             if(protocol=="antigravity-cli")return IsGoogleAvatar(uri.Host);
             if(protocol==DeepSeekHarnessAuth.Protocol)return uri.Host=="deepseek.com" ||
                 uri.Host.EndsWith(".deepseek.com",StringComparison.Ordinal);
-            if(protocol=="grok-cli")return uri.Host=="imagedelivery.net" || uri.Host=="pbs.twimg.com" ||
+            if(protocol=="grok-cli" || protocol==XaiDeviceOAuth.Protocol)return uri.Host=="imagedelivery.net" || uri.Host=="pbs.twimg.com" ||
                 uri.Host.EndsWith(".x.ai",StringComparison.Ordinal);
             return false;
         }
@@ -96,30 +96,48 @@ namespace Dafeiyu
                 try
                 {
                     using(var response=await Client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token).ConfigureAwait(false))
-                    {
-                        if(!response.IsSuccessStatusCode || response.Content.Headers.ContentLength>MaximumBytes)return null;
-                        var type=response.Content.Headers.ContentType;
-                        if(type==null || (type.MediaType!="image/png" && type.MediaType!="image/jpeg" && type.MediaType!="image/webp"))return null;
-                        using(timeout.Token.Register(response.Dispose))
-                        using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                        using(var data=new MemoryStream())
-                        {
-                            var buffer=new byte[8192];
-                            int count;
-                            while((count=await stream.ReadAsync(buffer,0,buffer.Length,timeout.Token).ConfigureAwait(false))>0)
-                            {
-                                if(data.Length+count>MaximumBytes)return null;
-                                data.Write(buffer,0,count);
-                            }
-                            return data.Length>0?data.ToArray():null;
-                        }
-                    }
+                        return await ReadImageResponseAsync(uri,response,timeout.Token).ConfigureAwait(false);
                 }
                 catch(HttpRequestException) { return null; }
                 catch(IOException) { return null; }
                 catch(InvalidOperationException) { return null; }
                 catch(OperationCanceledException) { return null; }
             }
+        }
+
+        internal static async Task<byte[]> ReadImageResponseAsync(Uri uri,HttpResponseMessage response,CancellationToken token)
+        {
+            if(!response.IsSuccessStatusCode || response.Content==null || response.Content.Headers.ContentLength>MaximumBytes)return null;
+            var contentType=response.Content.Headers.ContentType;
+            string type=contentType==null?null:contentType.MediaType.ToLowerInvariant();
+            // DeepSeek's profile CDN also serves valid avatars as generic binary objects.
+            bool checkSignature=uri.Host=="static.deepseek.com" &&
+                (type=="binary/octet-stream" || type=="application/octet-stream");
+            if(!checkSignature && type!="image/png" && type!="image/jpeg" && type!="image/webp")return null;
+            using(token.Register(response.Dispose))
+            using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using(var data=new MemoryStream())
+            {
+                var buffer=new byte[8192];
+                int count;
+                while((count=await stream.ReadAsync(buffer,0,buffer.Length,token).ConfigureAwait(false))>0)
+                {
+                    if(data.Length+count>MaximumBytes)return null;
+                    data.Write(buffer,0,count);
+                }
+                if(data.Length==0)return null;
+                var bytes=data.ToArray();
+                return !checkSignature || HasRasterSignature(bytes)?bytes:null;
+            }
+        }
+
+        static bool HasRasterSignature(byte[] bytes)
+        {
+            return (bytes.Length>=3 && bytes[0]==0xff && bytes[1]==0xd8 && bytes[2]==0xff) ||
+                (bytes.Length>=8 && bytes[0]==0x89 && bytes[1]=='P' && bytes[2]=='N' && bytes[3]=='G' &&
+                    bytes[4]==0x0d && bytes[5]==0x0a && bytes[6]==0x1a && bytes[7]==0x0a) ||
+                (bytes.Length>=12 && bytes[0]=='R' && bytes[1]=='I' && bytes[2]=='F' && bytes[3]=='F' &&
+                    bytes[8]=='W' && bytes[9]=='E' && bytes[10]=='B' && bytes[11]=='P');
         }
     }
 }

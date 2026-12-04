@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "在 {0} 页面输入设备码 {1}",
   "authorizationCenter.deepseekWallet": "余额",
   "authorizationCenter.deepseekBonusWallet": "赠送余额",
-  "authorizationCenter.deepseekSignInFailed": "DeepSeek 登录失败，请重试。"
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek 登录失败，请重试。",
+  "authorizationCenter.codexUsageWorkspace": "官方 Codex 用量工作区：{0}",
+  "authorizationCenter.xaiClientMissing": "xAI 设备登录需要已注册的 DeskPet OAuth Client ID（DESKPET_XAI_OAUTH_CLIENT_ID）。",
+  "authorizationCenter.xaiClientRejected": "xAI 未接受此 Client ID。请检查该客户端是否已开通设备授权。",
+  "authorizationCenter.xaiLocalDisconnect": "本地凭据已清除。未能确认 xAI 远端撤销。",
+  "authorizationCenter.xaiApiBilling": "xAI API 用量单独计费。"
 }

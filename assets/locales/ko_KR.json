@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "{0}에 이 코드를 입력하세요: {1}",
   "authorizationCenter.deepseekWallet": "잔액",
   "authorizationCenter.deepseekBonusWallet": "보너스 잔액",
-  "authorizationCenter.deepseekSignInFailed": "DeepSeek에 로그인하지 못했습니다. 다시 시도하세요."
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek에 로그인하지 못했습니다. 다시 시도하세요.",
+  "authorizationCenter.codexUsageWorkspace": "공식 Codex 사용량 워크스페이스: {0}",
+  "authorizationCenter.xaiClientMissing": "xAI 기기 로그인에는 등록된 DeskPet OAuth 클라이언트 ID(DESKPET_XAI_OAUTH_CLIENT_ID)가 필요합니다.",
+  "authorizationCenter.xaiClientRejected": "xAI가 클라이언트 ID를 거부했습니다. 이 클라이언트에 기기 로그인이 활성화되어 있는지 확인하세요.",
+  "authorizationCenter.xaiLocalDisconnect": "로컬 자격 증명을 지웠습니다. xAI에서의 권한 취소는 확인되지 않았습니다.",
+  "authorizationCenter.xaiApiBilling": "xAI API 사용량은 별도로 청구됩니다."
 }

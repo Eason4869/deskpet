@@ -325,6 +325,8 @@ namespace Dafeiyu
                 artwork.Margin=new Thickness(artworkMargin.Left,artworkMargin.Top,artworkMargin.Right,bottom);
         }
         public void RefreshTextProviders(){if(connections!=null)connections.RefreshTextProviders();}
+        internal void RemoveDraftSubscriptionBinding(string protocol,AuthorizationAccount account)
+        {if(connections!=null)connections.RemoveDraftSubscriptionBinding(protocol,account);}
         void RefreshRestoredPreferences()
         {
             greetingInterval.Text=pet.Settings.GreetingInterval.ToString();greetingJitter.Text=pet.Settings.GreetingJitter.ToString();if(work!=null)work.RefreshRestoredPreferences();if(conversationSettings!=null)conversationSettings.RefreshRestoredPreferences();RefreshState();

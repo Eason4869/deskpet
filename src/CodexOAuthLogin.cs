@@ -199,12 +199,16 @@ namespace Dafeiyu
                 }
             }
         }
-        internal async Task<bool> DisconnectAsync(TextProviderSettings provider,CancellationToken token)
+        internal async Task<bool> DisconnectAsync(TextProviderSettings provider,CancellationToken token,bool forget=false)
         {
             var config=provider.Connection.Copy(); string id=config.OAuthRegistrationId;
             using(await store.LockAsync(id,token).ConfigureAwait(false)) {
                 var record=store.Read(provider.Id,id);
-                if(String.IsNullOrEmpty(record.RefreshToken)) { ClearTokens(record); store.Save(record); return true; }
+                if(String.IsNullOrEmpty(record.RefreshToken)) {
+                    if(forget)store.Forget(provider.Id,id);
+                    else {ClearTokens(record);store.Save(record);}
+                    return true;
+                }
                 bool revoked=false;
                 using(var client=clientFactory(config)) {
                     for(int attempt=0;attempt<2&&!revoked;attempt++) {
@@ -223,7 +227,9 @@ namespace Dafeiyu
                         if(!revoked&&attempt==0)await Task.Delay(500,token).ConfigureAwait(false);
                     }
                 }
-                ClearTokens(record); store.Save(record); return revoked;
+                if(forget)store.Forget(provider.Id,id);
+                else {ClearTokens(record);store.Save(record);}
+                return revoked;
             }
         }
     }

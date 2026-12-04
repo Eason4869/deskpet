@@ -204,14 +204,64 @@ internal sealed partial class DesktopController : IDisposable
     private void Notify() {RefreshNotificationSounds();if(Settings.QuietMode){StopNotificationSounds();Dispatcher.UIThread.Post(()=>trayNotification?.Close());}RefreshProactiveGreetingSpeech();Observation.Invalidate(false);Dispatcher.UIThread.Post(() => { ApplyPendingCompanionAppearance(); Changed?.Invoke(); });}
     bool deferredSettingsSave;
     internal event Action? SavedTextProvidersChanged;
+    internal event Action<string, AuthorizationAccount>? SubscriptionAccountRemoved;
+
+    internal void BindAvailableSubscription(string protocol, IEnumerable<AuthorizationAccount> accounts)
+    {
+        BindUnassignedSubscription(protocol, AuthorizationAccounts.OnlyEligibleAccount(accounts));
+    }
+
+    internal void BindUnassignedSubscription(string protocol, AuthorizationAccount? account, bool authorized = false)
+    {
+        if (account == null) return;
+        var view = Settings.ProviderSnapshot("text");
+        bool changed = false;
+        foreach (var provider in view.Providers)
+            changed |= AuthorizationAccounts.TryBindUnassigned(provider, protocol, account, authorized);
+        if (changed) SaveProviderDraft("text", view, null, false, true);
+    }
 
     internal void BindSubscription(string providerId, string protocol, AuthorizationAccount? account)
     {
         var view = Settings.ProviderSnapshot("text");
         var provider = view.Providers.Find(candidate => candidate.Id == providerId && candidate.Connection.Protocol == protocol);
         if (provider == null) return;
-        AuthorizationAccounts.Bind(provider, account!);
+        if (account == null) AuthorizationAccounts.ClearBinding(provider);
+        else AuthorizationAccounts.Bind(provider, account);
         SaveProviderDraft("text", view, null, false, true);
+    }
+
+    internal async Task DisconnectSubscriptionAsync(TextProviderSettings provider, AuthorizationAccount account, CancellationToken token)
+    {
+        string protocol = provider.Connection.Protocol;
+        var selected = provider.Copy();
+        AuthorizationAccounts.Bind(selected, account);
+        bool confirmed = await AuthorizationAccounts.Default.DisconnectAsync(selected, account.Id, token);
+        RemoveSubscriptionBinding(protocol, account);
+        if (!confirmed) throw new ApiException(AuthorizationAccounts.LocalDisconnectNotice(protocol));
+    }
+
+    internal void RemoveSubscriptionBinding(string protocol, AuthorizationAccount account)
+    {
+        try
+        {
+            using (DataMaintenance.EnterActivity())
+            {
+                var draft = Settings.Copy();
+                if (!AuthorizationAccounts.RemoveBindings(draft, protocol, account)) return;
+                Observation.Invalidate();
+                store.Save(draft);
+                var previous = Settings.Copy();
+                AuthorizationAccounts.RemoveBindings(Settings, protocol, account);
+                Observation.Policy.RefreshConfiguration(previous, Settings);
+                ObservationReason = ObservationReason.Allowed;
+                deferredSettingsSave = false;
+                Notify();
+            }
+            SavedTextProvidersChanged?.Invoke();
+            AuthorizationAccounts.Default.BindingChanged();
+        }
+        finally { SubscriptionAccountRemoved?.Invoke(protocol, account); }
     }
 
     internal void SaveProviderDraft(string kind,ServiceProviderSettings view,ModelReference? imageModel,bool imageChanged,bool providerChanged)

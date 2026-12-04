@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "{0} でこのコードを入力：{1}",
   "authorizationCenter.deepseekWallet": "残高",
   "authorizationCenter.deepseekBonusWallet": "ボーナス残高",
-  "authorizationCenter.deepseekSignInFailed": "DeepSeek にサインインできませんでした。もう一度お試しください。"
+  "authorizationCenter.deepseekSignInFailed": "DeepSeek にサインインできませんでした。もう一度お試しください。",
+  "authorizationCenter.codexUsageWorkspace": "公式 Codex の使用量ワークスペース: {0}",
+  "authorizationCenter.xaiClientMissing": "xAI のデバイスログインには、登録済みの DeskPet OAuth クライアント ID（DESKPET_XAI_OAUTH_CLIENT_ID）が必要です。",
+  "authorizationCenter.xaiClientRejected": "xAI がクライアント ID を拒否しました。このクライアントでデバイスログインが有効か確認してください。",
+  "authorizationCenter.xaiLocalDisconnect": "ローカルの認証情報を削除しました。xAI 側での取り消しは確認できませんでした。",
+  "authorizationCenter.xaiApiBilling": "xAI API の利用料金は別途請求されます。"
 }

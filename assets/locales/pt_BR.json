@@ -5986,5 +5986,10 @@
   "authorizationCenter.providerDeviceCode": "Digite este código no {0}: {1}",
   "authorizationCenter.deepseekWallet": "Saldo",
   "authorizationCenter.deepseekBonusWallet": "Saldo bônus",
-  "authorizationCenter.deepseekSignInFailed": "Não foi possível entrar no DeepSeek. Tente novamente."
+  "authorizationCenter.deepseekSignInFailed": "Não foi possível entrar no DeepSeek. Tente novamente.",
+  "authorizationCenter.codexUsageWorkspace": "Espaço de trabalho oficial para uso do Codex: {0}",
+  "authorizationCenter.xaiClientMissing": "O login por dispositivo da xAI requer um ID de cliente OAuth registrado para o DeskPet (DESKPET_XAI_OAUTH_CLIENT_ID).",
+  "authorizationCenter.xaiClientRejected": "A xAI rejeitou o ID do cliente. Verifique se o login por dispositivo está habilitado para este cliente.",
+  "authorizationCenter.xaiLocalDisconnect": "As credenciais locais foram apagadas. Não foi possível confirmar a revogação na xAI.",
+  "authorizationCenter.xaiApiBilling": "O uso da API da xAI é cobrado separadamente."
 }

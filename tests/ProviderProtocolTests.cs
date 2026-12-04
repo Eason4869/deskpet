@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -15,6 +17,7 @@ namespace Dafeiyu.Tests
         {
             GrokQuotaContract();
             AntigravityQuotaContract();
+            await XaiDeviceContract();
             using(var fixture=new ApiTests.Fixture("{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"response works\"}]}]}"))
             using(var api=new ApiClient()){
                 var text=await api.ChatAsync(Config(fixture.Url+"/v1","responses"),new[]{new ChatMessage("system","follow rules"),new ChatMessage("user","hello")},CancellationToken.None);
@@ -66,6 +69,91 @@ namespace Dafeiyu.Tests
             using(var api=new ApiClient()){
                 var capacities=new Dictionary<string,int>();var models=await api.ListModelsAsync(Config(fixture.Url+"/v1beta","gemini"),CancellationToken.None,capacities);
                 Check(models.SequenceEqual(new[]{"gemini-test"})&&capacities["gemini-test"]==262144,"Gemini model catalog and context metadata");
+            }
+        }
+
+        static async Task XaiDeviceContract()
+        {
+            const string clientId = "ba1b60f5-dedf-48fa-96a0-3f26eb05f226";
+            const string device = "{\"device_code\":\"fixture-device\",\"user_code\":\"TEST-DVCE\"," +
+                "\"verification_uri\":\"https://accounts.x.ai/oauth2/device\",\"expires_in\":600,\"interval\":2}";
+            const string expectedPage = "https://accounts.x.ai/oauth2/device?user_code=TEST-DVCE";
+            var settings = new ConnectionSettings { BaseUrl = "https://example.invalid", Protocol = XaiDeviceOAuth.Protocol, Model = "fixture" };
+            Check(ApiClient.ChatPath(settings)=="responses" && ApiClient.Endpoint(settings,"responses").AbsoluteUri=="https://api.x.ai/v1/responses" &&
+                ApiClient.Endpoint(settings,"models").AbsoluteUri=="https://api.x.ai/v1/models", "xAI subscription requests always target the official address");
+            var cli = new SubscriptionCli.GrokDeviceOutput();
+            string code;
+            Uri page;
+            Check(!cli.Read("https://accounts.x.ai/oauth2/device",out code,out page) &&
+                cli.Read("TEST-DVCE",out code,out page) && page.AbsoluteUri==expectedPage,
+                "Grok Build completes the verification link when the CLI returns the URL and code separately");
+
+            using (var server = new XaiDeviceFixture())
+            {
+                var delays = new List<double>();
+                var events = new List<string>();
+                var xai = new XaiDeviceOAuth(_=>new HttpClient(server,false),()=>clientId,
+                    (delay,token)=>{delays.Add(delay.TotalSeconds);return Task.CompletedTask;});
+                server.Add("device/code", device, "client_id=" + clientId);
+                server.Add("token", "{\"error\":\"authorization_pending\"}", "device_code=fixture-device", HttpStatusCode.BadRequest);
+                server.Add("token", "{\"error\":\"slow_down\"}", "device_code=fixture-device", HttpStatusCode.BadRequest);
+                server.Add("token", "{\"access_token\":\"fixture.access\",\"refresh_token\":\"fixture-refresh\",\"token_type\":\"Bearer\",\"expires_in\":3600}", "device_code=fixture-device");
+                server.Add("userinfo", "{\"sub\":\"fixture-sub\",\"email\":\"xai@example.invalid\"}", bearer:"fixture.access");
+                var account = await xai.LoginAsync(settings, uri=>events.Add(uri.AbsoluteUri),
+                    (fresh,uri)=>{events.Add(fresh);return Task.CompletedTask;}, CancellationToken.None);
+                Check(events.SequenceEqual(new[]{"TEST-DVCE",expectedPage}) && delays.SequenceEqual(new double[]{2,2,7}),
+                    "Native xAI sign-in shows and opens the fresh device code and honors polling intervals");
+                Check(account.Identity=="fixture-sub" && account.Label=="xai@example.invalid",
+                    "Native xAI sign-in verifies the account from official UserInfo");
+                account.ExpiresAt = 1;
+                server.Add("token", "{\"access_token\":\"rotated.access\",\"refresh_token\":\"rotated-refresh\",\"token_type\":\"Bearer\",\"expires_in\":3600}",
+                    "refresh_token=fixture-refresh");
+                var refreshed = await xai.RefreshAsync(settings,account,CancellationToken.None);
+                Check(refreshed.Identity==account.Identity && refreshed.Id==account.Id && refreshed.RefreshToken=="rotated-refresh",
+                    "Native xAI refresh rotates the token for the verified account");
+                server.Add("revoke", "", "token=rotated-refresh");
+                Check(await xai.DisconnectAsync(settings,refreshed,CancellationToken.None), "Native xAI disconnect revokes the refreshed grant");
+
+                string nextDevice = device.Replace("fixture-device", "next-device").Replace("TEST-DVCE", "TEST-NEXT").Replace("\"expires_in\"",
+                    "\"verification_uri_complete\":\"https://accounts.x.ai/oauth2/device?user_code=TEST-NEXT\",\"expires_in\"");
+                server.Add("device/code", nextDevice, "client_id=" + clientId);
+                server.Add("token", "{\"error\":\"access_denied\"}", "device_code=next-device", HttpStatusCode.BadRequest);
+                string nextPage = null;
+                try { await xai.LoginAsync(settings, uri=>nextPage=uri.AbsoluteUri, null, CancellationToken.None); }
+                catch (ApiException) { }
+                Check(nextPage=="https://accounts.x.ai/oauth2/device?user_code=TEST-NEXT",
+                    "A second xAI login opens its own server-provided complete device link");
+
+                server.Add("device/code", device.Replace("\"expires_in\"", "\"verification_uri_complete\":\"https://accounts.x.ai.evil/oauth2/device?user_code=TEST-DVCE\",\"expires_in\""),
+                    "client_id=" + clientId);
+                bool rejected = false, opened = false;
+                try { await xai.LoginAsync(settings, _=>opened=true, null, CancellationToken.None); }
+                catch (ApiException) { rejected = true; }
+                Check(rejected && !opened && server.Pending==0, "Native xAI sign-in rejects an untrusted verification URL before opening a browser");
+            }
+        }
+
+        sealed class XaiDeviceFixture : HttpMessageHandler
+        {
+            readonly Queue<Func<HttpRequestMessage,HttpResponseMessage>> replies = new Queue<Func<HttpRequestMessage,HttpResponseMessage>>();
+            internal int Pending { get { return replies.Count; } }
+
+            internal void Add(string path,string json,string form=null,HttpStatusCode status=HttpStatusCode.OK,string bearer=null)
+            {
+                replies.Enqueue(request=> {
+                    if (request.RequestUri.AbsoluteUri!="https://auth.x.ai/oauth2/"+path ||
+                        (form!=null && !request.Content.ReadAsStringAsync().GetAwaiter().GetResult().Contains(form)) ||
+                        (bearer!=null && request.Headers.Authorization.Parameter!=bearer))
+                        throw new Exception("Unexpected OAuth request for "+path);
+                    return new HttpResponseMessage(status) {Content=new StringContent(json)};
+                });
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                token.ThrowIfCancellationRequested();
+                if (replies.Count==0) throw new Exception("Unexpected request to xAI.");
+                return Task.FromResult(replies.Dequeue()(request));
             }
         }
 
