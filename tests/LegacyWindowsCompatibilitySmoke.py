@@ -83,6 +83,22 @@ def download_published(root, version, name, pin):
     return target
 
 
+def legacy_asset(root, version, name, pin, archived_v1011):
+    if version != "1.0.11" or archived_v1011 is None:
+        return download_published(root, version, name, pin)
+
+    asset = archived_v1011 / name
+    size, expected = pin
+    if asset.stat().st_size != size:
+        raise ValueError(f"Archived {name} differs from its pinned published size.")
+    with asset.open("rb") as source:
+        actual = hashlib.file_digest(source, "sha256").hexdigest()
+    if actual != expected:
+        raise ValueError(f"Archived {name} differs from its pinned published SHA-256.")
+    print(f"PASS pinned archived asset {name} ({size} bytes, SHA-256 {expected})", flush=True)
+    return asset
+
+
 def install_registrations():
     import winreg
 
@@ -102,9 +118,9 @@ def registered_at(location):
     return any(entry and Path(entry).resolve() == location for entry in install_registrations())
 
 
-def exercise(root, version, pins, runner, target, target_version, assets):
-    package = download_published(root, version, f"DeskPet-Windows-{version}.zip", pins[0])
-    installer = download_published(root, version, f"DeskPet-Windows-Setup-{version}.exe", pins[1])
+def exercise(root, version, pins, runner, target, target_version, assets, archived_v1011):
+    package = legacy_asset(root, version, f"DeskPet-Windows-{version}.zip", pins[0], archived_v1011)
+    installer = legacy_asset(root, version, f"DeskPet-Windows-Setup-{version}.exe", pins[1], archived_v1011)
 
     with ZipFile(package) as archive:
         archive.extractall(root)
@@ -145,6 +161,7 @@ def main():
     parser.add_argument("--setup", required=True, type=Path, help="Staged legacy-compatible setup EXE.")
     parser.add_argument("--full-setup", required=True, type=Path, help="Staged full setup EXE, also present in release metadata.")
     parser.add_argument("--work-directory", required=True, type=Path, help="Short writable path on a disposable Windows runner.")
+    parser.add_argument("--archived-v1011", type=Path, help="Original Windows CI artifact contents for the retired v1.0.11 release.")
     options = parser.parse_args()
 
     target_version, assets = staged_assets(options)
@@ -165,7 +182,7 @@ def main():
         ], check=True, timeout=30)
         for version, pins in PUBLISHED.items():
             with tempfile.TemporaryDirectory(prefix=f"{version}-", dir=root) as fixture:
-                exercise(Path(fixture), version, pins, runner, target, target_version, assets)
+                exercise(Path(fixture), version, pins, runner, target, target_version, assets, options.archived_v1011)
 
 
 if __name__ == "__main__":
