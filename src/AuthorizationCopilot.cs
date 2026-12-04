@@ -304,9 +304,7 @@ namespace Dafeiyu
                             if(response.IsSuccessStatusCode)
                             {
                                 try { return CodexOAuth.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)); }
-                                catch(ArgumentException) { throw SignInFailure(phase,"invalid"); }
-                                catch(FormatException) { throw SignInFailure(phase,"invalid"); }
-                                catch(InvalidOperationException) { throw SignInFailure(phase,"invalid"); }
+                                catch(CodexOAuthException) { throw SignInFailure(phase,"invalid"); }
                             }
                             var retryAfter=response.Headers.RetryAfter;
                             var retryDelay=retryAfter==null?null:retryAfter.Delta??(retryAfter.Date-DateTimeOffset.UtcNow);

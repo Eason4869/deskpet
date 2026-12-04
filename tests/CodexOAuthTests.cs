@@ -24,6 +24,7 @@ namespace Dafeiyu.Tests
         {
             internal int Polls, Profiles;
             internal HttpStatusCode? ProfileFailure;
+            internal string ProfileJson="{\"id\":123,\"login\":\"fixture-login\"}";
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
             {
@@ -43,7 +44,7 @@ namespace Dafeiyu.Tests
                         Check(request.Headers.Authorization.Parameter=="fixture-access","profile request uses the completed device grant");
                         Profiles++;
                         status=ProfileFailure??(Profiles==1?HttpStatusCode.ServiceUnavailable:HttpStatusCode.OK);
-                        json="{\"id\":123,\"login\":\"fixture-login\"}";
+                        json=ProfileJson;
                         break;
                     default: throw new Exception("Unexpected GitHub login request");
                 }
@@ -74,6 +75,15 @@ namespace Dafeiyu.Tests
                 }
                 catch(ApiException error) {
                     Check(error.Code=="copilot-sign-in-identity" && error.Message.Contains("403"),"identity failure identifies GitHub sign-in and the HTTP status");
+                }
+                server.ProfileFailure=null;
+                server.ProfileJson="<html>Unexpected profile response</html>";
+                try {
+                    await copilot.LoginAsync(new ConnectionSettings(),_=>{},CancellationToken.None);
+                    throw new Exception("Expected invalid profile response");
+                }
+                catch(ApiException error) {
+                    Check(error.Code=="copilot-sign-in-identity","invalid profile content identifies the GitHub identity stage");
                 }
             }
         }
