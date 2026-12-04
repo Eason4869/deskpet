@@ -386,6 +386,12 @@ namespace Dafeiyu
             string text;try{text=await api.TranscribeAsync(op.Snapshot.TranscriptionConnection(),wav,op.Cancel.Token).ConfigureAwait(false);}catch(ApiException e){throw new ApiException(TextResources.Format("conversationSession.recognizeAndReply.template",e.Message));}
             op.Cancel.Token.ThrowIfCancellationRequested();op.Source="asr";await RequestReply(op,text,petName).ConfigureAwait(false);
         }
+        Task<string> RunAgentConversationAsync(Operation op,IAgentConversationApi agent,IList<ChatMessage> request,CancellationToken token)
+        {
+            return AgentTaskRunner.RunConversationAsync(agent,new AgentRunRequest{Model=op.Snapshot.Text,Messages=request,
+                Workspace=op.Workspace,Text=delta=>AppendDelta(op,delta),Reasoning=delta=>AppendReasoning(op,delta),
+                Tool=item=>AppendToolEvent(op,item),Stream=op.Snapshot.Text.StreamReplies},token);
+        }
         private void StartInputStep(Operation op,string text){if(kernelSession==null)return;kernelSession.Enqueue(new AgentSessionInput{IdempotencyId=String.IsNullOrWhiteSpace(op.KernelInputId)?Guid.NewGuid().ToString("N"):op.KernelInputId,Kind=op.ResumeTask==null?"prompt":"resume",Text=text,Resume=op.ResumeTask!=null});kernelSession.DeliverNext();kernelSession.StartStep();op.KernelStarted=true;}
         private async Task RequestReply(Operation op,string text,string petName)
         {using(LanguageRequestScope.Enter(op.Language))await RequestReplyCore(op,text,petName).ConfigureAwait(false);}
@@ -395,9 +401,13 @@ namespace Dafeiyu
                 tokens=>PublishReportedContext(op,tokens,op.Snapshot.Text.ContextWindowTokens)))
             {
             CancellationToken token=op.Cancel.Token; token.ThrowIfCancellationRequested();
+            var search=op.Snapshot.WebSearch;
+            // Harness conversation uses a dedicated chat transport without DeskPet tool calls.
+            bool searchEnabled=search!=null && search.Enabled &&
+                (op.Snapshot.AgentEnabled || op.Snapshot.Text.Protocol!=DeepSeekHarnessAuth.Protocol);
             string persona=PersonaProfiles.LocalizeDefaultPrompt(op.Snapshot.AgentEnabled?op.Snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt:op.Snapshot.SystemPrompt??"",op.Language).Replace("{pet_name}",op.Snapshot.AgentEnabled?TextResources.Get("conversationSession.requestReply.text",op.Language):petName??TextResources.Get("app.displayName",op.Language));
             if(op.Snapshot.AgentEnabled)persona+="\n若最终交付本地文件，请在最终回复使用 [文件名](<文件完整绝对路径>) 链接，路径尽量使用正斜杠，便于用户打开交付卡片。只列明确交付的文件，不把所有改动或读取的文件当作附件，不虚构文件。";
-            if(!op.Snapshot.AgentEnabled && op.Codex==null && op.Snapshot.WebSearch!=null && op.Snapshot.WebSearch.Enabled)
+            if(!op.Snapshot.AgentEnabled && op.Codex==null && searchEnabled)
                 persona+="\n"+TextResources.Get("webSearch.conversationPrompt");
             else
             {
@@ -498,8 +508,16 @@ namespace Dafeiyu
                         : await RunCodexChatAsync(op, request, token).ConfigureAwait(false);
                 else if(AuthorizationCopilot.IsBound(op.Snapshot.Text))
                 {
-                    if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
-                    answer=await AuthorizationCopilot.Default.ChatAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false);
+                    if(op.Snapshot.AgentEnabled)
+                    {
+                        if(op.Workspace==null)throw new ApiException(TextResources.Get("agentWorkspace.agentWorkspace.text"));
+                        answer=await RunAgentConversationAsync(op,AuthorizationCopilot.Default,request,token).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await PreparePlainContextAsync(op,request).ConfigureAwait(false);
+                        answer=await AuthorizationCopilot.Default.ChatAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false);
+                    }
                 }
                 else if(SubscriptionCli.IsCli(op.Snapshot.Text.Protocol))
                 {
@@ -516,10 +534,16 @@ namespace Dafeiyu
                     answer=await GenerateWorkPluginAsync(op,request,token).ConfigureAwait(false);
                 else
                 {
-                var searchable=api as IWebSearchConversationApi;var search=op.Snapshot.WebSearch;
-                if(search!=null&&search.Enabled&&searchable!=null){search.Validate(op.Snapshot.Text);if(!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools)throw new ApiException(TextResources.Get("webSearch.toolsUnsupported"));if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);}
+                var searchable=api as IWebSearchConversationApi;
+                bool useSearch=searchEnabled && searchable!=null;
+                if(useSearch)
+                {
+                    search.Validate(op.Snapshot.Text);
+                    if(!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools)throw new ApiException(TextResources.Get("webSearch.toolsUnsupported"));
+                    if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);
+                }
                 if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
-                answer=op.Workspace!=null?await AgentTaskRunner.RunConversationAsync(agent,new AgentRunRequest{Model=op.Snapshot.Text,Messages=request,Workspace=op.Workspace,Text=delta=>AppendDelta(op,delta),Reasoning=delta=>AppendReasoning(op,delta),Tool=item=>AppendToolEvent(op,item),Stream=op.Snapshot.Text.StreamReplies},token).ConfigureAwait(false):searchable!=null&&search!=null&&search.Enabled?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                answer=op.Workspace!=null?await RunAgentConversationAsync(op,agent,request,token).ConfigureAwait(false):useSearch?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
                 }
                 }
                 bool firstRelationshipSuccess=!op.RelationshipSucceeded;

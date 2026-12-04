@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -46,6 +48,10 @@ namespace Dafeiyu.Tests
                     var body=(Dictionary<string,object>)json.DeserializeObject(model.Bodies[0]);var tools=(object[])body["tools"];Check(tools.Length==1&&json.Serialize(tools[0]).Contains("web_search"),"local tools exposed");Check(answer.Contains("Final answer")&&answer.Contains("https://example.com/news"),"answer/citations missing");Check(model.Bodies[1].Contains("Verified fact"),"search result not returned to model");
                 }
             });
+            Run("DeepSeek Harness ordinary chat replies with web search enabled and unknown tool support",
+                ()=>CheckHarnessChatAsync(CapabilitySupport.Unknown,false));
+            Run("DeepSeek Harness streaming chat replies with web search enabled and advertised tool support",
+                ()=>CheckHarnessChatAsync(CapabilitySupport.Supported,true));
             Run("configuration copies and persists keys without plaintext",async delegate{
                 var original=new PetSettings{WebSearch=Tavily("https://api.tavily.com")};var copy=original.Copy();copy.WebSearch.Connection.ApiKey="changed";Check(original.WebSearch.Connection.ApiKey=="dummy-search-key","search settings shared across snapshots");
                 string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"search-settings-"+Guid.NewGuid().ToString("N"),"settings.json");var store=new SettingsStore(path);store.Save(original);Check(!File.ReadAllText(path).Contains("dummy-search-key"),"plaintext secret persisted");Check(store.Load().WebSearch.Connection.ApiKey=="dummy-search-key","search key did not round trip");await Task.FromResult(0);
@@ -104,6 +110,64 @@ namespace Dafeiyu.Tests
                 }
             });
             Console.WriteLine("Web search tests: "+passed+" passed, "+failed+" failed");return failed==0?0:1;
+        }
+        static async Task CheckHarnessChatAsync(CapabilitySupport toolSupport,bool stream)
+        {
+            const BindingFlags fields=BindingFlags.Instance|BindingFlags.NonPublic;
+            var accountStorage=typeof(AuthorizationAccounts).GetField("storageDirectory",fields);
+            var harnessHttp=typeof(DeepSeekHarnessModels).GetField("http",fields);
+            var originalStorage=accountStorage.GetValue(AuthorizationAccounts.Default);
+            var originalHttp=harnessHttp.GetValue(DeepSeekHarnessModels.Default);
+            string directory=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"dsh-"+Guid.NewGuid().ToString("N").Substring(0,12));
+            var authorization=new AuthorizationLocalRecord{Id="fixture",Protocol=DeepSeekHarnessAuth.Protocol,AccessToken="offline-fixture-grant"};
+            using(var replay=new HarnessReply())using(var http=new HttpClient(replay))using(var api=new ApiClient())
+            using(var conversation=new ConversationSession(api,new SilentSpeech(),()=>null))
+            {
+                try
+                {
+                    // Isolate the production singletons to the per-test account folder and an offline HTTP response.
+                    accountStorage.SetValue(AuthorizationAccounts.Default,directory);
+                    harnessHttp.SetValue(DeepSeekHarnessModels.Default,http);
+                    AuthorizationAccounts.Save(authorization);
+                    var cfg=new PetSettings{AgentEnabled=false,ReadReplies=false,SaveChatHistory=false,
+                        Text=new ConnectionSettings{Protocol=authorization.Protocol,Model="deepseek-flash",OAuthRegistrationId=authorization.Id,
+                            StreamReplies=stream,ToolSupport=toolSupport},WebSearch=Tavily("http://127.0.0.1:1")};
+                    await conversation.SendTextAsync("你好",cfg,"fixture");
+
+                    var reply=conversation.History.Messages.Last();
+                    Check(reply.Status=="complete"&&reply.Content=="你好！","the Harness reply did not complete");
+                    Check(replay.Requests==1&&replay.Endpoint=="https://api.deepseek.com/anthropic/v1/messages"&&replay.Grant==authorization.AccessToken,
+                        "the conversation did not use the authorized Harness chat endpoint");
+                    var body=(Dictionary<string,object>)json.DeserializeObject(replay.Body);
+                    Check((string)body["model"]=="deepseek-flash"&&replay.Body.Contains("你好"),"chat model or user input was lost");
+                    string prompt=(string)body["system"];
+                    Check(!body.ContainsKey("tools")&&prompt.IndexOf("web_search",StringComparison.Ordinal)<0,
+                        "the Harness request advertised an unavailable search tool");
+                    Check(cfg.WebSearch.Enabled,"chat modified the global web search setting");
+                    Check(String.IsNullOrEmpty(conversation.LastNotice),"ordinary chat surfaced a search notice");
+                }
+                finally
+                {
+                    harnessHttp.SetValue(DeepSeekHarnessModels.Default,originalHttp);
+                    accountStorage.SetValue(AuthorizationAccounts.Default,originalStorage);
+                    if(Directory.Exists(directory))Directory.Delete(directory,true);
+                }
+            }
+        }
+        sealed class HarnessReply:HttpMessageHandler
+        {
+            internal int Requests;
+            internal string Endpoint,Grant,Body;
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+            {
+                Requests++;
+                Endpoint=request.RequestUri.AbsoluteUri;
+                Grant=request.Headers.GetValues("x-dsh-auth-token").Single();
+                Body=await request.Content.ReadAsStringAsync();
+                return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(
+                    "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"你好！\"}}\n\n"+
+                    "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",Encoding.UTF8,"text/event-stream")};
+            }
         }
         sealed class SilentSpeech:IReplySpeech{public Task SpeakAsync(string text,PetSettings cfg,CancellationToken cancel){return Task.FromResult(0);}public void SetVolume(int volume){}public void Stop(){}public void Dispose(){}}
         sealed class SequenceServer:IDisposable

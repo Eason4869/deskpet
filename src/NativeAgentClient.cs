@@ -27,6 +27,8 @@ namespace Dafeiyu
         // Reasoning has its own callback. The return value is the final tool-free round.
         public async Task<string> ChatAgentAsync(ConnectionSettings settings,IList<ChatMessage> messages,AgentWorkspace workspace,Action<string> onDelta,Action<string> onReasoning,Action<AgentToolEvent> onToolEvent,bool stream,CancellationToken cancel)
         {
+            if(AuthorizationCopilot.IsBound(settings))
+                return await AuthorizationCopilot.Default.ChatAgentAsync(settings,messages,workspace,onDelta,onReasoning,onToolEvent,stream,cancel).ConfigureAwait(false);
             return await ChatAgentCoreAsync(settings,messages,workspace,workspace==null?null:workspace.SearchSession,onDelta,onReasoning,onToolEvent,stream,cancel).ConfigureAwait(false);
         }
 
