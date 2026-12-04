@@ -8988,6 +8988,18 @@
       "expected": "未能确认网页发送或回复状态。请先打开官网查看，再决定是否重发。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "modelSettings.disconnectSubscriptionOnSave",
+      "expected": "如果这是最后一处绑定，保存后也会从 DeskPet 断开 {0} 的连接。",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "modelSettings.subscriptionDisconnectFailed",
+      "expected": "模型配置已保存。DeskPet 未能断开 {0} 的连接，请重试。",
+      "format": true,
+      "argument_count": 1
     }
   ]
 }
