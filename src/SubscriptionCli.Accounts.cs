@@ -360,15 +360,39 @@ namespace Dafeiyu
                             if (process.ExitCode!=0) throw new ApiException(TextResources.Get("modelSettings.subscription.requestRejected"));
                             return await output.ConfigureAwait(false);
                         } catch (OperationCanceledException) {
-                            try {if (!process.HasExited) process.Kill();}
-                            catch (InvalidOperationException) { }
-                            catch (System.ComponentModel.Win32Exception) { }
+                            StopAccountCommand(process,settings.Protocol=="grok-cli" && action.StartsWith("login",StringComparison.Ordinal));
                             cancel.ThrowIfCancellationRequested();
                             throw new ApiException(TextResources.Get("modelSettings.subscription.timeout"));
                         }
                     }
                 }
             }
+        }
+
+        static void StopAccountCommand(Process process,bool stopTree)
+        {
+            try {
+                if(process.HasExited)return;
+                if(stopTree) {
+#if PORTABLE
+                    process.Kill(entireProcessTree:true);
+                    return;
+#else
+                    // The official npm launcher delegates login to a child process.
+                    try {
+                        using(var taskkill=Process.Start(new ProcessStartInfo {
+                            FileName=Path.Combine(Environment.SystemDirectory,"taskkill.exe"),
+                            Arguments="/PID "+process.Id.ToString(CultureInfo.InvariantCulture)+" /T /F",
+                            UseShellExecute=false,CreateNoWindow=true
+                        })) {
+                            if(taskkill!=null)taskkill.WaitForExit(2000);
+                        }
+                    } catch(System.ComponentModel.Win32Exception) { }
+#endif
+                }
+                if(!process.HasExited)process.Kill();
+            } catch(InvalidOperationException) { }
+            catch(System.ComponentModel.Win32Exception) { }
         }
 
         static async Task<string> ReadAccountOutputAsync(TextReader reader)
