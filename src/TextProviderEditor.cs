@@ -277,7 +277,8 @@ namespace Dafeiyu
             });
             LocalizedUi.Set(emptyModels,"Text",()=>{
                 if(connection==null)return TextResources.Get("modelSettings.emptyModels");
-                return TextResources.Get(query.Length>0?"textProviderEditor.refreshModels.emptyModelsQueryLength":"textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA");
+                return query.Length>0?TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength"):
+                    TextResources.Get("textProviderEditor.refreshModels.emptyModelsQueryLength.alternativeA");
             });
             emptyModels.Visibility=models.Items.Count==0?Visibility.Visible:Visibility.Collapsed;models.Visibility=models.Items.Count==0?Visibility.Collapsed:Visibility.Visible;updating=previous;
             RefreshDiscovery();
