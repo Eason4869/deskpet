@@ -31,8 +31,10 @@ namespace Dafeiyu.Tests
                 Check(rejected,"merged messages exceeding the limit should be rejected instead of truncating the user's text");
                 return Task.CompletedTask;
             });
-            Run("DeepSeek web sends only the submitted text and never routes work",async delegate {
+            Run("DeepSeek web defaults to the desktop persona, honors opting out and never routes work",async delegate {
                 var api=new FakeApi();var cfg=Configured();cfg.ReadReplies=false;cfg.SystemPrompt="private persona";
+                Check(cfg.DeepSeekWebUsePersona,"DeepSeek web uses the desktop persona by default");
+                cfg.DeepSeekWebUsePersona=false;
                 using(var session=Create(api,new FakeSpeech())) {
                     await session.SendTextAsync("private prior turn",cfg,"fixture");
                     string sent=null,personaSent=null;var snapshots=new List<string>();
@@ -56,7 +58,7 @@ namespace Dafeiyu.Tests
                     await session.SendTextAsync("你好",cfg,"咕嘎");
                     Check(sent=="你好"&&personaSent=="你是咕嘎。"&&api.ChatCalls==1&&
                           session.History.Messages.Last(message=>message.Role=="user").Content=="你好",
-                          "opt-in sends the selected persona through the web route while local history keeps the original text");
+                          "enabling the persona sends it through the web route while local history keeps the original text");
                 }
             });
             Run("text completes a pair, resolves pet name and reads reply",async delegate {
