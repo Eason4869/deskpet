@@ -32,6 +32,7 @@ namespace Dafeiyu
         readonly System.Diagnostics.Stopwatch recordingTime=new System.Diagnostics.Stopwatch();bool finishing;
         string signature="",editingId,lastDictationNotice="";TextBox editor;bool resumeAfterEdit,closed,subscribed;int editRevision;
         int webSubmissionRevision;
+        bool webSubmissionPending;
         bool webSourceShown;
         readonly Func<Window,System.Threading.Tasks.Task<bool>> deepSeekWebSignIn;
         PetSettings WorkSettings {get{return pet.ConversationSettings(session);}}
@@ -413,6 +414,7 @@ namespace Dafeiyu
         }
         async System.Threading.Tasks.Task SubmitDeepSeekWebAsync()
         {
+            if(webSubmissionPending)return;
             var source=session;
             string text=input.Text,persona=session.PersonaId;
             int revision=webSubmissionRevision;
@@ -420,6 +422,8 @@ namespace Dafeiyu
             {
                 if(Attachments.Count!=0)throw new ApiException(TextResources.Get("deepSeekWeb.textOnly"));
                 if(session.IsBusy||queue.IsRunning||queue.HasPending)throw new ApiException(TextResources.Get("deepSeekWeb.busy"));
+                webSubmissionPending=true;
+                primary.IsEnabled=false;
                 await pet.ResumeDeepSeekWebSubmissionAsync(()=>deepSeekWebSignIn(host),delegate
                 {
                     if(closed||!IsVisible||!host.IsVisible||!ReferenceEquals(source,session)||!session.UsesDeepSeekWeb||
@@ -431,6 +435,7 @@ namespace Dafeiyu
                 });
             }
             catch(Exception error){if(!closed)Error(error);}
+            finally {webSubmissionPending=false;if(!closed)RefreshAction();}
         }
         void EnqueueDraft(string text,ComposerWorkReference reference)
         {
@@ -910,7 +915,7 @@ namespace Dafeiyu
             Func<string> label=()=>action=="stop"?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeC"):action=="live"?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeD"):steering?TextResources.Get("conversationComposer.refreshAction.labelText"):queued?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeA"):TextResources.Get("conversationComposer.refreshAction.labelText.alternativeB");
             primary.Tag=action;Hint(primary,label);
             primary.Content=UiIcons.Image(action=="stop"?"stop-solid":action,Brushes.White);((FrameworkElement)primary.Content).Width=18;((FrameworkElement)primary.Content).Height=18;
-            primary.IsEnabled=!loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || !web && !dictation.IsBusy);options.Visibility=!web && text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
+            primary.IsEnabled=!(web && webSubmissionPending) && !loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || !web && !dictation.IsBusy);options.Visibility=!web && text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
             addAttachment.IsEnabled=CanAdd();
             Hint(addAttachment,()=> (TextResources.Get("conversationComposer.refreshAction.hint")+(conversationOnly || !WorkSettings.AgentPlanMode?"":TextResources.Get("conversationComposer.refreshAction.hint.alternativeA"))));
             record.IsEnabled=!web && !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy && session.Stage!=ConversationStage.Recording;

@@ -18,10 +18,11 @@ namespace Dafeiyu
         string Command{get{return "\""+executable+"\" --startup";}}
         public bool IsEnabled
         {
-            get{using(var key=Registry.CurrentUser.OpenSubKey(keyPath,false))return key!=null && String.Equals(key.GetValue(valueName,null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string,Command,StringComparison.OrdinalIgnoreCase);}
+            get{if(Program.IsIndependentPreview)return false;using(var key=Registry.CurrentUser.OpenSubKey(keyPath,false))return key!=null && String.Equals(key.GetValue(valueName,null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string,Command,StringComparison.OrdinalIgnoreCase);}
         }
         public void SetEnabled(bool enabled)
         {
+            if(Program.IsIndependentPreview)throw new UnauthorizedAccessException();
             if(enabled){using(var key=Registry.CurrentUser.CreateSubKey(keyPath)){if(key==null)throw new UnauthorizedAccessException();key.SetValue(valueName,Command,RegistryValueKind.String);}}
             else{using(var key=Registry.CurrentUser.OpenSubKey(keyPath,true)){if(key!=null && String.Equals(key.GetValue(valueName,null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string,Command,StringComparison.OrdinalIgnoreCase))key.DeleteValue(valueName,false);}}
         }

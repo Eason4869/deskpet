@@ -453,6 +453,74 @@ namespace Dafeiyu.Tests
             catch(ApiException error) { Check(error.Code=="codex_rpc_rejected" && !error.Message.Contains("fixture details"),"Codex keeps other RPC failures generic and private"); }
         }
 
+        sealed class PendingHarnessLogin : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                const string init="{\"authorize_id\":\"fixture-authorize\",\"authorize_url\":\"https://platform.deepseek.com/dsh/authorize\",\"expires_in\":60}";
+                var path=request.RequestUri.AbsolutePath;
+                if(path!="/auth-api/v0/dsh/auth_init" && path!="/auth-api/v0/dsh/auth_cancel")throw new Exception("Unexpected Harness request");
+                string data=path.EndsWith("auth_init",StringComparison.Ordinal)?init:"{}";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content=new StringContent(
+                    "{\"code\":0,\"data\":{\"biz_code\":0,\"biz_data\":"+data+"}}") });
+            }
+        }
+
+        static void WriteAccountFixture(string root,AuthorizationLocalRecord record)
+        {
+            string directory=Directory.CreateDirectory(Path.Combine(root,record.Protocol)).FullName;
+            byte[] clear=Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(record));
+            File.WriteAllBytes(Path.Combine(directory,CodexOAuthStore.Digest(record.Id)+".bin"),SecretProtection.Protect(clear));
+        }
+
+        static async Task SubscriptionAccountChangesAsync()
+        {
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"auth-fixture-"+Guid.NewGuid().ToString("N"));
+            const string variable="DESKPET_XAI_OAUTH_CLIENT_ID", clientId="deskpet-review-fixture", subject="xai-subject";
+            string previousClient=Environment.GetEnvironmentVariable(variable);
+            try
+            {
+                var auth=new AuthorizationAccounts(root,new DeepSeekHarnessAuth(_=>new HttpClient(new PendingHarnessLogin()),()=>"fixture-device"));
+                const string antigravity="antigravity-cli";
+                WriteAccountFixture(root,new AuthorizationLocalRecord { Protocol=antigravity,Id="antigravity",Label="fixture" });
+                var provider=AuthorizationAccounts.DefaultProvider(antigravity);
+                Check(!await auth.DisconnectAsync(provider,"antigravity",CancellationToken.None) && auth.Accounts(provider).Length==0 &&
+                    AuthorizationAccounts.LocalDisconnectNotice(antigravity).Contains("Antigravity"),
+                    "Antigravity detaches the local record and reports the shared sign-in accurately");
+
+                Environment.SetEnvironmentVariable(variable,clientId);
+                string xaiId=CodexOAuthStore.Digest(clientId+"\n"+subject);
+                WriteAccountFixture(root,new AuthorizationLocalRecord { Protocol=XaiDeviceOAuth.Protocol,Id=xaiId,Identity=subject,
+                    AccessToken="fixture-token",ExpiresAt=DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds() });
+                using(var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+                {
+                    var opened=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var signIn=auth.LoginAsync(AuthorizationAccounts.DefaultProvider(DeepSeekHarnessAuth.Protocol),true,
+                        _=>opened.TrySetResult(true),cancel.Token);
+                    try
+                    {
+                        Check(await Task.WhenAny(opened.Task,signIn)==opened.Task,"synthetic Harness login opens its browser prompt");
+                        using(var refresh=new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+                        {
+                            var usage=await auth.RefreshAsync(AuthorizationAccounts.DefaultProvider(XaiDeviceOAuth.Protocol),xaiId,refresh.Token);
+                            Check(usage.StatusKey=="unknownUsage" && !signIn.IsCompleted,"existing xAI grant works during an unrelated browser login");
+                        }
+                    }
+                    finally
+                    {
+                        cancel.Cancel();
+                    }
+                    try { await signIn; }
+                    catch(OperationCanceledException) { }
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(variable,previousClient);
+                if(Directory.Exists(root))Directory.Delete(root,true);
+            }
+        }
+
         [STAThread] public static int Main(string[] args)
         {
             if(args.Length==2 && args[0]=="--codex-usage-fixture")return UsageFixture(args[1]);
@@ -470,6 +538,11 @@ namespace Dafeiyu.Tests
                 AuthorizationAccounts.Bind(subscription,registered);
                 Check(subscription.Connection.AccountProviderId==subscription.Id && subscription.Connection.AuthorizationProviderId==registered.ProviderId &&
                     subscription.Copy().Connection.OAuthRegistrationId==registered.Id,"authorization storage owner is separate from the model route");
+                var otherSubscription=subscription.Connection.Copy();
+                otherSubscription.OAuthRegistrationId="other-registration";
+                var sameCatalog=typeof(TextProviderEditor).GetMethod("SameCatalog",BindingFlags.Static|BindingFlags.NonPublic);
+                Check(!(bool)sameCatalog.Invoke(null,new object[] { subscription.Connection,otherSubscription }),
+                    "switching the account invalidates the cached model catalog");
                 var usage=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300}},\"rateLimitResetCredits\":{\"availableCount\":0}}"));
                 Check(usage.Rows.Single().RemainingPercent==0 && usage.ResetCards==0,"zero remaining allowance and zero reset cards are actual values");
                 var partialBuckets=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":25}},"+
@@ -546,6 +619,7 @@ namespace Dafeiyu.Tests
                     grokPage.Host=="auth.x.ai","Grok runtimes can return a separate verification URL and device code");
                 CopilotLoginAsync().GetAwaiter().GetResult();
                 ExerciseAsync().GetAwaiter().GetResult();
+                SubscriptionAccountChangesAsync().GetAwaiter().GetResult();
                 return 0;
             }
             catch(Exception error) { Console.Error.WriteLine(error.GetType().Name+" "+error.Message+" "+error.StackTrace); return 1; }

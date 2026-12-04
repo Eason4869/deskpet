@@ -67,7 +67,8 @@ namespace Dafeiyu
                 control(/^(sign in|log in|登录|登入|登陆|登录\s*\/\s*注册)$/i)));
             const signedIn = () => Boolean((topic() || freshPaths.includes(path())) && composer() && !signedOut());
             const answers = () => Array.from(document.querySelectorAll('.ds-markdown')).filter(element =>
-                visible(element) && !element.closest('.ds-think-content, [data-testid*=reasoning], textarea'));
+                visible(element) && !element.closest('.ds-think-content, [data-testid*=reasoning], textarea') &&
+                !element.parentElement?.closest('.ds-markdown'));
             const userSelectors = '[data-message-author-role=user], [data-role=user], [data-testid^=user-message], .ds-user-message, .fbb737a4';
             const userMessages = () => Array.from(document.querySelectorAll(userSelectors)).filter(element =>
                 visible(element) && textOf(element) && !(element.parentElement && element.parentElement.closest(userSelectors)));
@@ -115,8 +116,76 @@ namespace Dafeiyu
                 return Boolean((message && control(/^(regenerate|retry|regenerate-response|重新生成|重新回答|重试)$/i, message)) ||
                     (element && row(element) && control(/^(quota used this turn|本轮消耗额度)$/i, row(element))));
             };
+            const backtick = String.fromCharCode(96);
+            const markdownBlock = text => text ? '\n\n' + text + '\n\n' : '';
+            function markdownChildren(element) {
+                let text = '';
+                for (const child of element.childNodes) {
+                    const fragment = markdownNode(child);
+                    if (text.endsWith('\n\n') && !fragment.trim()) continue;
+                    text += text.endsWith('\n\n') && fragment.startsWith('\n\n') ? fragment.slice(2) : fragment;
+                }
+                return text;
+            }
+            function markdownNode(node) {
+                if (node.nodeType === 3) return node.nodeValue.replace(/\s+/g, ' ')
+                    .replace(/[\\*_[\]~<>#]/g, '\\$&').replaceAll(backtick, '\\' + backtick);
+                if (node.nodeType !== 1 || node.hidden || node.getAttribute('aria-hidden') === 'true' ||
+                    node.getAttribute('role') === 'button') return '';
+                const tag = node.localName;
+                if (['button', 'script', 'style', 'svg'].includes(tag)) return '';
+                if (tag === 'br') return '  \n';
+                if (tag === 'pre' || tag === 'code') {
+                    const code = tag === 'pre' ? Array.from(node.children).find(child => child.localName === 'code') || node : node;
+                    const text = code.textContent.replace(/\r\n/g, '\n').replace(/\n$/, '');
+                    const longest = (text.match(/\x60+/g) || []).reduce((length, ticks) => Math.max(length, ticks.length), 0);
+                    const fence = backtick.repeat(Math.max(tag === 'pre' ? 3 : 1, longest + 1));
+                    if (tag === 'pre') {
+                        const language = (code.getAttribute('class') || '').match(/(?:^|\s)language-([\w+#.-]+)/)?.[1] || '';
+                        return markdownBlock(fence + language + '\n' + text + '\n' + fence);
+                    }
+                    const pad = text.startsWith(backtick) || text.endsWith(backtick) || /^\s|\s$/.test(text) ? ' ' : '';
+                    return text ? fence + pad + text + pad + fence : '';
+                }
+                if (tag === 'table') {
+                    const rows = Array.from(node.children).flatMap(child => child.localName === 'tr' ? [child] :
+                        Array.from(child.children).filter(row => row.localName === 'tr'));
+                    const cells = rows.map(row => Array.from(row.children).filter(cell => cell.localName === 'th' || cell.localName === 'td'));
+                    const width = cells.reduce((maximum, row) => Math.max(maximum, row.length), 0);
+                    if (!width) return '';
+                    const header = cells[0].some(cell => cell.localName === 'th') ? cells.shift() : [];
+                    const format = row => '| ' + Array.from({length: width}, (_, index) => row[index] ?
+                        markdownChildren(row[index]).trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|') : '').join(' | ') + ' |';
+                    return markdownBlock([format(header), '| ' + Array(width).fill('---').join(' | ') + ' |',
+                        ...cells.map(format)].join('\n'));
+                }
+                if (tag === 'ul' || tag === 'ol') {
+                    let number = Number(node.getAttribute('start') ?? 1);
+                    const items = Array.from(node.children).filter(child => child.localName === 'li').map(child => {
+                        const prefix = tag === 'ol' ? (number++) + '. ' : '- ';
+                        return prefix + markdownChildren(child).trim().replace(/\n/g, '\n' + ' '.repeat(prefix.length));
+                    });
+                    return markdownBlock(items.join('\n'));
+                }
+                const content = markdownChildren(node);
+                if (tag === 'a') {
+                    try {
+                        const href = node.getAttribute('href');
+                        const address = new URL(href || '', location.href || origin);
+                        if (href && /^https?:$/.test(address.protocol) && !address.username && !address.password)
+                            return '[' + content.trim() + '](<' + address.href + '>)';
+                    } catch {}
+                }
+                if (tag === 'p' || tag === 'div') return markdownBlock(content.trim());
+                if (/^h[1-6]$/.test(tag)) return markdownBlock('#'.repeat(Number(tag[1])) + ' ' + content.trim());
+                if (tag === 'blockquote') return markdownBlock(content.trim().split('\n').map(line => '> ' + line).join('\n'));
+                if (tag === 'strong' && content.trim()) return '**' + content.trim() + '**';
+                if (tag === 'em' && content.trim()) return '*' + content.trim() + '*';
+                return content;
+            }
             let active = null;
-            const invalid = () => ({valid: false, signedIn: signedIn(), signedOut: signedOut(), topic: '', text: '', busy: false, finished: false});
+            const invalid = id => ({valid: false, tracked: active?.id === id, signedIn: signedIn(), signedOut: signedOut(),
+                topic: active?.id === id && active.topic === topic() ? active.topic : '', text: '', busy: false, finished: false});
 
             function stopObserving(state) {
                 if (state.observer) {
@@ -167,14 +236,21 @@ namespace Dafeiyu
                 if (composer().value.trim()) return;
                 const user = submittedUser();
                 if (!user) return;
+                const userKey = rowKey(user);
                 if (state.freshUser && user !== state.freshUser) {
-                    state.rejected = true;
-                    stopObserving(state);
-                    return;
+                    if (!current || state.topic !== current || !userKey || userKey !== state.freshUserKey) {
+                        state.rejected = true;
+                        stopObserving(state);
+                        return;
+                    }
+                    state.freshUser = user;
                 }
                 const emptyTurn = !answers().some(answer => follows(user,answer) && textOf(answer));
                 if (!current) {
-                    if (freshPaths.includes(path()) && emptyTurn) state.freshUser = user;
+                    if (freshPaths.includes(path()) && emptyTurn) {
+                        state.freshUser = user;
+                        state.freshUserKey = userKey;
+                    }
                     return;
                 }
                 const generating = Boolean(stopButton());
@@ -183,6 +259,7 @@ namespace Dafeiyu
                 if (generating || (state.freshUser === user && emptyTurn)) {
                     state.topic = current;
                     state.freshUser = user;
+                    state.freshUserKey = userKey;
                 }
                 if (state.topic === current && state.freshUser === user) state.sawStop = state.sawStop || generating;
             }
@@ -248,18 +325,20 @@ namespace Dafeiyu
                 },
 
                 read(id) {
-                    if (!match(id)) return invalid();
+                    if (!match(id)) return invalid(id);
                     const current = answers();
                     const generating = Boolean(stopButton());
                     const user = active.topic && !composer().value.trim() ? submittedUser(current) : null;
-                    const fresh = user && current.findLast(reply => follows(user, reply) &&
-                        !active.baseline.has(reply) && !active.answerKeys.has(rowKey(reply)));
+                    const fresh = user ? current.filter(reply => follows(user, reply) &&
+                        !active.baseline.has(reply) && !active.answerKeys.has(rowKey(reply))) : [];
                     const busy = Boolean(user && generating);
                     active.sawStop = active.sawStop || busy;
-                    const settled = Boolean(user && !busy && (active.sawStop || finished(fresh)));
-                    if (fresh && settled) stopObserving(active);
-                    return {valid: true, signedIn: true, topic: active.topic,
-                        text: fresh ? fresh.innerText.slice(0, 50001) : '', busy, finished: Boolean(fresh && settled), settled};
+                    const settled = Boolean(user && !busy && (active.sawStop || finished(fresh.at(-1))));
+                    if (fresh.length && settled) stopObserving(active);
+                    const text = fresh.map(reply => reply.childNodes?.length ? markdownChildren(reply).trim() : reply.innerText)
+                        .filter(Boolean).join('\n\n').slice(0, 50001);
+                    return {valid: true, tracked: true, signedIn: true, topic: active.topic,
+                        text, busy, finished: Boolean(fresh.length && settled), settled};
                 },
 
                 stop(id) {

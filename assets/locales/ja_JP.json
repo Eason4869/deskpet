@@ -5993,6 +5993,7 @@
   "authorizationCenter.xaiClientMissing": "xAI のデバイスログインには、登録済みの DeskPet OAuth クライアント ID（DESKPET_XAI_OAUTH_CLIENT_ID）が必要です。",
   "authorizationCenter.xaiClientRejected": "xAI がクライアント ID を拒否しました。このクライアントでデバイスログインが有効か確認してください。",
   "authorizationCenter.xaiLocalDisconnect": "ローカルの認証情報を削除しました。xAI 側での取り消しは確認できませんでした。",
+  "authorizationCenter.antigravityLocalDisconnect": "DeskPet からのみ接続を解除しました。共有の Google ログインは Antigravity で管理してください。",
   "authorizationCenter.deepseekLocalDisconnect": "ローカルの認証情報を削除しました。DeepSeek Harness 側での取り消しは確認できませんでした。",
   "authorizationCenter.xaiApiBilling": "xAI API の利用料金は別途請求されます。",
   "deepSeekWeb.name": "DeepSeek ウェブ版",
@@ -6009,5 +6010,9 @@
   "deepSeekWeb.unconfirmed": "送信または返信を確認できませんでした。再送する前にDeepSeek公式サイトを確認してください。",
   "deepSeekWeb.disconnect": "このデバイスでログアウト",
   "deepSeekWeb.changeSource": "接続先を切り替えると新しい会話が始まります。現在の会話とメッセージは保持されます。続けますか？",
-  "deepSeekWeb.openWebsite": "公式サイトを開く"
+  "deepSeekWeb.openWebsite": "公式サイトを開く",
+  "onboarding.modelProvider.detail": "「プロバイダーを追加」をクリックし、API サービスかサブスクリプションサービスを選びます。左側にはモデルカードが表示されたままになります。プロバイダーを追加すると、モデル一覧の取得やモデルの手動追加ができます。アカウントがなければ、この章をスキップできます。",
+  "onboarding.authorization.detail": "「認証センター」でサービスを選び、案内に沿ってログインします。次に「モデル設定」でプロバイダーを選び、アカウントを紐付けます。認証センターでは、対応するサービスの利用状況を更新したり、アカウントの接続を解除したりできます。API キーはプロバイダーの接続設定で入力します。",
+  "onboarding.deepSeekWeb.detail": "ここで DeepSeek ウェブ版にログインし、通常チャットまたはクイックチャットのモデルメニューから「DeepSeek ウェブ版」を選びます。テキストメッセージのみ対応しています。「現在の相棒のペルソナを使う」は既定でオンです。最初のメッセージを送るときやペルソナが変わったときに、設定が公式サイトへ送信されます。このカードでオフにできます。",
+  "deepSeekWeb.connecting": "DeepSeek ウェブ版に接続中…"
 }

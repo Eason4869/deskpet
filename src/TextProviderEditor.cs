@@ -335,7 +335,11 @@ namespace Dafeiyu
         }
         void RefreshModelLabels(){foreach(ListBoxItem item in models.Items)item.Content=ModelContent((string)item.Tag);}
         static bool SameCatalog(ConnectionSettings a,ConnectionSettings b)
-        {return a.BaseUrl==b.BaseUrl && a.Protocol==b.Protocol && a.ApiKey==b.ApiKey && a.UseProxy==b.UseProxy && (!a.UseProxy || a.ProxyAddress==b.ProxyAddress);}
+        {
+            return a.BaseUrl==b.BaseUrl && a.Protocol==b.Protocol && a.ApiKey==b.ApiKey &&
+                a.UseProxy==b.UseProxy && (!a.UseProxy || a.ProxyAddress==b.ProxyAddress) &&
+                a.AccountProviderId==b.AccountProviderId && AuthorizationAccounts.SameBinding(a,b);
+        }
         bool ValidCatalog(ConnectionSettings draft)
         {
             try{if(selected.Connection.Protocol=="system-speech")return false;if(IsSubscription(selected))return true;var probe=draft.Copy();probe.Model="catalog";ApiClient.ValidateConnection(probe,"models");if(probe.UseProxy)ProxyConfiguration.Endpoint(probe.ProxyAddress);return true;}
@@ -566,6 +570,7 @@ namespace Dafeiyu
                     if(draft==selected && connection!=null){
                         CancelFetch();
                         connection.UpdateAuthorizationBinding(saved.Connection);
+                        ScheduleFetch();
                     }
                     changed=true;
                 }
@@ -581,6 +586,7 @@ namespace Dafeiyu
                 if(draft==selected && connection!=null){
                     CancelFetch();
                     connection.UpdateAuthorizationBinding(draft.Connection);
+                    ScheduleFetch();
                 }
                 changed=true;
             }

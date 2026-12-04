@@ -358,7 +358,7 @@ namespace Dafeiyu
         private void RefreshAutoStart()
         {
             refreshing=true;
-            try{autoStart.IsChecked=startup.IsEnabled;}
+            try{autoStart.IsChecked=startup.IsEnabled;if(Program.IsIndependentPreview)autoStart.IsEnabled=false;}
             catch(Exception e){if(!(e is UnauthorizedAccessException || e is System.Security.SecurityException || e is IOException))throw;autoStart.IsEnabled=false;ShowNotice(()=>(TextResources.Get("settingsPage.refreshAutoStart.showNotice")));}
             finally{refreshing=false;}
         }

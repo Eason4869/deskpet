@@ -42,7 +42,11 @@ namespace Dafeiyu
         internal const string AppUrl = "https://github.com/apps/deskpet-ebao";
         internal const string InstallationUrl = AppUrl + "/installations/new";
         internal static readonly GitHubOfficialApp Default = new GitHubOfficialApp(Path.Combine(
+#if INDEPENDENT_PREVIEW
+            Program.PreviewDataDirectory,"github-app"));
+#else
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DafeiyuDeskPet", "github-app"));
+#endif
 
         const string ClientId = "Iv23liHylPL1csH1IEhY";
         internal const string DeviceUrl = "https://github.com/login/device";

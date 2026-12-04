@@ -5993,6 +5993,7 @@
   "authorizationCenter.xaiClientMissing": "Für die xAI-Geräteanmeldung ist eine registrierte DeskPet OAuth-Client-ID erforderlich (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "xAI hat die Client-ID abgelehnt. Prüfe, ob die Geräteanmeldung für diesen Client aktiviert ist.",
   "authorizationCenter.xaiLocalDisconnect": "Lokale Anmeldedaten wurden gelöscht. Der Widerruf bei xAI konnte nicht bestätigt werden.",
+  "authorizationCenter.antigravityLocalDisconnect": "Nur in DeskPet getrennt. Verwalten Sie die gemeinsame Google-Anmeldung in Antigravity.",
   "authorizationCenter.deepseekLocalDisconnect": "Lokale Anmeldedaten wurden gelöscht. Der Widerruf bei DeepSeek Harness konnte nicht bestätigt werden.",
   "authorizationCenter.xaiApiBilling": "Die Nutzung der xAI API wird separat abgerechnet.",
   "deepSeekWeb.name": "DeepSeek Web",
@@ -6009,5 +6010,9 @@
   "deepSeekWeb.unconfirmed": "Senden oder Antwort konnte nicht bestätigt werden. Prüfe die Website, bevor du erneut sendest.",
   "deepSeekWeb.disconnect": "Auf diesem Gerät abmelden",
   "deepSeekWeb.changeSource": "Beim Wechsel der Quelle beginnt eine neue Unterhaltung. Die aktuelle Unterhaltung mit ihren Nachrichten bleibt erhalten. Fortfahren?",
-  "deepSeekWeb.openWebsite": "Website öffnen"
+  "deepSeekWeb.openWebsite": "Website öffnen",
+  "onboarding.modelProvider.detail": "Klicken Sie auf „Anbieter hinzufügen“ und wählen Sie einen API- oder Abonnementdienst. Die Modellkarte bleibt links sichtbar. Sobald ein Anbieter hinzugefügt ist, können Sie Modelle abrufen oder manuell hinzufügen. Ohne Konto können Sie dieses Kapitel überspringen.",
+  "onboarding.authorization.detail": "Wählen Sie im „Autorisierungscenter“ einen Dienst und folgen Sie den Anmeldehinweisen. Wählen Sie dann unter „Modellkonfiguration“ den Anbieter und verknüpfen Sie das Konto. Im Autorisierungscenter können Sie verfügbare Nutzungsdaten aktualisieren und Konten trennen. API-Schlüssel geben Sie in den Verbindungseinstellungen des Anbieters ein.",
+  "onboarding.deepSeekWeb.detail": "Melden Sie sich hier bei DeepSeek Web an. Wählen Sie dann im Modellmenü des Chats oder Schnellchats „DeepSeek Web“. Es werden nur Textnachrichten unterstützt. „Aktuelle Desktop-Begleiter-Persönlichkeit verwenden“ ist standardmäßig aktiviert. Bei der ersten Nachricht oder nach einer Änderung wird die Persönlichkeit an die DeepSeek-Website gesendet. Die Option lässt sich hier deaktivieren.",
+  "deepSeekWeb.connecting": "Verbindung zu DeepSeek Web wird hergestellt…"
 }

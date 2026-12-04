@@ -71,6 +71,13 @@ function fixture(startPath = '/') {
     return { page, node, composer, state, stop: { ...node('', { 'aria-label': 'Stop generating' }), click() { state.stops++; } } };
 }
 
+function element(tag, children, attributes = {}) {
+    const childNodes = children.map(child => typeof child === 'string' ? { nodeType: 3, nodeValue: child } : child);
+    const textContent = childNodes.map(child => child.nodeValue ?? child.textContent).join('');
+    return { nodeType: 1, localName: tag, childNodes, children: childNodes.filter(child => child.nodeType === 1), textContent,
+        getAttribute: key => attributes[key] ?? null };
+}
+
 test('sign-in probe requires the exact official chat origin and composer', () => {
     const { page, state } = fixture();
     assert.equal(page.probe().signedIn, true);
@@ -315,4 +322,64 @@ test('an empty submitted row can establish identity before its answer appears', 
     state.users.splice(0, state.users.length, node('Hello'));
     state.answers.splice(0, state.answers.length, node('Old response loaded after the transition'));
     assert.equal(page.read('fresh-send').valid, false);
+});
+
+test('the same fresh topic retains its submitted virtual row when the site remounts it', () => {
+    const { page, node, composer, state, stop } = fixture();
+    const dispatch = composer.dispatchEvent;
+    composer.dispatchEvent = function (event) {
+        dispatch.call(this, event);
+        if (event.type === 'keydown') state.users.splice(-1, 1, node(state.sent.at(-1), { virtualKey: '11' }));
+    };
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = first;
+    state.buttons.push(stop);
+    state.flush();
+    assert.equal(page.read('fresh-send').topic, first);
+
+    state.users.splice(-1, 1, node('Hello', { virtualKey: '11' }));
+    state.answers.push(node('Current reply', { virtualKey: '12' }));
+    state.flush();
+    assert.equal(page.read('fresh-send').text, 'Current reply');
+    assert.equal(page.stop('fresh-send'), true);
+
+    state.location.pathname = second;
+    assert.equal(page.read('fresh-send').valid, false);
+    assert.equal(page.stop('fresh-send'), false);
+});
+
+test('distinguishes a rejected tracked turn from its absence after the website document changes', () => {
+    const { page, node, state } = fixture();
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = first;
+    state.flush();
+    state.users.splice(-1, 1, node('Hello'));
+    assert.equal(page.read('fresh-send').valid, false);
+    assert.equal(page.read('fresh-send').tracked, true);
+
+    const reloaded = fixture(first);
+    assert.equal(reloaded.page.read('fresh-send').tracked, false);
+});
+
+test('preserves answer links, code, lists and table cells across response fragments', () => {
+    const { page, node, state, stop } = fixture(first);
+    state.answers.push(node('Previous reply'));
+    assert.equal(page.start('bound-send', first, 'What is the syntax?'), 'sent');
+    const content = children => ({ ...node('Rendered answer'), ...element('div', children) });
+    state.answers.push(content([
+        element('p', ['Read ', element('a', ['the docs'], { href: 'https://example.com/docs(a)' }), '. ',
+            element('a', ['Local file'], { href: 'file:///C:/example.txt' })]),
+        element('pre', [element('code', ['console.log(`hello`);\n'], { class: 'language-js' })]),
+        element('ol', [element('li', ['First']), element('li', ['Second'])]),
+    ]), content([
+        element('table', [element('thead', [element('tr', [element('th', ['Name']), element('th', ['Value'])])]),
+            element('tbody', [element('tr', [element('td', ['A | B']), element('td', [element('code', ['ok'])])])])]),
+    ]));
+    state.buttons.push(stop);
+    assert.equal(page.read('bound-send').text, [
+        'Read [the docs](<https://example.com/docs(a)>). Local file', '',
+        '```js', 'console.log(`hello`);', '```', '',
+        '1. First', '2. Second', '',
+        '| Name | Value |', '| --- | --- |', '| A \\| B | `ok` |',
+    ].join('\n'));
 });

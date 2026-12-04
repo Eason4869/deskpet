@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -392,7 +393,8 @@ namespace Dafeiyu.Tests
                 var send=All<Button>(host).Single(b=>b.Name=="SendMessage");
                 firstInput.Text="first explicit message";
                 Click(send);Click(send);
-                Check(logins.Count==1&&sent.IsEmpty,"duplicate sends share one login admission");
+                Check(logins.Count==1&&sent.IsEmpty&&!send.IsEnabled&&firstInput.Text=="first explicit message",
+                    "clicking send locks the action immediately and preserves the draft during login");
                 other.Show();other.Activate();Pump();
                 secondInput.Text="competitor stays a draft";
                 Click(All<Button>(other).Single(b=>b.Name=="SendQuickMessage"));
@@ -401,10 +403,26 @@ namespace Dafeiyu.Tests
                 WaitForWebFixture(()=>sent.Count==1&&!first.Queue.IsRunning,"the original submission resumes after login");
                 Check(sent.Single()=="first explicit message"&&firstInput.Text==""&&failed.Queue.HasPending,
                     "login submits the original text exactly once without replaying another conversation's paused retry");
+                var assistant=first.Session.History.Messages.Last(message=>message.Role=="assistant");
+                var webReply=new ChatMessageView(assistant,source,pet,host,first.Session,first.Queue);
+                var webMenu=All<Button>(webReply).Single(button=>button.Name=="MoreReply").ContextMenu;
+                var apiReply=new ChatMessageView(assistant,source,pet,host,pet.Conversation,pet.InputQueue);
+                var apiMenu=All<Button>(apiReply).Single(button=>button.Name=="MoreReply").ContextMenu;
+                Check(!webMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="RegenerateReply") &&
+                    apiMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="RegenerateReply"),
+                    "regeneration is offered only for the API conversation");
 
                 firstInput.Text="canceled draft";
-                Click(send);logins.Dequeue().SetResult(false);Pump();
-                Check(firstInput.Text=="canceled draft"&&sent.Count==1,"cancel preserves the draft");
+                firstInput.Focus();
+                firstInput.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(host),Environment.TickCount,Key.Enter)
+                    {RoutedEvent=Keyboard.PreviewKeyDownEvent});
+                firstInput.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(host),Environment.TickCount,Key.Enter)
+                    {RoutedEvent=Keyboard.PreviewKeyUpEvent});
+                Check(logins.Count==1&&!send.IsEnabled&&firstInput.Text=="canceled draft",
+                    "Enter takes the same immediate login path as clicking send");
+                logins.Dequeue().SetResult(false);Pump();
+                Check(firstInput.Text=="canceled draft"&&sent.Count==1&&send.IsEnabled,
+                    "cancel preserves the draft and reenables send");
                 Click(send);firstInput.Text="an active draft edit";firstInput.Text="canceled draft";
                 logins.Dequeue().SetResult(true);Pump();
                 Check(firstInput.Text=="canceled draft"&&sent.Count==1,"editing and restoring a draft cancels automatic submission");
@@ -422,6 +440,26 @@ namespace Dafeiyu.Tests
             Check(done(),message);
         }
 
+        static void VerifyDeepSeekWebConnectionProgress(PetWindow pet)
+        {
+            var owner=new Window { Width=600,Height=300,ShowInTaskbar=false };
+            owner.Show();
+            try
+            {
+                int cancellations=0;
+                var progress=new DeepSeekWebAccount.SignInProgress(owner,()=>cancellations++);
+                progress.Show();Pump();
+                Check(progress.IsVisible&&progress.Topmost&&!progress.ShowActivated&&ReferenceEquals(progress.Owner,owner)&&
+                    All<ProgressBar>(progress).Single().IsIndeterminate,"first connection displays owner-centered animated progress without activation");
+                progress.Dismiss();Pump();
+                Check(!progress.IsVisible&&cancellations==0,"handoff closes progress without cancelling sign-in");
+                var canceled=new DeepSeekWebAccount.SignInProgress(owner,()=>cancellations++);
+                canceled.Show();canceled.Close();Pump();
+                Check(!canceled.IsVisible&&cancellations==1,"dismissing the start-up window cancels sign-in");
+            }
+            finally{owner.Close();}
+        }
+
         [STAThread]public static int Main(string[] args)
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
@@ -430,6 +468,7 @@ namespace Dafeiyu.Tests
                 Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
                 Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
                 Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
+                Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
                 app.Shutdown();return failed==0?0:1;
             }
             if(args.Contains("--project-picker-appearance-only"))
@@ -440,6 +479,7 @@ namespace Dafeiyu.Tests
             Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
             Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
             Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
+            Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
             Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
             Run("Work directory edits preserve the scope of sidebar and draft picker actions",VerifyWorkDirectoryEntries,true);
             if(args.Contains("--work-directories-only")){app.Shutdown();return failed==0?0:1;}

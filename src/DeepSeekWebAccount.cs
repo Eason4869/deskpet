@@ -9,6 +9,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -123,16 +125,24 @@ namespace Dafeiyu
             {
                 signInCancellation=cancel;
                 Browser page=null;
+                SignInProgress progress=null;
                 Action closed=()=>cancel.Cancel();
                 EventHandler ownerClosed=(sender,args)=>cancel.Cancel();
                 try
                 {
                     if(owner!=null)owner.Closed+=ownerClosed;
+                    if(!connected && (browser==null || !browser.UserVisible))
+                    {
+                        progress=new SignInProgress(owner,closed);
+                        progress.Show();
+                        await Dispatcher.Yield(DispatcherPriority.Background);
+                        cancel.Token.ThrowIfCancellationRequested();
+                    }
                     if(titleHomeLoad!=null)await WithinAsync(titleHomeLoad,InitializationTimeout+PageTimeout,cancel.Token);
                     page=await GetBrowserAsync(cancel.Token);
                     page.Dismissed+=closed;
                     if(!page.HasNavigated)await page.NavigateAsync(Site,cancel.Token);
-                    if(await WaitForChatAsync(page,null,TimeSpan.FromSeconds(2),cancel.Token))
+                    if(await WaitForChatAsync(page,null,TimeSpan.FromSeconds(2),cancel.Token,stopAtSignIn:true))
                     {
                         cancel.Token.ThrowIfCancellationRequested();
                         page.Hide(owner);
@@ -140,6 +150,7 @@ namespace Dafeiyu
                         return true;
                     }
                     SetConnected(false);
+                    if(progress!=null)progress.Dismiss();
                     page.Show(owner,topmost:true);
                     if(!page.OnOfficialSite)await page.NavigateAsync(Site,cancel.Token);
                     if(!await WaitForChatAsync(page,null,TimeSpan.FromMinutes(8),cancel.Token))return false;
@@ -157,8 +168,9 @@ namespace Dafeiyu
                 }
                 finally
                 {
+                    if(progress!=null)progress.Dismiss();
                     if(owner!=null)owner.Closed-=ownerClosed;
-                    if(page!=null){page.Dismissed-=closed;page.Hide();}
+                    if(page!=null){page.Dismissed-=closed;page.Hide(owner);}
                     if(ReferenceEquals(signInCancellation,cancel))signInCancellation=null;
                 }
             }
@@ -239,13 +251,19 @@ namespace Dafeiyu
                 while(!shutdown.IsCancellationRequested && page.UserVisible && !busy && !disconnecting)
                 {
                     var reading=await ReadProbeAsync(page,shutdown.Token);
-                    if(reading!=null && reading.signedIn && uncertainId!=null && !reading.busy)
+                    if(reading!=null && reading.signedIn && uncertainId!=null && !reading.busy && reading.path==page.CurrentPath)
                     {
                         var turn=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(uncertainId)+")",shutdown.Token));
-                        bool confirmedTurn=turn!=null && turn.valid && turn.settled && turn.topic==page.CurrentPath;
-                        bool inspectedTopic=DeepSeekWebPage.IsTopic(uncertainTopic) && reading.path==uncertainTopic &&
-                            reading.hasHistory && page.CurrentPath==uncertainTopic && (turn==null || !turn.valid);
-                        if(confirmedTurn || inspectedTopic){uncertainId=null;uncertainTopic=null;}
+                        if(reading.path==page.CurrentPath)
+                        {
+                            bool confirmedTurn=IsCurrentTopic(page,turn) && turn.valid && turn.settled;
+                            bool inspectedTopic=reading.path==uncertainTopic && reading.hasHistory && (turn==null || !turn.valid);
+                            // The user can navigate or reload the official site to dismiss an abandoned browser turn.
+                            bool replacedPage=turn!=null && !turn.tracked &&
+                                ((DeepSeekWebPage.IsFresh(reading.path) && !reading.hasHistory) ||
+                                    (uncertainTopic==null && DeepSeekWebPage.IsTopic(reading.path) && reading.hasHistory));
+                            if(confirmedTurn || inspectedTopic || replacedPage){uncertainId=null;uncertainTopic=null;}
+                        }
                     }
                     await Task.Delay(700,shutdown.Token);
                 }
@@ -367,19 +385,20 @@ namespace Dafeiyu
             {
                 await Task.Delay(230,token);
                 var reading=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(id)+")",token));
+                bool currentTopic=IsCurrentTopic(page,reading);
+                if(currentTopic && (topic.Length==0 || reading.topic==topic))uncertainTopic=reading.topic;
                 if(reading==null || !reading.valid)
                 {
                     if(reading!=null && reading.signedOut)RecordSignedOut();
                     break;
                 }
                 generating|=reading.busy;
-                if(DeepSeekWebPage.IsTopic(reading.topic) && page.CurrentPath==reading.topic)
+                if(currentTopic)
                 {
                     if(topic.Length!=0 && reading.topic!=topic)break;
                     topic=reading.topic;
                     string current=reading.text??"";
                     if(current.Length>50000)break;
-                    if(current.Trim().Length>0)uncertainTopic=topic;
                     if(bind!=null && current.Trim().Length>0)
                     {
                         token.ThrowIfCancellationRequested();
@@ -404,6 +423,9 @@ namespace Dafeiyu
             throw Notice("unconfirmed");
         }
 
+        private static bool IsCurrentTopic(Browser page,Reading reading)
+        { return reading!=null && reading.tracked && DeepSeekWebPage.IsTopic(reading.topic) && page.CurrentPath==reading.topic; }
+
         private async Task<bool> TryStopAsync(Browser page,string id)
         {
             if(page==null)return false;
@@ -411,16 +433,28 @@ namespace Dafeiyu
             {
                 try
                 {
-                    bool clicked=json.Deserialize<bool?>(await ScriptAsync(page,"stop("+json.Serialize(id)+")",timeout.Token))==true;
+                    bool clicked=false;
                     do
                     {
-                        var result=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(id)+")",timeout.Token));
-                        if(result==null || !result.valid || !DeepSeekWebPage.IsTopic(result.topic) || page.CurrentPath!=result.topic)return false;
-                        if(!result.busy)return clicked || result.settled;
-                        if(!clicked)return false;
+                        var turn=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(id)+")",timeout.Token));
+                        if(turn==null || !turn.tracked || turn.signedOut)return false;
+                        if(IsCurrentTopic(page,turn))
+                        {
+                            if(uncertainTopic!=null && uncertainTopic!=turn.topic)return false;
+                            uncertainTopic=turn.topic;
+                            if(turn.valid && turn.busy && !clicked)
+                                clicked=json.Deserialize<bool?>(await ScriptAsync(page,"stop("+json.Serialize(id)+")",timeout.Token))==true;
+                            else if(turn.valid && !turn.busy && (clicked || turn.settled))
+                            {
+                                var probe=await ReadProbeAsync(page,timeout.Token);
+                                if(probe!=null && probe.signedIn && !probe.busy && probe.path==turn.topic && page.CurrentPath==turn.topic)
+                                    return true;
+                            }
+                        }
+                        else if(uncertainTopic!=null && uncertainTopic!=page.CurrentPath)return false;
                         await Task.Delay(220,timeout.Token);
                     }
-                    while(clicked);
+                    while(!timeout.IsCancellationRequested);
                 }
                 catch(Exception error)
                 {
@@ -444,13 +478,14 @@ namespace Dafeiyu
             return result;
         }
 
-        private async Task<bool> WaitForChatAsync(Browser page,string requiredPath,TimeSpan timeout,CancellationToken token)
+        private async Task<bool> WaitForChatAsync(Browser page,string requiredPath,TimeSpan timeout,CancellationToken token,bool stopAtSignIn=false)
         {
             var clock=Stopwatch.StartNew();
             do
             {
                 token.ThrowIfCancellationRequested();
                 var reading=await ReadProbeAsync(page,token);
+                if(stopAtSignIn && reading!=null && reading.signedOut)return false;
                 if(reading!=null && reading.signedIn && reading.path==page.CurrentPath &&
                     (requiredPath==null || (requiredPath==""?DeepSeekWebPage.IsFresh(reading.path):
                         reading.path==requiredPath && reading.hasHistory)))return true;
@@ -668,6 +703,7 @@ namespace Dafeiyu
         private sealed class Reading
         {
             public bool valid {get;set;}
+            public bool tracked {get;set;}
             public bool signedIn {get;set;}
             public bool signedOut {get;set;}
             public bool hasHistory {get;set;}
@@ -679,11 +715,40 @@ namespace Dafeiyu
             public bool settled {get;set;}
         }
 
+        internal sealed class SignInProgress : Window
+        {
+            private bool closed, completed;
+
+            internal SignInProgress(Window owner,Action cancel)
+            {
+                Name="DeepSeekWebConnectingWindow";
+                Width=390;
+                SizeToContent=SizeToContent.Height;
+                ShowActivated=false;
+                Topmost=true;
+                WindowStartupLocation=WindowStartupLocation.CenterScreen;
+                if(owner!=null && owner.IsLoaded && owner.IsVisible)Owner=owner;
+                LocalizedUi.Set(this,"Title",()=>TextResources.Get("deepSeekWeb.connecting"));
+                var indicator=new ProgressBar{Name="DeepSeekWebConnectingProgress",IsIndeterminate=true,Height=6,
+                    Foreground=Ui.Blue,Background=Ui.Pale,BorderThickness=new Thickness(0),Margin=new Thickness(0,0,0,4)};
+                DialogUi.ApplyTitled(this,indicator);
+                Closed+=delegate{closed=true;if(!completed)cancel();};
+            }
+
+            internal void Dismiss()
+            {
+                if(closed)return;
+                completed=true;
+                Close();
+            }
+        }
+
         private sealed class Browser : IDisposable
         {
             private readonly string path;
             private readonly Window window;
             private readonly WebView2 web;
+            private Window visibleOwner;
             private bool disposed;
             internal event Action Dismissed;
             internal event Action SignedOut;
@@ -784,22 +849,36 @@ namespace Dafeiyu
             internal void Show(Window owner,bool topmost=false)
             {
                 if(topmost)window.Topmost=true;
+                if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
                 if(!UserVisible)
                 {
                     window.Title=TextResources.Get("deepSeekWeb.signIn");
-                    Rect area=SystemParameters.WorkArea;
-                    Rect anchor=owner!=null && owner.IsVisible?new Rect(owner.Left,owner.Top,owner.ActualWidth,owner.ActualHeight):area;
-                    window.Left=Math.Max(area.Left,Math.Min(area.Right-window.Width,anchor.Left+(anchor.Width-window.Width)/2));
-                    window.Top=Math.Max(area.Top,Math.Min(area.Bottom-window.Height,anchor.Top+(anchor.Height-window.Height)/2));
                     UserVisible=true;
+                    Place(owner);
                 }
-                if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
-                window.Activate();
+                visibleOwner=owner;
+                if(window.Activate())web.Focus();
+            }
+
+            private void Place(Window owner)
+            {
+                var ownerHandle=owner!=null && owner.IsVisible?new WindowInteropHelper(owner).Handle:IntPtr.Zero;
+                var area=ownerHandle==IntPtr.Zero?DesktopInterop.WorkArea(DesktopInterop.Cursor()):DesktopInterop.WorkArea(ownerHandle);
+                var anchor=ownerHandle==IntPtr.Zero?area:DesktopInterop.Bounds(ownerHandle);
+                var source=PresentationSource.FromVisual(ownerHandle==IntPtr.Zero?window:owner);
+                double scale=source==null || source.CompositionTarget==null?1:source.CompositionTarget.TransformToDevice.M11;
+                window.Width=Math.Min(960,area.Width/scale);
+                window.Height=Math.Min(720,area.Height/scale);
+                double width=window.Width*scale,height=window.Height*scale;
+                DesktopInterop.Move(new WindowInteropHelper(window).Handle,PetMath.ClampPosition(
+                    anchor.Left+(anchor.Width-width)/2,anchor.Top+(anchor.Height-height)/2,width,height,area));
             }
 
             internal void Hide(Window restoreOwner=null)
             {
                 if(disposed)return;
+                restoreOwner=restoreOwner??visibleOwner;
+                visibleOwner=null;
                 bool restore=window.IsActive && restoreOwner!=null && restoreOwner.IsVisible;
                 UserVisible=false;
                 window.Topmost=false;

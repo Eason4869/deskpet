@@ -5993,6 +5993,7 @@
   "authorizationCenter.xaiClientMissing": "La connexion xAI par appareil nécessite un ID client OAuth enregistré pour DeskPet (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "xAI a refusé l’ID client. Vérifiez que la connexion par appareil est activée pour ce client.",
   "authorizationCenter.xaiLocalDisconnect": "Les identifiants locaux ont été supprimés. La révocation chez xAI n’a pas pu être confirmée.",
+  "authorizationCenter.antigravityLocalDisconnect": "Compte déconnecté de DeskPet uniquement. Gérez la connexion Google partagée dans Antigravity.",
   "authorizationCenter.deepseekLocalDisconnect": "Les identifiants locaux ont été supprimés. La révocation chez DeepSeek Harness n’a pas pu être confirmée.",
   "authorizationCenter.xaiApiBilling": "L’utilisation de l’API xAI est facturée séparément.",
   "deepSeekWeb.name": "DeepSeek Web",
@@ -6009,5 +6010,9 @@
   "deepSeekWeb.unconfirmed": "L’envoi ou la réponse n’a pas pu être confirmé. Vérifiez sur le site avant de renvoyer le message.",
   "deepSeekWeb.disconnect": "Déconnecter sur cet appareil",
   "deepSeekWeb.changeSource": "Changer de source démarre une nouvelle conversation et conserve la conversation actuelle et ses messages. Continuer ?",
-  "deepSeekWeb.openWebsite": "Ouvrir le site Web"
+  "deepSeekWeb.openWebsite": "Ouvrir le site Web",
+  "onboarding.modelProvider.detail": "Cliquez sur « Ajouter un fournisseur », puis choisissez un service par API ou par abonnement. La carte du modèle reste visible à gauche. Ajoutez un fournisseur pour récupérer des modèles ou en ajouter manuellement. Si vous n’avez pas de compte, vous pouvez passer ce chapitre.",
+  "onboarding.authorization.detail": "Dans le « Centre d’autorisations », choisissez un service et suivez les instructions de connexion. Sélectionnez ensuite le fournisseur dans « Configuration des modèles » et associez le compte. Le Centre d’autorisations permet d’actualiser les données d’utilisation disponibles ou de déconnecter un compte. Saisissez la clé API dans les paramètres de connexion du fournisseur.",
+  "onboarding.deepSeekWeb.detail": "Connectez-vous ici à DeepSeek Web, puis choisissez « DeepSeek Web » dans le menu des modèles du chat classique ou rapide. Seuls les messages texte sont pris en charge. « Utiliser la personnalité du compagnon actuel » est activé par défaut et envoie la personnalité au site avec le premier message ou lorsqu’elle change. Vous pouvez désactiver cette option sur cette carte.",
+  "deepSeekWeb.connecting": "Connexion à DeepSeek Web…"
 }

@@ -107,6 +107,19 @@ namespace Dafeiyu.Tests
                 Go(guide, "work.prompt"); Check(settings.FindControl("AgentSystemPrompt").IsVisible, "shared work prompt guide opens its dedicated settings tab");
                 foreach(var moved in new[]{new[]{"work.process","AgentDetailedProcess"},new[]{"editor.send","SendShortcut"}}){Go(guide,moved[0]);var movedTarget=settings.FindControl(moved[1]);Check(settings.SelectedNavigationIndex==6&&movedTarget!=null&&movedTarget.IsVisible,"conversation guide locates grouped preferences: "+moved[0]);Check((string)typeof(OnboardingWindow).GetMethod("CurrentScope",hidden).Invoke(guide,null)=="ConversationSettingsPanel","grouped preference lesson permits the conversation panel");}
                 Go(guide,"search.overview");Check(settings.SelectedNavigationIndex==7&&settings.FindControl("WebSearchEnabled").IsVisible&&!cfg.WebSearch.Enabled,"search lesson locates settings without enabling or calling search");
+                Go(guide,"authorization.subscriptions");
+                Check(settings.SelectedNavigationIndex==8&&settings.FindControl("AuthorizationCenterRefreshAll").IsVisible,
+                    "subscription lesson opens the actual authorization center");
+                Check(Button(guide,"GuideNext").IsEnabled,"subscription lesson requires no account sign-in");
+                Click(guide,"GuideNext");
+                Check(guide.CurrentLessonId=="authorization.deepseek-web"&&settings.FindControl("DeepSeekWebUsePersona").IsVisible,
+                    "DeepSeek Web lesson points directly to the persona switch in the authorization center");
+                Click(guide,"GuideNext");
+                Check(guide.CurrentLessonId=="text.url"&&settings.SelectedNavigationIndex==1,
+                    "the guide returns to model configuration after the optional authorization lessons");
+                Go(guide,"text.fetch");
+                Check(Field<FrameworkElement>(guide,"target").Name=="AddTextProvider" && !settings.FindControl("FetchTextModels").IsEnabled,
+                    "the empty model lesson points at adding a provider before model discovery");
                 Go(guide, "speech.intro"); settings.HostWindow.Width = 700; settings.HostWindow.Height = 560; Pump(); Check(guide.ActualHeight <= DesktopInterop.WorkArea(new System.Windows.Interop.WindowInteropHelper(guide).Handle).Height && All<ScrollViewer>(guide).Any(), "guide remains scrollable within a small desktop work area"); Capture(guide, Path.Combine(root, "guide-small-card.png")); Capture(settings.HostWindow, Path.Combine(root, "guide-small-settings.png"));
                 CheckGuideLayout(guide,root);
                 Go(guide,"work.approval");Check(!Button(guide,"GuideNext").IsEnabled&&!app.Windows.OfType<Window>().Any(w=>w.Name=="AgentApprovalWindow"),"approval practice requires an explicit user action");

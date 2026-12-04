@@ -5993,6 +5993,7 @@
   "authorizationCenter.xaiClientMissing": "xAI 设备登录需要已注册的 DeskPet OAuth Client ID（DESKPET_XAI_OAUTH_CLIENT_ID）。",
   "authorizationCenter.xaiClientRejected": "xAI 未接受此 Client ID。请检查该客户端是否已开通设备授权。",
   "authorizationCenter.xaiLocalDisconnect": "本地凭据已清除。未能确认 xAI 远端撤销。",
+  "authorizationCenter.antigravityLocalDisconnect": "已从 DeskPet 断开。请在 Antigravity 中管理本机共用的 Google 登录。",
   "authorizationCenter.deepseekLocalDisconnect": "本地凭据已清除。未能确认 DeepSeek Harness 远端撤销。",
   "authorizationCenter.xaiApiBilling": "xAI API 用量单独计费。",
   "deepSeekWeb.name": "DeepSeek 网页版",
@@ -6009,5 +6010,9 @@
   "deepSeekWeb.unconfirmed": "未能确认网页发送或回复状态。请先打开官网查看，再决定是否重发。",
   "deepSeekWeb.disconnect": "断开本机登录",
   "deepSeekWeb.changeSource": "切换来源会新建对话，当前对话和消息仍会保留。是否继续？",
-  "deepSeekWeb.openWebsite": "打开官网"
+  "deepSeekWeb.openWebsite": "打开官网",
+  "onboarding.modelProvider.detail": "点击「添加服务商」，选择 API 服务或订阅服务。左侧会保留模型卡片，添加服务商后才能获取或手动添加模型。没有账号可以跳过本章。",
+  "onboarding.authorization.detail": "在「授权中心」选择服务并按提示登录，然后在「模型配置」选择服务商并绑定账号。在授权中心可以刷新服务支持的用量或断开账号。API Key 在服务商连接设置中填写。",
+  "onboarding.deepSeekWeb.detail": "在此登录 DeepSeek 网页，再从普通聊天或快速对话的模型菜单选择「DeepSeek 网页版」。它仅支持文字。「使用当前桌宠人格」默认开启，首条消息或人格变化时会把设定发到官网，可在本卡片关闭。",
+  "deepSeekWeb.connecting": "正在连接到 DeepSeek 网页版…"
 }

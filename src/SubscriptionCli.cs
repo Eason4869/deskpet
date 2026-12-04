@@ -11,9 +11,14 @@ namespace Dafeiyu
 {
     internal static partial class SubscriptionCli
     {
+#if INDEPENDENT_PREVIEW
+        static readonly string AccountDirectory=Program.PreviewDataDirectory;
+#else
+        static readonly string AccountDirectory=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet");
+#endif
         internal static string ChatDirectory()
         {
-            return Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet","cli-chat")).FullName;
+            return Directory.CreateDirectory(Path.Combine(AccountDirectory,"cli-chat")).FullName;
         }
 
         internal static bool IsCli(string protocol)
@@ -35,7 +40,7 @@ namespace Dafeiyu
             Guid owner;
             if(settings.Protocol=="grok-cli" && !string.IsNullOrEmpty(settings.AccountProviderId)) {
                 if(!Guid.TryParse(settings.AccountProviderId,out owner))throw new ApiException(TextResources.Get("modelSettings.subscription.invalidAccount"));
-                var dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DafeiyuDeskPet","grok-accounts",owner.ToString("N"));
+                var dir=Path.Combine(AccountDirectory,"grok-accounts",owner.ToString("N"));
 #if PORTABLE
                 if (!OperatingSystem.IsWindows())
                     Directory.CreateDirectory(dir,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
@@ -164,6 +169,9 @@ namespace Dafeiyu
             Action<string> delta, string workspace, CancellationToken cancel, object[] mediaPrompt=null, string outputType="text", ICancellableAgentApprovalProvider approval=null,string taskId=null)
         {
             cancel.ThrowIfCancellationRequested();
+#if INDEPENDENT_PREVIEW
+            if(string.IsNullOrEmpty(settings.OAuthRegistrationId))throw new ApiException(AuthorizationAccounts.Text("signedOut"));
+#endif
             settings=AuthorizationAccounts.Default.RuntimeConnection(settings);
             string expectedGrok=settings.Protocol=="grok-cli"?AuthorizationAccounts.ExpectedRuntimeIdentity(settings):null;
             var start=ManagedStart(settings,workspace,"session");

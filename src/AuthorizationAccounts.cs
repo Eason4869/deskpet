@@ -67,8 +67,12 @@ namespace Dafeiyu
     internal sealed class AuthorizationAccounts
     {
         internal static readonly string[] Protocols = { "codex-oauth", "copilot-cli", DeepSeekHarnessAuth.Protocol, "antigravity-cli", XaiDeviceOAuth.Protocol, "grok-cli" };
+#if INDEPENDENT_PREVIEW
+        internal static readonly string StorageDirectory=Path.Combine(Program.PreviewDataDirectory,"subscription-accounts");
+#else
         internal static readonly string StorageDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DafeiyuDeskPet", "subscription-accounts");
+#endif
         internal static readonly AuthorizationAccounts Default = new AuthorizationAccounts(StorageDirectory, DeepSeekHarnessAuth.Default);
         readonly string storageDirectory;
         readonly DeepSeekHarnessAuth harnessAuth;
@@ -76,6 +80,7 @@ namespace Dafeiyu
         readonly Dictionary<string, AuthorizationUsage> usage = new Dictionary<string, AuthorizationUsage>();
         readonly Dictionary<string, Task<AuthorizationUsage>> refreshing = new Dictionary<string, Task<AuthorizationUsage>>();
         readonly SemaphoreSlim changes = new SemaphoreSlim(1, 1);
+        readonly SemaphoreSlim xaiChanges = new SemaphoreSlim(1, 1);
         internal event Action Changed;
         internal event Action DeviceCodeChanged;
         internal AuthorizationDevicePrompt DevicePrompt { get; private set; }
@@ -262,6 +267,7 @@ namespace Dafeiyu
         internal static string LocalDisconnectNotice(string protocol)
         {
             if(protocol==DeepSeekHarnessAuth.Protocol)return TextResources.Get("authorizationCenter.deepseekLocalDisconnect");
+            if(protocol=="antigravity-cli")return TextResources.Get("authorizationCenter.antigravityLocalDisconnect");
             return protocol==XaiDeviceOAuth.Protocol?TextResources.Get("authorizationCenter.xaiLocalDisconnect"):CodexOAuth.Text("localOnly");
         }
         internal static bool SameBinding(ConnectionSettings first,ConnectionSettings second)
@@ -327,22 +333,18 @@ namespace Dafeiyu
                     result = new AuthorizationAccount { Id=entry.RegistrationId, ProviderId=selected.Id, Label=entry.Label,
                         SignedIn=entry.SignedIn, PlanAllowed=entry.PlanAllowed };
                 }
+                else if (protocol==XaiDeviceOAuth.Protocol)
+                {
+                    var record=await LoginXaiAsync(selected.Connection,add,open,copyDeviceCode,token).ConfigureAwait(false);
+                    result=new AuthorizationAccount { Id=record.Id, ProviderId=DefaultProvider(protocol).Id,
+                        Label=record.Label, Plan=record.Plan, SignedIn=true };
+                }
                 else
                 {
                     var old = add ? null : FindExternalRecord(protocol, selected.Connection.OAuthRegistrationId);
                     AuthorizationLocalRecord record;
                     if (protocol == "copilot-cli")
                         record=await AuthorizationCopilot.Default.LoginAsync(selected.Connection, open, token, copyDeviceCode).ConfigureAwait(false);
-                    else if (protocol == XaiDeviceOAuth.Protocol)
-                    {
-                        record=await XaiDeviceOAuth.Default.LoginAsync(selected.Connection,open,
-                            (code,page)=>ShowSubscriptionDeviceCodeAsync(protocol,code,page,copyDeviceCode,token),token).ConfigureAwait(false);
-                        if(old!=null && old.Id!=record.Id)
-                        {
-                            await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
-                            throw new ApiException(Text("differentAccount"));
-                        }
-                    }
                     else if (protocol == DeepSeekHarnessAuth.Protocol)
                     {
                         record=await harnessAuth.LoginAsync(selected.Connection,open,token).ConfigureAwait(false);
@@ -364,11 +366,10 @@ namespace Dafeiyu
                     if (old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
                         throw new ApiException(Text("differentAccount"));
                     record.Protocol=protocol;
-                    bool replacingXai=protocol==XaiDeviceOAuth.Protocol && File.Exists(RecordPath(protocol,record.Id));
                     Exception saveError=null;
                     try
                     {
-                        if(protocol==DeepSeekHarnessAuth.Protocol || protocol==XaiDeviceOAuth.Protocol)token.ThrowIfCancellationRequested();
+                        if(protocol==DeepSeekHarnessAuth.Protocol)token.ThrowIfCancellationRequested();
                         SaveExternalRecord(record);
                     }
                     catch(Exception error) { saveError=error; }
@@ -379,11 +380,6 @@ namespace Dafeiyu
                         if(protocol==DeepSeekHarnessAuth.Protocol)
                         {
                             await harnessAuth.TryDisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
-                            if(storageFailure)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
-                        }
-                        if(protocol==XaiDeviceOAuth.Protocol)
-                        {
-                            if(!replacingXai)await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                             if(storageFailure)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
                         }
                         if(protocol=="copilot-cli" && storageFailure)throw AuthorizationCopilot.SignInFailure("storage","storage");
@@ -409,6 +405,49 @@ namespace Dafeiyu
             Bind(refreshProvider,result);
             RefreshAfterLogin(refreshProvider,result.Id);
             return result;
+        }
+
+        async Task<AuthorizationLocalRecord> LoginXaiAsync(ConnectionSettings settings,bool add,Action<Uri> open,
+            Func<string,Task> copyDeviceCode,CancellationToken token)
+        {
+            const string protocol=XaiDeviceOAuth.Protocol;
+            AuthorizationLocalRecord old=null;
+            if (!add)
+            {
+                await xaiChanges.WaitAsync(token).ConfigureAwait(false);
+                try { old=FindExternalRecord(protocol,settings.OAuthRegistrationId); }
+                finally { xaiChanges.Release(); }
+            }
+            var record=await XaiDeviceOAuth.Default.LoginAsync(settings,open,
+                (code,page)=>ShowSubscriptionDeviceCodeAsync(protocol,code,page,copyDeviceCode,token),token).ConfigureAwait(false);
+
+            // Serialize storing or revoking an issued grant with token refresh. The browser can take minutes.
+            await xaiChanges.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                if(old!=null && old.Id!=record.Id)
+                {
+                    await XaiDeviceOAuth.Default.DisconnectAsync(settings,record,CancellationToken.None).ConfigureAwait(false);
+                    throw new ApiException(Text("differentAccount"));
+                }
+                bool replacing=File.Exists(RecordPath(protocol,record.Id));
+                Exception saveError=null;
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    SaveExternalRecord(record);
+                }
+                catch(Exception error) { saveError=error; }
+                if (saveError!=null)
+                {
+                    if(!replacing)await XaiDeviceOAuth.Default.DisconnectAsync(settings,record,CancellationToken.None).ConfigureAwait(false);
+                    if(saveError is IOException || saveError is UnauthorizedAccessException || saveError is System.Security.Cryptography.CryptographicException)
+                        throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(saveError).Throw();
+                }
+            }
+            finally { xaiChanges.Release(); }
+            return record;
         }
 
         async Task ShowSubscriptionDeviceCodeAsync(string protocol,string code,Uri page,Func<string,Task> copy,CancellationToken token)
@@ -461,6 +500,21 @@ namespace Dafeiyu
                         confirmedDisconnect=await CodexOAuth.Default.DisconnectAsync(selected,token,true).ConfigureAwait(false)&&confirmedDisconnect;
                     }
                 }
+                else if (protocol==XaiDeviceOAuth.Protocol)
+                {
+                    await xaiChanges.WaitAsync(token).ConfigureAwait(false);
+                    try
+                    {
+                        var record=FindExternalRecord(protocol,accountId);
+                        token.ThrowIfCancellationRequested();
+                        if (record!=null)
+                        {
+                            File.Delete(RecordPath(protocol,accountId));
+                            confirmedDisconnect=await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                        }
+                    }
+                    finally { xaiChanges.Release(); }
+                }
                 else
                 {
                     var record=FindExternalRecord(protocol,accountId);
@@ -473,15 +527,9 @@ namespace Dafeiyu
                         File.Delete(RecordPath(protocol,accountId));
                         confirmedDisconnect=await harnessAuth.TryDisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                     }
-                    else if (protocol==XaiDeviceOAuth.Protocol)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        File.Delete(RecordPath(protocol,accountId));
-                        confirmedDisconnect=await XaiDeviceOAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
-                    }
                     else
                     {
-                        await SubscriptionCli.LogoutAsync(CliConnection(selected.Connection,RuntimeProfile(record)),token).ConfigureAwait(false);
+                        confirmedDisconnect=await SubscriptionCli.LogoutAsync(CliConnection(selected.Connection,RuntimeProfile(record)),token).ConfigureAwait(false);
                         File.Delete(RecordPath(protocol,accountId));
                     }
                 }
@@ -584,7 +632,7 @@ namespace Dafeiyu
         {
             AuthorizationLocalRecord active;
             bool updated=false;
-            await changes.WaitAsync(token).ConfigureAwait(false);
+            await xaiChanges.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 var record=FindExternalRecord(XaiDeviceOAuth.Protocol,settings.OAuthRegistrationId);
@@ -601,7 +649,7 @@ namespace Dafeiyu
                     updated=true;
                 }
             }
-            finally { changes.Release(); }
+            finally { xaiChanges.Release(); }
             if(updated)NotifyChanged();
             return active;
         }
