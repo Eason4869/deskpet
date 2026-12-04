@@ -8886,6 +8886,36 @@
       "expected": "在 {0} 页面输入设备码 {1}",
       "format": true,
       "argument_count": 2
+    },
+    {
+      "key": "authorizationCenter.codexUsageWorkspace",
+      "expected": "官方 Codex 用量工作区：{0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "authorizationCenter.xaiApiBilling",
+      "expected": "xAI API 用量单独计费。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.xaiClientMissing",
+      "expected": "xAI 设备登录需要已注册的 DeskPet OAuth Client ID（DESKPET_XAI_OAUTH_CLIENT_ID）。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.xaiClientRejected",
+      "expected": "xAI 未接受此 Client ID。请检查该客户端是否已开通设备授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.xaiLocalDisconnect",
+      "expected": "本地凭据已清除。未能确认 xAI 远端撤销。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
