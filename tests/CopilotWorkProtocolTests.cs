@@ -67,7 +67,8 @@ namespace Dafeiyu.Tests
                 }
                 settings.AgentEnabled=true;
                 await FinishWorkAsync(settings,file,false);
-                await CancelToolAsync(settings,file);
+                await CancelWorkAsync(settings,file,false);
+                await CancelWorkAsync(settings,file,true);
                 await FinishWorkAsync(settings,file,true);
                 settings.AgentPlanMode=true;
                 using(var api=new ApiClient())
@@ -78,6 +79,12 @@ namespace Dafeiyu.Tests
                         "planning advertises read tools and rejects a forged write request");
                     Console.WriteLine("PASS Copilot planning only admits read tools");
                 }
+                var workHomes=File.ReadAllLines(Path.Combine(project,"fixture-runtime-homes.txt"));
+                Check(workHomes.Length==5&&workHomes.Distinct(StringComparer.OrdinalIgnoreCase).Count()==5&&
+                    workHomes.All(path=>!Directory.Exists(path)),
+                    "each Copilot work turn discards the private runtime directory and its transcript");
+                Check(Directory.Exists(Path.Combine(accounts,"copilot-runtime")),"the ordinary chat runtime must still be available");
+                Console.WriteLine("PASS Copilot work discards SDK transcript state when the turn ends");
             }
             catch(Exception error)
             {
@@ -131,7 +138,7 @@ namespace Dafeiyu.Tests
             permissions.Add(new AgentPermissionRule{Action="write",Resource="example.txt",Effect=AgentPermissionEffect.Ask});
         }
 
-        static async Task CancelToolAsync(PetSettings settings,string file)
+        static async Task CancelWorkAsync(PetSettings settings,string file,bool wholeTurn)
         {
             var approval=new Approval();
             using(var api=new ApiClient())
@@ -143,13 +150,16 @@ namespace Dafeiyu.Tests
                 var reached=await Task.WhenAny(approval.Request.Task,run,Task.Delay(8000));
                 if(reached==run)await run;
                 Check(reached==approval.Request.Task,"the tool to be canceled did not reach approval");
-                File.WriteAllText(Path.Combine(settings.AgentWorkspace,"cancel-pending"),"cancel");
+                if(wholeTurn)await session.StopAsync();
+                else File.WriteAllText(Path.Combine(settings.AgentWorkspace,"cancel-pending"),"cancel");
                 var finished=await Task.WhenAny(run,Task.Delay(8000));
                 Check(finished==run,"canceling one tool blocked the rest of the Copilot turn");
-                await run;
+                try { await run; Check(!wholeTurn,"stopping a Copilot work turn must cancel it"); }
+                catch(OperationCanceledException) { if(!wholeTurn)throw; }
+                if(!wholeTurn)File.Delete(Path.Combine(settings.AgentWorkspace,"cancel-pending"));
                 approval.Decision.TrySetResult(true);
                 Check(File.ReadAllText(file)==Original,"a late approval for a canceled tool must not change the project file");
-                Console.WriteLine("PASS a canceled Copilot tool cannot write after a late approval");
+                Console.WriteLine(wholeTurn?"PASS stopping Copilot work cancels the pending write":"PASS a canceled Copilot tool cannot write after a late approval");
             }
         }
 
@@ -173,6 +183,9 @@ namespace Dafeiyu.Tests
                 Check(names.Contains("read_file"),"read_file missing from published tools");
                 string working=CodexRpcPeer.String(input,"project");
                 Check(Path.IsPathRooted(working)&&Directory.Exists(working),"missing project working directory");
+                string home=Environment.GetEnvironmentVariable("COPILOT_HOME");
+                File.AppendAllLines(Path.Combine(working,"fixture-runtime-homes.txt"),new[]{home});
+                File.WriteAllText(Path.Combine(home,"fixture-transcript.txt"),"SDK work transcript fixture");
                 var read=Tool("read","read_file",new {path="example.txt"});
                 Check(CodexRpcPeer.String(read,"text").Contains(prompt.Contains("plan-only")?"approved content":Original),
                     "relative read did not return the real project file contents");

@@ -111,6 +111,14 @@ namespace Dafeiyu
         }
 
         readonly SemaphoreSlim renew=new SemaphoreSlim(1,1);
+        internal static bool HasUsableGrant(AuthorizationLocalRecord record)
+        {
+            return !String.IsNullOrWhiteSpace(RequiresTokenRenewal(record) ? record.RefreshToken : record.AccessToken);
+        }
+        static bool RequiresTokenRenewal(AuthorizationLocalRecord record)
+        {
+            return record.ExpiresAt!=0 && record.ExpiresAt<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()+90;
+        }
         async Task<string> TokenAsync(ConnectionSettings settings,AuthorizationLocalRecord supplied,CancellationToken token)
         {
             if(supplied==null)throw new ApiException(AuthorizationAccounts.Text("signedOut"));
@@ -119,7 +127,7 @@ namespace Dafeiyu
             {
                 var record=AuthorizationAccounts.FindExternal("copilot-cli",supplied.Id);
                 if(record==null)throw new ApiException(AuthorizationAccounts.Text("signedOut"));
-                if(record.ExpiresAt==0 || record.ExpiresAt>DateTimeOffset.UtcNow.ToUnixTimeSeconds()+90)return record.AccessToken;
+                if(!RequiresTokenRenewal(record))return record.AccessToken;
                 if (String.IsNullOrEmpty(record.RefreshToken)) throw new ApiException(AuthorizationAccounts.Text("signedOut"));
                 Dictionary<string,object> reply;
                 using(var http=Http(settings))
@@ -304,17 +312,49 @@ namespace Dafeiyu
             string executable=await Task.Run(new Func<string>(FindRuntime),token).ConfigureAwait(false);
             if(!File.Exists(executable))throw new ApiException(AuthorizationAccounts.Text("copilotRuntimeMissing"));
             string access=await TokenAsync(settings,account,token).ConfigureAwait(false);
-            string working=Path.Combine(AuthorizationAccounts.StorageDirectory,"copilot-runtime");
-            Directory.CreateDirectory(working);
-            var start=new ProcessStartInfo(executable){ UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=working };
-            if(settings.UseProxy)start.EnvironmentVariables["HTTP_PROXY"]=start.EnvironmentVariables["HTTPS_PROXY"]=
-                ProxyConfiguration.Endpoint(settings.ProxyAddress).AbsoluteUri;
-            start.EnvironmentVariables["COPILOT_HOME"]=working;
-            using(var peer=new CodexRpcPeer(start,true))
+            string runtimeHome=Path.Combine(AuthorizationAccounts.StorageDirectory,"copilot-runtime");
+            bool ephemeral=method=="work";
+            // Copilot can journal tool results even with its cross-session store disabled.
+            // Keep that state separate from both the bound project and the ordinary chat runtime.
+            string working=ephemeral?Path.Combine(runtimeHome,"work-"+Guid.NewGuid().ToString("N")):runtimeHome;
+            try
             {
-                peer.ServerRequest=dispatch;
-                if(delta!=null)peer.Notification=(name,data)=>{if(name=="delta")delta(CodexRpcPeer.String(data,"text"));};
-                return await peer.CallAsync(method,new { access, input, working },token).ConfigureAwait(false);
+                Directory.CreateDirectory(working);
+                var start=new ProcessStartInfo(executable){ UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=working };
+                if(settings.UseProxy)start.EnvironmentVariables["HTTP_PROXY"]=start.EnvironmentVariables["HTTPS_PROXY"]=
+                    ProxyConfiguration.Endpoint(settings.ProxyAddress).AbsoluteUri;
+                start.EnvironmentVariables["COPILOT_HOME"]=working;
+                using(var peer=new CodexRpcPeer(start,true))
+                {
+                    peer.ServerRequest=dispatch;
+                    if(delta!=null)peer.Notification=(name,data)=>{if(name=="delta")delta(CodexRpcPeer.String(data,"text"));};
+                    return await peer.CallAsync(method,new { access, input, working },token).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                if(ephemeral)DeleteWorkRuntime(working,token);
+            }
+        }
+
+        static void DeleteWorkRuntime(string working,CancellationToken token)
+        {
+            for(int attempt=0;;attempt++)
+            {
+                try { Directory.Delete(working,true); return; }
+                catch(DirectoryNotFoundException) { if(!Directory.Exists(working))return; }
+                catch(IOException) { }
+                catch(UnauthorizedAccessException) { }
+                if(attempt==2)
+                {
+                    if(token.IsCancellationRequested)
+                    {
+                        Trace.TraceWarning("Copilot work runtime cleanup failed.");
+                        return;
+                    }
+                    throw new ApiException(TextResources.Get("imageGalleryExport.cleanupTemporary.text"));
+                }
+                Thread.Sleep(50);
             }
         }
 

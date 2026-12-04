@@ -20,7 +20,11 @@ internal static class AuthorizationCenterChecks
         using var protector = new MacSecretProtector(() => new byte[32]);
         var runtime = new AuthorizationRuntime(directory, protector);
         var storage = Path.Combine(directory, "accounts");
-        if (scenario == "--authorization-corrupt") CheckCorruptCredentials(runtime, storage);
+        if (scenario == "--authorization-corrupt")
+        {
+            CheckCorruptCredentials(runtime, storage);
+            CheckCopilotGrantStatus(runtime, Path.Combine(directory, "copilot-grants"));
+        }
         else
         {
             CheckDisconnect(runtime, storage);
@@ -100,6 +104,7 @@ internal static class AuthorizationCenterChecks
                 var provider = AuthorizationAccounts.DefaultProvider(Harness);
                 provider.Id = "provider-" + outcome;
                 var account = accounts.Accounts(provider).Single(item => item.Id == id);
+                Check(account.SignedIn == (outcome != "missing-grant"), $"{outcome} reflects the stored Harness grant status");
                 AuthorizationAccounts.Bind(provider, account);
                 owner.Settings.TextProviders.Add(provider);
                 string? notice = null;
@@ -193,6 +198,34 @@ internal static class AuthorizationCenterChecks
         finally { window.Close(); Close(owner); }
     }
 
+    private static void CheckCopilotGrantStatus(AuthorizationRuntime runtime, string storage)
+    {
+        const string protocol = "copilot-cli";
+        var accounts = new AuthorizationAccounts(storage, DeepSeekHarnessAuth.Default);
+        runtime.InitializeProtection();
+        Write(storage, protocol, "no-grants", "Missing grants", null);
+        Write(storage, protocol, "refreshable", "Refreshable expired grant", null, "fixture-refresh", 1);
+        Write(storage, protocol, "expired", "Expired grant", "fixture-grant", expiresAt: 1);
+        Write(storage, protocol, "current", "Current grant", "fixture-grant");
+        var provider = AuthorizationAccounts.DefaultProvider(protocol);
+        var entries = accounts.Accounts(provider).ToDictionary(account => account.Id);
+        var missing = entries["no-grants"];
+        Check(!missing.SignedIn && !entries["expired"].SignedIn, "Copilot accounts with no usable grant show signed out");
+        Check(entries["refreshable"].SignedIn && entries["current"].SignedIn, "Copilot retains active and renewable accounts");
+        using var owner = Owner(runtime, accounts);
+        try
+        {
+            AuthorizationAccounts.Bind(provider, missing);
+            owner.Settings.TextProviders.Add(provider);
+            Wait(owner.DisconnectSubscriptionAsync(provider, missing, CancellationToken.None));
+            var persisted = new SettingsStore(Path.Combine(runtime.DataDirectory, "settings.json")).Load();
+            Check(!File.Exists(RecordPath(storage, protocol, missing.Id)) &&
+                persisted.TextProviders.Single(item => item.Id == provider.Id).Connection.SubscriptionAccountDisconnected,
+                "a Copilot account without grants remains eligible for explicit local disconnect");
+        }
+        finally { Close(owner); }
+    }
+
     private static bool HasText(Control control, string value) =>
         control.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == value);
 
@@ -202,13 +235,14 @@ internal static class AuthorizationCenterChecks
     private static string RecordPath(string storage, string protocol, string id) =>
         Path.Combine(storage, protocol, CodexOAuthStore.Digest(id) + ".bin");
 
-    private static void Write(string storage, string protocol, string id, string label, string? token)
+    private static void Write(string storage, string protocol, string id, string label, string? token,
+        string? refreshToken = null, long expiresAt = long.MaxValue)
     {
         string path = RecordPath(storage, protocol, id);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, SecretProtection.Protect(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            Protocol = protocol, Id = id, Label = label, Identity = id, AccessToken = token, ExpiresAt = long.MaxValue
+            Protocol = protocol, Id = id, Label = label, Identity = id, AccessToken = token, RefreshToken = refreshToken, ExpiresAt = expiresAt
         })));
     }
 

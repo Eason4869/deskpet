@@ -446,6 +446,8 @@ namespace Dafeiyu
             return Double.IsInfinity(number) ? Double.NaN : number;
         }
 
+        internal static bool HasGrant(AuthorizationLocalRecord record) { return Grant(record) != null; }
+
         static string Grant(AuthorizationLocalRecord record)
         {
             return record == null || record.Protocol != Protocol ? null : VisibleAscii(record.AccessToken, 8192);

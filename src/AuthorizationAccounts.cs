@@ -272,9 +272,18 @@ namespace Dafeiyu
             return ReadExternal(protocol,out unreadable).Select(record => new AuthorizationAccount {
                 Id=record.Id, ProviderId=DefaultProvider(protocol).Id,
                 Label=protocol=="antigravity-cli"?Text("activeAntigravityProfile"):record.Label,
-                Plan=record.Plan, SignedIn=true,
+                Plan=record.Plan, SignedIn=HasUsableExternalGrant(record),
                 AvatarUrl=protocol=="copilot-cli"?AuthorizationAvatar.GitHubProfile(record.Identity,record.AvatarUrl):record.AvatarUrl
             }).ToArray();
+        }
+        static bool HasUsableExternalGrant(AuthorizationLocalRecord record)
+        {
+            switch(record.Protocol)
+            {
+                case DeepSeekHarnessAuth.Protocol: return DeepSeekHarnessAuth.HasGrant(record);
+                case "copilot-cli": return AuthorizationCopilot.HasUsableGrant(record);
+                default: return true;
+            }
         }
         internal async Task<AuthorizationAccount> LoginAsync(TextProviderSettings provider, bool add, Action<Uri> open, CancellationToken token,
             Func<string,Task> copyDeviceCode=null)
