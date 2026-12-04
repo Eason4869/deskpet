@@ -23,6 +23,7 @@ namespace Dafeiyu
         readonly StackPanel devicePrompt = new StackPanel { Visibility=Visibility.Collapsed };
         readonly TextBlock deviceCode = Ui.Text("",13,Ui.PageInk);
         readonly Button cancel,reopenDevice;
+        CheckBox deepSeekPersonaToggle;
         readonly AuthorizationAccounts accounts = AuthorizationAccounts.Default;
         CancellationTokenSource operation;
         bool initialRefresh;
@@ -166,6 +167,23 @@ namespace Dafeiyu
             var privacy=LocalizedUi.Text(()=>TextResources.Get("deepSeekWeb.privacy"),12,Ui.Muted);
             privacy.TextWrapping=TextWrapping.Wrap;
             section.Children.Add(privacy);
+            Func<string> personaHelp=()=>TextResources.Get("deepSeekWeb.usePersonaHelp");
+            deepSeekPersonaToggle=LocalizedUi.Toggle(()=>TextResources.Get("deepSeekWeb.usePersona"),pet.Settings.DeepSeekWebUsePersona,async value=>{
+                if(value==pet.Settings.DeepSeekWebUsePersona)return;
+                await pet.RunSettingsEditAsync(deepSeekPersonaToggle,
+                    ()=>pet.PersistSettingsAsync(settings=>settings.DeepSeekWebUsePersona=value),"deepseek-web-persona");
+                deepSeekPersonaToggle.IsChecked=pet.Settings.DeepSeekWebUsePersona;
+                if(operation==null)
+                {
+                    notice.Text=pet.Notice??"";
+                    notice.Visibility=String.IsNullOrWhiteSpace(notice.Text)?Visibility.Collapsed:Visibility.Visible;
+                }
+            });
+            deepSeekPersonaToggle.Name="DeepSeekWebUsePersona";
+            deepSeekPersonaToggle.Margin=new Thickness(0,6,0,0);
+            LocalizedUi.HelpText(deepSeekPersonaToggle,personaHelp);
+            section.Children.Add(deepSeekPersonaToggle);
+            section.Children.Add(LocalizedUi.Text(personaHelp,12,Ui.Muted));
             var actions=new WrapPanel();
             if(account.Connected)
                 actions.Children.Add(Button(()=>TextResources.Get("projectSidebar.conversationMenu.header.alternativeB"),()=>{pet.ShowChat();return Task.CompletedTask;}));

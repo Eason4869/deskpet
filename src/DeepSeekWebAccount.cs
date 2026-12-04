@@ -283,7 +283,7 @@ namespace Dafeiyu
             token.ThrowIfCancellationRequested();
             bool fresh=String.IsNullOrEmpty(requestedProfile) && String.IsNullOrEmpty(topic);
             if(!fresh && (String.IsNullOrEmpty(requestedProfile) || !DeepSeekWebPage.IsTopic(topic)))throw Notice("unconfirmed");
-            if(String.IsNullOrWhiteSpace(prompt) || prompt.Length>8000)throw Notice("textOnly");
+            if(String.IsNullOrWhiteSpace(prompt) || prompt.Length>DeepSeekWebTurn.MaxPromptLength)throw Notice("textOnly");
             if(uncertainId!=null)throw Notice("unconfirmed");
             if(!connected)throw Notice("unavailable");
             if(!fresh && !String.Equals(requestedProfile,GetMappingId(),StringComparison.Ordinal))throw Notice("unconfirmed");

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +10,33 @@ using System.Threading.Tasks;
 namespace Dafeiyu
 {
     public enum ConversationStage { Idle, Recording, Recognizing, Thinking, Speaking }
+
+    internal sealed class DeepSeekWebTurn
+    {
+        internal const int MaxPromptLength = 8000;
+        internal readonly string Text, Persona;
+        private readonly LanguageSelection language;
+
+        internal DeepSeekWebTurn(string text,string persona,LanguageSelection language)
+        { Text=text;Persona=persona;this.language=language; }
+
+        internal string ForSite(string previousFingerprint,out string fingerprint)
+        {
+            fingerprint=previousFingerprint;
+            if(String.IsNullOrWhiteSpace(Persona))return Text;
+
+            string currentFingerprint;
+            using(var sha=SHA256.Create())
+                currentFingerprint=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Persona))).Replace("-","").ToLowerInvariant();
+            if(currentFingerprint==previousFingerprint)return Text;
+
+            string prompt=Persona+"\n\n"+TextResources.Get("deepSeekWeb.personaSuffix",language)+"\n"+Text;
+            if(prompt.Length>MaxPromptLength)throw new ApiException(TextResources.Get("deepSeekWeb.personaMessageTooLong",language));
+            fingerprint=currentFingerprint;
+            return prompt;
+        }
+    }
+
     public sealed partial class ConversationSession : IDisposable
     {
         string inputDraft="";
@@ -137,7 +165,7 @@ namespace Dafeiyu
             public WorkToolReference ToolReference;public string ToolSkill;
             public PluginActionRequest PluginRequest;public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
             public CodexWorkBinding Codex;
-            public Func<string,Action<string>,CancellationToken,Task<string>> WebReply;
+            public Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> WebReply;
             internal bool ReportedContext;
             public string ManagedGoal,GoalRevision;
             public AgentTurnRecording TurnRecording;public bool TurnRecordingDisabled;
@@ -146,12 +174,12 @@ namespace Dafeiyu
             public readonly HashSet<string> PresentedGuidance=new HashSet<string>();
         }
         private Func<bool> deepSeekWebSelected;
-        private Func<string,Action<string>,CancellationToken,Task<string>> deepSeekWebReply;
+        private Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> deepSeekWebReply;
         private Action<bool> resetDeepSeekWebTopic;
 
         internal bool UsesDeepSeekWeb { get { return deepSeekWebSelected != null && deepSeekWebSelected(); } }
 
-        internal void ConfigureDeepSeekWeb(Func<bool> selected, Func<string,Action<string>,CancellationToken,Task<string>> reply,
+        internal void ConfigureDeepSeekWeb(Func<bool> selected, Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> reply,
             Action<bool> resetTopic=null)
         {
             deepSeekWebSelected = selected;
@@ -534,7 +562,11 @@ namespace Dafeiyu
                 }
                 if (op.WebReply != null)
                 {
-                    answer = await op.WebReply(text, snapshot=>PublishWebReply(op,snapshot),token).ConfigureAwait(false);
+                    string webPersona=op.Snapshot.DeepSeekWebUsePersona ?
+                        PersonaProfiles.LocalizeDefaultPrompt(op.Snapshot.SystemPrompt??"",op.Language)
+                            .Replace("{pet_name}",petName??TextResources.Get("app.displayName",op.Language)).Trim() : "";
+                    var webTurn=new DeepSeekWebTurn(text,webPersona,op.Language);
+                    answer = await op.WebReply(webTurn,snapshot=>PublishWebReply(op,snapshot),token).ConfigureAwait(false);
                 }
                 else
                 {

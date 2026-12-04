@@ -368,8 +368,8 @@ namespace Dafeiyu.Tests
             foreach(var workspace in new[]{first,second})
             {
                 workspace.Definition.UseDeepSeekWeb=true;
-                workspace.Session.ConfigureDeepSeekWeb(()=>workspace.UsesDeepSeekWeb,(text,update,cancellation)=>
-                {sent.Enqueue(text);return Task.FromResult("fixture reply");});
+                workspace.Session.ConfigureDeepSeekWeb(()=>workspace.UsesDeepSeekWeb,(turn,update,cancellation)=>
+                {sent.Enqueue(turn.Text);return Task.FromResult("fixture reply");});
             }
             var logins=new Queue<TaskCompletionSource<bool>>();
             Func<Window,Task<bool>> signIn=owner=>{var login=new TaskCompletionSource<bool>();logins.Enqueue(login);return login.Task;};
@@ -383,7 +383,7 @@ namespace Dafeiyu.Tests
             try
             {
                 failed.Definition.UseDeepSeekWeb=true;
-                failed.Session.ConfigureDeepSeekWeb(()=>true,(text,update,cancellation)=>
+                failed.Session.ConfigureDeepSeekWeb(()=>true,(turn,update,cancellation)=>
                     Task.FromException<string>(new ApiException("Simulated unconfirmed web turn")));
                 failed.Queue.Enqueue("Leave this failed message for manual retry",conversationOnly:true);
                 WaitForWebFixture(()=>failed.Queue.HasPending&&failed.Queue.IsPaused&&!failed.Queue.IsRunning,

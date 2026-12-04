@@ -139,7 +139,7 @@ namespace Dafeiyu
         internal void ConfigureDeepSeekWeb(DeepSeekWebAccount account)
         {
             if (account == null || (Definition.Mode != "chat" && Definition.Mode != "quick")) return;
-            Session.ConfigureDeepSeekWeb(()=>UsesDeepSeekWeb,async (text, update, cancel)=>
+            Session.ConfigureDeepSeekWeb(()=>UsesDeepSeekWeb,async (turn, update, cancel)=>
             {
                 if (!webTopicLoaded)
                 {
@@ -148,11 +148,15 @@ namespace Dafeiyu
                 }
                 if (webTopic == null && Session.History.Messages.Any(message=>message.Role=="assistant" && message.Status=="complete"))
                     throw new ApiException(TextResources.Get("deepSeekWeb.newTopic"));
-                var result = await account.SendAsync(webTopic==null?null:webTopic.ProfileId,
-                    webTopic==null?null:webTopic.Topic,text,update,cancel,RememberDeepSeekWebTopic).ConfigureAwait(false);
+                var binding=webTopic;
+                string fingerprint;
+                string prompt=turn.ForSite(binding==null?null:binding.PersonaFingerprint,out fingerprint);
+                var result = await account.SendAsync(binding==null?null:binding.ProfileId,
+                    binding==null?null:binding.Topic,prompt,update,cancel,
+                    (profileId,topic)=>RememberDeepSeekWebTopic(profileId,topic,fingerprint)).ConfigureAwait(false);
                 if (String.IsNullOrEmpty(result.ProfileId) || String.IsNullOrEmpty(result.Topic))
                     throw new ApiException(TextResources.Get("deepSeekWeb.unconfirmed"));
-                RememberDeepSeekWebTopic(result.ProfileId,result.Topic);
+                RememberDeepSeekWebTopic(result.ProfileId,result.Topic,fingerprint);
                 return result.Text;
             },ResetDeepSeekWebTopic);
         }
@@ -164,11 +168,12 @@ namespace Dafeiyu
             if (removeFile && File.Exists(DeepSeekWebTopicPath)) File.Delete(DeepSeekWebTopicPath);
         }
 
-        private void RememberDeepSeekWebTopic(string profileId,string topic)
+        private void RememberDeepSeekWebTopic(string profileId,string topic,string personaFingerprint)
         {
             if (String.IsNullOrEmpty(profileId) || String.IsNullOrEmpty(topic) ||
-                (webTopic!=null && webTopic.ProfileId==profileId && webTopic.Topic==topic)) return;
-            webTopic = new DeepSeekWebTopic { ProfileId=profileId, Topic=topic };
+                (webTopic!=null && webTopic.ProfileId==profileId && webTopic.Topic==topic &&
+                    webTopic.PersonaFingerprint==personaFingerprint)) return;
+            webTopic = new DeepSeekWebTopic { ProfileId=profileId, Topic=topic, PersonaFingerprint=personaFingerprint };
             if (saveHistory()) SaveDeepSeekWebTopic(webTopic);
         }
 
@@ -176,6 +181,7 @@ namespace Dafeiyu
         {
             public string ProfileId { get; set; }
             public string Topic { get; set; }
+            public string PersonaFingerprint { get; set; }
         }
 
         private string DeepSeekWebTopicPath { get { return Path.Combine(DataDirectory,DeepSeekWebTopicFileName); } }

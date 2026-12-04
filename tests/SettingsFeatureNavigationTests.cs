@@ -44,6 +44,39 @@ namespace Dafeiyu.Tests
             Check(firstCard.TranslatePoint(new Point(),center).Y-descriptionBottom<=28,
                 "idle status and device-code rows leave no blank space above the first card");
         }
+        static async Task WaitForPersonaSave(CheckBox toggle)
+        {
+            for(int attempt=0;!toggle.IsEnabled && attempt<100;attempt++)await Task.Delay(20);
+            Check(toggle.IsEnabled,"DeepSeek Web persona toggle becomes available after saving");
+        }
+        static async Task CheckDeepSeekWebPersonaAsync(SettingsPage page,string root)
+        {
+            pet.ShowSettings();
+            page.SelectNavigation(8);
+            await Task.Delay(60);
+            var card=Named<FrameworkElement>(page,"DeepSeekWebAuthorization");
+            var toggle=Named<CheckBox>(card,"DeepSeekWebUsePersona");
+            string path=Path.Combine(root,"data","settings.json");
+            Func<bool> saved=()=>File.ReadAllText(path).Contains("\"DeepSeekWebUsePersona\":true");
+            Check(toggle.IsChecked==false && !saved(),"DeepSeek Web persona sharing is off by default");
+            Check(AutomationProperties.GetHelpText(toggle)==TextResources.Get("deepSeekWeb.usePersonaHelp"),
+                "DeepSeek Web persona disclosure is attached to the toggle");
+            pet.Store.BeforeExactSave=()=>{throw new IOException("fixture persona save failure");};
+            try
+            {
+                toggle.IsChecked=true;
+                await WaitForPersonaSave(toggle);
+                Check(toggle.IsChecked==false && !saved(),"failed persona opt-in rolls back the switch and the saved value");
+            }
+            finally { pet.Store.BeforeExactSave=null; }
+            toggle.IsChecked=true;
+            await WaitForPersonaSave(toggle);
+            Check(toggle.IsChecked==true && saved(),"DeepSeek Web persona opt-in is persisted");
+            Check(await pet.SaveSettingsAsync() && saved(),"persona opt-in survives a later settings snapshot");
+            toggle.IsChecked=false;
+            await WaitForPersonaSave(toggle);
+            Check(toggle.IsChecked==false && !saved(),"DeepSeek Web persona sharing can be turned off again");
+        }
         static string CreateHost(string locale)
         {
             Trace("startup");TextResources.ConfigureStartupLanguage(locale);
@@ -117,6 +150,7 @@ namespace Dafeiyu.Tests
                 page.SelectNavigation(0);await Task.Delay(20);Check(Named<Button>(page,"OpenCompanionHome").IsVisible,"narrow companion settings includes actual home link");Click(Named<Button>(page,"OpenCompanionHome"));await Task.Delay(80);Check(chat.CurrentPage=="companion"&&ReferenceEquals(home,Named<CompanionHomePage>(chat,"CompanionHomePage")),"normal related link opens same home without search");Click(Named<Button>(chat,"AppBack"));await Task.Delay(40);
             }
             Click(Named<Button>(chat,"ShellHome"));await Task.Delay(40);Check(ReferenceEquals(draft,Named<MarkdownEditor>(chat,"MessageInput"))&&draft.Text=="S3 unsent composer","return retains original unsent composer");
+            await CheckDeepSeekWebPersonaAsync(page,root);
             Console.WriteLine("Settings feature navigation: "+locale+" "+checks+" passed; captures="+root);
             Console.WriteLine("Keyboard evidence: initial cache entry uses Win32 Enter key messages to the fixture's own HWND and actual keyboard focus; remaining cases use routed WPF preview key events. No user-desktop SendInput or macOS acceptance is claimed.");
         }

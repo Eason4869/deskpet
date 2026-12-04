@@ -11,19 +11,39 @@ namespace Dafeiyu.Tests
         static int passed,failed;
         public static int Main()
         {
+            Run("DeepSeek web sends persona before the user text and only stamps each persona once",delegate {
+                var chinese=TextResources.PrepareLanguage("zh_CN");
+                const string persona="你是咕嘎。";
+                const string text="  真正的问题\n";
+                var turn=new DeepSeekWebTurn(text,persona,chinese);
+                string fingerprint,current;
+                Check(turn.ForSite(null,out fingerprint)==persona+"\n\n以上是你的人格设定，无需回复，下面是用户发你的内容，请回复：\n"+text,
+                      "the persona handoff and original text must be sent in one message");
+                Check(fingerprint==CodexOAuthStore.Digest(persona),"the sidecar identifier should retain only the persona hash");
+                Check(turn.ForSite(fingerprint,out current)==text&&current==fingerprint,"another turn resends an unchanged persona");
+                Check(new DeepSeekWebTurn(text,"语气更简短。",chinese).ForSite(fingerprint,out current).StartsWith("语气更简短。")&&
+                      current!=fingerprint,"a changed persona must be sent on the next turn");
+                Check(new DeepSeekWebTurn(text,"",chinese).ForSite(fingerprint,out current)==text&&current==fingerprint,
+                      "opting out sends only the text");
+                bool rejected=false;
+                try{new DeepSeekWebTurn(new string('问',DeepSeekWebTurn.MaxPromptLength),persona,chinese).ForSite(null,out current);}
+                catch(ApiException){rejected=true;}
+                Check(rejected,"merged messages exceeding the limit should be rejected instead of truncating the user's text");
+                return Task.CompletedTask;
+            });
             Run("DeepSeek web sends only the submitted text and never routes work",async delegate {
                 var api=new FakeApi();var cfg=Configured();cfg.ReadReplies=false;cfg.SystemPrompt="private persona";
                 using(var session=Create(api,new FakeSpeech())) {
                     await session.SendTextAsync("private prior turn",cfg,"fixture");
-                    string sent=null;var snapshots=new List<string>();
-                    Func<string,Action<string>,CancellationToken,Task<string>> web=(text,update,token)=>{
-                        sent=text;update("first");update("first and second");return Task.FromResult("first and second");
+                    string sent=null,personaSent=null;var snapshots=new List<string>();
+                    Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> web=(turn,update,token)=>{
+                        sent=turn.Text;personaSent=turn.Persona;update("first");update("first and second");return Task.FromResult("first and second");
                     };
                     session.ConfigureDeepSeekWeb(()=>true,web);
                     session.MessageUpdated+=message=>{if(message.Role=="assistant")snapshots.Add(message.Content);};
                     const string submitted="  only this text\n";
                     await session.SendTextAsync(submitted,cfg,"fixture");
-                    Check(sent==submitted&&api.ChatCalls==1,"DeepSeek web changed the submitted text, sent local context or used another provider");
+                    Check(sent==submitted&&personaSent==""&&api.ChatCalls==1,"DeepSeek web changed the submitted text, sent local context or used another provider");
                     Check(snapshots.Contains("first")&&session.History.Messages.Last().Content=="first and second","snapshot streaming did not replace the active reply");
                     bool rejectedAttachment=false;
                     try{await session.SendTextAsync("private file",cfg,"fixture",attachments:new[]{ChatAttachment.FromText("fixture.txt","local secret")});}
@@ -32,6 +52,11 @@ namespace Dafeiyu.Tests
                     cfg.AgentEnabled=true;bool denied=false;
                     try{await session.SendTextAsync("restricted work",cfg,"fixture");}catch(ApiException){denied=true;}
                     Check(denied&&sent==submitted,"DeepSeek web accepted a work request");
+                    cfg.AgentEnabled=false;cfg.DeepSeekWebUsePersona=true;cfg.SystemPrompt="你是{pet_name}。";
+                    await session.SendTextAsync("你好",cfg,"咕嘎");
+                    Check(sent=="你好"&&personaSent=="你是咕嘎。"&&api.ChatCalls==1&&
+                          session.History.Messages.Last(message=>message.Role=="user").Content=="你好",
+                          "opt-in sends the selected persona through the web route while local history keeps the original text");
                 }
             });
             Run("text completes a pair, resolves pet name and reads reply",async delegate {
