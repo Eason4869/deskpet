@@ -24,9 +24,17 @@ artifacts="$output/artifacts"
 version="$(python3 -c 'import sys; sys.path.insert(0,sys.argv[1]); from mac_package import version_number; print(version_number())' "$root/tools")"
 bash "$root/desktop/DeskPet.Platform.Mac/native/build.sh" "$arch"
 cd "$root/desktop"
+copilot_args=()
+if [[ -n "${DESKPET_COPILOT_CLIENT_ID:-}" ]]; then
+  [[ "$DESKPET_COPILOT_CLIENT_ID" =~ ^[A-Za-z0-9.]{10,100}$ ]] || { echo 'Invalid Copilot OAuth client ID.' >&2; exit 2; }
+  printf '%s' "$DESKPET_COPILOT_CLIENT_ID" > "$output/copilot-oauth-client.txt"
+  copilot_args+=("-p:DeskPetCopilotClientFile=$output/copilot-oauth-client.txt")
+fi
 dotnet publish DeskPet.Desktop/DeskPet.Desktop.csproj -c Release -r "$rid" --self-contained true \
   -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false \
-  -p:Version="$version" -p:BuildInParallel=false -m:1 -nr:false -o "$publish"
+  -p:Version="$version" -p:BuildInParallel=false -m:1 -nr:false -o "$publish" ${copilot_args[@]+"${copilot_args[@]}"}
+dotnet publish DeskPet.CopilotBridge/DeskPet.CopilotBridge.csproj -c Release -r "$rid" --self-contained true \
+  -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -o "$publish/runtime/copilot"
 sqlite_native="runtimes/$rid/native/libe_sqlite3.dylib"
 cmp "$root/vendor/file-compat/sqlite/$sqlite_native" "$publish/$sqlite_native"
 lipo "$publish/$sqlite_native" -verify_arch "$arch"

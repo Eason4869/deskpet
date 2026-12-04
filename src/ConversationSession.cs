@@ -494,6 +494,11 @@ namespace Dafeiyu
                         ? await RunCodexWorkAsync(op,op.Codex,toolInstruction.Length==0?text:
                             text+"\n\n[DeskPet tool reference] "+toolInstruction,request,token).ConfigureAwait(false)
                         : await RunCodexChatAsync(op, request, token).ConfigureAwait(false);
+                else if(AuthorizationCopilot.IsBound(op.Snapshot.Text))
+                {
+                    if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
+                    answer=await AuthorizationCopilot.Default.ChatAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false);
+                }
                 else if(SubscriptionCli.IsCli(op.Snapshot.Text.Protocol))
                 {
                     if(op.Workspace==null) await PreparePlainContextAsync(op,request).ConfigureAwait(false);

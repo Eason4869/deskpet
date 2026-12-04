@@ -306,6 +306,17 @@ namespace Dafeiyu.Tests
                 settings.EnsureTextProviders();
                 Check(subscription.BrandId=="codex","Codex brand survives normalization");
                 Check(settings.SelectTextModel(subscription.Id,"subscription") && settings.ActiveTextProviderId==subscription.Id && settings.Text.AccountProviderId==subscription.Id,"subscription selection applies its owning provider");
+                var registered = new AuthorizationAccount { Id="fixture-registration", ProviderId="auth-owner", Label="fixture", SignedIn=true };
+                AuthorizationAccounts.Bind(subscription,registered);
+                Check(subscription.Connection.AccountProviderId==subscription.Id && subscription.Connection.AuthorizationProviderId==registered.ProviderId &&
+                    subscription.Copy().Connection.OAuthRegistrationId==registered.Id,"authorization storage owner is separate from the model route");
+                var usage=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimits\":{\"primary\":{\"usedPercent\":100,\"windowDurationMins\":300}},\"rateLimitResetCredits\":{\"availableCount\":0}}"));
+                Check(usage.Rows.Single().RemainingPercent==0 && usage.ResetCards==0,"zero remaining allowance and zero reset cards are actual values");
+                Check(CodexUsageConnection.Parse(CodexOAuth.Parse("{}")).ResetCards==null,"missing reset cards are unknown");
+                var cards=CodexUsageConnection.Parse(CodexOAuth.Parse("{\"rateLimitResetCredits\":{\"availableCount\":2,\"credits\":["+
+                    "{\"status\":\"redeemed\",\"expiresAt\":\"2090-01-01T00:00:00Z\"},"+
+                    "{\"status\":\"available\",\"expiresAt\":\"2090-02-01T00:00:00Z\"}]}}"));
+                Check(cards.ResetCards==2&&cards.ResetCardExpiry.Value.Month==2,"reset card expiry uses available cards while count remains authoritative");
                 ExerciseAsync().GetAwaiter().GetResult();
                 return 0;
             }

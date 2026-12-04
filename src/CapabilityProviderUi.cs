@@ -63,7 +63,8 @@ namespace Dafeiyu
         internal static void CopySharedAuthentication(TextProviderSettings shared,ConnectionSettings destination)
         {
             var source=shared.Connection;
-            destination.AccountProviderId=shared.Id;destination.OAuthRegistrationId=source.OAuthRegistrationId;
+            destination.AccountProviderId=shared.Id;destination.AuthorizationProviderId=source.AuthorizationProviderId;
+            destination.OAuthRegistrationId=source.OAuthRegistrationId;
             destination.OAuthProxyMode=source.OAuthProxyMode;destination.UseProxy=source.UseProxy;destination.ProxyAddress=source.ProxyAddress;
         }
         void RefreshApplied()
@@ -138,7 +139,7 @@ namespace Dafeiyu
                 var cancel=LocalizedUi.Button(()=>TextResources.Get("common.cancel"));cancel.IsCancel=true;actions.Children.Add(cancel);
                 var save=LocalizedUi.Button(()=>TextResources.Get("common.save"),true);save.Click+=delegate{dialog.DialogResult=true;};actions.Children.Add(save);
                 DockPanel.SetDock(actions,Dock.Bottom);body.Children.Add(actions);
-                codexPanel=new CodexConnectionPanel(draft,()=>{},RememberCodexRegistration);
+                codexPanel=new CodexConnectionPanel(draft,()=>{});
                 body.Children.Add(Ui.Scroll(codexPanel));DialogUi.ApplyTitled(dialog,body,true);
                 bool accepted;try{accepted=dialog.ShowDialog()==true;}finally{codexPanel.Cancel();codexPanel=null;}
                 if(!accepted)return false;
@@ -166,7 +167,7 @@ namespace Dafeiyu
                 var titles=new StackPanel();
                 var title=LocalizedUi.Text(()=>subscription.Name+" · "+TextResources.Get("modelSettings.subscriptions"),17);
                 title.Name=prefix+"SubscriptionTitle";title.FontWeight=FontWeights.SemiBold;titles.Children.Add(title);
-                var subtitle=LocalizedUi.Text(()=>TextResources.Get("modelSettings.subscription.cliAccountHelp"),12,Ui.Muted);
+                var subtitle=LocalizedUi.Text(()=>AuthorizationAccounts.Text("description"),12,Ui.Muted);
                 subtitle.Name=prefix+"SubscriptionHelp";subtitle.TextWrapping=TextWrapping.Wrap;titles.Children.Add(subtitle);
                 header.Children.Add(titles);fields.Children.Add(header);
             }
@@ -174,6 +175,7 @@ namespace Dafeiyu
             var editor=new ConnectionSettingsPanel.ConnectionEditor("",prefix,kind,provider.Connection,true);
             var notice=Ui.Text("",12,Ui.Muted);
             Func<ConnectionSettings> read=editor.Read;
+            var draft=provider.Copy();
             var operation=new CancellationTokenSource();dialog.Closed+=delegate{operation.Cancel();};
             if(IsSubscription(provider))
             {
@@ -186,11 +188,14 @@ namespace Dafeiyu
                     enabled=>proxyLabel.Visibility=enabled?Visibility.Visible:Visibility.Collapsed);
                 proxy.Name=prefix+"Proxy";fields.Children.Add(proxy);fields.Children.Add(proxyLabel);
                 read=delegate{
-                    var result=provider.Connection.Copy();result.UseProxy=proxy.IsChecked==true;result.ProxyAddress=ProxyConfiguration.Normalize(proxyAddress.Text);
+                    var result=draft.Connection.Copy();result.UseProxy=proxy.IsChecked==true;result.ProxyAddress=ProxyConfiguration.Normalize(proxyAddress.Text);
                     if(result.UseProxy)ProxyConfiguration.Endpoint(result.ProxyAddress);return result;
                 };
                 var runtime=Ui.Text("",12,Ui.Muted);runtime.Name=prefix+"CliStatus";runtime.TextWrapping=TextWrapping.Wrap;
                 Action refreshRuntime=delegate{
+                    if(provider.Connection.Protocol=="copilot-cli"){
+                        runtime.Text=AuthorizationAccounts.Text("copilotRuntime");runtime.ToolTip=null;return;
+                    }
                     try{
                         var start=SubscriptionCli.StartInfo(provider.Connection.Protocol,Environment.CurrentDirectory);
                         runtime.Text=TextResources.Get("pluginsPage.pluginsPage.text.alternativeC")+" · "+System.IO.Path.GetFileName(start.FileName);
@@ -198,7 +203,35 @@ namespace Dafeiyu
                     }catch(ApiException ex){runtime.Text=ex.Message;runtime.ToolTip=null;}
                 };
                 refreshRuntime();
-                LocalizedUi.Label(fields,()=>TextResources.Get("modelSettings.officialCli"),runtime);
+                LocalizedUi.Label(fields,()=>AuthorizationAccounts.Text("runtime"),runtime);
+                var accountPicker=new ComboBox{MinHeight=31,DisplayMemberPath="Label"};
+                accountPicker.Name=prefix+"SubscriptionAccount";
+                LocalizedUi.Label(fields,()=>AuthorizationAccounts.Text("chooseAccount"),accountPicker);
+                bool updatingAccounts=false;
+                Action refreshAccounts=delegate{
+                    updatingAccounts=true;
+                    try {
+                        var choices=AuthorizationAccounts.Default.Accounts(draft).Where(item=>item.SignedIn).ToArray();
+                        accountPicker.ItemsSource=choices;
+                        accountPicker.SelectedItem=choices.FirstOrDefault(item=>item.Id==draft.Connection.OAuthRegistrationId);
+                    } finally { updatingAccounts=false; }
+                };
+                accountPicker.SelectionChanged+=delegate{
+                    if(!updatingAccounts && accountPicker.SelectedItem is AuthorizationAccount)
+                        AuthorizationAccounts.Bind(draft,(AuthorizationAccount)accountPicker.SelectedItem);
+                };
+                Action accountChange=()=>dialog.Dispatcher.BeginInvoke(new Action(()=>{if(dialog.IsLoaded&&!operation.IsCancellationRequested)refreshAccounts();}));
+                dialog.Loaded+=delegate{AuthorizationAccounts.Default.Changed+=accountChange;};
+                dialog.Closed+=delegate{AuthorizationAccounts.Default.Changed-=accountChange;};
+                if(provider.Connection.Protocol=="copilot-cli"){
+                    Action showCode=()=>dialog.Dispatcher.BeginInvoke(new Action(()=>{
+                        string code=AuthorizationAccounts.Default.DeviceCode;
+                        if(!String.IsNullOrEmpty(code))notice.Text=TextResources.Format("authorizationCenter.deviceCode",code);
+                    }));
+                    dialog.Loaded+=delegate{AuthorizationAccounts.Default.DeviceCodeChanged+=showCode;};
+                    dialog.Closed+=delegate{AuthorizationAccounts.Default.DeviceCodeChanged-=showCode;};
+                }
+                refreshAccounts();
                 var buttons=new WrapPanel{Margin=new Thickness(0,8,0,0)};
                 var login=LocalizedUi.Button(()=>TextResources.Get("modelSettings.login"),true);login.Name=prefix+"Login";
                 var list=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.loadModels"));list.Name=prefix+"CliModels";
@@ -206,10 +239,17 @@ namespace Dafeiyu
                 foreach(var button in new[]{login,list,test}){
                     button.MinHeight=30;button.Padding=new Thickness(10,4,10,4);button.Margin=new Thickness(0,0,6,4);buttons.Children.Add(button);
                 }
-                login.Click+=delegate{
-                    try{SubscriptionCli.LaunchLogin(read());notice.Text=TextResources.Get("modelSettings.subscription.cliLoginOpened");}
-                    catch(Exception ex){notice.Text=ex.Message;}
-                    refreshRuntime();
+                login.Click+=async delegate{
+                    buttons.IsEnabled=false;
+                    try {
+                        draft.Connection=read();
+                        notice.Text=AuthorizationAccounts.Text("signInProgress");
+                        var account=await AuthorizationAccounts.Default.LoginAsync(draft,true,uri=>dialog.Dispatcher.Invoke(
+                            new Action(()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri){UseShellExecute=true}))),operation.Token);
+                        AuthorizationAccounts.Bind(draft,account);refreshAccounts();notice.Text=AuthorizationAccounts.Text("signedIn");
+                    }
+                    catch(Exception ex){if(!operation.IsCancellationRequested)notice.Text=ex.Message;}
+                    finally { buttons.IsEnabled=true;refreshRuntime(); }
                 };
                 Func<bool,System.Threading.Tasks.Task> check=async discover=>{
                     buttons.IsEnabled=false;
@@ -219,6 +259,8 @@ namespace Dafeiyu
                             var active=read();
                             if(discover){
                                 var found=await api.ListModelsAsync(active,operation.Token);
+                                draft.Models=found.Take(TextProviderSettings.MaximumModels).ToList();
+                                if(!draft.Models.Contains(draft.Connection.Model))draft.Connection.Model=draft.Models.FirstOrDefault()??"";
                                 notice.Text=TextResources.Format("modelSettings.media.fetched",found.Count);
                             }else{
                                 await api.ChatAsync(active,new[]{new ChatMessage("user","Reply OK.")},operation.Token);
@@ -245,7 +287,9 @@ namespace Dafeiyu
                         if(kind=="live"){probe.ApiKey="validation";GeminiLiveSocket.Endpoint(probe);}
                         else ApiClient.Endpoint(probe,ApiClient.ChatPath(probe));
                     }
-                    provider.Name=ProviderIdentity.UniqueName(name.Text.Trim(),peers,provider.Id);provider.Connection=value;dialog.DialogResult=true;
+                    provider.Name=ProviderIdentity.UniqueName(name.Text.Trim(),peers,provider.Id);provider.Connection=value;
+                    if(subscription!=null)provider.Models=draft.Models;
+                    dialog.DialogResult=true;
                 }catch(Exception ex){notice.Text=ex.Message;}
             };
             Grid.SetRow(actions,1);body.Children.Add(actions);

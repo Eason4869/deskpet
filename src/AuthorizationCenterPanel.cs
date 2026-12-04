@@ -1,0 +1,219 @@
+using System;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace Dafeiyu
+{
+    internal sealed class AuthorizationCenterPanel : StackPanel
+    {
+        readonly PetWindow pet;
+        readonly StackPanel cards = new StackPanel();
+        readonly TextBlock notice = Ui.Text("",12,Ui.Muted);
+        readonly TextBlock deviceCode = Ui.Text("",13,Ui.PageInk);
+        readonly AuthorizationAccounts accounts = AuthorizationAccounts.Default;
+        CancellationTokenSource operation;
+        bool initialRefresh;
+
+        internal AuthorizationCenterPanel(PetWindow pet)
+        {
+            this.pet=pet;
+            Name="AuthorizationCenter";
+            Margin=new Thickness(16,10,16,24);
+            var header=new DockPanel { LastChildFill=true };
+            var refresh=Button("refreshAll",()=>RefreshAllAsync(false));
+            refresh.Name="AuthorizationCenterRefreshAll";
+            DockPanel.SetDock(refresh,Dock.Right);
+            header.Children.Add(refresh);
+            var title=LocalizedUi.Text(()=>AuthorizationAccounts.Text("title"),26);
+            title.FontWeight=FontWeights.Bold;
+            header.Children.Add(title);
+            Children.Add(header);
+            Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text("description"),12,Ui.Muted));
+            var cancel=Button("cancelSignIn",()=>{if(operation!=null)operation.Cancel();return Task.CompletedTask;});
+            cancel.HorizontalAlignment=HorizontalAlignment.Left;
+            cancel.Visibility=Visibility.Collapsed;
+            Children.Add(cancel);
+            Children.Add(notice);
+            Children.Add(deviceCode);
+            Children.Add(cards);
+            Loaded+=async delegate {
+                accounts.Changed+=Update;
+                accounts.DeviceCodeChanged+=ShowDeviceCode;
+                Render();
+                if(!initialRefresh){initialRefresh=true;await RefreshAllAsync(true);}
+            };
+            Unloaded+=delegate{accounts.Changed-=Update;accounts.DeviceCodeChanged-=ShowDeviceCode;if(operation!=null)operation.Cancel();};
+            statusChanged=()=>cancel.Visibility=operation==null?Visibility.Collapsed:Visibility.Visible;
+        }
+        readonly Action statusChanged;
+
+        void Update()
+        {
+            Dispatcher.BeginInvoke(new Action(()=>{if(IsLoaded && operation==null)Render();}));
+        }
+        void ShowDeviceCode()
+        {
+            Dispatcher.BeginInvoke(new Action(()=>{
+                var code=accounts.DeviceCode;
+                deviceCode.Text=String.IsNullOrEmpty(code)?"":TextResources.Format("authorizationCenter.deviceCode",code);
+            }));
+        }
+        void Render()
+        {
+            cards.Children.Clear();
+            foreach(string protocol in AuthorizationAccounts.Protocols)
+            {
+                var provider=FindProvider(protocol);
+                var section=new StackPanel();
+                var tools=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right };
+                tools.Children.Add(Button("addAccount",()=>RunAsync(async token=>{
+                    await accounts.LoginAsync(provider,true,Open,token);
+                })));
+                tools.Children.Add(Button("openOfficial",()=>{Open(AuthorizationAccounts.Help(protocol));return Task.CompletedTask;}));
+                if(protocol=="antigravity-cli" || protocol=="grok-cli")
+                    tools.Children.Add(Button("runtimeHelp",()=>{
+                        string url=SubscriptionCli.InstallUrl(protocol);
+                        if(!String.IsNullOrEmpty(url))Open(new Uri(url));
+                        return Task.CompletedTask;
+                    }));
+                var title=new DockPanel { LastChildFill=true };
+                DockPanel.SetDock(tools,Dock.Right);
+                title.Children.Add(tools);
+                var name=Ui.Text(AuthorizationAccounts.Name(protocol),16);
+                name.FontWeight=FontWeights.SemiBold;
+                title.Children.Add(name);
+                section.Children.Add(title);
+                try
+                {
+                    var entries=accounts.Accounts(provider);
+                    if(entries.Length==0)section.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text("noAccounts"),12,Ui.Muted));
+                    foreach(var account in entries) AddAccount(section,provider,account);
+                }
+                catch(Exception) { section.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text("refreshFailed"),12,Ui.Muted)); }
+                var card=GlassSurface.Card(section);
+                card.Padding=new Thickness(14);
+                card.Margin=new Thickness(0,12,0,0);
+                cards.Children.Add(card);
+            }
+        }
+        TextProviderSettings FindProvider(string protocol)
+        {
+            return pet.Settings.TextProviders.FirstOrDefault(item=>item.Connection.Protocol==protocol) ??
+                AuthorizationAccounts.DefaultProvider(protocol);
+        }
+        void AddAccount(StackPanel section,TextProviderSettings provider,AuthorizationAccount account)
+        {
+            var selected=provider.Copy();
+            AuthorizationAccounts.Bind(selected,account);
+            var usage=accounts.Usage(selected,account.Id);
+            var row=new StackPanel { Margin=new Thickness(0,10,0,5) };
+            var label=Ui.Text(account.Label,14);
+            label.FontWeight=FontWeights.SemiBold;
+            row.Children.Add(label);
+            string plan=String.IsNullOrWhiteSpace(usage.Plan)?account.Plan:usage.Plan;
+            row.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text(account.SignedIn?
+                (account.PlanAllowed?"signedIn":"noEntitlement"):"signedOut")+(String.IsNullOrWhiteSpace(plan)?"":" · "+plan),12,Ui.Muted));
+            var providers=pet.Settings.TextProviders.Where(item=>item.Connection.Protocol==provider.Connection.Protocol).ToArray();
+            string[] bound=providers.Where(item=>item.Connection.OAuthRegistrationId==account.Id &&
+                AuthorizationAccounts.Owner(item)==account.ProviderId).Select(item=>item.Name).ToArray();
+            row.Children.Add(LocalizedUi.Text(()=>bound.Length==0?AuthorizationAccounts.Text("notBound"):
+                TextResources.Format("authorizationCenter.bindings",String.Join(", ",bound)),12,Ui.Muted));
+            foreach(var allowance in usage.Rows)
+            {
+                var amount=allowance.RemainingPercent;
+                string remaining=amount.HasValue?TextResources.Format("authorizationCenter.remainingPercent",(amount.Value/100).ToString("P0",CultureInfo.CurrentCulture)):"";
+                var detail=Ui.Text(String.Join(" · ",new[]{allowance.Label,remaining,
+                    allowance.ResetsAt.HasValue?TextResources.Format("authorizationCenter.resetsAt", Date(allowance.ResetsAt.Value)):""}.Where(item=>!String.IsNullOrEmpty(item))),12);
+                detail.Margin=new Thickness(0,6,0,2);
+                row.Children.Add(detail);
+                if(amount.HasValue)row.Children.Add(new ProgressBar { Minimum=0,Maximum=100,Value=amount.Value,Height=4,Foreground=Ui.Blue });
+            }
+            if(usage.ResetCards.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.resetCards",usage.ResetCards.Value),12));
+            if(usage.ResetCardExpiry.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.resetCardExpiry",Date(usage.ResetCardExpiry.Value)),12,Ui.Muted));
+            if(!String.IsNullOrEmpty(usage.StatusKey))row.Children.Add(LocalizedUi.Text(()=>usage.Status,12,Ui.Muted));
+            if(usage.RefreshedAt.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.refreshedAt",
+                Date(usage.RefreshedAt.Value))+(usage.Stale?" · "+AuthorizationAccounts.Text("staleData"):""),11,Ui.Muted));
+            var actions=new WrapPanel();
+            if(account.SignedIn)
+            {
+                actions.Children.Add(Button("refresh",()=>RunAsync(token=>accounts.RefreshAsync(selected,account.Id,token,true))));
+                actions.Children.Add(Button("disconnect",()=> {
+                    if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),AuthorizationAccounts.Text("disconnect"),
+                        TextResources.Format("authorizationCenter.disconnectConfirm",account.Label))) return Task.CompletedTask;
+                    return RunAsync(token=>accounts.DisconnectAsync(selected,account.Id,token));
+                }));
+            }
+            actions.Children.Add(Button("reauthorize",()=>RunAsync(async token=>{await accounts.LoginAsync(selected,false,Open,token);})));
+            if(CodexOAuth.IsCodex(provider.Connection) && account.SignedIn)
+                actions.Children.Add(Button("connectCodexUsage",()=>RunAsync(token=>accounts.ConnectCodexUsageAsync(selected,account.Id,Open,token))));
+            if(account.SignedIn && account.PlanAllowed && providers.Length!=0)
+            {
+                var target=new ComboBox { Width=190, MinHeight=30, ItemsSource=providers, DisplayMemberPath="Name", SelectedIndex=0,
+                    Margin=new Thickness(0,5,6,0) };
+                actions.Children.Add(target);
+                actions.Children.Add(Button("bind",()=>RunAsync(_=>BindAsync((TextProviderSettings)target.SelectedItem,account))));
+            }
+            row.Children.Add(actions);
+            section.Children.Add(row);
+        }
+        async Task BindAsync(TextProviderSettings provider, AuthorizationAccount account)
+        {
+            if(provider==null)return;
+            if(!await pet.RunSettingsEditAsync(this,()=>pet.PersistSettingsAsync(settings=>{
+                var target=settings.TextProviders.FirstOrDefault(item=>item.Id==provider.Id);
+                if(target==null || target.Connection.Protocol!=provider.Connection.Protocol)throw new InvalidOperationException(AuthorizationAccounts.Text("signedOut"));
+                AuthorizationAccounts.Bind(target,account);
+                ConnectionSettingsPanel.ApplySharedAccounts(settings,new[]{target},new string[0]);
+            }),"authorization-binding"))throw new ApiException(pet.Notice);
+            pet.RefreshChatAppearance();
+            accounts.BindingChanged();
+        }
+        Task RefreshAllAsync(bool initial)
+        {
+            return RunAsync(async token=>{
+                foreach(string protocol in AuthorizationAccounts.Protocols)
+                {
+                    var provider=FindProvider(protocol);
+                    foreach(var account in accounts.Accounts(provider).Where(item=>item.SignedIn))
+                    {
+                        if(initial && accounts.Usage(provider,account.Id).RefreshedAt.HasValue)continue;
+                        await accounts.RefreshAsync(provider,account.Id,token,!initial);
+                    }
+                }
+            },initial);
+        }
+        async Task RunAsync(Func<CancellationToken,Task> action,bool quiet=false)
+        {
+            if(operation!=null || !IsLoaded)return;
+            using(var cancellation=new CancellationTokenSource())
+            {
+                operation=cancellation;
+                cards.IsEnabled=false;
+                statusChanged();
+                notice.Text=quiet?"":AuthorizationAccounts.Text("working");
+                try { await action(cancellation.Token);notice.Text=""; }
+                catch(OperationCanceledException) { notice.Text=""; }
+                catch(ApiException error) { notice.Text=error.Message; }
+                catch(CodexOAuthException error) { notice.Text=error.Message; }
+                catch(Exception) { notice.Text=AuthorizationAccounts.Text("refreshFailed"); }
+                finally { operation=null;cards.IsEnabled=true;statusChanged();if(IsLoaded)Render(); }
+            }
+        }
+        static string Date(DateTimeOffset value) { return value.ToLocalTime().ToString("g",CultureInfo.CurrentCulture); }
+        static void Open(Uri uri) { Process.Start(new ProcessStartInfo(uri.AbsoluteUri){UseShellExecute=true}); }
+        static Button Button(string key,Func<Task> action)
+        {
+            var button=LocalizedUi.Button(()=>AuthorizationAccounts.Text(key));
+            button.Margin=new Thickness(0,5,6,0);
+            button.MinHeight=30;
+            button.Padding=new Thickness(8,4,8,4);
+            button.Click+=async delegate{try{await action();}catch(System.ComponentModel.Win32Exception){}};
+            return button;
+        }
+    }
+}

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
@@ -25,6 +26,7 @@ internal sealed class SettingsWindow : Window
     private readonly ContentControl pageHost = new() { Name = "SettingsPageHost", HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly List<Control?> pages = new();
     private readonly List<Func<Control>> pageFactories = new();
+    private readonly List<string> pageRoutes = new();
     internal bool HasUnsavedChanges=>providers.Any(p=>p.HasUnsavedChanges)||imageProvider?.HasUnsavedChanges==true||imChannels?.HasUnsavedChanges==true||conversation?.HasUnsavedChanges==true||this.GetVisualDescendants().OfType<WebSearchSettingsView>().Any(v=>v.HasUnsavedChanges);
     internal string SelectedSection => selectedSection;
     private readonly SpriteAssets avatarAssets;
@@ -35,50 +37,54 @@ internal sealed class SettingsWindow : Window
     private HolidayOutfitPanel? holidayOutfits;
     private DesktopObservationSettingsPanel? observation;
     private ConversationSettingsView? conversation;
+    private AuthorizationCenterView? authorizationCenter;
     public SettingsWindow(DesktopController controller, SpriteAssets? avatarSource = null)
     {
         avatarAssets = avatarSource ?? new SpriteAssets();
         owner = controller; LocalizedUi.Set(this,"Title",()=>TextResources.Get("settingsWindow.settingsWindow.title")); Width = 960; Height = 760; MinWidth = 570; MinHeight = 420;
         Background = DesktopTheme.Surface;
         var entries = new List<ListBoxItem>();
-        void Add(Func<string> title, string icon, Func<Control> create) {
-            pageFactories.Add(create); pages.Add(null);
+        void Add(string route, Func<string> title, string icon, Func<Control> create) {
+            pageRoutes.Add(route); pageFactories.Add(create); pages.Add(null);
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*"), Margin = new Thickness(0,2) };
             row.Children.Add(SettingsVisual.Icon(icon,18)); var label=SettingsVisual.Text(title,13);label.Margin=new Thickness(9,0,0,0);label.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(label,1);row.Children.Add(label);
             var item=new ListBoxItem{Content=row,Padding=new Thickness(10,11),MinHeight=44,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+            if (route == "authorization") item.Name = "AuthorizationNavigation";
             SettingsVisual.NavigationItem(item);entries.Add(item);
         }
-        Add(()=>TextResources.Get("settingsWindow.settingsWindow.text"),"partner",()=>Tabs(partnerTabs,requestedPartnerIndex,
+        Add("partner",()=>TextResources.Get("settingsWindow.settingsWindow.text"),"partner",()=>Tabs(partnerTabs,requestedPartnerIndex,
             (()=>TextResources.Get("settingsWindow.settingsWindow.text"),"partner",Partner),
             (()=>TextResources.Get("settingsWindow.behavior.text"),"companion-behavior",CompanionBehavior),
             (()=>TextResources.Get("settingsLayout.greetings"),"greetings",Greetings)));
-        Add(()=>TextResources.Get("settingsLayout.modelTitle"),"model",()=>Tabs(modelTabs,requestedModelIndex,
+        Add("authorization",()=>TextResources.Get("authorizationCenter.title"),"authorization",()=>authorizationCenter=new AuthorizationCenterView(owner, OpenSubscriptionLink));
+        Add("text",()=>TextResources.Get("settingsLayout.modelTitle"),"model",()=>Tabs(modelTabs,requestedModelIndex,
             (()=>TextResources.Get("settingsWindow.settingsWindow.header"),"text",()=>ModelEditor("text")),
             (()=>TextResources.Get("settingsWindow.settingsWindow.header.alternativeA"),"image",()=>SettingsVisual.Group(()=>TextResources.Get("settingsWindow.settingsWindow.header.alternativeA"),imageProvider=new ImageProviderEditor(owner,this))),
             (()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeC"),"asr",()=>ModelEditor("asr")),
             (()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeD"),"speech",()=>SettingsVisual.Page(ModelEditor("speech"),Voice())),
             (()=>TextResources.Get("settingsLayout.liveVoice"),"live",()=>ModelEditor("live"))));
-        Add(()=>TextResources.Get("settingsLayout.conversationTitle"),"chat",()=>conversation=new ConversationSettingsView(owner));
-        Add(()=>TextResources.Get("settingsLayout.workTitle"),"work",()=>new WorkSettingsView(owner,this));
-        Add(()=>TextResources.Get("settingsLayout.toolsTitle"),"settings",()=>Tabs(toolsTabs,requestedToolsIndex,
+        Add("conversation",()=>TextResources.Get("settingsLayout.conversationTitle"),"chat",()=>conversation=new ConversationSettingsView(owner));
+        Add("work",()=>TextResources.Get("settingsLayout.workTitle"),"work",()=>new WorkSettingsView(owner,this));
+        Add("tools",()=>TextResources.Get("settingsLayout.toolsTitle"),"settings",()=>Tabs(toolsTabs,requestedToolsIndex,
             (()=>TextResources.Get("webSearch.title"),"tools",()=>new WebSearchSettingsView(owner)),
             (()=>TextResources.Get("im.title"),"channels",()=>SettingsVisual.Card(imChannels=new ImChannelSettingsView(owner)))));
-        Add(()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeA"),"settings",()=>Tabs(generalTabs,requestedGeneralIndex,
+        Add("behavior",()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeA"),"settings",()=>Tabs(generalTabs,requestedGeneralIndex,
             (()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeA"),"behavior",General),
             (()=>TextResources.Get("dataManagement.title"),"storage",Storage)));
         navigation.ItemsSource=entries;
         navigation.SelectionChanged += (_, e) => {
             if (!ReferenceEquals(e.Source,navigation)) return;
             int index=navigation.SelectedIndex;if(index<0)return;
-            selectedSection=new[]{"partner","text","conversation","work","tools","behavior"}[index];
+            string route = pageRoutes[index];
             pageHost.Content=GetPage(index);
-            selectedSection=index switch{0=>partnerTabs.SelectedIndex switch{1=>"companion-behavior",2=>"greetings",_=>"partner"},1=>modelTabs.SelectedIndex switch{1=>"image",2=>"asr",3=>"speech",4=>"live",_=>"text"},4=>toolsTabs.SelectedIndex==1?"channels":"tools",5=>generalTabs.SelectedIndex==1?"storage":"behavior",_=>selectedSection};
+            selectedSection=route switch{"partner"=>partnerTabs.SelectedIndex switch{1=>"companion-behavior",2=>"greetings",_=>"partner"},"text"=>modelTabs.SelectedIndex switch{1=>"image",2=>"asr",3=>"speech",4=>"live",_=>"text"},"tools"=>toolsTabs.SelectedIndex==1?"channels":"tools","behavior"=>generalTabs.SelectedIndex==1?"storage":"behavior",_=>route};
         };
         var sideTitle=SettingsVisual.Text(()=>Title??"",21);sideTitle.FontWeight=Avalonia.Media.FontWeight.SemiBold;sideTitle.Margin=new Thickness(16,24,8,18);
         var about=SettingsVisual.Button(()=>TextResources.Get("settingsLayout.aboutTitle"),owner.ShowAbout);about.Name="SettingsAboutAndUpdates";about.HorizontalAlignment=HorizontalAlignment.Stretch;about.Padding=new Thickness(8);if(about.Content is TextBlock aboutLabel)aboutLabel.FontSize=12;
         var guide=SettingsVisual.Button(()=>TextResources.Get("settingsPage.settingsPage.guideButtonContentCompact"),owner.ShowGuide);guide.Name="SettingsGuide";guide.HorizontalAlignment=HorizontalAlignment.Stretch;guide.Padding=new Thickness(8);if(guide.Content is TextBlock guideLabel)guideLabel.FontSize=12;
         var bottomActions=new Grid{ColumnDefinitions=new ColumnDefinitions("*,8,*"),Margin=new Thickness(12,12,12,16)};bottomActions.Children.Add(about);Grid.SetColumn(guide,2);bottomActions.Children.Add(guide);
-        var sidebar=new Border{Background=DesktopTheme.Brush("#F7F8FA"),BorderBrush=DesktopTheme.Brush("#D5E1ED"),BorderThickness=new Thickness(0,0,1,0),Child=new Grid{RowDefinitions=new RowDefinitions("Auto,*,Auto"),Children={sideTitle}}};
+        var header = new StackPanel { Children = { sideTitle, CreateSettingsSearch() } };
+        var sidebar=new Border{Background=DesktopTheme.Brush("#F7F8FA"),BorderBrush=DesktopTheme.Brush("#D5E1ED"),BorderThickness=new Thickness(0,0,1,0),Child=new Grid{RowDefinitions=new RowDefinitions("Auto,*,Auto"),Children={header}}};
         var sideGrid=(Grid)sidebar.Child!;Grid.SetRow(navigation,1);sideGrid.Children.Add(navigation);navigation.Margin=new Thickness(8,0,8,0);Grid.SetRow(bottomActions,2);sideGrid.Children.Add(bottomActions);
         var layout=new Grid{ColumnDefinitions=new ColumnDefinitions("190,*"),Background=DesktopTheme.Surface};layout.Children.Add(sidebar);Grid.SetColumn(pageHost,1);layout.Children.Add(pageHost);
         var themeHost = new Grid { Children = { layout } };
@@ -87,11 +93,11 @@ internal sealed class SettingsWindow : Window
             LiquidThemeShape.DefaultDuration, () => owner.Settings.ThemeTransitionEffect, beginSound: owner.PlayThemeSound);
         SizeChanged+=(_,_)=>{sideTitle.FontSize=Bounds.Width<680?18:21;layout.ColumnDefinitions[0].Width=new GridLength(Bounds.Width<680?150:190);};
         navigation.SelectedIndex=0;
-        Closed += (_, _) => { foreach (var provider in providers) provider.Dispose(); imageProvider?.Dispose(); imChannels?.Dispose(); avatarAssets.Dispose(); holidayOutfits?.Dispose();observation?.Dispose(); };
+        Closed += (_, _) => { foreach (var provider in providers) provider.Dispose(); authorizationCenter?.Dispose(); imageProvider?.Dispose(); imChannels?.Dispose(); avatarAssets.Dispose(); holidayOutfits?.Dispose();observation?.Dispose(); };
     }
     private Control ModelEditor(string kind)
     {
-        var editor=new ProviderEditor(owner,kind);providers.Add(editor);
+        var editor=new ProviderEditor(owner,kind,() => SelectSection("authorization"), OpenSubscriptionLink);providers.Add(editor);
         return SettingsVisual.Group(()=>kind switch{"asr"=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeC"),"speech"=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeD"),"live"=>TextResources.Get("settingsLayout.liveVoice"),_=>TextResources.Get("settingsWindow.settingsWindow.header")},editor);
     }
     private Control Tabs(TabControl tabs,int selected,params (Func<string> Title,string Route,Func<Control> Create)[] sections)
@@ -106,19 +112,80 @@ internal sealed class SettingsWindow : Window
     private Control GetPage(int index) => pages[index] ??= WrapPage(pageFactories[index]());
     private static Control WrapPage(Control content) =>
         content is TabControl or ConversationSettingsView or WebSearchSettingsView ? content : SettingsVisual.ScrollBody(content);
+
+    private Control CreateSettingsSearch()
+    {
+        var query = Ui.Input();
+        query.Name = "SettingsCategorySearch";
+        query.MinWidth = 0;
+        query.FontSize = 12;
+        LocalizedUi.Set(query,"PlaceholderText",() => TextResources.Get("settingsPage.settingsPage.inlineText.alternativeB"));
+        LocalizedUi.Automation(query, () => TextResources.Get("settingsPage.settingsPage.automationAutomationPropertiesSetName"));
+        var results = new StackPanel { Spacing = 4, IsVisible = false };
+        var panel = new StackPanel { Margin = new Thickness(12,0,12,10), Spacing = 5, Children = { query, results } };
+        var destinations = new (string Route, Func<string> Label)[] {
+            ("partner", () => TextResources.Get("settingsWindow.settingsWindow.text")),
+            ("authorization", () => TextResources.Get("authorizationCenter.title")),
+            ("text", () => TextResources.Get("settingsLayout.modelTitle")),
+            ("conversation", () => TextResources.Get("settingsLayout.conversationTitle")),
+            ("work", () => TextResources.Get("settingsLayout.workTitle")),
+            ("tools", () => TextResources.Get("settingsLayout.toolsTitle")),
+            ("behavior", () => TextResources.Get("settingsWindow.settingsWindow.text.alternativeA")),
+            ("storage", () => TextResources.Get("dataManagement.title")),
+        };
+        void Choose(string route) { query.Text = ""; SelectSection(route); navigation.Focus(); }
+        query.TextChanged += (_, _) =>
+        {
+            results.Children.Clear();
+            var terms = query.Text?.Trim() ?? "";
+            results.IsVisible = terms.Length > 0;
+            if (terms.Length == 0) return;
+            foreach (var (route, label) in destinations)
+            {
+                bool matches = label().Contains(terms, StringComparison.CurrentCultureIgnoreCase) ||
+                    (route == "authorization" && (TextResources.Get("modelSettings.subscriptions").Contains(terms, StringComparison.CurrentCultureIgnoreCase) ||
+                        AuthorizationAccounts.Protocols.Any(protocol => AuthorizationAccounts.Name(protocol).Contains(terms, StringComparison.OrdinalIgnoreCase))));
+                if (!matches) continue;
+                var result = SettingsVisual.Button(label, () => Choose(route));
+                result.Tag = route;
+                if (route == "authorization") result.Name = "SettingsSearchAuthorization";
+                results.Children.Add(result);
+            }
+            if (results.Children.Count == 0) results.Children.Add(SettingsVisual.Text(() => TextResources.Get("settingsSearch.noResults"),12,true));
+        };
+        query.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && results.Children.OfType<Button>().FirstOrDefault()?.Tag is string route)
+            { Choose(route); e.Handled = true; }
+            else if (e.Key == Key.Escape && results.IsVisible) { query.Text = ""; e.Handled = true; }
+        };
+        return panel;
+    }
+
+    private void OpenSubscriptionLink(Uri uri) => Avalonia.Threading.Dispatcher.UIThread.Post(() => owner.Run(async () =>
+    {
+        if (!await Launcher.LaunchUriAsync(uri))
+            throw new ApiException(TextResources.Get("codexOAuth.errorBrowser"));
+    }));
+
     public void SelectSection(string section)
     {
         requestedModelIndex=section switch{"image"=>1,"asr"=>2,"speech" or "voice"=>3,"live"=>4,_=>0};
         requestedPartnerIndex=section switch{"companion-behavior"=>1,"greetings"=>2,_=>0};
         requestedGeneralIndex=section=="storage"?1:0;requestedToolsIndex=section=="channels"?1:0;
-        navigation.SelectedIndex=section switch{"text" or "image" or "asr" or "speech" or "voice" or "live"=>1,"conversation"=>2,"work"=>3,"tools" or "websearch" or "channels"=>4,"behavior" or "general" or "storage"=>5,_=>0};
-        switch(navigation.SelectedIndex){case 0:partnerTabs.SelectedIndex=requestedPartnerIndex;break;case 1:modelTabs.SelectedIndex=requestedModelIndex;break;case 4:toolsTabs.SelectedIndex=requestedToolsIndex;break;case 5:generalTabs.SelectedIndex=requestedGeneralIndex;break;}
-        selectedSection=section is "partner" or "companion-behavior" or "greetings" or "text" or "image" or "asr" or "speech" or "voice" or "live" or "conversation" or "work" or "tools" or "websearch" or "channels" or "behavior" or "general" or "storage"?section:"partner";
+        string route = section switch { "image" or "asr" or "speech" or "voice" or "live" => "text", "websearch" or "channels" => "tools", "general" or "storage" => "behavior", "companion-behavior" or "greetings" => "partner", _ => section };
+        int index = pageRoutes.IndexOf(route);
+        navigation.SelectedIndex = index >= 0 ? index : 0;
+        switch(route){case "partner":partnerTabs.SelectedIndex=requestedPartnerIndex;break;case "text":modelTabs.SelectedIndex=requestedModelIndex;break;case "tools":toolsTabs.SelectedIndex=requestedToolsIndex;break;case "behavior":generalTabs.SelectedIndex=requestedGeneralIndex;break;}
+        selectedSection = index >= 0 ? section : "partner";
         if(section=="voice")Avalonia.Threading.Dispatcher.UIThread.Post(()=>voiceSettings?.BringIntoView());
     }
     private Control Partner()
     {
-        var prompt = Ui.Input(owner.Settings.SystemPrompt); prompt.AcceptsReturn = true; prompt.Height = 250; prompt.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        var prompt = Ui.Input(""); prompt.AcceptsReturn = true; prompt.Height = 250; prompt.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        string promptBaseline="";
+        void BindPrompt()=>LocalizedUi.Set(prompt,"Text",()=>promptBaseline=PersonaProfiles.LocalizeDefaultPrompt(owner.Settings.SystemPrompt));
+        BindPrompt();
         var description = Ui.Text(()=>(owner.Skin.DisplayDescription));
         var installationStatus=Ui.Text(owner.CompanionSelectionNotice);installationStatus.Name="CompanionInstallationStatus";
         void InstallationChanged(){installationStatus.Text=owner.CompanionSelectionNotice;}
@@ -131,13 +198,13 @@ internal sealed class SettingsWindow : Window
         void RefreshChoices()
         {
             refreshingPartners = true; choices.ItemsSource = null; choices.ItemsSource = owner.Skins; choices.SelectedItem = owner.Skin; refreshingPartners = false;
-            prompt.Text = owner.Settings.SystemPrompt; LocalizedUi.Set(description,"Text",()=>(owner.Skin.DisplayDescription)); refreshVoice?.Invoke();
+            BindPrompt(); LocalizedUi.Set(description,"Text",()=>(owner.Skin.DisplayDescription)); refreshVoice?.Invoke();
         }
         async Task RemoveAsync(PetSkin target)
         {
             if (owner.ExplainGuideCompanions()) return;
             if (owner.Skins.Count <= 1) return;
-            if (prompt.Text != owner.Settings.SystemPrompt) throw new InvalidOperationException(TextResources.Get("settingsWindow.partner.text"));
+            if (prompt.Text != promptBaseline) throw new InvalidOperationException(TextResources.Get("settingsWindow.partner.text"));
             if (!await ConfirmRemoveCompanionAsync(target)) return;
             if (owner.ExplainGuideCompanions()) return;
             if (owner.Skin.PickerKey == target.PickerKey) await owner.SelectSkinAsync(owner.Skins.First(s => s.PickerKey != target.PickerKey && !s.IsPlaceholder));
@@ -176,7 +243,7 @@ internal sealed class SettingsWindow : Window
             if (shownCatalog == next && shownPersona == owner.Skin.Id && ReferenceEquals(choices.SelectedItem, owner.Skin)) return;
             shownCatalog = next;
             refreshingPartners = true; choices.ItemsSource = null; choices.ItemsSource = owner.Skins; choices.SelectedItem = owner.Skin; refreshingPartners = false;
-            if (shownPersona != owner.Skin.Id) { shownPersona = owner.Skin.Id; prompt.Text = owner.Settings.SystemPrompt; refreshVoice?.Invoke(); }
+            if (shownPersona != owner.Skin.Id) { shownPersona = owner.Skin.Id; BindPrompt(); refreshVoice?.Invoke(); }
             LocalizedUi.Set(description,"Text",()=>(owner.Skin.DisplayDescription));
         }
         owner.Changed += CatalogChanged; Closed += (_, _) => owner.Changed -= CatalogChanged;
@@ -195,11 +262,11 @@ internal sealed class SettingsWindow : Window
         var motionRow=SettingsVisual.SettingRow(CompanionTransitionMotion.Caption,motion,13,true);
         return SettingsVisual.Page(SettingsVisual.Group(()=>TextResources.Get("settingsWindow.partner.text.alternativeB"),selectors,SettingsVisual.Wrap(import,bulk),description,installationStatus,motionRow),
             SettingsVisual.Group(()=>TextResources.Get("settingsWindow.partner.field"),prompt,
-            LocalizedUi.Button(()=>(TextResources.Get("settingsWindow.partner.text.alternativeC")), () => { try { PersonaProfiles.Save(owner.Settings, owner.Skin.Id, owner.Skin.Prompt, prompt.Text ?? "", owner.Skin.Voices, owner.Skin.OfficialCharacterId ?? owner.Skin.BuiltinCharacterId); owner.Save(); } catch (Exception e) { owner.Error(e); } }),
-            LocalizedUi.Button(()=>(TextResources.Get("settingsWindow.partner.text.alternativeD")), () => { PersonaProfiles.Reset(owner.Settings, owner.Skin.Id, owner.Skin.Prompt, owner.Skin.Voices, owner.Skin.OfficialCharacterId ?? owner.Skin.BuiltinCharacterId); prompt.Text = owner.Settings.SystemPrompt; owner.Save(); }),
+            LocalizedUi.Button(()=>(TextResources.Get("settingsWindow.partner.text.alternativeC")), () => { try { PersonaProfiles.Save(owner.Settings, owner.Skin.Id, owner.Skin.Prompt, prompt.Text ?? "", owner.Skin.Voices, owner.Skin.OfficialCharacterId ?? owner.Skin.BuiltinCharacterId); owner.Save(); BindPrompt(); } catch (Exception e) { owner.Error(e); } }),
+            LocalizedUi.Button(()=>(TextResources.Get("settingsWindow.partner.text.alternativeD")), () => { PersonaProfiles.Reset(owner.Settings, owner.Skin.Id, owner.Skin.Prompt, owner.Skin.Voices, owner.Skin.OfficialCharacterId ?? owner.Skin.BuiltinCharacterId); BindPrompt(); owner.Save(); }),
             LocalizedUi.AsyncButton(()=>(TextResources.Get("settingsWindow.partner.asyncButton.alternativeB")), async () => {
                 if (owner.ExplainGuideCompanions()) return;
-                if (prompt.Text != owner.Settings.SystemPrompt) throw new InvalidOperationException(TextResources.Get("settings.companions.savePersonaFirst"));
+                if (prompt.Text != promptBaseline) throw new InvalidOperationException(TextResources.Get("settings.companions.savePersonaFirst"));
                 var key = owner.Skin.PickerKey; CompanionPackStorage.RestoreHidden(owner.DataDirectory); var restored = await Task.Run(() => SpriteAssets.LoadSkins(owner.DataDirectory));
                 if (owner.ExplainGuideCompanions()) return;
                 // Retain the currently active verified source while rebuilding inactive entries.

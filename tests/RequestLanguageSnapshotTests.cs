@@ -30,9 +30,9 @@ namespace Dafeiyu.Tests
                 session.SelectPersona("e-bao");var inFlight=session.SendVoiceAsync(WaveData.EncodePcm(new byte[400]),cfg,"Ebao");
                 Check(!inFlight.IsCompleted,"recognition is genuinely in flight before switch");
                 TextResources.ApplyLanguage(english);api.Transcript.SetResult("recognized fixture");await inFlight;
-                Check(api.Requests.Any(m=>m[0].Content.Contains(chinese.Get("languages.replyInstruction"))&&m[0].Content.Contains(chinese.Get("personaProfiles.defaultsUpdated.ebao"))),"actual reply after delayed recognition uses original task language and default persona");
+                Check(api.Requests.Any(m=>m[0].Content.Contains(chinese.Get("languages.replyInstruction"))&&m[0].Content.Contains(chinese.Get("personaProfiles.conversationDefaults.ebao"))),"actual reply after delayed recognition uses original task language and default persona");
                 int prior=api.Requests.Count;await session.SendTextAsync("next task",cfg,"Ebao");
-                Check(api.Requests.Skip(prior).Any(m=>m[0].Content.Contains(english.Get("languages.replyInstruction"))&&m[0].Content.Contains(english.Get("personaProfiles.defaultsUpdated.ebao"))),"actual subsequent reply uses new language without mutating persona settings");
+                Check(api.Requests.Skip(prior).Any(m=>m[0].Content.Contains(english.Get("languages.replyInstruction"))&&m[0].Content.Contains(english.Get("personaProfiles.conversationDefaults.ebao"))),"actual subsequent reply uses new language without mutating persona settings");
                 Check(cfg.SystemPrompt==chinese.Get("personaProfiles.defaultsUpdated.ebao"),"persisted default source is unchanged");
             }
             TextResources.ApplyLanguage(chinese);

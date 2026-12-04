@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.11-dev.3 · Development preview
+
+- **Authorization Center.** Sign in to and manage Codex, GitHub Copilot, Google Antigravity, and Grok Build in Windows and macOS settings. Model settings reuse the same authorizations.
+- **Subscription usage.** View available quota, reset times, and refresh status. A verified Codex usage connection can show the remaining reset cards.
+- **Work instructions and companion personas.** Work defaults adapt the built-in Codex instructions. Unedited defaults follow the interface language. Customized text is preserved.
+
 ## [1.0.11-dev.2](https://github.com/Eason4869/deskpet/releases/tag/v1.0.11-dev.2) · Development preview
 
 - **Rebuilt Windows model settings.** Chat, recognition, speech, Live, and images share a layout with an active-model banner. Wide windows place providers beside models; narrow windows place providers above them. Light/dark themes, category icons, removal buttons, and subscription sections follow the same design.

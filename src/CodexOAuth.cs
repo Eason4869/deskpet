@@ -144,7 +144,7 @@ namespace Dafeiyu
                 throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
             var config=provider.Connection.Copy();
             using(await store.LockAsync(expected,token).ConfigureAwait(false)) {
-                var record=store.Read(provider.Id,expected);
+                var record=store.Read(AuthorizationAccounts.Owner(provider),expected);
                 RequireScope(record.Scope);
                 if(String.IsNullOrEmpty(record.AccessToken))throw new CodexOAuthException(CodexOAuthError.Reauthorize,"credentials");
                 if(record.Expires<=Now+120 && Now>=record.EarliestRefresh) {

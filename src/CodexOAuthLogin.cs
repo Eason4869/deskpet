@@ -38,12 +38,11 @@ namespace Dafeiyu
                 var keys=Field(jwks,"keys") as object[] ?? new object[0];
                 var key=keys.OfType<Dictionary<string,object>>().Single(k=>Str(k,"kid")==kid && Str(k,"kty")=="RSA" &&
                     (Str(k,"use")=="" || Str(k,"use")=="sig") && (Str(k,"alg")=="" || Str(k,"alg")=="RS256"));
-                using(var rsa=new RSACryptoServiceProvider(new CspParameters(24) {Flags=CspProviderFlags.CreateEphemeralKey})) {
-                    rsa.PersistKeyInCsp=false;
+                using(var rsa=RSA.Create()) {
                     byte[] modulus=Decode(Str(key,"n"));
                     if(modulus.Length<256)throw new FormatException();
                     rsa.ImportParameters(new RSAParameters { Modulus=modulus, Exponent=Decode(Str(key,"e")) });
-                    if(!rsa.VerifyData(Encoding.ASCII.GetBytes(parts[0]+"."+parts[1]),"SHA256",Decode(parts[2])))throw new FormatException();
+                    if(!rsa.VerifyData(Encoding.ASCII.GetBytes(parts[0]+"."+parts[1]),Decode(parts[2]),HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1))throw new FormatException();
                 }
                 var claims=Parse(Encoding.UTF8.GetString(Decode(parts[1])));
                 var audiences=Field(claims,"aud") as object[];
@@ -57,6 +56,20 @@ namespace Dafeiyu
             } catch(Exception) { throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"identity"); }
         }
         internal IEnumerable<CodexAccountChoice> Accounts(string providerId) { return store.Accounts(providerId).Select(record=>new CodexAccountChoice(record)); }
+        internal IEnumerable<CodexRegistration> AllAccounts() { return store.AllAccounts(); }
+        internal CodexRegistration Registration(TextProviderSettings provider,string registration) { return store.Read(AuthorizationAccounts.Owner(provider),registration); }
+        internal static string RegisteredWorkspace(CodexRegistration registration)
+        {
+            if(!String.IsNullOrEmpty(registration.WorkspaceId))return registration.WorkspaceId;
+            try {
+                var parts=(registration.IdToken??"").Split('.');
+                if(parts.Length!=3)return "";
+                var claims=Parse(Encoding.UTF8.GetString(Decode(parts[1])));
+                var auth=Field(claims,"https://api.openai.com/auth") as Dictionary<string,object>;
+                return Str(auth,"chatgpt_account_id");
+            } catch(FormatException) { return ""; }
+            catch(ArgumentException) { return ""; }
+        }
         internal void DiscardDraft(string providerId,string registrationId) { store.Forget(providerId,registrationId); }
         internal async Task<bool> RemoveProviderAsync(TextProviderSettings provider,CancellationToken token)
         {
@@ -123,7 +136,8 @@ namespace Dafeiyu
                             if(old!=null && subject!=old.Subject)throw new CodexOAuthException(CodexOAuthError.InvalidResponse,"identity");
                             string id=CodexOAuthStore.Digest(issued+"\n"+subject);
                             var entry=new CodexRegistration { ProviderId=provider.Id, RegistrationId=id, ClientId=issued,
-                                Subject=subject, Email=Str(claims,"email"), IdToken=jwt, Scope=Str(reply,"scope") };
+                                Subject=subject, Email=Str(claims,"email"), IdToken=jwt, Scope=Str(reply,"scope"),
+                                WorkspaceId=Str(claims,"workspace_id"), AccountId=Str(claims,"account_id") };
                             if((entry.Scope??"").Split(' ').Contains(PlanScope))ApplyTokens(entry,reply,false);
                             else if(old!=null && (old.Scope??"").Split(' ').Contains(PlanScope))
                                 throw new CodexOAuthException(CodexOAuthError.PlanPermission,"scope");

@@ -111,7 +111,12 @@ namespace Dafeiyu.Tests
                 cfg.Text.BaseUrl="https://example.invalid/v1";
                 pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(folder,"settings.json")),null);page=new SettingsPage(pet);host=new Window{Content=page,Width=1100,Height=800};host.Show();Pump();
                 var navigation=Named<ListBox>(page,"SettingsNavigation");var actual=navigation.Items.Cast<ListBoxItem>().Select(i=>(string)i.Content).ToArray();
-                Check(actual.SequenceEqual(new[]{"伙伴","模型配置","对话与输入","工作与权限","工具与连接","通用"}),"six settings categories have the approved labels and order");
+                Check(actual.SequenceEqual(new[]{"伙伴","授权中心","模型配置","对话与输入","工作与权限","工具与连接","通用"}),"authorization center sits between companion and model settings");
+                page.SelectNavigation(8);Pump();
+                var authorization=Named<FrameworkElement>(page,"AuthorizationCenter");
+                Check(authorization.IsVisible && Named<Button>(page,"AuthorizationCenterRefreshAll").IsVisible,"authorization center exposes account refresh");
+                page.SelectNavigation(1);Pump();page.SelectNavigation(8);Pump();
+                Check(ReferenceEquals(authorization,Named<FrameworkElement>(page,"AuthorizationCenter")),"authorization page can reopen without reparenting its content");
                 Check(Named<Button>(page,"SettingsAboutNavigation").IsVisible,"about and updates has a permanent footer entry");
                 page.RestoreNavigation(0,0,null);Pump();
                 var switchEffect=Named<ComboBox>(page,"CompanionTransitionEffect");

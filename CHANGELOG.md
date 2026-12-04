@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.11-dev.3 · 开发预览
+
+- **授权中心**。Windows 和 macOS 可从设置登录和管理 Codex、GitHub Copilot、Google Antigravity 与 Grok Build，授权状态与模型配置共享。
+- **订阅额度**。查看服务商提供的额度、重置时间和查询状态。可验证的 Codex 用量连接可显示剩余重置卡。
+- **工作提示词和伙伴人格**。工作默认指令基于 Codex 的内置指令适配。未修改的默认提示词和伙伴人格跟随界面语言，自定义版本保留原文。
+
 ## [1.0.11-dev.2](https://github.com/Eason4869/deskpet/releases/tag/v1.0.11-dev.2) · 开发预览
 
 - **Windows 模型配置重做**。对话、识别、朗读、Live 和生图采用统一布局，显示当前模型及状态。宽窗口并排显示模型和服务商，窄窗口把服务商放在上方；亮暗主题、类别图标、移除图标和订阅分区保持一致。

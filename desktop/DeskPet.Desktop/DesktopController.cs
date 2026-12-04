@@ -203,6 +203,17 @@ internal sealed partial class DesktopController : IDisposable
     internal ChatWindow? WorkApprovalHost(string session)=>chatHosts.FirstOrDefault(host=>host.IsVisible&&host.QuestionSessionId==session);
     private void Notify() {RefreshNotificationSounds();if(Settings.QuietMode){StopNotificationSounds();Dispatcher.UIThread.Post(()=>trayNotification?.Close());}RefreshProactiveGreetingSpeech();Observation.Invalidate(false);Dispatcher.UIThread.Post(() => { ApplyPendingCompanionAppearance(); Changed?.Invoke(); });}
     bool deferredSettingsSave;
+    internal event Action? SavedTextProvidersChanged;
+
+    internal void BindSubscription(string providerId, string protocol, AuthorizationAccount? account)
+    {
+        var view = Settings.ProviderSnapshot("text");
+        var provider = view.Providers.Find(candidate => candidate.Id == providerId && candidate.Connection.Protocol == protocol);
+        if (provider == null) return;
+        AuthorizationAccounts.Bind(provider, account!);
+        SaveProviderDraft("text", view, null, false, true);
+    }
+
     internal void SaveProviderDraft(string kind,ServiceProviderSettings view,ModelReference? imageModel,bool imageChanged,bool providerChanged)
     {
         Observation.Invalidate();
@@ -213,6 +224,11 @@ internal sealed partial class DesktopController : IDisposable
             var previousObservationSettings=Settings.Copy();
             if(providerChanged)Settings.ApplyProviders(kind,view.Providers.Select(p=>p.Copy()).ToList(),selected.Id,selected.Connection.Copy());
             if(imageChanged)Settings.ImageDescriptionModel=imageModel?.Copy();Observation.Policy.RefreshConfiguration(previousObservationSettings,Settings);if(kind=="text"&&(providerChanged||imageChanged))ObservationReason=ObservationReason.Allowed;deferredSettingsSave=false;ImageTasks.Concurrency=Settings.ImageGenerationConcurrency;Notify();
+        }
+        if (kind == "text" && providerChanged)
+        {
+            SavedTextProvidersChanged?.Invoke();
+            AuthorizationAccounts.Default.BindingChanged();
         }
     }
     internal void SaveWebSearchDraft(WebSearchSettings search)

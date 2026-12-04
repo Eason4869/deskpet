@@ -33,27 +33,58 @@ internal static class SettingsLazyChecks
         try
         {
             var pages=(IList)typeof(SettingsWindow).GetField("pages",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
-            Check(pages.Count==6&&pages.Cast<object?>().Count(x=>x!=null)==1,"only initial partner page is materialized");
+            Check(pages.Count==7&&pages.Cast<object?>().Count(x=>x!=null)==1,"only initial partner page is materialized");
             Wait(owner.RestoreDefaultPreferencesAsync());
             typeof(SettingsWindow).GetMethod("RefreshPreferences",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(window,null);
-            Check(pages[5]==null,"restoring preferences does not create unvisited behavior or storage");
-            window.SelectSection("image");Dispatcher.UIThread.RunJobs();var provider=Named<TextBox>(window,"ImageProviderName");provider.Text="unsaved image provider";var models=pages[1];
+            Check(pages[6]==null,"restoring preferences does not create unvisited behavior or storage");
+            var nav=Named<ListBox>(window,"SettingsNavigation");
+            Check(nav.ItemCount==7&&((ListBoxItem)nav.Items[1]!).Name=="AuthorizationNavigation","native authorization entry sits between Partner and Model Configuration");
+            var settingsSearch=Named<TextBox>(window,"SettingsCategorySearch");settingsSearch.Text="Copilot";Dispatcher.UIThread.RunJobs();
+            Named<Button>(window,"SettingsSearchAuthorization").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
+            Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==4,"settings search opens the four-provider authorization center");
+            window.SelectSection("image");Dispatcher.UIThread.RunJobs();var provider=Named<TextBox>(window,"ImageProviderName");provider.Text="unsaved image provider";var models=pages[2];
             var editors=(IList)typeof(SettingsWindow).GetField("providers",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
             Check(editors.Count==0,"direct native image route does not create text editor");
             window.SelectSection("partner");window.SelectSection("image");Dispatcher.UIThread.RunJobs();
-            Check(ReferenceEquals(models,pages[1])&&ReferenceEquals(provider,Named<TextBox>(window,"ImageProviderName"))&&provider.Text=="unsaved image provider","model page and draft are reused");
+            Check(ReferenceEquals(models,pages[2])&&ReferenceEquals(provider,Named<TextBox>(window,"ImageProviderName"))&&provider.Text=="unsaved image provider","model page and draft are reused");
             window.SelectSection("text");Dispatcher.UIThread.RunJobs();Check(editors.Count==1,"text editor is created once on first text visit");
-            window.SelectSection("channels");Dispatcher.UIThread.RunJobs();var channel=Named<TextBox>(window,"ImChannelName");channel.Text="unsaved native channel";var channels=pages[4];
+            var subscriptionPresets = Named<ComboBox>(window, "ModelProviderPreset");
+            var subscriptionChoices = subscriptionPresets.Items.OfType<ServicePreset>().Where(preset => preset.Group == "subscription").ToArray();
+            Check(subscriptionChoices.Length == 4, "native model configuration offers all four subscription presets");
+            foreach (var preset in subscriptionChoices.Where(preset => preset.Protocol.EndsWith("-cli", StringComparison.Ordinal)))
+            {
+                bool requiresAccount = false;
+                try { owner.Api.ListModelsAsync(new ConnectionSettings { Protocol=preset.Protocol },CancellationToken.None).GetAwaiter().GetResult(); }
+                catch (ApiException error) { requiresAccount = error.Message == TextResources.Get("authorizationCenter.signedOut"); }
+                Check(requiresAccount, "unbound native subscription prompts sign-in for " + preset.Name);
+            }
+            subscriptionPresets.SelectedItem = subscriptionChoices.Single(preset => preset.Protocol == "codex-oauth");
+            Dispatcher.UIThread.RunJobs();
+            Check(Named<ComboBox>(window, "ModelSubscriptionAccount").IsVisible, "the Codex preset exposes the account picker");
+            var codexProxy = Named<ComboBox>(window, "ModelCodexProxyMode");
+            Check(codexProxy.IsVisible && codexProxy.Items.OfType<ComboBoxItem>().Select(choice => choice.Tag).SequenceEqual(new object[]{"system","manual","direct"}),
+                "Codex exposes all three official network modes");
+            codexProxy.SelectedIndex = 1;
+            Named<Button>(window, "SaveTextProvider").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var providerId = owner.Settings.ActiveTextProviderId;
+            var textName = Named<TextBox>(window, "ModelProviderName");
+            textName.Text = "Unsaved Codex name";
+            var account = new AuthorizationAccount { Id = new string('c', 64), ProviderId = AuthorizationAccounts.DefaultProvider("codex-oauth").Id, Label = "Fixture", SignedIn = true };
+            owner.BindSubscription(providerId, "codex-oauth", account);
+            Check(textName.Text == "Unsaved Codex name", "authorization synchronization preserves an unsaved model provider label");
+            Named<Button>(window, "SaveTextProvider").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var bound = new SettingsStore(Path.Combine(directory,"settings.json")).Load().TextProviders.Single(item => item.Id == providerId);
+            Check(bound.Name == "Unsaved Codex name" && bound.Connection.OAuthProxyMode == "manual" && AuthorizationCenterView.IsBound(bound, account),
+                "saving the model draft retains the newer shared authorization binding and proxy mode");
+            window.SelectSection("channels");Dispatcher.UIThread.RunJobs();var channel=Named<TextBox>(window,"ImChannelName");channel.Text="unsaved native channel";var channels=pages[5];
             window.SelectSection("partner");window.SelectSection("channels");Dispatcher.UIThread.RunJobs();
-            Check(ReferenceEquals(channels,pages[4])&&channel.Text=="unsaved native channel","channel view and draft are reused");
+            Check(ReferenceEquals(channels,pages[5])&&channel.Text=="unsaved native channel","channel view and draft are reused");
             window.SelectSection("storage");Dispatcher.UIThread.RunJobs();Check(Named<Button>(window,"ClearAllHistory")!=null,"direct storage route is reachable");
             Named<Button>(window,"ClearCache").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
             var cache=window.OwnedWindows.OfType<CacheMaintenanceWindow>().Single();Wait(cache.PendingOperation);
             Named<Button>(cache,"CancelCache").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Check(!cache.IsVisible,"general data opens the real owned cache manager and permits cancel");
             window.SelectSection("behavior");Dispatcher.UIThread.RunJobs();Check(Named<Button>(window,"GeneralDataManagement")!=null,"general route is reachable");
-            var nav=Named<ListBox>(window,"SettingsNavigation");
-            Check(nav.ItemCount==6,"six main settings categories retain compact navigation");
             window.SelectSection("conversation");Dispatcher.UIThread.RunJobs();
             var conversationTabs=Named<TabControl>(window,"ConversationSettingsTabs");
             Check(conversationTabs.ItemCount==2,"conversation has two functioning preference tabs");conversationTabs.SelectedIndex=1;Dispatcher.UIThread.RunJobs();
@@ -109,7 +140,7 @@ internal static class SettingsLazyChecks
             var aboutButton=Named<Button>(window,"SettingsAboutAndUpdates");var guideButton=Named<Button>(window,"SettingsGuide");
             Check(guideButton.TranslatePoint(default,window)!.Value.X>aboutButton.TranslatePoint(default,window)!.Value.X,"about and the real configuration guide sit side by side beneath main navigation");
             var captures=Path.GetFullPath(Path.Combine("work","settings-layout-native",Guid.NewGuid().ToString("N")));Directory.CreateDirectory(captures);
-            foreach(var theme in new[]{"light","dark"})foreach(var width in new[]{570,960})foreach(var section in new[]{"partner","companion-behavior","greetings","text","image","asr","speech","live","conversation","work","tools","channels","behavior","storage"}){
+            foreach(var theme in new[]{"light","dark"})foreach(var width in new[]{570,960})foreach(var section in new[]{"partner","companion-behavior","greetings","authorization","text","image","asr","speech","live","conversation","work","tools","channels","behavior","storage"}){
                 DesktopTheme.Apply(theme);window.Width=width;window.SelectSection(section);Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 using var frame=window.CaptureRenderedFrame();frame!.Save(Path.Combine(captures,section+"-"+theme+"-"+width+".png"),new PngBitmapEncoderOptions());
                 var body=window.GetVisualDescendants().OfType<ScrollViewer>().SingleOrDefault(view=>view.Name=="SettingsScrollBody");

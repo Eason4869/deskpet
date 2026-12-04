@@ -81,7 +81,7 @@ namespace Dafeiyu
             else if(index==3){CreateLiveEditor();sections[index]=live;}
             else{images=new ImageGenerationSettings(pet);images.DraftChanged+=RefreshChangeActions;images.CreateSharedAccount=CreateImageAccount;
                 images.EditSharedAccount=account=>{EnsureSection(0);var draft=account.Copy();if(text.EditConnection(draft))UpdateSharedAccount(null,draft,false);};
-                images.RemoveSharedAccount=account=>{EnsureSection(0);text.QueueSubscriptionRemoval(account);UpdateSharedAccount(null,account,true);};images.SetSharedAccounts(accounts.Values);sections[index]=images;}
+                images.RemoveSharedAccount=account=>{EnsureSection(0);UpdateSharedAccount(null,account,true);};images.SetSharedAccounts(accounts.Values);sections[index]=images;}
             var editor=index==0?text:index==1?recognition:index==2?synthesis:index==3?live:null;
             if(editor!=null){
                 foreach(var account in accounts.Values)editor.SyncSharedAccount(account,false);
@@ -208,8 +208,7 @@ namespace Dafeiyu
                     foreach(var account in accounts.Values)item.Key.SyncSharedAccount(account,false);
                 }
                 RefreshChangeActions();pet.RefreshChatAppearance();
-                bool revoked=true;foreach(var editor in new[]{text,recognition,synthesis,live})if(editor!=null)revoked=await editor.CompleteCodexRemovalsAsync(pet.Settings)&&revoked;
-                notice.Text=revoked?TextResources.Get("connectionSettingsPanel.save.noticeStringIsNullOrEmpty"):CodexOAuth.Text("localOnly");return true;
+                notice.Text=TextResources.Get("connectionSettingsPanel.save.noticeStringIsNullOrEmpty");return true;
             }
             catch(Exception e){ShowError(e);return false;}
         }

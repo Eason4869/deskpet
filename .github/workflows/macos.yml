@@ -227,6 +227,8 @@ jobs:
           [[ "${#indexes[@]}" == 1 && -f "${indexes[0]}" ]]
           dotnet work/official-ava-thin/bin/DeskPet.Desktop.Tests/release/DeskPet.Desktop.Tests.dll --official-native-index "${indexes[0]}" --report "$REPORT_ROOT/complete-companions-native.json" | tee "$REPORT_ROOT/complete-companions-native.log"
       - name: Build preview app and verify DMG and ZIP
+        env:
+          DESKPET_COPILOT_CLIENT_ID: ${{ vars.DESKPET_COPILOT_CLIENT_ID }}
         shell: bash
         run: |
           set -euo pipefail

@@ -66,7 +66,10 @@ namespace Dafeiyu.Tests
                 Check(await pet.AgentJobs.InitializeAsync(),"snapshot baseline starts after the application task-store lease is ready");
                 pet.Conversation.AddLiveTurn(pet.Conversation.PersonaId,"main-private-input","main-private-reply");await pet.Conversation.FlushHistoryAsync();string main=pet.Conversation.ExportHistory();int workspaceCount=pet.Workspaces.OpenCount;string disk=DiskSnapshot(root);
                 File.WriteAllText(Path.Combine(root,"project-note.txt"),"PROJECT_FILE_CONTENT");disk=DiskSnapshot(root);
-                var apiA=new FakeApi();var apiB=new FakeApi();first=Create(pet,host,cfg,"测试项目",apiA);second=Create(pet,host,cfg,"另一个项目",apiB);
+                var apiA=new FakeApi();var apiB=new FakeApi();first=Create(pet,host,cfg,"测试项目",apiA);
+                var inherited=cfg.Copy();
+                inherited.AgentSystemPrompt=TextResources.CatalogFor("en_US").Get("personaProfiles.defaultsUpdated.agent");
+                second=Create(pet,host,inherited,"另一个项目",apiB);
                 var preview=new PreviewWorkspace(()=>{},()=>{});preview.AddPage("Fixture side chat","chat",(SideChatPane)first);
                 Check(!Object.ReferenceEquals(Session(first),Session(second))&&!Object.ReferenceEquals(Session(first),pet.Conversation),"panes own sessions separate from each other and main chat");
                 cfg.AgentWorkspace=Path.Combine(root,"changed-after-open");cfg.AgentSystemPrompt="changed-prompt";cfg.Text.Model="changed-model";cfg.ReadReplies=true;cfg.AgentEnabled=true;
@@ -90,6 +93,15 @@ namespace Dafeiyu.Tests
                 Check(apiA.Models.All(m=>m.Model=="fixture-original"),"model connection is copied rather than following global edits");
                 Check(prompt.Contains("read-only")&&prompt.Contains("project"),"system context describes read-only project access");
                 Check(pet.Conversation.ExportHistory()==main&&pet.Workspaces.OpenCount==workspaceCount,"temporary messages never change main history or register a workspace");
+                string inheritedPrompt=apiB.Requests[0][0].Content;
+                Check(inheritedPrompt.StartsWith(PetSettings.DefaultAgentSystemPrompt,StringComparison.Ordinal)&&inheritedPrompt.Contains("read-only tools"),"side chat resolves the inherited Work default before appending its read-only context");
+                var previousLanguage=TextResources.CaptureLanguage();
+                try{
+                    TextResources.ApplyLanguage(TextResources.PrepareLanguage("ja_JP"));
+                    var current=TextResources.CaptureLanguage();
+                    Check(((SideChatPane)second).PromptForRequest(current).StartsWith(PetSettings.DefaultAgentSystemPrompt,StringComparison.Ordinal),"an open side chat's inherited default follows the next request language");
+                    Check(((SideChatPane)first).PromptForRequest(current).Contains("项目工作提示词"),"an open side chat's custom prompt stays literal after switching language");
+                }finally{TextResources.ApplyLanguage(previousLanguage);}
                 using(var otherParent=new ConversationSession(new FakeApi(),new SilentSpeech(),()=>null)){
                     otherParent.AddLiveTurn(otherParent.PersonaId,"OTHER_PARENT_INPUT","OTHER_PARENT_REPLY");var otherApi=new FakeApi();using(var otherPane=new SideChatPane(pet,host,cfg,"其他会话",otherApi,parent:otherParent,allowProjectRead:false)){
                         await otherPane.SendAsync("other-side");Check(otherApi.AgentCalls==0&&otherApi.Requests[0].Any(m=>m.Content=="OTHER_PARENT_INPUT")&&!otherApi.Requests[0].Any(m=>m.Content.Contains("main-private")),"a pane follows its explicit owning conversation and stays usable without a project");

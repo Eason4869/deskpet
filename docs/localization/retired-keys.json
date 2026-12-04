@@ -287,5 +287,7 @@
   "textProviderEditor.textProviderEditor.text.alternativeT": "The provider list and model dialogs replace the previous inline editor and its labels.",
   "textProviderEditor.textProviderEditor.text.alternativeW": "The provider list and model dialogs replace the previous inline editor and its labels.",
   "connectionSettingsPanel.connectionSettingsPanel.labelValue": "The greeting volume is now a compact slider with a separate label and a numeric drag tooltip.",
-  "cloudSync.providerTestRequired": "The guided cloud connection dialog presents provider-specific setup instructions and an explicit connection test step."
+  "cloudSync.providerTestRequired": "The guided cloud connection dialog presents provider-specific setup instructions and an explicit connection test step.",
+  "modelSettings.subscription.cliAccountHelp": "The subscription editor now displays the shared Authorization Center description.",
+  "modelSettings.subscription.cliLoginOpened": "The subscription editor now reports browser authorization progress and outcome."
 }

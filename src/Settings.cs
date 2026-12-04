@@ -42,6 +42,7 @@ namespace Dafeiyu
         [DataMember] public string EncryptedKey { get; set; }
         [DataMember] public string Protocol { get; set; }
         [DataMember(EmitDefaultValue=false)] public string AccountProviderId { get; set; }
+        [DataMember(EmitDefaultValue=false)] public string AuthorizationProviderId { get; set; }
         [DataMember(EmitDefaultValue=false)] public string OAuthRegistrationId { get; set; }
         [DataMember(EmitDefaultValue=false)] public string OAuthProxyMode { get; set; }
         [DataMember] public bool StreamReplies { get; set; }
@@ -66,7 +67,7 @@ namespace Dafeiyu
         }
         public ConnectionSettings Copy()
         {
-            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, AccountProviderId=AccountProviderId, OAuthRegistrationId=OAuthRegistrationId, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
+            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, AccountProviderId=AccountProviderId, AuthorizationProviderId=AuthorizationProviderId, OAuthRegistrationId=OAuthRegistrationId, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
         }
         public void Normalize() { BaseUrl = (BaseUrl ?? "").Trim(); Model = (Model ?? "").Trim(); EncryptedKey = EncryptedKey ?? ""; Protocol = String.IsNullOrWhiteSpace(Protocol) ? "auto" : Protocol; ProxyAddress=ProxyConfiguration.Normalize(ProxyAddress); }
     }
@@ -330,7 +331,7 @@ namespace Dafeiyu
         [DataMember] public bool AutoUpdate { get; set; }
         [DataMember] public long LastUpdateCheckUtcTicks { get; set; }
         [DataMember] public string VoiceName { get; set; }
-        public static string DefaultAgentSystemPrompt {get{return TextResources.Get("personaProfiles.defaultsUpdated.agent");}}
+        public static string DefaultAgentSystemPrompt {get{return TextResources.Get("personaProfiles.workInstructions");}}
         [DataMember] public string AgentSystemPrompt {get;set;}
         [DataMember] public string SystemPrompt { get; set; }
         [DataMember] public ConnectionSettings Text { get; set; }

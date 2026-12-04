@@ -27,6 +27,7 @@ namespace Dafeiyu
             internal TextBlock State;
         }
         readonly PetSettings snapshot;
+        readonly string projectPrompt;
         readonly ConversationSession parent;
         readonly Window host;
         readonly string companionName;
@@ -56,8 +57,7 @@ namespace Dafeiyu
             snapshot=settings.Copy();snapshot.AgentEnabled=allowProjectRead&&Directory.Exists(snapshot.AgentWorkspace)&&AgentCapabilityResolver.Resolve(snapshot,null).SupportsTools;snapshot.SaveChatHistory=false;snapshot.ReadReplies=false;snapshot.ShowPredictedMessages=false;
             snapshot.AgentGoal="";snapshot.AgentPlanMode=true;snapshot.AgentFullAccess=false;snapshot.AgentApprovalMode=AgentApprovalMode.Ask;snapshot.AgentSandboxEnabled=true;snapshot.AgentSandboxReadDirectories="";snapshot.AgentBackupFiles=false;
             string project=String.IsNullOrWhiteSpace(projectName)?TextResources.Get("sideChatPane.sideChatPane.projectStringIsNullOrWhiteSpace"):projectName;
-            snapshot.SystemPrompt=(settings.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt)+"\n\nThis is a temporary side chat for its owning conversation. Project: "+project+"\nWorkspace: "+(snapshot.AgentWorkspace??"")+"\nRequest context includes public messages from the owning main conversation. This side chat has separate history; do not claim to have changed the main conversation."+(snapshot.AgentEnabled?" You may use read-only tools to inspect this project. Do not modify files or execute commands. Claim to have inspected a file only after actually reading it.":" Project-reading tools are unavailable. Do not claim to have read project files.");
-            snapshot.AgentSystemPrompt=snapshot.SystemPrompt;
+            projectPrompt="\n\nThis is a temporary side chat for its owning conversation. Project: "+project+"\nWorkspace: "+(snapshot.AgentWorkspace??"")+"\nRequest context includes public messages from the owning main conversation. This side chat has separate history; do not claim to have changed the main conversation."+(snapshot.AgentEnabled?" You may use read-only tools to inspect this project. Do not modify files or execute commands. Claim to have inspected a file only after actually reading it.":" Project-reading tools are unavailable. Do not claim to have read project files.");
             Session=new ConversationSession(api??new ApiClient(),new SilentSpeech(),()=>null,null,()=>false,maintenance:pet.DataMaintenance);
             try{avatar=SkinCatalog.GetAvatar(pet.Skin);}catch(Exception error){if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException||error is InvalidOperationException||error is NotSupportedException))throw;}
             Name="SideChatPane";Background=ThemeManager.Surface;
@@ -102,9 +102,13 @@ namespace Dafeiyu
         {
             if(disposed)throw new ObjectDisposedException("SideChatPane");
             int revision=requestRevision;
-            await Session.SendTextAsync(text,snapshot,companionName,steeringContext:parent.SnapshotPublicContext());
+            var request=snapshot.Copy();
+            request.SystemPrompt=request.AgentSystemPrompt=PromptForRequest(TextResources.CaptureLanguage());
+            await Session.SendTextAsync(text,request,companionName,steeringContext:parent.SnapshotPublicContext());
             if(revision==requestRevision)GenerateTitle();
         }
+        internal string PromptForRequest(LanguageSelection language)
+        {return PersonaProfiles.LocalizeDefaultPrompt(snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt,language)+projectPrompt;}
 
         string TitleText(){return SummaryTitle.Length==0?TextResources.Get("sideChatPane.sideChatPane.text"):SummaryTitle;}
         void NotifySummaryChanged(){if(SummaryChanged!=null)SummaryChanged();}

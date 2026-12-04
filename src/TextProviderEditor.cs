@@ -253,34 +253,9 @@ namespace Dafeiyu
             updating=previous;
         }
         CodexConnectionPanel codexPanel;
-        readonly Dictionary<string,HashSet<string>> pendingCodexAccounts=new Dictionary<string,HashSet<string>>();
-        bool codexDisposed;
-        void RememberCodexRegistration(string providerId,string registrationId)
-        {
-            if(codexDisposed){CodexOAuth.Default.DiscardDraft(providerId,registrationId);return;}
-            HashSet<string> registrations;
-            if(!pendingCodexAccounts.TryGetValue(providerId,out registrations))pendingCodexAccounts[providerId]=registrations=new HashSet<string>();
-            registrations.Add(registrationId);
-        }
         internal void DisposeCodexDrafts()
         {
-            codexDisposed=true;if(codexPanel!=null)codexPanel.Cancel();
-            foreach(var pair in pendingCodexAccounts)
-                foreach(var registration in pair.Value)CodexOAuth.Default.DiscardDraft(pair.Key,registration);
-            pendingCodexAccounts.Clear();
-        }
-        readonly List<TextProviderSettings> removedCodex=new List<TextProviderSettings>();
-        internal async Task<bool> CompleteCodexRemovalsAsync(PetSettings saved)
-        {
-            bool revoked=true;
-            foreach(var provider in saved.TextProviders)
-                if(CodexOAuth.IsCodex(provider.Connection) && !String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId))pendingCodexAccounts.Remove(provider.Id);
-            foreach(var provider in removedCodex.ToArray()){
-                if(saved.TextProviders.Exists(p=>p.Id==provider.Id))continue;
-                revoked=await CodexOAuth.Default.RemoveProviderAsync(provider,CancellationToken.None)&&revoked;
-                removedCodex.Remove(provider);
-            }
-            return revoked;
+            if(codexPanel!=null)codexPanel.Cancel();
         }
         void RefreshModels()
         {
@@ -432,16 +407,18 @@ namespace Dafeiyu
             if(preset.Protocol=="system-speech")return SystemSpeechProvider();
             var draft=new ConnectionSettings{BaseUrl=preset.Url,Protocol=kind=="text"&&preset.Id=="custom"?"openai":preset.Protocol,Model=preset.Model??""};
             var added=new TextProviderSettings{BrandId=preset.BrandId,Name=ProviderIdentity.UniqueName(preset.Name,drafts),Connection=draft};
-            if(IsSubscription(added))added.Connection.AccountProviderId=added.Id;
+            if(IsSubscription(added)){
+                added.Connection.AccountProviderId=added.Id;
+                if(SubscriptionCli.IsCli(added.Connection.Protocol))
+                    added.Connection.AuthorizationProviderId=AuthorizationAccounts.DefaultProvider(added.Connection.Protocol).Id;
+            }
             return EditConnection(added)?added:null;
         }
-        internal void QueueSubscriptionRemoval(TextProviderSettings target){if(CodexOAuth.IsCodex(target.Connection))removedCodex.Add(target.Copy());}
         void RemoveProvider(TextProviderSettings target)
         {
             if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),ProviderIdentity.DisplayName(target)))return;
             Capture(false);
             if(IsSubscription(target) && SharedAccountChanged!=null)SharedAccountChanged(target,true);
-            QueueSubscriptionRemoval(target);
             drafts.Remove(target);
             if(drafts.Count==0){var blank=new TextProviderSettings();drafts.Add(blank);emptyInitialIds.Add(blank.Id);}
             if(activeId==target.Id)activeId=drafts[0].Id;

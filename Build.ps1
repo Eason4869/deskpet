@@ -94,6 +94,17 @@ if ($GmailOAuthClientManifest) {
     if (!$gmailDesktopClient.client_id -or !$gmailDesktopClient.client_secret) { throw 'Expected an installed-app OAuth client with both client_id and client_secret.' }
     $assets += '/resource:' + $gmailConfig.FullName + ',Dafeiyu.GmailOAuthClient,private'
 }
+if ($Target -eq 'App' -and $env:DESKPET_COPILOT_CLIENT_ID) {
+    if ($env:DESKPET_COPILOT_CLIENT_ID -cnotmatch '\A[A-Za-z0-9.]{10,100}\z') { throw 'Invalid Copilot OAuth Client ID.' }
+    $copilotClient = Join-Path $workRoot 'copilot-oauth-client.txt'
+    [IO.File]::WriteAllText($copilotClient,$env:DESKPET_COPILOT_CLIENT_ID,[Text.UTF8Encoding]::new($false))
+    $assets += '/resource:' + $copilotClient + ',Dafeiyu.CopilotOAuthClient,private'
+}
+if ($Target -eq 'App' -and $env:DESKPET_COPILOT_ARCHIVE) {
+    $copilotArchive = Get-Item -LiteralPath $env:DESKPET_COPILOT_ARCHIVE
+    if ($copilotArchive.PSIsContainer -or $copilotArchive.Extension -ne '.zip') { throw 'Invalid bundled Copilot runtime archive.' }
+    $assets += '/resource:' + $copilotArchive.FullName + ',Dafeiyu.CopilotRuntimeArchive,private'
+}
 $assets += '/resource:' + (Join-Path $projectRoot 'vendor/qrcoder/net40/QRCoder.dll') + ',Dafeiyu.QRCoder.dll'
 $assets += '/resource:' + (Join-Path $projectRoot 'vendor/qrcoder/LICENSE.txt') + ',Dafeiyu.QRCoder.LICENSE.txt'
 $assets += '/resource:' + (Join-Path $projectRoot 'assets/official/companion-package-policy.json') + ',Dafeiyu.CompanionPackagePolicy'
