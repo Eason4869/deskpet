@@ -138,10 +138,10 @@ namespace Dafeiyu
             catch (PlatformFailure error) { usage.StatusKey=error.StatusKey;return usage; }
         }
 
-        internal async Task DisconnectAsync(ConnectionSettings settings, AuthorizationLocalRecord record, CancellationToken token)
+        internal async Task<bool> TryDisconnectAsync(ConnectionSettings settings, AuthorizationLocalRecord record, CancellationToken token)
         {
             string grant = Grant(record);
-            if (grant != null) await CleanupAsync(settings, LogoutPath, new ClientMetadata(), grant, null, token).ConfigureAwait(false);
+            return grant != null && await CleanupAsync(settings, LogoutPath, new ClientMetadata(), grant, null, token).ConfigureAwait(false);
         }
 
         async void AbandonLogin(ConnectionSettings settings, ClientMetadata headers, string authorizeId, string verifier, string grant)
@@ -153,7 +153,7 @@ namespace Dafeiyu
                     new { authorize_id = authorizeId, code_verifier = verifier }, CancellationToken.None).ConfigureAwait(false);
         }
 
-        async Task CleanupAsync(ConnectionSettings settings, string path, ClientMetadata headers, string grant, object body, CancellationToken token)
+        async Task<bool> CleanupAsync(ConnectionSettings settings, string path, ClientMetadata headers, string grant, object body, CancellationToken token)
         {
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
@@ -162,10 +162,11 @@ namespace Dafeiyu
                 {
                     using (var http = Client(settings))
                         await RequestAsync(http, HttpMethod.Post, path, headers, grant, body, deadline.Token).ConfigureAwait(false);
+                    return true;
                 }
-                catch (PlatformFailure) { }
-                catch (OperationCanceledException) { }
-                catch (InvalidOperationException) { }
+                catch (PlatformFailure) { return false; }
+                catch (OperationCanceledException) { return false; }
+                catch (InvalidOperationException) { return false; }
             }
         }
 

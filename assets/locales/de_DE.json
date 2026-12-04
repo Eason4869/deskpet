@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "Für die xAI-Geräteanmeldung ist eine registrierte DeskPet OAuth-Client-ID erforderlich (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "xAI hat die Client-ID abgelehnt. Prüfe, ob die Geräteanmeldung für diesen Client aktiviert ist.",
   "authorizationCenter.xaiLocalDisconnect": "Lokale Anmeldedaten wurden gelöscht. Der Widerruf bei xAI konnte nicht bestätigt werden.",
+  "authorizationCenter.deepseekLocalDisconnect": "Lokale Anmeldedaten wurden gelöscht. Der Widerruf bei DeepSeek Harness konnte nicht bestätigt werden.",
   "authorizationCenter.xaiApiBilling": "Die Nutzung der xAI API wird separat abgerechnet."
 }

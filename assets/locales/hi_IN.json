@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "xAI डिवाइस साइन-इन के लिए DeskPet की पंजीकृत OAuth क्लाइंट आईडी चाहिए (DESKPET_XAI_OAUTH_CLIENT_ID)।",
   "authorizationCenter.xaiClientRejected": "xAI ने क्लाइंट आईडी अस्वीकार कर दी। जाँचें कि इस क्लाइंट के लिए डिवाइस साइन-इन चालू है।",
   "authorizationCenter.xaiLocalDisconnect": "स्थानीय क्रेडेंशियल हटा दिए गए। xAI पर उनका निरस्तीकरण सत्यापित नहीं हो सका।",
+  "authorizationCenter.deepseekLocalDisconnect": "स्थानीय क्रेडेंशियल हटा दिए गए। DeepSeek Harness पर उनका निरस्तीकरण सत्यापित नहीं हो सका।",
   "authorizationCenter.xaiApiBilling": "xAI API के इस्तेमाल का शुल्क अलग से लिया जाता है।"
 }

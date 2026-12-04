@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "O login por dispositivo da xAI requer um ID de cliente OAuth registrado para o DeskPet (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "A xAI rejeitou o ID do cliente. Verifique se o login por dispositivo está habilitado para este cliente.",
   "authorizationCenter.xaiLocalDisconnect": "As credenciais locais foram apagadas. Não foi possível confirmar a revogação na xAI.",
+  "authorizationCenter.deepseekLocalDisconnect": "As credenciais locais foram apagadas. Não foi possível confirmar a revogação na DeepSeek Harness.",
   "authorizationCenter.xaiApiBilling": "O uso da API da xAI é cobrado separadamente."
 }

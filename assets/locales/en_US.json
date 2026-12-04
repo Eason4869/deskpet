@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "xAI device sign-in requires a registered DeskPet OAuth Client ID (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "xAI rejected the Client ID. Check that device sign-in is enabled for this client.",
   "authorizationCenter.xaiLocalDisconnect": "Local credentials cleared. xAI remote revocation was unconfirmed.",
+  "authorizationCenter.deepseekLocalDisconnect": "Local credentials cleared. DeepSeek Harness remote revocation was unconfirmed.",
   "authorizationCenter.xaiApiBilling": "xAI API usage is billed separately."
 }

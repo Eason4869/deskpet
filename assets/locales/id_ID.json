@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "Login perangkat xAI memerlukan ID klien OAuth DeskPet yang terdaftar (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "xAI menolak ID klien. Pastikan login perangkat diaktifkan untuk klien ini.",
   "authorizationCenter.xaiLocalDisconnect": "Kredensial lokal telah dihapus. Pencabutan di xAI belum dapat dikonfirmasi.",
+  "authorizationCenter.deepseekLocalDisconnect": "Kredensial lokal telah dihapus. Pencabutan di DeepSeek Harness belum dapat dikonfirmasi.",
   "authorizationCenter.xaiApiBilling": "Penggunaan API xAI ditagih secara terpisah."
 }

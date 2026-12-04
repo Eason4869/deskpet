@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "xAI のデバイスログインには、登録済みの DeskPet OAuth クライアント ID（DESKPET_XAI_OAUTH_CLIENT_ID）が必要です。",
   "authorizationCenter.xaiClientRejected": "xAI がクライアント ID を拒否しました。このクライアントでデバイスログインが有効か確認してください。",
   "authorizationCenter.xaiLocalDisconnect": "ローカルの認証情報を削除しました。xAI 側での取り消しは確認できませんでした。",
+  "authorizationCenter.deepseekLocalDisconnect": "ローカルの認証情報を削除しました。DeepSeek Harness 側での取り消しは確認できませんでした。",
   "authorizationCenter.xaiApiBilling": "xAI API の利用料金は別途請求されます。"
 }

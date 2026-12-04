@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "xAI 裝置登入需要已註冊的 DeskPet OAuth Client ID（DESKPET_XAI_OAUTH_CLIENT_ID）。",
   "authorizationCenter.xaiClientRejected": "xAI 未接受此 Client ID。請檢查該用戶端是否已啟用裝置授權。",
   "authorizationCenter.xaiLocalDisconnect": "已清除本機憑證。無法確認 xAI 遠端撤銷。",
+  "authorizationCenter.deepseekLocalDisconnect": "已清除本機憑證。無法確認 DeepSeek Harness 遠端撤銷。",
   "authorizationCenter.xaiApiBilling": "xAI API 用量另行計費。"
 }

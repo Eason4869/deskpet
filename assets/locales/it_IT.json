@@ -5991,5 +5991,6 @@
   "authorizationCenter.xaiClientMissing": "L’accesso a xAI tramite dispositivo richiede un ID client OAuth registrato per DeskPet (DESKPET_XAI_OAUTH_CLIENT_ID).",
   "authorizationCenter.xaiClientRejected": "xAI ha rifiutato l’ID client. Verifica che l’accesso tramite dispositivo sia attivo per questo client.",
   "authorizationCenter.xaiLocalDisconnect": "Le credenziali locali sono state eliminate. Impossibile confermare la revoca su xAI.",
+  "authorizationCenter.deepseekLocalDisconnect": "Le credenziali locali sono state eliminate. Impossibile confermare la revoca su DeepSeek Harness.",
   "authorizationCenter.xaiApiBilling": "L’utilizzo delle API xAI viene fatturato separatamente."
 }

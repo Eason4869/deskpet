@@ -60,10 +60,12 @@ namespace Dafeiyu
 
     internal sealed class AuthorizationAccounts
     {
-        internal static readonly AuthorizationAccounts Default = new AuthorizationAccounts();
         internal static readonly string[] Protocols = { "codex-oauth", "copilot-cli", DeepSeekHarnessAuth.Protocol, "antigravity-cli", XaiDeviceOAuth.Protocol, "grok-cli" };
         internal static readonly string StorageDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DafeiyuDeskPet", "subscription-accounts");
+        internal static readonly AuthorizationAccounts Default = new AuthorizationAccounts(StorageDirectory, DeepSeekHarnessAuth.Default);
+        readonly string storageDirectory;
+        readonly DeepSeekHarnessAuth harnessAuth;
         readonly object gate = new object();
         readonly Dictionary<string, AuthorizationUsage> usage = new Dictionary<string, AuthorizationUsage>();
         readonly Dictionary<string, Task<AuthorizationUsage>> refreshing = new Dictionary<string, Task<AuthorizationUsage>>();
@@ -72,6 +74,11 @@ namespace Dafeiyu
         internal event Action DeviceCodeChanged;
         internal AuthorizationDevicePrompt DevicePrompt { get; private set; }
         internal string DeviceCode { get { var prompt=DevicePrompt;return prompt==null?null:prompt.Code; } }
+        internal AuthorizationAccounts(string storageDirectory,DeepSeekHarnessAuth harnessAuth)
+        {
+            this.storageDirectory=storageDirectory;
+            this.harnessAuth=harnessAuth;
+        }
         internal void SetDeviceCode(string code,string protocol="copilot-cli",Uri verificationUri=null)
         {
             DevicePrompt=String.IsNullOrEmpty(code)?null:new AuthorizationDevicePrompt(protocol,code,verificationUri);
@@ -229,6 +236,7 @@ namespace Dafeiyu
         }
         internal static string LocalDisconnectNotice(string protocol)
         {
+            if(protocol==DeepSeekHarnessAuth.Protocol)return TextResources.Get("authorizationCenter.deepseekLocalDisconnect");
             return protocol==XaiDeviceOAuth.Protocol?TextResources.Get("authorizationCenter.xaiLocalDisconnect"):CodexOAuth.Text("localOnly");
         }
         internal static bool SameBinding(ConnectionSettings first,ConnectionSettings second)
@@ -244,6 +252,12 @@ namespace Dafeiyu
         }
         internal AuthorizationAccount[] Accounts(TextProviderSettings provider)
         {
+            bool unreadable;
+            return Accounts(provider,out unreadable);
+        }
+        internal AuthorizationAccount[] Accounts(TextProviderSettings provider,out bool unreadable)
+        {
+            unreadable=false;
             string protocol = provider.Connection.Protocol;
             if (CodexOAuth.IsCodex(provider.Connection))
             {
@@ -255,7 +269,7 @@ namespace Dafeiyu
                         AvatarUrl=entry.SignedIn?CodexOAuth.RegisteredPicture(record):null };
                 }).ToArray();
             }
-            return ReadExternal(protocol).Select(record => new AuthorizationAccount {
+            return ReadExternal(protocol,out unreadable).Select(record => new AuthorizationAccount {
                 Id=record.Id, ProviderId=DefaultProvider(protocol).Id,
                 Label=protocol=="antigravity-cli"?Text("activeAntigravityProfile"):record.Label,
                 Plan=record.Plan, SignedIn=true,
@@ -281,7 +295,7 @@ namespace Dafeiyu
                 }
                 else
                 {
-                    var old = add ? null : FindExternal(protocol, selected.Connection.OAuthRegistrationId);
+                    var old = add ? null : FindExternalRecord(protocol, selected.Connection.OAuthRegistrationId);
                     AuthorizationLocalRecord record;
                     if (protocol == "copilot-cli")
                         record=await AuthorizationCopilot.Default.LoginAsync(selected.Connection, open, token, copyDeviceCode).ConfigureAwait(false);
@@ -297,10 +311,10 @@ namespace Dafeiyu
                     }
                     else if (protocol == DeepSeekHarnessAuth.Protocol)
                     {
-                        record=await DeepSeekHarnessAuth.Default.LoginAsync(selected.Connection,open,token).ConfigureAwait(false);
+                        record=await harnessAuth.LoginAsync(selected.Connection,open,token).ConfigureAwait(false);
                         if(old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
                         {
-                            await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                            await harnessAuth.TryDisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                             throw new ApiException(Text("differentAccount"));
                         }
                     }
@@ -321,7 +335,7 @@ namespace Dafeiyu
                     try
                     {
                         if(protocol==DeepSeekHarnessAuth.Protocol || protocol==XaiDeviceOAuth.Protocol)token.ThrowIfCancellationRequested();
-                        Save(record);
+                        SaveExternalRecord(record);
                     }
                     catch(Exception error) { saveError=error; }
                     if(saveError!=null)
@@ -330,7 +344,7 @@ namespace Dafeiyu
                             saveError is System.Security.Cryptography.CryptographicException;
                         if(protocol==DeepSeekHarnessAuth.Protocol)
                         {
-                            await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                            await harnessAuth.TryDisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                             if(storageFailure)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
                         }
                         if(protocol==XaiDeviceOAuth.Protocol)
@@ -415,15 +429,15 @@ namespace Dafeiyu
                 }
                 else
                 {
-                    var record=FindExternal(protocol,accountId);
-                    if (record==null) return true;
+                    var record=FindExternalRecord(protocol,accountId);
+                    if (record==null) return protocol!=DeepSeekHarnessAuth.Protocol;
                     if (protocol=="copilot-cli")
                         await AuthorizationCopilot.Default.DetachAsync(()=>File.Delete(RecordPath(protocol,accountId)),token).ConfigureAwait(false);
                     else if (protocol==DeepSeekHarnessAuth.Protocol)
                     {
                         token.ThrowIfCancellationRequested();
                         File.Delete(RecordPath(protocol,accountId));
-                        await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                        confirmedDisconnect=await harnessAuth.TryDisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
                     }
                     else if (protocol==XaiDeviceOAuth.Protocol)
                     {
@@ -504,7 +518,7 @@ namespace Dafeiyu
             string protocol=selected.Connection.Protocol, id=selected.Connection.OAuthRegistrationId;
             if (CodexOAuth.IsCodex(selected.Connection))
                 return await CodexUsageConnection.ReadAsync(CodexOAuth.Default.Registration(selected,id),selected.Connection,open,token).ConfigureAwait(false);
-            var record=FindExternal(protocol,id);
+            var record=FindExternalRecord(protocol,id);
             if(record==null) return new AuthorizationUsage { StatusKey="signedOut" };
             if(protocol=="copilot-cli")
                 return await AuthorizationCopilot.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
@@ -515,7 +529,7 @@ namespace Dafeiyu
             }
             if(protocol==DeepSeekHarnessAuth.Protocol)
             {
-                var deepSeek=await DeepSeekHarnessAuth.Default.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
+                var deepSeek=await harnessAuth.UsageAsync(selected.Connection,record,token).ConfigureAwait(false);
                 if(deepSeek.ProfileRead && deepSeek.ProfileAvatarUrl!=record.AvatarUrl)
                     await UpdateDeepSeekAvatarAsync(record,deepSeek.ProfileAvatarUrl,token).ConfigureAwait(false);
                 return deepSeek;
@@ -541,7 +555,7 @@ namespace Dafeiyu
             await changes.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var record=FindExternal(XaiDeviceOAuth.Protocol,settings.OAuthRegistrationId);
+                var record=FindExternalRecord(XaiDeviceOAuth.Protocol,settings.OAuthRegistrationId);
                 if(record==null)return null;
                 active=await XaiDeviceOAuth.Default.RefreshAsync(settings,record,token).ConfigureAwait(false);
                 if(active==null)
@@ -551,7 +565,7 @@ namespace Dafeiyu
                 }
                 else if(!ReferenceEquals(active,record))
                 {
-                    Save(active);
+                    SaveExternalRecord(active);
                     updated=true;
                 }
             }
@@ -575,10 +589,10 @@ namespace Dafeiyu
             await changes.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var latest=FindExternal(profile.Protocol,profile.Id);
+                var latest=FindExternalRecord(profile.Protocol,profile.Id);
                 if(latest==null || latest.Identity!=profile.Identity || latest.AccessToken!=profile.AccessToken)return;
                 latest.AvatarUrl=avatar;
-                Save(latest);
+                SaveExternalRecord(latest);
             }
             catch(IOException) { }
             catch(UnauthorizedAccessException) { }
@@ -598,7 +612,7 @@ namespace Dafeiyu
                 if(connection.SubscriptionAccountDisconnected || !String.IsNullOrEmpty(connection.AuthorizationProviderId))throw new ApiException(Text("signedOut"));
                 return connection;
             }
-            var account=FindExternal(connection.Protocol,connection.OAuthRegistrationId);
+            var account=FindExternalRecord(connection.Protocol,connection.OAuthRegistrationId);
             if (account==null) throw new ApiException(Text("signedOut"));
             return CliConnection(connection,RuntimeProfile(account));
         }
@@ -634,18 +648,38 @@ namespace Dafeiyu
         void NotifyChanged() { var changed=Changed; if(changed!=null) changed(); }
         internal void BindingChanged() { NotifyChanged(); }
 
-        static string RecordPath(string protocol,string id)
+        string RecordPath(string protocol,string id)
         {
             if (!Protocols.Contains(protocol) || String.IsNullOrEmpty(id)) throw new ArgumentException("account");
-            return Path.Combine(StorageDirectory,protocol,CodexOAuthStore.Digest(id)+".bin");
+            return Path.Combine(storageDirectory,protocol,CodexOAuthStore.Digest(id)+".bin");
         }
-        static AuthorizationLocalRecord[] ReadExternal(string protocol)
+        List<AuthorizationLocalRecord> ReadExternal(string protocol,out bool unreadable)
         {
             string directory=Path.GetDirectoryName(RecordPath(protocol,"lookup"));
-            if (!Directory.Exists(directory)) return new AuthorizationLocalRecord[0];
-            return Directory.GetFiles(directory,"*.bin").Select(Read).Where(record=>record.Protocol==protocol).ToArray();
+            var records=new List<AuthorizationLocalRecord>();
+            unreadable=false;
+            string[] paths;
+            try { paths=Directory.GetFiles(directory,"*.bin"); }
+            catch(DirectoryNotFoundException) { return records; }
+            catch(IOException) { unreadable=true;return records; }
+            catch(UnauthorizedAccessException) { unreadable=true;return records; }
+            foreach(string path in paths)
+            {
+                try { records.Add(Read(path)); }
+                catch(FileNotFoundException) { }
+                catch(DirectoryNotFoundException) { }
+                catch(IOException) { unreadable=true; }
+                catch(UnauthorizedAccessException) { unreadable=true; }
+                catch(System.Security.Cryptography.CryptographicException) { unreadable=true; }
+                catch(InvalidDataException) { unreadable=true; }
+            }
+            return records;
         }
         internal static AuthorizationLocalRecord FindExternal(string protocol,string id)
+        {
+            return Default.FindExternalRecord(protocol,id);
+        }
+        AuthorizationLocalRecord FindExternalRecord(string protocol,string id)
         {
             if (String.IsNullOrEmpty(id)) return null;
             string path=RecordPath(protocol,id);
@@ -658,18 +692,29 @@ namespace Dafeiyu
             if(record==null || String.IsNullOrEmpty(record.AccessToken))throw new ApiException(Text("signedOut"));
             return record;
         }
-        static AuthorizationLocalRecord Read(string path)
+        AuthorizationLocalRecord Read(string path)
         {
             byte[] clear=SecretProtection.Unprotect(File.ReadAllBytes(path));
             try
             {
-                var record=new JavaScriptSerializer().Deserialize<AuthorizationLocalRecord>(Encoding.UTF8.GetString(clear));
-                if (record==null || RecordPath(record.Protocol,record.Id)!=path) throw new InvalidDataException();
+                AuthorizationLocalRecord record;
+                try { record=new JavaScriptSerializer().Deserialize<AuthorizationLocalRecord>(new UTF8Encoding(false,true).GetString(clear)); }
+                catch(ArgumentException error) { throw new InvalidDataException(null,error); }
+                catch(InvalidOperationException error) { throw new InvalidDataException(null,error); }
+#if PORTABLE
+                catch(System.Text.Json.JsonException error) { throw new InvalidDataException(null,error); }
+#endif
+                if (record==null || !Protocols.Contains(record.Protocol) || String.IsNullOrEmpty(record.Id) ||
+                    RecordPath(record.Protocol,record.Id)!=path) throw new InvalidDataException();
                 return record;
             }
             finally { Array.Clear(clear,0,clear.Length); }
         }
         internal static void Save(AuthorizationLocalRecord record)
+        {
+            Default.SaveExternalRecord(record);
+        }
+        void SaveExternalRecord(AuthorizationLocalRecord record)
         {
             string path=RecordPath(record.Protocol,record.Id);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
