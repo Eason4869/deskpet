@@ -13,18 +13,20 @@ function fixture(startPath = '/') {
     const script = fs.readFileSync(source, 'utf8').match(/const string Script = @"([\s\S]*?)";/)[1].replace(/""/g, '"');
     const observers = new Set();
     const state = { location: { origin: site, pathname: startPath, search: '', hash: '' },
-        answers: [], users: [], buttons: [], links: [], sent: [], stops: 0,
+        answers: [], users: [], buttons: [], links: [], sent: [], stops: 0, namedComposer: true, extraEditors: [],
         flush() { for (const observer of observers) observer(); },
     };
     let position = 0;
     const node = (text, attributes = {}, reason = false) => ({
         position: position++,
         innerText: text, getClientRects: () => [1], getAttribute: key => attributes[key] ?? null,
+        matches: () => false,
         closest: selector => reason && selector.includes('ds-think-content') ? {} : null,
         compareDocumentPosition(other) { return this.position < other.position ? 4 : 2; },
     });
+    const toolbar = { querySelectorAll: () => state.buttons };
     const composer = {
-        ...node(''), value: '', focus() {}, dispatchEvent(event) {
+        ...node(''), parentElement: { parentElement: { parentElement: toolbar } }, value: '', focus() {}, dispatchEvent(event) {
             if (event.type === 'keydown') {
                 state.sent.push(this.value);
                 state.users.push(node(this.value));
@@ -36,7 +38,8 @@ function fixture(startPath = '/') {
         body: {},
         createTreeWalker() { return { nextNode: () => null }; },
         querySelectorAll(selector) {
-            if (selector.includes('textarea')) return [composer];
+            if (selector === 'textarea#chat-input') return state.namedComposer ? [composer] : [];
+            if (selector === 'textarea') return [composer, ...state.extraEditors];
             if (selector.includes('button')) return state.buttons;
             if (selector.includes('data-message-author-role')) return state.users;
             if (selector === '.ds-markdown') return state.answers;
@@ -64,6 +67,17 @@ test('sign-in probe requires the exact official chat origin and composer', () =>
     assert.equal(page.probe().signedIn, false);
     state.location.pathname = '/';
     state.location.origin = `${site}.example.net`;
+    assert.equal(page.probe().signedIn, false);
+});
+
+test('accepts the live unnamed editor only when it is unambiguous and no login control is shown', () => {
+    const { page, state, node } = fixture();
+    state.namedComposer = false;
+    assert.equal(page.probe().signedIn, true);
+    state.buttons.push(node('登录'));
+    assert.equal(page.probe().signedIn, false);
+    state.buttons.length = 0;
+    state.extraEditors.push(node(''));
     assert.equal(page.probe().signedIn, false);
 });
 
@@ -170,6 +184,29 @@ test('observes a new topic’s fast generation between host polls', () => {
     assert.equal(final.topic, first);
     assert.equal(final.text, 'Fast current answer');
     assert.equal(final.finished, true);
+});
+
+test('recognizes the live composer’s unlabeled stop icon and ignores unrelated icons', () => {
+    const { page, node, state } = fixture();
+    const outline = 'M2 4.88C2 3.68009 2 3.08013 2.30557 2.62162';
+    const icon = {
+        ...node(''),
+        matches: selector => selector === '.ds-button--circle',
+        querySelector: selector => selector.startsWith('svg path[d^="') && outline.startsWith(selector.split('"')[1]) ? {} : null,
+        click() { state.stops++; },
+    };
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = first;
+    state.buttons.push({ ...icon, matches: () => false });
+    assert.equal(page.read('fresh-send').busy, false);
+    state.buttons.splice(0, 1, icon);
+    state.flush();
+    state.answers.push(node('First part'));
+    assert.equal(page.read('fresh-send').topic, first);
+    assert.equal(page.read('fresh-send').text, 'First part');
+    assert.equal(page.stop('fresh-send'), true);
+    state.buttons.length = 0;
+    assert.equal(page.read('fresh-send').finished, true);
 });
 
 test('an empty submitted row can establish identity before its answer appears', () => {

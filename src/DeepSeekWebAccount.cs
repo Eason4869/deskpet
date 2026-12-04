@@ -646,9 +646,9 @@ namespace Dafeiyu
             {
                 this.path=path;
                 web=new WebView2();
-                window=new Window{Title=TextResources.Get("deepSeekWeb.signIn"),Width=960,Height=720,
+                window=new Window{Width=960,Height=720,
                     Content=web,ShowInTaskbar=false,ShowActivated=false,WindowStartupLocation=WindowStartupLocation.Manual,
-                    Left=-10000,Top=-10000,Opacity=0};
+                    Left=SystemParameters.VirtualScreenLeft-1000,Top=SystemParameters.VirtualScreenTop};
                 window.Closing+=OnClosing;
                 window.Closed+=delegate{if(!disposed){disposed=true;UserVisible=false;web.Dispose();var dismissed=Dismissed;if(dismissed!=null)dismissed();}};
             }
@@ -656,51 +656,47 @@ namespace Dafeiyu
             internal async Task<bool> InitializeAsync()
             {
                 window.Show();
-                try
+                WebPreviewRuntime.ConfigureNativeLoader();
+                var options=new CoreWebView2EnvironmentOptions{AllowSingleSignOnUsingOSPrimaryAccount=false,AreBrowserExtensionsEnabled=false,
+                    AdditionalBrowserArguments="--disable-sync --no-first-run --no-default-browser-check"};
+                var environment=await CoreWebView2Environment.CreateAsync(null,path,options);
+                if(disposed)throw new ObjectDisposedException("DeepSeekWebBrowser");
+                await web.EnsureCoreWebView2Async(environment);
+                if(disposed)throw new ObjectDisposedException("DeepSeekWebBrowser");
+                var core=web.CoreWebView2;
+                core.Settings.AreHostObjectsAllowed=false;
+                core.Settings.IsWebMessageEnabled=false;
+                core.Settings.AreDevToolsEnabled=false;
+                core.Settings.AreDefaultContextMenusEnabled=false;
+                core.Settings.IsStatusBarEnabled=false;
+                core.PermissionRequested+=delegate(object sender,CoreWebView2PermissionRequestedEventArgs args){args.State=CoreWebView2PermissionState.Deny;};
+                core.DownloadStarting+=delegate(object sender,CoreWebView2DownloadStartingEventArgs args){args.Cancel=true;args.Handled=true;};
+                core.LaunchingExternalUriScheme+=delegate(object sender,CoreWebView2LaunchingExternalUriSchemeEventArgs args){args.Cancel=true;};
+                core.NavigationStarting+=delegate(object sender,CoreWebView2NavigationStartingEventArgs args)
                 {
-                    WebPreviewRuntime.ConfigureNativeLoader();
-                    var options=new CoreWebView2EnvironmentOptions{AllowSingleSignOnUsingOSPrimaryAccount=false,AreBrowserExtensionsEnabled=false,
-                        AdditionalBrowserArguments="--disable-sync --no-first-run --no-default-browser-check"};
-                    var environment=await CoreWebView2Environment.CreateAsync(null,path,options);
-                    if(disposed)throw new ObjectDisposedException("DeepSeekWebBrowser");
-                    await web.EnsureCoreWebView2Async(environment);
-                    if(disposed)throw new ObjectDisposedException("DeepSeekWebBrowser");
-                    var core=web.CoreWebView2;
-                    core.Settings.AreHostObjectsAllowed=false;
-                    core.Settings.IsWebMessageEnabled=false;
-                    core.Settings.AreDevToolsEnabled=false;
-                    core.Settings.AreDefaultContextMenusEnabled=false;
-                    core.Settings.IsStatusBarEnabled=false;
-                    core.PermissionRequested+=delegate(object sender,CoreWebView2PermissionRequestedEventArgs args){args.State=CoreWebView2PermissionState.Deny;};
-                    core.DownloadStarting+=delegate(object sender,CoreWebView2DownloadStartingEventArgs args){args.Cancel=true;args.Handled=true;};
-                    core.LaunchingExternalUriScheme+=delegate(object sender,CoreWebView2LaunchingExternalUriSchemeEventArgs args){args.Cancel=true;};
-                    core.NavigationStarting+=delegate(object sender,CoreWebView2NavigationStartingEventArgs args)
+                    Uri uri;
+                    if(!Uri.TryCreate(args.Uri,UriKind.Absolute,out uri) ||
+                        !(DeepSeekWebPage.IsOfficial(uri) || (UserVisible && IsSignInHost(uri))))args.Cancel=true;
+                };
+                core.SourceChanged+=delegate
+                {
+                    Uri uri;
+                    if(Uri.TryCreate(core.Source,UriKind.Absolute,out uri) && DeepSeekWebPage.IsOfficial(uri) &&
+                        DeepSeekWebPage.IsSignIn(uri.AbsolutePath))
                     {
-                        Uri uri;
-                        if(!Uri.TryCreate(args.Uri,UriKind.Absolute,out uri) ||
-                            !(DeepSeekWebPage.IsOfficial(uri) || (UserVisible && IsSignInHost(uri))))args.Cancel=true;
-                    };
-                    core.SourceChanged+=delegate
-                    {
-                        Uri uri;
-                        if(Uri.TryCreate(core.Source,UriKind.Absolute,out uri) && DeepSeekWebPage.IsOfficial(uri) &&
-                            DeepSeekWebPage.IsSignIn(uri.AbsolutePath))
-                        {
-                            var changed=SignedOut;
-                            if(changed!=null)changed();
-                        }
-                    };
-                    core.NewWindowRequested+=delegate(object sender,CoreWebView2NewWindowRequestedEventArgs args)
-                    {
-                        Uri uri;
-                        args.Handled=true;
-                        if(!args.IsUserInitiated || !UserVisible || !Uri.TryCreate(args.Uri,UriKind.Absolute,out uri))return;
-                        if(DeepSeekWebPage.IsOfficial(uri))core.Navigate(uri.AbsoluteUri);
-                        else if(IsSignInHost(uri))args.Handled=false;
-                    };
-                    return true;
-                }
-                finally { if(!UserVisible && !disposed)window.Hide(); }
+                        var changed=SignedOut;
+                        if(changed!=null)changed();
+                    }
+                };
+                core.NewWindowRequested+=delegate(object sender,CoreWebView2NewWindowRequestedEventArgs args)
+                {
+                    Uri uri;
+                    args.Handled=true;
+                    if(!args.IsUserInitiated || !UserVisible || !Uri.TryCreate(args.Uri,UriKind.Absolute,out uri))return;
+                    if(DeepSeekWebPage.IsOfficial(uri))core.Navigate(uri.AbsoluteUri);
+                    else if(IsSignInHost(uri))args.Handled=false;
+                };
+                return true;
             }
 
             internal async Task NavigateAsync(string address,CancellationToken token)
@@ -735,13 +731,12 @@ namespace Dafeiyu
                 if(topmost)window.Topmost=true;
                 if(!UserVisible)
                 {
+                    window.Title=TextResources.Get("deepSeekWeb.signIn");
                     Rect area=SystemParameters.WorkArea;
                     Rect anchor=owner!=null && owner.IsVisible?new Rect(owner.Left,owner.Top,owner.ActualWidth,owner.ActualHeight):area;
                     window.Left=Math.Max(area.Left,Math.Min(area.Right-window.Width,anchor.Left+(anchor.Width-window.Width)/2));
                     window.Top=Math.Max(area.Top,Math.Min(area.Bottom-window.Height,anchor.Top+(anchor.Height-window.Height)/2));
-                    window.Opacity=1;
                     UserVisible=true;
-                    window.Show();
                 }
                 if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
                 window.Activate();
@@ -753,7 +748,12 @@ namespace Dafeiyu
                 bool restore=window.IsActive && restoreOwner!=null && restoreOwner.IsVisible;
                 UserVisible=false;
                 window.Topmost=false;
-                window.Hide();
+                // Keep WebView2 rendering after dismissing the popup. Hiding the native
+                // window makes the site defer rendering the new conversation.
+                window.Title=String.Empty;
+                window.Left=SystemParameters.VirtualScreenLeft-window.Width-40;
+                window.Top=SystemParameters.VirtualScreenTop;
+                window.WindowState=WindowState.Normal;
                 if(restore)restoreOwner.Activate();
             }
 

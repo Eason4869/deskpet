@@ -56,11 +56,17 @@ namespace Dafeiyu
                 }
                 return paths;
             }
-            const composer = () => Array.from(document.querySelectorAll('textarea#chat-input')).find(visible);
+            function composer() {
+                const named = Array.from(document.querySelectorAll('textarea#chat-input')).find(visible);
+                if (named) return named;
+                const candidates = Array.from(document.querySelectorAll('textarea')).filter(element =>
+                    visible(element) && !element.closest('[role=dialog], [aria-modal=true]'));
+                return candidates.length === 1 ? candidates[0] : null;
+            }
             const signedOut = () => Boolean(location.origin === origin &&
                 (/^\/(a\/)?sign_in\/?$/.test(location.pathname) ||
                 Array.from(document.querySelectorAll('input[type=password], a[href^=""/sign_in""], a[href^=""/a/sign_in""]')).some(visible) ||
-                control(/^(sign in|log in|登录|登入|登陆)$/i)));
+                control(/^(sign in|log in|登录|登入|登陆|登录\s*\/\s*注册)$/i)));
             const signedIn = () => Boolean((topic() || freshPaths.includes(path())) && composer() && !signedOut());
             const answers = () => Array.from(document.querySelectorAll('.ds-markdown')).filter(element =>
                 visible(element) && !element.closest('.ds-think-content, [data-testid*=reasoning], textarea'));
@@ -86,8 +92,17 @@ namespace Dafeiyu
             }
             const control = (pattern, scope = document) => Array.from(scope.querySelectorAll('button, [role=button]')).find(button =>
                 visible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
-                ['aria-label', 'title', 'data-testid'].some(attribute => pattern.test(button.getAttribute(attribute) || '')));
-            const stopButton = () => control(/^(stop|stop generating|stop generation|stop-generating|stop-response|停止|停止生成|停止回答)$/i);
+                (['aria-label', 'title', 'data-testid'].some(attribute => pattern.test(button.getAttribute(attribute) || '')) ||
+                    pattern.test(textOf(button))));
+            function stopButton() {
+                const labeled = control(/^(stop|stop generating|stop generation|stop-generating|stop-response|停止|停止生成|停止回答)$/i);
+                if (labeled) return labeled;
+                const toolbar = composer()?.parentElement?.parentElement?.parentElement;
+                // The current site renders its stop square without an accessible label.
+                return toolbar && Array.from(toolbar.querySelectorAll('button, [role=button]')).find(button =>
+                    visible(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true' &&
+                    button.matches('.ds-button--circle') && button.querySelector('svg path[d^=""M2 4.88C2 3.68009 2 3.08013 2.30557 ""]'));
+            }
             const finished = element => {
                 const message = element && element.closest('.ds-message, [data-message-id], [data-testid*=assistant-message]');
                 return Boolean(message && control(/^(regenerate|retry|regenerate-response|重新生成|重新回答|重试)$/i, message));
@@ -176,7 +191,7 @@ namespace Dafeiyu
                         state.previousTopics = linkedTopics();
                         state.observer = new MutationObserver(() => inspectFresh(state));
                         state.observer.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true,
-                            attributeFilter: ['aria-label', 'title', 'data-testid', 'disabled', 'aria-disabled', 'class']});
+                            attributeFilter: ['aria-label', 'title', 'data-testid', 'disabled', 'aria-disabled', 'class', 'd']});
                         state.observerTimeout = setTimeout(() => stopObserving(state), 180000);
                     }
                     box.focus();
