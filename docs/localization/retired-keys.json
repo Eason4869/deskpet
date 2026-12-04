@@ -290,5 +290,6 @@
   "connectionSettingsPanel.connectionSettingsPanel.labelValue": "The greeting volume is now a compact slider with a separate label and a numeric drag tooltip.",
   "cloudSync.providerTestRequired": "The guided cloud connection dialog presents provider-specific setup instructions and an explicit connection test step.",
   "modelSettings.subscription.cliAccountHelp": "The subscription editor now displays the shared Authorization Center description.",
-  "modelSettings.subscription.cliLoginOpened": "The subscription editor now reports browser authorization progress and outcome."
+  "modelSettings.subscription.cliLoginOpened": "The subscription editor now reports browser authorization progress and outcome.",
+  "imageWorkspacePage.setReference.encodingASCIIGetString": "The image workspace now previews multiple reference images and shows a shared selection summary. Retain the historical single-reference description in the localization baseline."
 }
