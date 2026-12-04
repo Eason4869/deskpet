@@ -24,12 +24,29 @@ namespace Dafeiyu.Tests
             foreach(string url in new[]{"https://github.com/OWNER/REPO","https://example.com/o/r","https://user:pass@github.com/o/r","https://github.com/o/r/releases","https://github.com/o/r?key=secret"}){try{GitHubUpdates.Repository(url);throw new Exception("invalid repo accepted");}catch(ApiException){passed++;}}
             await TransitionAssetChecks();
             await PlatformAssetChecks();
-            string json="{\"tag_name\":\"v1.3.0\",\"html_url\":\"https://github.com/test/pet/releases/tag/v1.3.0\",\"assets\":[{\"name\":\"deskpet-source.zip\",\"size\":10,\"browser_download_url\":\"https://github.com/test/pet/releases/download/v1.3.0/deskpet-source.zip\"},{\"name\":\"DeskPet-Setup.exe\",\"size\":4,\"browser_download_url\":\"https://github.com/test/pet/releases/download/v1.3.0/DeskPet-Setup.exe\"}]}";
+            const string repo = "https://github.com/test/pet";
+            const string tag = "v1.3.0";
+            const string lightweightInstaller = "DeskPet-Setup-1.3.0.exe";
+            const string portableArchive = "DeskPet-Windows-1.3.0.zip";
+            string[] files = { "DeskPet-Source-1.3.0.zip", "DeskPet-Windows-Setup-1.3.0.exe", lightweightInstaller, portableArchive };
+            string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new {
+                tag_name = tag,
+                html_url = repo + "/releases/tag/" + tag,
+                assets = files.Select(name => new { name, size = 4, browser_download_url = repo + "/releases/download/" + tag + "/" + name }).ToArray()
+            });
             using(var server=new ApiTests.Fixture(json))using(var updater=new GitHubUpdates(new Uri(server.Url+"/")))
-            {var release=await updater.CheckAsync("https://github.com/test/pet",false,CancellationToken.None);Check(release.AssetName=="DeskPet-Setup.exe" && release.IsNewerThan(new Version(1,2,0)),"latest release prefers installer and compares versions");Check(server.Path=="/repos/test/pet/releases/latest" && server.Authorization==null,"public release lookup sends no model key");}
-            string portableJson=json.Replace("{\"name\":\"deskpet-source.zip\"","{\"name\":\"DeskPet-Windows.zip\"");
-            using(var server=new ApiTests.Fixture(portableJson))using(var updater=new GitHubUpdates(new Uri(server.Url+"/")))
-            {var release=await updater.CheckAsync("https://github.com/test/pet",false,ProxyConfiguration.DefaultAddress,true,CancellationToken.None);Check(release.AssetName=="DeskPet-Windows.zip","portable installation selects the runtime ZIP instead of running an installer");}
+            {
+                var release = await updater.CheckAsync(repo, false, CancellationToken.None);
+                Check(release.AssetName == lightweightInstaller && release.IsNewerThan(new Version(1,2,0)),
+                    "latest release selects the lightweight installer and compares versions");
+                Check(server.Path == "/repos/test/pet/releases/latest" && server.Authorization == null,
+                    "public release lookup sends no model key");
+            }
+            using(var server=new ApiTests.Fixture(json))using(var updater=new GitHubUpdates(new Uri(server.Url+"/")))
+            {
+                var release = await updater.CheckAsync(repo, false, ProxyConfiguration.DefaultAddress, true, CancellationToken.None);
+                Check(release.AssetName == portableArchive, "portable installation selects the compatible runtime ZIP");
+            }
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-tests",Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);string sentinel=Path.Combine(root,"DeskPet-Windows-1.3.0.zip.part");File.WriteAllText(sentinel,"previous owner's bytes");
             using(var server=new ApiTests.Fixture("",500))using(var updater=new GitHubUpdates(new Uri(server.Url+"/")))
