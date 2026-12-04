@@ -868,7 +868,7 @@ internal static class OfficialCompanionUiChecks
         public override IPcmMicrophone CreateMicrophone() => throw new InvalidOperationException();
         public override ILiveAudioOutput CreateLiveOutput() => throw new InvalidOperationException();
     }
-    private sealed class FakeSource : IOfficialCompanionSource
+    internal sealed class FakeSource : IOfficialCompanionSource
     {
         internal int Calls, BulkCalls, Selections, InstalledCalls, Repairs;
         internal bool RepairBackground, NoNewerBundle;
