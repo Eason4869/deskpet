@@ -5972,5 +5972,15 @@
   "modelSettings.media.uniqueModel": "Saisissez un identifiant de modèle unique pour ce service.",
   "modelSettings.media.unknownRefs": "Prise en charge des images de référence inconnue",
   "modelSettings.subscription.cliAccountHelp": "Connectez-vous avec la CLI officielle. Vous pourrez ensuite récupérer les modèles ou envoyer une requête de test pour vérifier la connexion.",
-  "modelSettings.subscription.cliLoginOpened": "La procédure de connexion à la CLI est ouverte. Une fois connecté, récupérez les modèles ou testez la connexion."
+  "modelSettings.subscription.cliLoginOpened": "La procédure de connexion à la CLI est ouverte. Une fois connecté, récupérez les modèles ou testez la connexion.",
+  "gitHubApp.officialMethod": "Application GitHub DeskPet",
+  "gitHubApp.officialHint": "Connectez-vous dans votre navigateur, puis choisissez sur GitHub les dépôts auxquels DeskPet peut accéder.",
+  "gitHubApp.officialInstall": "Installer sur GitHub",
+  "gitHubApp.officialManage": "Gérer l’accès aux dépôts",
+  "gitHubApp.officialRepositories": "Dépôts autorisés",
+  "gitHubApp.officialNoRepositories": "Aucun dépôt disponible. Installez l’application sur GitHub, sélectionnez vos dépôts, puis actualisez la liste.",
+  "gitHubApp.officialReauthorize": "Se reconnecter à GitHub",
+  "gitHubApp.officialFailed": "La connexion à l’application GitHub a échoué. Vérifiez votre connexion et réessayez.",
+  "gitHubApp.officialDeviceDisabled": "L’autorisation par code d’appareil est désactivée dans les paramètres de l’application GitHub DeskPet.",
+  "gitHubApp.officialRepositoryUnavailable": "L’application GitHub DeskPet n’est pas autorisée à accéder à ce dépôt. Vérifiez les droits d’accès sur GitHub."
 }

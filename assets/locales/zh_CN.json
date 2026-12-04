@@ -5972,5 +5972,15 @@
   "authorizationCenter.copilotRuntimeMissing": "安装包缺少 Copilot 运行组件。",
   "authorizationCenter.copilotQuota.chat": "聊天",
   "authorizationCenter.copilotQuota.completions": "代码补全",
-  "authorizationCenter.copilotQuota.premiumInteractions": "高级请求"
+  "authorizationCenter.copilotQuota.premiumInteractions": "高级请求",
+  "gitHubApp.officialMethod": "DeskPet GitHub 应用",
+  "gitHubApp.officialHint": "先在浏览器登录，再到 GitHub 选择允许 DeskPet 访问的仓库。",
+  "gitHubApp.officialInstall": "在 GitHub 安装",
+  "gitHubApp.officialManage": "管理仓库访问权限",
+  "gitHubApp.officialRepositories": "已授权的仓库",
+  "gitHubApp.officialNoRepositories": "暂无可用仓库。请在 GitHub 安装应用并选择仓库，再刷新列表。",
+  "gitHubApp.officialReauthorize": "重新登录 GitHub",
+  "gitHubApp.officialFailed": "GitHub 应用登录失败。请检查网络连接后重试。",
+  "gitHubApp.officialDeviceDisabled": "DeskPet GitHub 应用尚未启用设备授权（Device Flow）。",
+  "gitHubApp.officialRepositoryUnavailable": "这个仓库尚未授权给 DeskPet GitHub 应用。请到 GitHub 检查仓库访问权限。"
 }

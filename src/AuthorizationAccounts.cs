@@ -11,7 +11,7 @@ namespace Dafeiyu
 {
     internal sealed class AuthorizationAccount
     {
-        internal string Id, ProviderId, Label, Plan;
+        internal string Id, ProviderId, Label, Plan, AvatarUrl;
         internal bool SignedIn, CanVerifyCodexWorkspace, PlanAllowed = true;
     }
 
@@ -39,7 +39,7 @@ namespace Dafeiyu
 
     internal sealed class AuthorizationLocalRecord
     {
-        public string Id, Protocol, Label, Plan, Identity, AccessToken, RefreshToken, RuntimeProfileId;
+        public string Id, Protocol, Label, Plan, Identity, AccessToken, RefreshToken, RuntimeProfileId, AvatarUrl;
         public long ExpiresAt;
     }
 
@@ -152,13 +152,15 @@ namespace Dafeiyu
                     var entry=new CodexAccountChoice(record);
                     return new AuthorizationAccount { Id=entry.RegistrationId, ProviderId=record.ProviderId, Label=entry.Label,
                         SignedIn=entry.SignedIn, PlanAllowed=entry.PlanAllowed,
-                        CanVerifyCodexWorkspace=CodexUsageConnection.HasVerifiableIdentity(record) };
+                        CanVerifyCodexWorkspace=CodexUsageConnection.HasVerifiableIdentity(record),
+                        AvatarUrl=entry.SignedIn?CodexOAuth.RegisteredPicture(record):null };
                 }).ToArray();
             }
             return ReadExternal(protocol).Select(record => new AuthorizationAccount {
                 Id=record.Id, ProviderId=DefaultProvider(protocol).Id,
                 Label=protocol=="antigravity-cli"?Text("activeAntigravityProfile"):record.Label,
-                Plan=record.Plan, SignedIn=true
+                Plan=record.Plan, SignedIn=true,
+                AvatarUrl=protocol=="copilot-cli"?AuthorizationAvatar.GitHubProfile(record.Identity,record.AvatarUrl):record.AvatarUrl
             }).ToArray();
         }
         internal async Task<AuthorizationAccount> LoginAsync(TextProviderSettings provider, bool add, Action<Uri> open, CancellationToken token,

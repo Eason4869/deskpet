@@ -182,9 +182,16 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         var names = group.Bindings.Where(binding => IsBound(binding, account)).Select(ProviderIdentity.DisplayName).ToArray();
         var usage = authorization.Usage(provider, account.Id);
         var plan = string.IsNullOrWhiteSpace(usage?.Plan) ? account.Plan : usage.Plan;
-        var row = new StackPanel { Spacing = 6, Children = {
+        var identity = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center, Children = {
             SettingsVisual.Text(AccountLabel(account, group.Accounts), 14),
-            SettingsVisual.Text(() => string.Join(" · ", new[] { plan, AccountStatus(account) }.Where(value => !string.IsNullOrWhiteSpace(value))), 12, true),
+            SettingsVisual.Text(() => string.Join(" · ", new[] { plan, AccountStatus(account) }.Where(value => !string.IsNullOrWhiteSpace(value))), 12, true)
+        } };
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 10 };
+        header.Children.Add(new AccountAvatar(provider.Connection.Protocol, account.AvatarUrl, account.Label));
+        Grid.SetColumn(identity, 1);
+        header.Children.Add(identity);
+        var row = new StackPanel { Spacing = 6, Children = {
+            header,
             SettingsVisual.Text(() => names.Length == 0 ? TextResources.Get("authorizationCenter.notBound") : TextResources.Format("authorizationCenter.bindings", string.Join(", ", names)), 12, true),
         } };
         AppendUsage(row, usage);
@@ -210,6 +217,75 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         }
         row.Children.Add(actions);
         return row;
+    }
+
+    private sealed class AccountAvatar : Border
+    {
+        private readonly string protocol;
+        private readonly string? url;
+        private readonly Control fallback;
+        private readonly IBrush placeholder = DesktopTheme.Brush("#E7EEF8", "#45546B");
+        private CancellationTokenSource? loading;
+        private Bitmap? image;
+
+        internal AccountAvatar(string protocol, string? url, string? label)
+        {
+            this.protocol = protocol;
+            this.url = url;
+            Width = Height = 36;
+            CornerRadius = new CornerRadius(18);
+            VerticalAlignment = VerticalAlignment.Center;
+            Background = placeholder;
+            string initials = string.Concat((label ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Where(word => char.IsLetterOrDigit(word, 0)).Take(2).Select(word => StringInfo.GetNextTextElement(word))).ToUpperInvariant();
+            fallback = initials.Length == 0 ? SettingsVisual.Icon("partner", 18) : new TextBlock
+            {
+                Text = initials, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = SettingsVisual.Ink
+            };
+            fallback.HorizontalAlignment = HorizontalAlignment.Center;
+            fallback.VerticalAlignment = VerticalAlignment.Center;
+            Child = fallback;
+        }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            if (string.IsNullOrWhiteSpace(url)) return;
+            loading = new CancellationTokenSource();
+            _ = LoadAsync(url, loading);
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            var priorLoad = loading;
+            loading = null;
+            priorLoad?.Cancel();
+            Background = placeholder;
+            fallback.IsVisible = true;
+            image?.Dispose();
+            image = null;
+            base.OnDetachedFromVisualTree(e);
+        }
+
+        private async Task LoadAsync(string avatarUrl, CancellationTokenSource cancellation)
+        {
+            try
+            {
+                byte[]? bytes = await AuthorizationAvatar.LoadAsync(protocol, avatarUrl, cancellation.Token);
+                if (bytes == null || !ReferenceEquals(loading, cancellation) || cancellation.IsCancellationRequested) return;
+                using var stream = new MemoryStream(bytes, false);
+                image = Bitmap.DecodeToWidth(stream, 72);
+                Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+                fallback.IsVisible = false;
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            catch (Exception error) when (error is ArgumentException or IOException or InvalidOperationException or NotSupportedException) { }
+            finally
+            {
+                if (ReferenceEquals(loading, cancellation)) loading = null;
+                cancellation.Dispose();
+            }
+        }
     }
 
     internal static bool IsBound(TextProviderSettings provider, AuthorizationAccount account)
@@ -239,13 +315,27 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         foreach (var quota in usage.Rows)
         {
             var remaining = quota.RemainingPercent;
-            var line = new StackPanel { Spacing = 3 };
-            line.Children.Add(SettingsVisual.Text(() => remaining.HasValue
+            var details = new StackPanel { Spacing = 3 };
+            details.Children.Add(SettingsVisual.Text(() => remaining.HasValue
                 ? quota.Label + " · " + (remaining.Value / 100).ToString("P0", CultureInfo.CurrentCulture)
                 : quota.Label, 12));
-            if (remaining.HasValue)
-                line.Children.Add(new ProgressBar { Height = 5, Minimum = 0, Maximum = 100, Value = Math.Clamp(remaining.Value, 0, 100) });
-            if (quota.ResetsAt is { } reset) line.Children.Add(SettingsVisual.Text(() => TextResources.Format("authorizationCenter.resetsAt", LocalTime(reset)), 11, true));
+            if (quota.ResetsAt is { } reset) details.Children.Add(SettingsVisual.Text(() => TextResources.Format("authorizationCenter.resetsAt", LocalTime(reset)), 11, true));
+            if (!remaining.HasValue)
+            {
+                account.Children.Add(details);
+                continue;
+            }
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,2*"), ColumnSpacing = 12, Children = { details } };
+            line.ColumnDefinitions[1].MaxWidth = 132;
+            var bar = new ProgressBar
+            {
+                Height = 5, Minimum = 0, Maximum = 100, Value = Math.Clamp(remaining.Value, 0, 100),
+                Background = DesktopTheme.Brush("#DCE5F4", "#52637C"), Foreground = SettingsVisual.Accent,
+                VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
+            };
+            LocalizedUi.Automation(bar, () => quota.Label);
+            Grid.SetColumn(bar, 1);
+            line.Children.Add(bar);
             account.Children.Add(line);
         }
         if (usage.ResetCards is { } cards) account.Children.Add(SettingsVisual.Text(() => TextResources.Format("authorizationCenter.resetCards", cards), 12));
@@ -282,9 +372,11 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
 
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
         operation?.Cancel();
         authorization.Changed -= RefreshView;
         authorization.DeviceCodeChanged -= DeviceCodeChanged;
+        cards.Children.Clear();
     }
 }

@@ -5972,5 +5972,15 @@
   "modelSettings.media.uniqueModel": "Masukkan ID model yang unik dalam layanan ini.",
   "modelSettings.media.unknownRefs": "Dukungan gambar referensi belum diketahui",
   "modelSettings.subscription.cliAccountHelp": "Masuk melalui CLI resmi. Setelah itu, ambil daftar model atau kirim permintaan uji untuk memeriksa koneksi.",
-  "modelSettings.subscription.cliLoginOpened": "Proses masuk CLI telah dibuka. Setelah masuk, Anda dapat mengambil daftar model atau menguji koneksi."
+  "modelSettings.subscription.cliLoginOpened": "Proses masuk CLI telah dibuka. Setelah masuk, Anda dapat mengambil daftar model atau menguji koneksi.",
+  "gitHubApp.officialMethod": "Aplikasi GitHub DeskPet",
+  "gitHubApp.officialHint": "Masuk melalui browser, lalu pilih repositori yang boleh diakses DeskPet di GitHub.",
+  "gitHubApp.officialInstall": "Instal di GitHub",
+  "gitHubApp.officialManage": "Kelola akses repositori",
+  "gitHubApp.officialRepositories": "Repositori yang diizinkan",
+  "gitHubApp.officialNoRepositories": "Tidak ada repositori yang tersedia. Instal aplikasi di GitHub, pilih repositori, lalu segarkan daftar ini.",
+  "gitHubApp.officialReauthorize": "Masuk kembali ke GitHub",
+  "gitHubApp.officialFailed": "Gagal masuk ke aplikasi GitHub. Periksa koneksi lalu coba lagi.",
+  "gitHubApp.officialDeviceDisabled": "Alur perangkat dinonaktifkan di pengaturan aplikasi GitHub DeskPet.",
+  "gitHubApp.officialRepositoryUnavailable": "Repositori ini belum mengizinkan akses aplikasi GitHub DeskPet. Periksa aksesnya di GitHub."
 }

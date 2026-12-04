@@ -451,7 +451,7 @@ namespace Dafeiyu.Tests
                     Check(Math.Abs(center.X-surface.ActualWidth/2)<.6&&Math.Abs(center.Y-surface.ActualHeight/2)<.6,
                         "GitHub dialog X is centered on its usual highlight");
                     var method=Control<ComboBox>(dialog,"GitHubConnectionMethod");
-                    Check(method.Items.Count==3&&method.SelectedIndex==2&&Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible,
+                    Check(method.Items.Count==4&&method.SelectedIndex==2&&Control<PasswordBox>(dialog,"GitHubAppToken").IsVisible,
                         "GitHub management defaults to the credential method already connected");
                     Check(!All<Button>(dialog).Any(button=>button.Name=="ConnectGitHubCli"||button.Name=="ConnectGitHubCredentialManager"),
                         "The PAT method presents only its own controls");
@@ -506,6 +506,45 @@ namespace Dafeiyu.Tests
                     method.SelectedIndex=0;
                     Control<Expander>(dialog,"GitHubConnectionAdvanced").IsExpanded=false;
                     CaptureAppManagement(dialog,"plugins-github-gcm.png");
+                });
+                WithManagementDialog(page,host,"ManageGitHubApp","GitHubAppManagement",dialog=>
+                {
+                    var authorize=Control<Button>(dialog,"ConnectOfficialGitHubApp");
+                    var install=Control<Button>(dialog,"InstallOfficialGitHubApp").Tag as Uri;
+                    var access=Control<Button>(dialog,"ManageOfficialGitHubAppAccess");
+                    Check(authorize.IsVisible&&authorize.IsEnabled&&
+                        !All<PasswordBox>(dialog).Any(box=>box.Name=="GitHubAppToken"),
+                        "With no saved GitHub account, management opens directly to browser authorization");
+                    Check(Equals(install,new Uri("https://github.com/apps/deskpet-ebao/installations/new")),
+                        "The official method links to selecting the App installation's repositories on GitHub");
+                    Check(access.IsVisible&&Equals(access.Tag,new Uri("https://github.com/settings/installations")),
+                        "The official method links to management of existing GitHub App installations");
+                    Check(!Control<Button>(dialog,"CancelOfficialGitHubAppAuthorization").IsVisible&&
+                        !Control<ComboBox>(dialog,"OfficialGitHubAppRepositories").IsVisible,
+                        "Cancellation appears only during authorization and repository selection requires a connected account");
+                    CaptureAppManagement(dialog,"plugins-github-official.png");
+
+                    pet.Settings.GitHub.Protocol=GitHubClient.OfficialAppProtocol;
+                    pet.Settings.GitHub.OAuthRegistrationId="missing-account-fixture";
+                    pet.Settings.GitHub.ApiKey="github_pat_legacy_fixture";
+                    pet.Settings.GitHubLocalAccount="detached-fixture";
+                    pet.Settings.GitHubRepository="fixture/previous";
+                    gitHubCard.Refresh();Pump();
+                    var disconnect=Control<Button>(dialog,"DisconnectGitHubApp");
+                    Check(!GitHubAppConnection.IsConnected(pet.Settings)&&disconnect.IsVisible&&
+                        !Control<ComboBox>(dialog,"OfficialGitHubAppRepositories").IsVisible,
+                        "A missing official credential cannot fall back to a saved PAT and can still be disconnected");
+                    Click(dialog,"DisconnectGitHubApp");
+                    var deadline=DateTime.UtcNow.AddSeconds(10);
+                    while(GitHubClient.UsesOfficialApp(pet.Settings))
+                    {
+                        if(DateTime.UtcNow>deadline)throw new TimeoutException("Official GitHub App disconnection did not complete");
+                        Pump();System.Threading.Thread.Sleep(1);
+                    }
+                    var saved=pet.Store.Load();
+                    Check(String.IsNullOrEmpty(saved.GitHub.OAuthRegistrationId)&&String.IsNullOrEmpty(saved.GitHubLocalAccount)&&
+                        String.IsNullOrEmpty(saved.GitHubRepository)&&saved.GitHub.UseProxy,
+                        "Official disconnection clears its saved account and default repository while retaining the push proxy");
                 });
                 ThemeManager.Apply("dark");Pump();
                 WithManagementDialog(page,host,"ManageGmailApp","GmailAppManagement",dialog=>

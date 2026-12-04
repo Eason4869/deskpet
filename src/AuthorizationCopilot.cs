@@ -81,7 +81,7 @@ namespace Dafeiyu
                         string stable=id.ToString(CultureInfo.InvariantCulture);
                         var expiry=CodexUsageConnection.ReadNumber(CodexOAuth.Field(grant,"expires_in"));
                         return new AuthorizationLocalRecord { Id=stable,Identity=stable,Label=login,AccessToken=access,
-                            RefreshToken=CodexOAuth.Str(grant,"refresh_token"),
+                            RefreshToken=CodexOAuth.Str(grant,"refresh_token"), AvatarUrl=CodexOAuth.Str(identity,"avatar_url"),
                             ExpiresAt=expiry.HasValue?DateTimeOffset.UtcNow.ToUnixTimeSeconds()+(long)expiry.Value:0 };
                     }
                     finally { AuthorizationAccounts.Default.SetDeviceCode(null); }

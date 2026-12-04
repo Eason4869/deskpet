@@ -395,6 +395,15 @@ namespace Dafeiyu.Tests
                     CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+workspace+"\"}}"),workspace),"reported workspace matches the registered workspace");
                 Check(!CodexUsageConnection.MatchesReportedWorkspace(
                     CodexOAuth.Parse("{\"workspaceRouting\":{\"chatgptAccountId\":\""+Guid.NewGuid()+"\"}}"),workspace),"a different reported workspace prevents usage access");
+                Uri avatar;
+                Check(AuthorizationAvatar.GitHubProfile("123",null)=="https://avatars.githubusercontent.com/u/123?s=80",
+                    "an existing Copilot credential can display the public avatar for its verified numeric account");
+                Check(AuthorizationAvatar.GitHubProfile("123","https://avatars.githubusercontent.com/u/456?v=4")==
+                    "https://avatars.githubusercontent.com/u/123?s=80","a reported GitHub avatar for another account is ignored");
+                Check(!AuthorizationAvatar.TryGetUri("copilot-cli","http://avatars.githubusercontent.com/u/123",out avatar) &&
+                    !AuthorizationAvatar.TryGetUri("codex-oauth","https://127.0.0.1/avatar",out avatar) &&
+                    AuthorizationAvatar.TryGetUri("codex-oauth","https://lh3.googleusercontent.com/avatar",out avatar),
+                    "account avatars use approved HTTPS profile-image origins");
                 CopilotLoginAsync().GetAwaiter().GetResult();
                 ExerciseAsync().GetAwaiter().GetResult();
                 return 0;

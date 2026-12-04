@@ -5972,5 +5972,15 @@
   "modelSettings.media.uniqueModel": "Geben Sie eine innerhalb dieses Dienstes eindeutige Modell-ID ein.",
   "modelSettings.media.unknownRefs": "Unterstützung für Referenzbilder unbekannt",
   "modelSettings.subscription.cliAccountHelp": "Melden Sie sich über die offizielle CLI an. Anschließend können Sie Modelle abrufen oder die Verbindung mit einer Testanfrage prüfen.",
-  "modelSettings.subscription.cliLoginOpened": "Die CLI-Anmeldung wurde geöffnet. Nach der Anmeldung können Sie Modelle abrufen oder die Verbindung testen."
+  "modelSettings.subscription.cliLoginOpened": "Die CLI-Anmeldung wurde geöffnet. Nach der Anmeldung können Sie Modelle abrufen oder die Verbindung testen.",
+  "gitHubApp.officialMethod": "DeskPet-GitHub-App",
+  "gitHubApp.officialHint": "Melde dich im Browser an und wähle dann auf GitHub die Repositorys aus, auf die DeskPet zugreifen darf.",
+  "gitHubApp.officialInstall": "Auf GitHub installieren",
+  "gitHubApp.officialManage": "Repository-Zugriff verwalten",
+  "gitHubApp.officialRepositories": "Autorisierte Repositorys",
+  "gitHubApp.officialNoRepositories": "Keine Repositorys verfügbar. Installiere die App auf GitHub, wähle deine Repositorys aus und aktualisiere dann diese Liste.",
+  "gitHubApp.officialReauthorize": "Erneut bei GitHub anmelden",
+  "gitHubApp.officialFailed": "Die Anmeldung bei der GitHub-App ist fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
+  "gitHubApp.officialDeviceDisabled": "Der Gerätefluss ist in den Einstellungen der DeskPet-GitHub-App deaktiviert.",
+  "gitHubApp.officialRepositoryUnavailable": "Dieses Repository ist für die DeskPet-GitHub-App nicht autorisiert. Prüfe den Repository-Zugriff auf GitHub."
 }

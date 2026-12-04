@@ -5972,5 +5972,15 @@
   "modelSettings.media.uniqueModel": "ऐसा मॉडल ID दर्ज करें जो इस सेवा में किसी अन्य मॉडल का न हो।",
   "modelSettings.media.unknownRefs": "संदर्भ चित्रों के समर्थन की जानकारी उपलब्ध नहीं है",
   "modelSettings.subscription.cliAccountHelp": "आधिकारिक CLI से साइन इन करें। फिर मॉडल की सूची प्राप्त करें या कनेक्शन जाँचने के लिए परीक्षण अनुरोध भेजें।",
-  "modelSettings.subscription.cliLoginOpened": "CLI में साइन इन करने की प्रक्रिया शुरू हो गई है। साइन इन करने के बाद मॉडल की सूची प्राप्त करें या कनेक्शन जाँचें।"
+  "modelSettings.subscription.cliLoginOpened": "CLI में साइन इन करने की प्रक्रिया शुरू हो गई है। साइन इन करने के बाद मॉडल की सूची प्राप्त करें या कनेक्शन जाँचें।",
+  "gitHubApp.officialMethod": "DeskPet का GitHub ऐप",
+  "gitHubApp.officialHint": "अपने ब्राउज़र में साइन इन करें, फिर GitHub पर वे रिपॉज़िटरी चुनें जिन्हें DeskPet ऐक्सेस कर सकता है।",
+  "gitHubApp.officialInstall": "GitHub पर इंस्टॉल करें",
+  "gitHubApp.officialManage": "रिपॉज़िटरी का ऐक्सेस प्रबंधित करें",
+  "gitHubApp.officialRepositories": "अनुमति वाली रिपॉज़िटरी",
+  "gitHubApp.officialNoRepositories": "कोई रिपॉज़िटरी उपलब्ध नहीं है। GitHub पर ऐप इंस्टॉल करें, रिपॉज़िटरी चुनें और फिर इस सूची को रीफ़्रेश करें।",
+  "gitHubApp.officialReauthorize": "GitHub में फिर से साइन इन करें",
+  "gitHubApp.officialFailed": "GitHub ऐप में साइन इन नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
+  "gitHubApp.officialDeviceDisabled": "DeskPet के GitHub ऐप की सेटिंग में डिवाइस फ़्लो बंद है।",
+  "gitHubApp.officialRepositoryUnavailable": "इस रिपॉज़िटरी के लिए DeskPet के GitHub ऐप को अनुमति नहीं है। GitHub पर इसका ऐक्सेस जाँचें।"
 }

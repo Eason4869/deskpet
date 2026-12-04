@@ -61,14 +61,21 @@ namespace Dafeiyu
         internal static string RegisteredWorkspace(CodexRegistration registration)
         {
             if(!String.IsNullOrEmpty(registration.WorkspaceId))return registration.WorkspaceId;
+            var auth=Field(StoredIdentityClaims(registration),"https://api.openai.com/auth") as Dictionary<string,object>;
+            return Str(auth,"chatgpt_account_id");
+        }
+        internal static string RegisteredPicture(CodexRegistration registration)
+        {
+            return Str(StoredIdentityClaims(registration),"picture");
+        }
+        static Dictionary<string,object> StoredIdentityClaims(CodexRegistration registration)
+        {
             try {
                 var parts=(registration.IdToken??"").Split('.');
-                if(parts.Length!=3)return "";
-                var claims=Parse(Encoding.UTF8.GetString(Decode(parts[1])));
-                var auth=Field(claims,"https://api.openai.com/auth") as Dictionary<string,object>;
-                return Str(auth,"chatgpt_account_id");
-            } catch(FormatException) { return ""; }
-            catch(ArgumentException) { return ""; }
+                return parts.Length==3?Parse(Encoding.UTF8.GetString(Decode(parts[1]))):null;
+            } catch(FormatException) { return null; }
+            catch(ArgumentException) { return null; }
+            catch(CodexOAuthException) { return null; }
         }
         internal void DiscardDraft(string providerId,string registrationId) { store.Forget(providerId,registrationId); }
         internal async Task<bool> RemoveProviderAsync(TextProviderSettings provider,CancellationToken token)

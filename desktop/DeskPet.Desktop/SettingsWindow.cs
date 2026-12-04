@@ -38,6 +38,7 @@ internal sealed class SettingsWindow : Window
     private DesktopObservationSettingsPanel? observation;
     private ConversationSettingsView? conversation;
     private AuthorizationCenterView? authorizationCenter;
+    private GitHubConnectionView? githubConnection;
     public SettingsWindow(DesktopController controller, SpriteAssets? avatarSource = null)
     {
         avatarAssets = avatarSource ?? new SpriteAssets();
@@ -67,7 +68,8 @@ internal sealed class SettingsWindow : Window
         Add("work",()=>TextResources.Get("settingsLayout.workTitle"),"work",()=>new WorkSettingsView(owner,this));
         Add("tools",()=>TextResources.Get("settingsLayout.toolsTitle"),"settings",()=>Tabs(toolsTabs,requestedToolsIndex,
             (()=>TextResources.Get("webSearch.title"),"tools",()=>new WebSearchSettingsView(owner)),
-            (()=>TextResources.Get("im.title"),"channels",()=>SettingsVisual.Card(imChannels=new ImChannelSettingsView(owner)))));
+            (()=>TextResources.Get("im.title"),"channels",()=>SettingsVisual.Card(imChannels=new ImChannelSettingsView(owner))),
+            (()=>"GitHub","github",()=>githubConnection=new GitHubConnectionView(owner,OpenSubscriptionLink))));
         Add("behavior",()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeA"),"settings",()=>Tabs(generalTabs,requestedGeneralIndex,
             (()=>TextResources.Get("settingsWindow.settingsWindow.text.alternativeA"),"behavior",General),
             (()=>TextResources.Get("dataManagement.title"),"storage",Storage)));
@@ -77,7 +79,7 @@ internal sealed class SettingsWindow : Window
             int index=navigation.SelectedIndex;if(index<0)return;
             string route = pageRoutes[index];
             pageHost.Content=GetPage(index);
-            selectedSection=route switch{"partner"=>partnerTabs.SelectedIndex switch{1=>"companion-behavior",2=>"greetings",_=>"partner"},"text"=>modelTabs.SelectedIndex switch{1=>"image",2=>"asr",3=>"speech",4=>"live",_=>"text"},"tools"=>toolsTabs.SelectedIndex==1?"channels":"tools","behavior"=>generalTabs.SelectedIndex==1?"storage":"behavior",_=>route};
+            selectedSection=route switch{"partner"=>partnerTabs.SelectedIndex switch{1=>"companion-behavior",2=>"greetings",_=>"partner"},"text"=>modelTabs.SelectedIndex switch{1=>"image",2=>"asr",3=>"speech",4=>"live",_=>"text"},"tools"=>toolsTabs.SelectedIndex switch{1=>"channels",2=>"github",_=>"tools"},"behavior"=>generalTabs.SelectedIndex==1?"storage":"behavior",_=>route};
         };
         var sideTitle=SettingsVisual.Text(()=>Title??"",21);sideTitle.FontWeight=Avalonia.Media.FontWeight.SemiBold;sideTitle.Margin=new Thickness(16,24,8,18);
         var about=SettingsVisual.Button(()=>TextResources.Get("settingsLayout.aboutTitle"),owner.ShowAbout);about.Name="SettingsAboutAndUpdates";about.HorizontalAlignment=HorizontalAlignment.Stretch;about.Padding=new Thickness(8);if(about.Content is TextBlock aboutLabel)aboutLabel.FontSize=12;
@@ -93,7 +95,7 @@ internal sealed class SettingsWindow : Window
             LiquidThemeShape.DefaultDuration, () => owner.Settings.ThemeTransitionEffect, beginSound: owner.PlayThemeSound);
         SizeChanged+=(_,_)=>{sideTitle.FontSize=Bounds.Width<680?18:21;layout.ColumnDefinitions[0].Width=new GridLength(Bounds.Width<680?150:190);};
         navigation.SelectedIndex=0;
-        Closed += (_, _) => { foreach (var provider in providers) provider.Dispose(); authorizationCenter?.Dispose(); imageProvider?.Dispose(); imChannels?.Dispose(); avatarAssets.Dispose(); holidayOutfits?.Dispose();observation?.Dispose(); };
+        Closed += (_, _) => { foreach (var provider in providers) provider.Dispose(); authorizationCenter?.Dispose(); githubConnection?.Dispose(); imageProvider?.Dispose(); imChannels?.Dispose(); avatarAssets.Dispose(); holidayOutfits?.Dispose();observation?.Dispose(); };
     }
     private Control ModelEditor(string kind)
     {
@@ -130,6 +132,7 @@ internal sealed class SettingsWindow : Window
             ("conversation", () => TextResources.Get("settingsLayout.conversationTitle")),
             ("work", () => TextResources.Get("settingsLayout.workTitle")),
             ("tools", () => TextResources.Get("settingsLayout.toolsTitle")),
+            ("github", () => TextResources.Get("gitHubApp.officialMethod")),
             ("behavior", () => TextResources.Get("settingsWindow.settingsWindow.text.alternativeA")),
             ("storage", () => TextResources.Get("dataManagement.title")),
         };
@@ -149,6 +152,7 @@ internal sealed class SettingsWindow : Window
                 var result = SettingsVisual.Button(label, () => Choose(route));
                 result.Tag = route;
                 if (route == "authorization") result.Name = "SettingsSearchAuthorization";
+                if (route == "github") result.Name = "SettingsSearchGitHub";
                 results.Children.Add(result);
             }
             if (results.Children.Count == 0) results.Children.Add(SettingsVisual.Text(() => TextResources.Get("settingsSearch.noResults"),12,true));
@@ -172,8 +176,8 @@ internal sealed class SettingsWindow : Window
     {
         requestedModelIndex=section switch{"image"=>1,"asr"=>2,"speech" or "voice"=>3,"live"=>4,_=>0};
         requestedPartnerIndex=section switch{"companion-behavior"=>1,"greetings"=>2,_=>0};
-        requestedGeneralIndex=section=="storage"?1:0;requestedToolsIndex=section=="channels"?1:0;
-        string route = section switch { "image" or "asr" or "speech" or "voice" or "live" => "text", "websearch" or "channels" => "tools", "general" or "storage" => "behavior", "companion-behavior" or "greetings" => "partner", _ => section };
+        requestedGeneralIndex=section=="storage"?1:0;requestedToolsIndex=section switch{"channels"=>1,"github"=>2,_=>0};
+        string route = section switch { "image" or "asr" or "speech" or "voice" or "live" => "text", "websearch" or "channels" or "github" => "tools", "general" or "storage" => "behavior", "companion-behavior" or "greetings" => "partner", _ => section };
         int index = pageRoutes.IndexOf(route);
         navigation.SelectedIndex = index >= 0 ? index : 0;
         switch(route){case "partner":partnerTabs.SelectedIndex=requestedPartnerIndex;break;case "text":modelTabs.SelectedIndex=requestedModelIndex;break;case "tools":toolsTabs.SelectedIndex=requestedToolsIndex;break;case "behavior":generalTabs.SelectedIndex=requestedGeneralIndex;break;}

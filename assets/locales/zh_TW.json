@@ -5972,5 +5972,15 @@
   "authorizationCenter.copilotRuntimeMissing": "安裝套件缺少 Copilot 執行元件。",
   "authorizationCenter.copilotQuota.chat": "聊天",
   "authorizationCenter.copilotQuota.completions": "程式碼補全",
-  "authorizationCenter.copilotQuota.premiumInteractions": "進階請求"
+  "authorizationCenter.copilotQuota.premiumInteractions": "進階請求",
+  "gitHubApp.officialMethod": "DeskPet GitHub 應用程式",
+  "gitHubApp.officialHint": "先在瀏覽器登入，再到 GitHub 選擇允許 DeskPet 存取的存放庫。",
+  "gitHubApp.officialInstall": "在 GitHub 安裝",
+  "gitHubApp.officialManage": "管理存放庫存取權",
+  "gitHubApp.officialRepositories": "已授權的存放庫",
+  "gitHubApp.officialNoRepositories": "目前沒有可用的存放庫。請在 GitHub 安裝應用程式並選擇存放庫，再重新整理清單。",
+  "gitHubApp.officialReauthorize": "重新登入 GitHub",
+  "gitHubApp.officialFailed": "GitHub 應用程式登入失敗。請檢查網路連線後再試一次。",
+  "gitHubApp.officialDeviceDisabled": "DeskPet GitHub 應用程式尚未啟用裝置授權（Device Flow）。",
+  "gitHubApp.officialRepositoryUnavailable": "這個存放庫尚未授權給 DeskPet GitHub 應用程式。請在 GitHub 檢查存放庫存取權。"
 }

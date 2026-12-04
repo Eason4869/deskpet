@@ -235,6 +235,21 @@ internal sealed partial class DesktopController : IDisposable
     {
         using(DataMaintenance.EnterActivity()){var draft=Settings.Copy();draft.WebSearch=search.Copy();store.Save(draft);Settings.WebSearch=search.Copy();Notify();}
     }
+    internal void SaveGitHubConnection(ConnectionSettings connection, string? login, string repository)
+    {
+        using (DataMaintenance.EnterActivity())
+        {
+            var draft = Settings.Copy();
+            draft.GitHub = connection.Copy();
+            draft.GitHubLocalAccount = login;
+            draft.GitHubRepository = repository;
+            store.Save(draft);
+            Settings.GitHub = draft.GitHub;
+            Settings.GitHubLocalAccount = draft.GitHubLocalAccount;
+            Settings.GitHubRepository = draft.GitHubRepository;
+            Notify();
+        }
+    }
     internal void SetThemeMode(string mode)
     {
         mode = ThemeColors.Normalize(mode);

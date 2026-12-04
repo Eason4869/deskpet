@@ -30,6 +30,7 @@ namespace Dafeiyu
     }
     public sealed partial class GitHubUpdates : IUpdateFeed,IUpdateDownloadRouting
     {
+        internal const string RepositorySlug = @"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+";
         readonly Uri apiRoot;readonly HttpClient direct;
         bool useMirror;string mirrorAddress;IProgress<string> route;
         public static string MirrorPrefix(string address)
@@ -55,8 +56,19 @@ namespace Dafeiyu
         public static string Repository(string address)
         {
             Uri uri;if(!Uri.TryCreate((address??"").Trim(),UriKind.Absolute,out uri) || uri.Scheme!="https" || uri.Host!="github.com" || !uri.IsDefaultPort || uri.UserInfo.Length>0 || uri.Query.Length>0 || uri.Fragment.Length>0)throw new ApiException(TextResources.Get("gitHubUpdates.repository.text"));
+            foreach (string segment in uri.OriginalString.Split('/', '\\'))
+            {
+                string name = Uri.UnescapeDataString(segment);
+                if (name == "." || name == "..") throw new ApiException(TextResources.Get("gitHubUpdates.repository.text.alternativeA"));
+            }
             string path=uri.AbsolutePath.Trim('/');if(path.EndsWith(".git",StringComparison.OrdinalIgnoreCase))path=path.Substring(0,path.Length-4);
-            if(!Regex.IsMatch(path,@"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$") || path.Equals("OWNER/REPO",StringComparison.OrdinalIgnoreCase))throw new ApiException(TextResources.Get("gitHubUpdates.repository.text.alternativeA"));return path;
+            if(!IsRepositorySlug(path) || path.Equals("OWNER/REPO",StringComparison.OrdinalIgnoreCase))throw new ApiException(TextResources.Get("gitHubUpdates.repository.text.alternativeA"));return path;
+        }
+
+        internal static bool IsRepositorySlug(string repository)
+        {
+            return Regex.IsMatch(repository, @"\A" + RepositorySlug + @"\z") &&
+                !repository.EndsWith("/.", StringComparison.Ordinal) && !repository.EndsWith("/..", StringComparison.Ordinal);
         }
         public Task<UpdateRelease> CheckAsync(string repository,bool useProxy,CancellationToken cancel){return CheckAsync(repository,useProxy,ProxyConfiguration.DefaultAddress,cancel);}
         public Task<UpdateRelease> CheckAsync(string repository,bool useProxy,string proxyAddress,CancellationToken cancel){return CheckAsync(repository,useProxy,proxyAddress,false,cancel);}

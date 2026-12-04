@@ -5972,5 +5972,15 @@
   "modelSettings.media.uniqueModel": "Introduce un ID de modelo único dentro de este servicio.",
   "modelSettings.media.unknownRefs": "Se desconoce si admite imágenes de referencia",
   "modelSettings.subscription.cliAccountHelp": "Inicia sesión con la CLI oficial. Después podrás obtener los modelos o enviar una solicitud de prueba para comprobar la conexión.",
-  "modelSettings.subscription.cliLoginOpened": "Se ha abierto el inicio de sesión de la CLI. Cuando termines, podrás obtener los modelos o probar la conexión."
+  "modelSettings.subscription.cliLoginOpened": "Se ha abierto el inicio de sesión de la CLI. Cuando termines, podrás obtener los modelos o probar la conexión.",
+  "gitHubApp.officialMethod": "Aplicación de GitHub de DeskPet",
+  "gitHubApp.officialHint": "Inicia sesión en el navegador y elige en GitHub los repositorios a los que DeskPet puede acceder.",
+  "gitHubApp.officialInstall": "Instalar en GitHub",
+  "gitHubApp.officialManage": "Gestionar el acceso a los repositorios",
+  "gitHubApp.officialRepositories": "Repositorios autorizados",
+  "gitHubApp.officialNoRepositories": "No hay repositorios disponibles. Instala la aplicación en GitHub, selecciona tus repositorios y actualiza la lista.",
+  "gitHubApp.officialReauthorize": "Volver a iniciar sesión en GitHub",
+  "gitHubApp.officialFailed": "No se ha podido iniciar sesión en la aplicación de GitHub. Comprueba la conexión e inténtalo de nuevo.",
+  "gitHubApp.officialDeviceDisabled": "El flujo de dispositivo está desactivado en la configuración de la aplicación de GitHub de DeskPet.",
+  "gitHubApp.officialRepositoryUnavailable": "Este repositorio no está autorizado para la aplicación de GitHub de DeskPet. Comprueba el acceso al repositorio en GitHub."
 }

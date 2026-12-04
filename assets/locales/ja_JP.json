@@ -5972,5 +5972,15 @@
   "modelSettings.media.uniqueModel": "このサービス内で重複しないモデル ID を入力してください。",
   "modelSettings.media.unknownRefs": "参照画像への対応状況は不明",
   "modelSettings.subscription.cliAccountHelp": "公式 CLI でログインしてください。ログイン後、モデルを取得するか、テストリクエストを送って接続を確認できます。",
-  "modelSettings.subscription.cliLoginOpened": "CLI のログインを開始しました。完了後、モデルの取得や接続テストができます。"
+  "modelSettings.subscription.cliLoginOpened": "CLI のログインを開始しました。完了後、モデルの取得や接続テストができます。",
+  "gitHubApp.officialMethod": "DeskPet の GitHub App",
+  "gitHubApp.officialHint": "ブラウザーでサインインし、DeskPet にアクセスを許可するリポジトリを GitHub で選択します。",
+  "gitHubApp.officialInstall": "GitHub でインストール",
+  "gitHubApp.officialManage": "リポジトリのアクセス権を管理",
+  "gitHubApp.officialRepositories": "アクセスを許可したリポジトリ",
+  "gitHubApp.officialNoRepositories": "利用できるリポジトリがありません。GitHub でアプリをインストールし、リポジトリを選択してから一覧を更新してください。",
+  "gitHubApp.officialReauthorize": "GitHub に再サインイン",
+  "gitHubApp.officialFailed": "GitHub App へのサインインに失敗しました。接続を確認してもう一度お試しください。",
+  "gitHubApp.officialDeviceDisabled": "DeskPet の GitHub App でデバイスフローが無効になっています。",
+  "gitHubApp.officialRepositoryUnavailable": "このリポジトリへのアクセスは DeskPet の GitHub App に許可されていません。GitHub でアクセス権を確認してください。"
 }

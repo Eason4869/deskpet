@@ -67,6 +67,7 @@ namespace Dafeiyu.Tests
                 var web=client.ExecuteAsync("fetch_url",new Dictionary<string,object>{{"url","https://example.test/page"}},CancellationToken.None).GetAwaiter().GetResult();
                 Check(web.Length>0 && handler.Requests.Count>=3,"FetchUrl returns bounded readable web text");
                 GitHubAppApi();
+                OfficialGitHubAppRepositoryAccess();
                 RecoverRepositoryFromTask();
                 RepositoryToolsInPlanMode();
                 CreateRepositoryWithoutAnExistingBinding();
@@ -225,6 +226,123 @@ namespace Dafeiyu.Tests
                     payload["title"]=="Fix tests" && payload["body"]=="Details" && payload["head"]=="feature/check" && payload["base"]=="trunk",
                     "GitHub app sends the confirmed pull request and opens its canonical GitHub URL");
             }
+        }
+
+        sealed class OfficialRepositoryHandler : HttpMessageHandler
+        {
+            internal readonly List<HttpRequestMessage> Requests = new List<HttpRequestMessage>();
+            internal bool Revoked;
+            internal long UserId = 4294967300L;
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                Requests.Add(request);
+                string path = request.RequestUri.AbsolutePath;
+                bool first = request.RequestUri.Query.EndsWith("page=1", StringComparison.Ordinal);
+                string json = "{}";
+                bool next = false;
+                if (path == "/user") json = "{\"login\":\"renamed-user\",\"id\":" + UserId + "}";
+                if (path == "/user/installations")
+                {
+                    json = first ? "{\"installations\":[{\"id\":11},{\"id\":12,\"suspended_at\":\"2026-01-01T00:00:00Z\"}]}" :
+                        "{\"installations\":[{\"id\":4294967301}]}";
+                    next = first;
+                }
+                if (path == "/user/installations/11/repositories")
+                {
+                    json = first ? "{\"repositories\":[{\"full_name\":\"private/selected\"}]}" :
+                        "{\"repositories\":[{\"full_name\":\"private/_second\"},{\"full_name\":\"private/.github\"},{\"full_name\":\"private/..\"}]}";
+                    next = first;
+                }
+                if (path == "/user/installations/4294967301/repositories")
+                    json = Revoked ? "{\"repositories\":[]}" : "{\"repositories\":[{\"full_name\":\"fixture/sample\"},{\"full_name\":\"Private/Selected\"}]}";
+                if (path == "/repos/fixture/sample") json = "{\"full_name\":\"fixture/sample\",\"default_branch\":\"trunk\",\"private\":false}";
+                if (path == "/repos/fixture/sample/commits/trunk") json = "{\"sha\":\"" + PinnedCommit + "\"}";
+                if (path == "/repos/fixture/sample/pulls") json = "{\"number\":17}";
+                if (path == "/search/code") json = "{\"items\":[{\"repository\":{\"full_name\":\"outside/public\"}}]}";
+                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+                if (next) response.Headers.TryAddWithoutValidation("Link", "<https://example.test/untrusted>; rel=\"next\"");
+                return Task.FromResult(response);
+            }
+        }
+
+        static void OfficialGitHubAppRepositoryAccess()
+        {
+            const string appToken = "ghu_fixturetoken";
+            const string account = "4294967300";
+            const string selected = "fixture/sample";
+            var handler = new OfficialRepositoryHandler();
+            var token = CancellationToken.None;
+            using (var client = GitHubClient.ForOfficialApp(selected, account, cancel => Task.FromResult(appToken), handler))
+            {
+                Check(client.CanUseAuthenticatedAccount && !client.CanCreateRepository, "the official account can bind an existing repository without enabling repository creation");
+                var installed = client.ListInstalledRepositoriesAsync(token).GetAwaiter().GetResult();
+                Check(installed.SequenceEqual(new[] { selected, "private/.github", "private/selected", "private/_second" }) && handler.Requests.Count == 6 &&
+                    handler.Requests.All(request => request.RequestUri.Host == "api.github.com" && request.Method == HttpMethod.Get &&
+                        request.Headers.Authorization.Parameter == appToken), "the official picker uses one scoped token for every installation and repository page");
+                var pin = client.ResolveSourceAsync(selected, "", token).GetAwaiter().GetResult();
+                Check(!pin.Private && pin.Commit == PinnedCommit && handler.Requests.Last().RequestUri.AbsolutePath.EndsWith("/commits/trunk"),
+                    "resolving an authorized public repository pins its commit using the App credential");
+                var auth = client.GetPushAuthenticationAsync(token, pin.Repository).GetAwaiter().GetResult();
+                var options = new List<string>();
+                var environment = new Dictionary<string, string>();
+                auth.Configure(options, environment);
+                string expectedGitHeader = "Authorization: Basic " + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("x-access-token:" + appToken));
+                Check(auth.Login == "renamed-user" && auth.Token == appToken && auth.CliExecutable == null &&
+                    options.Single().StartsWith("--config-env=http.https://github.com/fixture/sample.git.extraHeader=") &&
+                    !options.Any(option => option.Contains(appToken)) && environment.Values.Single() == expectedGitHeader,
+                    "Git HTTPS uses the currently verified account, scopes the header to the approved repository and keeps the token out of arguments");
+                var git = new GitHubAppGit((directory, args, isolated, cancel) => { throw new Exception("Unapproved checkout used Git."); }, auth);
+                bool refused = false;
+                try { git.CheckoutPinnedSource("unused", new GitHubSourcePin("outside/public", "trunk", PinnedCommit, false), token); }
+                catch (GitHubAppGitException error) { refused = error.Key == "workSummary.gitHub.changed"; }
+                Check(refused, "an approved Git credential cannot be used for another checkout");
+
+                int preflightRequests = 0;
+                var pull = client.CreateAppPullRequestAsync("Title", "Body", "feature", "trunk", token,
+                    () => preflightRequests = handler.Requests.Count).GetAwaiter().GetResult();
+                Check(pull.AbsoluteUri == "https://github.com/fixture/sample/pull/17" && handler.Requests.Last().Headers.Authorization.Parameter == appToken &&
+                    handler.Requests.Count == preflightRequests + 1,
+                    "the pull request POST uses the same signed-in app account as installation checks");
+                string search = client.ExecuteAsync("github_search_code", new Dictionary<string, object> { { "query", "query" } }, token).GetAwaiter().GetResult();
+                Check(TextResources.IsToolError(search) && !search.Contains("outside/public"), "official code search refuses results from a different repository");
+
+                handler.Requests.Clear();
+                handler.Revoked = true;
+                bool startedPull = false;
+                Check(OfficialRequestRejected(() => client.GetPushAuthenticationAsync(token, pin.Repository).GetAwaiter().GetResult()) &&
+                    OfficialRequestRejected(() => client.ConfirmRepositoryAsync(pin.Repository, token).GetAwaiter().GetResult()) &&
+                    OfficialRequestRejected(() => client.ResolveSourceAsync(pin.Repository, "", token).GetAwaiter().GetResult()) &&
+                    OfficialRequestRejected(() => client.CreateAppPullRequestAsync("Title", "Body", "feature", "trunk", token, () => startedPull = true).GetAwaiter().GetResult()) && !startedPull &&
+                    handler.Requests.All(request => !request.RequestUri.AbsolutePath.StartsWith("/repos/")),
+                    "revoking an installation stops binding, public source acquisition, push credentials and PRs before a repository endpoint");
+                handler.Requests.Clear();
+                handler.UserId++;
+                Check(OfficialRequestRejected(() => client.ListInstalledRepositoriesAsync(token).GetAwaiter().GetResult()) &&
+                    handler.Requests.Single().RequestUri.AbsolutePath == "/user", "official connections use the stable account id and stop before listing another account's installations");
+            }
+
+            Check(WorkSummaryRepository.Normalize("https://github.com/private/.github.git") == "private/.github" &&
+                AgentRepositoryTools.RepositoriesIn("Review https://github.com/private/_second").Single() == "private/_second" &&
+                WorkSummaryRepository.Normalize("https://github.com/private/old/%2e%2e/selected") == "" &&
+                WorkSummaryRepository.Normalize("private/..") == "", "repository links accept installed dot or underscore names and reject dot-path traversal");
+
+            var settings = new PetSettings();
+            settings.GitHub.Protocol = GitHubClient.OfficialAppProtocol;
+            settings.GitHub.BaseUrl = "https://example.test/";
+            settings.GitHub.ApiKey = "an-unrelated-legacy-token";
+            using (var disconnected = GitHubClient.ForConnection(selected, settings))
+            {
+                string result = disconnected.ExecuteAsync("github_read_file", new Dictionary<string, object> { { "path", "README.md" } }, token).GetAwaiter().GetResult();
+                Check(GitHubClient.UsesOfficialApp(settings) && disconnected.IsOfficialApp && !disconnected.CanUseAuthenticatedAccount &&
+                    result.Contains(TextResources.Get("gitHubApp.officialReauthorize")), "a malformed official connection stays signed out instead of inheriting the legacy token or public access");
+            }
+        }
+
+        static bool OfficialRequestRejected(Action action)
+        {
+            try { action(); return false; }
+            catch (ApiException) { return true; }
         }
 
         static void CreateRepositoryWithoutAnExistingBinding()
@@ -409,6 +527,13 @@ namespace Dafeiyu.Tests
                     Check(TextResources.IsToolError(push()) && handler.Requests.Count == 0 &&
                         Git(root, "branch", "--show-current").Trim() == "feature/changed",
                         "Changing branches during approval stops before authentication or any push");
+                    approval.BeforeReturning = null;
+                    var official = new OfficialRepositoryHandler();
+                    workspace.ConfigureGitHub(GitHubClient.ForOfficialApp("fixture/sample", "4294967300", ct => Task.FromResult("ghu_fixturetoken"), official));
+                    Check(push().Contains(TextResources.Get("gitHubApp.officialRepositoryUnavailable")) &&
+                        approval.Requests.Last().Resource.Contains("github.com/fixture/project") && official.Requests.Any() &&
+                        official.Requests.All(request => !request.RequestUri.AbsolutePath.StartsWith("/repos/")),
+                        "an official Push validates the actual approved origin before executing Git even when the default repository is installed");
                 }
             }
             finally { DeleteGitFixture(root); }

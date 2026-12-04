@@ -44,6 +44,10 @@ internal static class SettingsLazyChecks
             Check(window.SelectedSection=="authorization"&&Named<StackPanel>(window,"AuthorizationCenterProviders").Children.Count==4,"settings search opens the four-provider authorization center");
             foreach (var brand in new[] { "codex", "copilot", "antigravity", "grok" })
                 Check(Named<Image>(window,"ProviderLogo_"+brand).Source != null, "native authorization provider logo " + brand);
+            settingsSearch.Text="GitHub";Dispatcher.UIThread.RunJobs();
+            Named<Button>(window,"SettingsSearchGitHub").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();
+            Check(window.SelectedSection=="github"&&Named<Button>(window,"ConnectOfficialGitHubApp").IsEnabled &&
+                !Named<Button>(window,"RefreshOfficialGitHubRepositories").IsEnabled,"GitHub App setup is available before signing in");
             window.SelectSection("image");Dispatcher.UIThread.RunJobs();var provider=Named<TextBox>(window,"ImageProviderName");provider.Text="unsaved image provider";var models=pages[2];
             var editors=(IList)typeof(SettingsWindow).GetField("providers",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
             Check(editors.Count==0,"direct native image route does not create text editor");
@@ -142,7 +146,7 @@ internal static class SettingsLazyChecks
             var aboutButton=Named<Button>(window,"SettingsAboutAndUpdates");var guideButton=Named<Button>(window,"SettingsGuide");
             Check(guideButton.TranslatePoint(default,window)!.Value.X>aboutButton.TranslatePoint(default,window)!.Value.X,"about and the real configuration guide sit side by side beneath main navigation");
             var captures=Path.GetFullPath(Path.Combine("work","settings-layout-native",Guid.NewGuid().ToString("N")));Directory.CreateDirectory(captures);
-            foreach(var theme in new[]{"light","dark"})foreach(var width in new[]{570,960})foreach(var section in new[]{"partner","companion-behavior","greetings","authorization","text","image","asr","speech","live","conversation","work","tools","channels","behavior","storage"}){
+            foreach(var theme in new[]{"light","dark"})foreach(var width in new[]{570,960})foreach(var section in new[]{"partner","companion-behavior","greetings","authorization","text","image","asr","speech","live","conversation","work","tools","channels","github","behavior","storage"}){
                 DesktopTheme.Apply(theme);window.Width=width;window.SelectSection(section);Dispatcher.UIThread.RunJobs();AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 using var frame=window.CaptureRenderedFrame();frame!.Save(Path.Combine(captures,section+"-"+theme+"-"+width+".png"),new PngBitmapEncoderOptions());
                 var body=window.GetVisualDescendants().OfType<ScrollViewer>().SingleOrDefault(view=>view.Name=="SettingsScrollBody");

@@ -1,11 +1,15 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace Dafeiyu
@@ -125,27 +129,23 @@ namespace Dafeiyu
             AuthorizationAccounts.Bind(selected,account);
             var usage=accounts.Usage(selected,account.Id);
             var row=new StackPanel { Margin=new Thickness(0,10,0,5) };
+            var heading=new DockPanel();
+            if(account.SignedIn)heading.Children.Add(CreateAvatar(provider.Connection.Protocol,account));
+            var labels=new StackPanel { VerticalAlignment=VerticalAlignment.Center };
             var label=Ui.Text(account.Label,14);
             label.FontWeight=FontWeights.SemiBold;
-            row.Children.Add(label);
+            labels.Children.Add(label);
             string plan=String.IsNullOrWhiteSpace(usage.Plan)?account.Plan:usage.Plan;
-            row.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text(account.SignedIn?
+            labels.Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text(account.SignedIn?
                 (account.PlanAllowed?"signedIn":"noEntitlement"):"signedOut")+(String.IsNullOrWhiteSpace(plan)?"":" · "+plan),12,Ui.Muted));
+            heading.Children.Add(labels);
+            row.Children.Add(heading);
             var providers=pet.Settings.TextProviders.Where(item=>item.Connection.Protocol==provider.Connection.Protocol).ToArray();
             string[] bound=providers.Where(item=>item.Connection.OAuthRegistrationId==account.Id &&
                 AuthorizationAccounts.Owner(item)==account.ProviderId).Select(item=>item.Name).ToArray();
             row.Children.Add(LocalizedUi.Text(()=>bound.Length==0?AuthorizationAccounts.Text("notBound"):
                 TextResources.Format("authorizationCenter.bindings",String.Join(", ",bound)),12,Ui.Muted));
-            foreach(var allowance in usage.Rows)
-            {
-                var amount=allowance.RemainingPercent;
-                string remaining=amount.HasValue?TextResources.Format("authorizationCenter.remainingPercent",(amount.Value/100).ToString("P0",CultureInfo.CurrentCulture)):"";
-                var detail=Ui.Text(String.Join(" · ",new[]{allowance.Label,remaining,
-                    allowance.ResetsAt.HasValue?TextResources.Format("authorizationCenter.resetsAt", Date(allowance.ResetsAt.Value)):""}.Where(item=>!String.IsNullOrEmpty(item))),12);
-                detail.Margin=new Thickness(0,6,0,2);
-                row.Children.Add(detail);
-                if(amount.HasValue)row.Children.Add(new ProgressBar { Minimum=0,Maximum=100,Value=amount.Value,Height=4,Foreground=Ui.Blue });
-            }
+            foreach(var allowance in usage.Rows)row.Children.Add(QuotaRow(allowance));
             if(usage.ResetCards.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.resetCards",usage.ResetCards.Value),12));
             if(usage.ResetCardExpiry.HasValue)row.Children.Add(LocalizedUi.Text(()=>TextResources.Format("authorizationCenter.resetCardExpiry",Date(usage.ResetCardExpiry.Value)),12,Ui.Muted));
             if(!String.IsNullOrEmpty(usage.StatusKey))row.Children.Add(LocalizedUi.Text(()=>usage.Status,12,Ui.Muted));
@@ -178,6 +178,81 @@ namespace Dafeiyu
             row.Children.Add(actions);
             section.Children.Add(row);
         }
+
+        internal static Grid QuotaRow(AuthorizationUsageRow allowance)
+        {
+            var line=new Grid { Margin=new Thickness(0,6,0,2) };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(3,GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width=new GridLength(2,GridUnitType.Star) });
+            var amount=allowance.RemainingPercent;
+            var detail=LocalizedUi.Text(()=>String.Join(" · ",new[]{allowance.Label,
+                amount.HasValue?TextResources.Format("authorizationCenter.remainingPercent",(amount.Value/100).ToString("P0",CultureInfo.CurrentCulture)):"",
+                allowance.ResetsAt.HasValue?TextResources.Format("authorizationCenter.resetsAt",Date(allowance.ResetsAt.Value)):""}
+                .Where(item=>!String.IsNullOrEmpty(item))),12);
+            line.Children.Add(detail);
+            if(amount.HasValue)
+            {
+                var progress=new ProgressBar { Minimum=0,Maximum=100,Value=amount.Value,Height=5,Foreground=Ui.Blue,
+                    Background=ThemeManager.CardBorder,Margin=new Thickness(14,0,0,0),VerticalAlignment=VerticalAlignment.Center };
+                Grid.SetColumn(progress,1);
+                AutomationProperties.SetLabeledBy(progress,detail);
+                line.Children.Add(progress);
+            }
+            else Grid.SetColumnSpan(detail,2);
+            return line;
+        }
+
+        FrameworkElement CreateAvatar(string protocol,AuthorizationAccount account)
+        {
+            var avatar=new Grid { Width=34,Height=34,Margin=new Thickness(0,0,10,0),
+                VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false };
+            DockPanel.SetDock(avatar,Dock.Left);
+            var circle=new Ellipse { Fill=ThemeManager.FieldSurface,Stroke=ThemeManager.CardBorder,StrokeThickness=1 };
+            var name=(account.Label??"").Trim();
+            var initials=Ui.InlineText(name.Length==0?"?":StringInfo.GetNextTextElement(name).ToUpperInvariant(),13,Ui.Muted);
+            initials.HorizontalAlignment=HorizontalAlignment.Center;
+            initials.FontWeight=FontWeights.SemiBold;
+            avatar.Children.Add(circle);
+            avatar.Children.Add(initials);
+
+            var avatarUrl=account.AvatarUrl;
+            if(String.IsNullOrWhiteSpace(avatarUrl))return avatar;
+            CancellationTokenSource pending=null;
+            avatar.Loaded+=async delegate
+            {
+                if(pending!=null||initials.Visibility==Visibility.Collapsed)return;
+                using(var request=new CancellationTokenSource())
+                {
+                    pending=request;
+                    try
+                    {
+                        var bytes=await AuthorizationAvatar.LoadAsync(protocol,avatarUrl,request.Token);
+                        if(bytes==null||request.IsCancellationRequested||!avatar.IsLoaded||!avatar.IsDescendantOf(cards))return;
+                        int width,height;
+                        bool limited;
+                        var image=ChatImagePreview.DecodeImage(bytes,68,out width,out height,out limited);
+                        circle.Fill=new ImageBrush(image) { Stretch=Stretch.UniformToFill };
+                        initials.Visibility=Visibility.Collapsed;
+                    }
+                    catch(OperationCanceledException) { }
+                    catch(Exception error)
+                    {
+                        if(!(error is IOException||error is FormatException||error is NotSupportedException||error is ArgumentException||
+                            error is InvalidOperationException||error is System.Runtime.InteropServices.ExternalException))throw;
+                    }
+                    finally { if(ReferenceEquals(pending,request))pending=null; }
+                }
+            };
+            avatar.Unloaded+=delegate
+            {
+                if(pending==null)return;
+                var request=pending;
+                pending=null;
+                request.Cancel();
+            };
+            return avatar;
+        }
+
         async Task BindAsync(TextProviderSettings provider, AuthorizationAccount account)
         {
             if(provider==null)return;

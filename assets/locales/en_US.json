@@ -5972,5 +5972,15 @@
   "authorizationCenter.copilotRuntimeMissing": "The bundled Copilot runtime is missing.",
   "authorizationCenter.copilotQuota.chat": "Chat",
   "authorizationCenter.copilotQuota.completions": "Completions",
-  "authorizationCenter.copilotQuota.premiumInteractions": "Premium requests"
+  "authorizationCenter.copilotQuota.premiumInteractions": "Premium requests",
+  "gitHubApp.officialMethod": "DeskPet GitHub App",
+  "gitHubApp.officialHint": "Sign in through your browser, then choose which repositories DeskPet can access on GitHub.",
+  "gitHubApp.officialInstall": "Install on GitHub",
+  "gitHubApp.officialManage": "Manage repository access",
+  "gitHubApp.officialRepositories": "Authorized repositories",
+  "gitHubApp.officialNoRepositories": "No repositories are available. Install the app on GitHub, select your repositories, then refresh this list.",
+  "gitHubApp.officialReauthorize": "Sign in to GitHub again",
+  "gitHubApp.officialFailed": "GitHub App sign-in failed. Check your connection and try again.",
+  "gitHubApp.officialDeviceDisabled": "Device Flow is disabled in the DeskPet GitHub App settings.",
+  "gitHubApp.officialRepositoryUnavailable": "This repository is not authorized for the DeskPet GitHub App. Check its repository access on GitHub."
 }
