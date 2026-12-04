@@ -91,9 +91,10 @@ namespace Dafeiyu
                             byte[] block=new byte[8192];int count;while((count=await stream.ReadAsync(block,0,block.Length,token).ConfigureAwait(false))>0){if(memory.Length+count>1024*1024)throw new ApiException(TextResources.Get("gitHubUpdates.checkAsync.text.alternativeB"));memory.Write(block,0,count);}
                             var json=new JavaScriptSerializer{MaxJsonLength=1024*1024}.DeserializeObject(Encoding.UTF8.GetString(memory.ToArray())) as Dictionary<string,object>;if(json==null)throw new FormatException();
                             var release=new UpdateRelease{VersionTag=(string)json["tag_name"],PageUrl=(string)json["html_url"]};Uri page;if(!Uri.TryCreate(release.PageUrl,UriKind.Absolute,out page) || page.Host!="github.com" || page.Scheme!="https")throw new FormatException();int best=-1;
+                            bool lightweight=ReleaseInfo.UsesLightweightWindowsUpdate(release.VersionTag);
                             foreach(object raw in (object[])json["assets"])
                             {
-                                var asset=(Dictionary<string,object>)raw;string name=(string)asset["name"];int score=Score(name);if(score<0)continue;if(preferPortable && Path.GetExtension(name).Equals(".zip",StringComparison.OrdinalIgnoreCase))score+=100;if(score<=best)continue;string url=(string)asset["browser_download_url"];if(!SafeAsset(url))continue;long size=Convert.ToInt64(asset["size"]);if(size<=0 || size>300L*1024*1024)continue;
+                                var asset=(Dictionary<string,object>)raw;string name=(string)asset["name"];int score=Score(name);if(score<0 || (lightweight && !ReleaseInfo.WindowsAutomaticUpdateAsset(name,release.VersionTag,preferPortable)))continue;if(preferPortable && Path.GetExtension(name).Equals(".zip",StringComparison.OrdinalIgnoreCase))score+=100;if(score<=best)continue;string url=(string)asset["browser_download_url"];if(!SafeAsset(url))continue;long size=Convert.ToInt64(asset["size"]);if(size<=0 || size>ReleaseInfo.MaximumWindowsUpdateBytes)continue;
                                 best=score;release.AssetName=name;release.AssetUrl=url;release.Size=size;object digest;if(asset.TryGetValue("digest",out digest))release.Digest=digest as string;
                             }
                             if(String.IsNullOrWhiteSpace(release.VersionTag))throw new FormatException();return release;
@@ -116,7 +117,7 @@ namespace Dafeiyu
             if(release==null || !SafeAsset(release.AssetUrl) || Score(release.AssetName)<0 || release.AssetName!=Path.GetFileName(release.AssetName) || release.AssetName.IndexOfAny(Path.GetInvalidFileNameChars())>=0 || release.AssetName.Length>150)throw new ApiException(TextResources.Get("gitHubUpdates.downloadAsync.text"));
             OfficialDownloadRouting routing;IProgress<string> reporter;
             lock(routingGate){routing=new OfficialDownloadRouting(useMirror,mirrorAddress,useProxy,proxyAddress);reporter=route;}
-            return TransferAssetAsync(release.AssetUrl,release.AssetName,release.Size,release.Digest,300L*1024*1024,folder,routing,progress,reporter,cancel);
+            return TransferAssetAsync(release.AssetUrl,release.AssetName,release.Size,release.Digest,ReleaseInfo.MaximumWindowsUpdateBytes,folder,routing,progress,reporter,cancel);
         }
         public async Task TestMirrorAsync(string address,CancellationToken cancel)
         {

@@ -1,6 +1,7 @@
 """One explicit file contract for portable archives and Inno staging."""
 from pathlib import Path, PurePosixPath
 import argparse
+import hashlib
 import json
 import shutil
 import re
@@ -15,6 +16,9 @@ USER_DOCS = [
     'installation.md', 'daily-use.md', 'voice-presets.md', 'sources.md', 'codex-subscription.md',
     'interaction-extension.md', 'holiday-outfits.md', 'image-generation.md', 'im-channels.md',
 ]
+COMPAT_ARCHIVE_LIMIT = 300 * 1024 * 1024
+COMPAT_PORTABLE_EXPANDED_LIMIT = 400 * 1024 * 1024
+
 BINARIES = ['桌面伙伴.exe', '桌面伙伴.exe.config', 'DeskPet.Update.exe', 'DeskPet.Update.exe.config']
 
 def collect_runtime_files(project_root, app_root):
@@ -66,6 +70,74 @@ def validate_binaries(project_root, app_root):
     if result.returncode:
         raise ValueError('Rebuild application and helper: stale full release identity')
 
+def stream_sha256(stream):
+    digest = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+def file_sha256(path):
+    with Path(path).open('rb') as stream:
+        return stream_sha256(stream)
+
+def validate_copilot_resources(app_root, archive=None, *, compatibility=False):
+    if not compatibility and archive is None:
+        raise ValueError('The full Copilot resource check requires the release archive')
+    expected_hash = file_sha256(archive) if archive is not None else ''
+    expected_size = str(Path(archive).stat().st_size) if archive is not None else ''
+    script = r'''
+$ErrorActionPreference = 'Stop'
+function Get-ResourceSha256([IO.Stream]$stream) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $hasher.Dispose() }
+}
+$app = [Reflection.Assembly]::ReflectionOnlyLoadFrom($env:DESKPET_COPILOT_CHECK_APP)
+foreach ($name in @('Dafeiyu.BundledEbao.zip', 'Dafeiyu.BundledEbao.inventory.json')) {
+    $ebao = $app.GetManifestResourceStream($name)
+    if (!$ebao) { throw "Missing required app resource: $name" }
+    try {
+        if ($ebao.Length -le 0) { throw "Empty app resource: $name" }
+        Get-ResourceSha256 $ebao
+    }
+    finally { $ebao.Dispose() }
+}
+$archive = $app.GetManifestResourceStream('Dafeiyu.CopilotRuntimeArchive')
+$metadata = $app.GetManifestResourceStream('Dafeiyu.CopilotRuntimeDownload')
+try {
+    if ($env:DESKPET_COPILOT_CHECK_COMPAT -eq '1') {
+        if ($archive -or !$metadata -or $metadata.Length -gt 100) {
+            throw 'Expected the application with Copilot download metadata'
+        }
+        $reader = [IO.StreamReader]::new($metadata, [Text.UTF8Encoding]::new($false, $true))
+        try { $text = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        if ($text -cnotmatch '\A[a-f0-9]{64}\n[1-9][0-9]*\n\z') { throw 'Malformed Copilot download metadata' }
+        $expected = $env:DESKPET_COPILOT_CHECK_HASH + "`n" + $env:DESKPET_COPILOT_CHECK_SIZE + "`n"
+        if ($env:DESKPET_COPILOT_CHECK_HASH -and $text -cne $expected) { throw 'Copilot metadata differs from the release archive' }
+    } else {
+        if (!$archive -or $metadata -or $archive.Length.ToString() -cne $env:DESKPET_COPILOT_CHECK_SIZE) {
+            throw 'Expected the application with the full Copilot archive'
+        }
+        if ((Get-ResourceSha256 $archive) -cne $env:DESKPET_COPILOT_CHECK_HASH) { throw 'Bundled Copilot bytes differ from the release archive' }
+    }
+} finally {
+    if ($archive) { $archive.Dispose() }
+    if ($metadata) { $metadata.Dispose() }
+}
+'''
+    env = dict(os.environ,
+               DESKPET_COPILOT_CHECK_APP=str(Path(app_root).resolve() / BINARIES[0]),
+               DESKPET_COPILOT_CHECK_COMPAT='1' if compatibility else '0',
+               DESKPET_COPILOT_CHECK_HASH=expected_hash,
+               DESKPET_COPILOT_CHECK_SIZE=expected_size)
+    encoded = base64.b64encode(script.encode('utf-16-le')).decode()
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+                            env=env, capture_output=True, timeout=90)
+    if result.returncode:
+        error = result.stderr.decode(errors='replace').strip()
+        raise ValueError('Invalid release application resources: ' + error)
+    return tuple(result.stdout.decode('ascii').splitlines())
+
 def stage_runtime(plan, staging_root):
     staging_root = Path(staging_root)
     seen = set()
@@ -102,8 +174,11 @@ if __name__=='__main__':
     parser.add_argument('--app',type=Path,required=True)
     parser.add_argument('--stage',type=Path,required=True)
     parser.add_argument('--inno',type=Path,required=True)
+    parser.add_argument('--compatibility',action='store_true')
     args=parser.parse_args()
     validate_binaries(args.project,args.app)
+    if args.compatibility:
+        validate_copilot_resources(args.app, compatibility=True)
     files=collect_runtime_files(args.project,args.app)
     stage_runtime(files,args.stage)
     write_inno_files(files,args.stage,args.inno)

@@ -20,6 +20,13 @@ namespace Dafeiyu
             var body=new StackPanel();body.Children.Add(dots);body.Children.Add(label);body.Children.Add(elapsed);stop=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationPendingCard.imageGenerationPendingCard.text")));stop.Click+=delegate{if(cancel!=null)cancel();};body.Children.Add(stop);Children.Add(body);
             frames.Tick+=delegate{Draw();};seconds.Tick+=delegate{UpdateClock();};Loaded+=delegate{Attach();};Unloaded+=delegate{Detach();};IsVisibleChanged+=delegate{UpdateClock();};
         }
+        internal void FitWorkspaceStage(Size stage)
+        {
+            if(stage.Width<=0||stage.Height<=0)return;
+            double ideal=Math.Min(stage.Width,stage.Height)*0.64;
+            double available=Math.Max(1,Math.Min(stage.Width,stage.Height-88));
+            dots.MaxWidth=Math.Min(available,Math.Min(320,Math.Max(64,ideal)));
+        }
         bool centerPreview;
         static void CenterElement(FrameworkElement element)
         {
@@ -53,10 +60,10 @@ namespace Dafeiyu
     {
         internal double Phase;
         internal ImageGenerationDots(){MaxWidth=224;Margin=new Thickness(0,8,0,8);}
-        protected override Size MeasureOverride(Size available){double size=Math.Min(224,Double.IsInfinity(available.Width)?224:available.Width);return new Size(size,size);}
+        protected override Size MeasureOverride(Size available){double size=Math.Min(MaxWidth,available.Width);return new Size(size,size);}
         protected override void OnRender(DrawingContext dc)
         {
-            base.OnRender(dc);double width=Math.Min(224,ActualWidth),height=Math.Min(224,ActualHeight);dc.DrawRoundedRectangle(Ui.Pale,null,new Rect(0,0,width,height),18,18);var sample=ImageGenerationMotion.Sample(Phase);
+            base.OnRender(dc);double width=Math.Min(MaxWidth,ActualWidth),height=Math.Min(MaxWidth,ActualHeight);dc.DrawRoundedRectangle(Ui.Pale,null,new Rect(0,0,width,height),18,18);var sample=ImageGenerationMotion.Sample(Phase);
             for(double y=16;y<height-12;y+=12)for(double x=16;x<width-12;x+=12){dc.PushOpacity(ImageGenerationMotion.DotOpacity(sample,x/width,y/height));dc.DrawEllipse(Ui.Muted,null,new Point(x,y),.75,.75);dc.Pop();}
         }
     }

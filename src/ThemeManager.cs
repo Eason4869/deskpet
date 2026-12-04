@@ -79,6 +79,7 @@ namespace Dafeiyu
             mode=ThemeColors.Normalize(preference);
             if(!listening&&Application.Current!=null)
             {
+                SettingsSurface.InstallCompactExpanderStyle(Application.Current);
                 SystemEvents.UserPreferenceChanged+=OnSystemPreferenceChanged;
                 Application.Current.Exit+=delegate{SystemEvents.UserPreferenceChanged-=OnSystemPreferenceChanged;listening=false;};listening=true;
             }

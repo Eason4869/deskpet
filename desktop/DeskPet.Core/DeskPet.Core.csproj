@@ -82,6 +82,7 @@
     <EmbeddedResource Include="../../vendor/file-compat/**/*.txt" LogicalName="Dafeiyu.FileCompatibility.Notices.%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="../../src/ApplicationSnapshots.cs;../../src/AttachmentPicker.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/ShortcutDefinitions.cs" Link="Shared/ShortcutDefinitions.cs" />
+    <Compile Include="../../src/Win32ModalAttention.cs" Link="Shared/Win32ModalAttention.cs" />
     <Compile Include="../../src/ThemeColors.cs" Link="Shared/ThemeColors.cs" />
     <Compile Include="../../src/LiquidThemeShape.cs" Link="Shared/LiquidThemeShape.cs" />
     <Compile Include="../../src/CompanionTransitionMotion.cs;../../src/CompanionRevealPaths.cs" Link="Shared/%(Filename)%(Extension)" />

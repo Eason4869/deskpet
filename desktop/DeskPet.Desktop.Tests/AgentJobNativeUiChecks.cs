@@ -16,6 +16,12 @@ internal static class AgentJobNativeUiChecks
     private static string Quote(string value)=>"'"+value.Replace("'","''")+"'";
     private static int Port(){var listener=new TcpListener(IPAddress.Loopback,0);listener.Start();int port=((IPEndPoint)listener.LocalEndpoint).Port;listener.Stop();return port;}
     private static async Task WaitAsync(Func<bool> ready,int milliseconds,string description){var watch=Stopwatch.StartNew();while(!ready()){if(watch.ElapsedMilliseconds>milliseconds)throw new TimeoutException(description);await Task.Delay(25);}}
+    private static string ReadRequests(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
     internal static async Task RunInHostAsync(DesktopController owner,Window host,string root,ProjectDefinition project,ConversationDefinition conversation)
     {
         int checks=0;void Check(bool value,string label){if(!value)throw new Exception("Native Avalonia preview: "+label);checks++;Console.WriteLine("PASS "+label);}
@@ -49,7 +55,9 @@ internal static class AgentJobNativeUiChecks
             await WaitAsync(()=>AgentJobUiChecks.All<Button>(panel).Any(button=>button.Name=="AgentJobPreview"),7000,"native preview candidate");Check(!File.Exists(requests),"displaying a native preview candidate sends zero HTTP requests");
             var preview=AgentJobUiChecks.All<Button>(panel).Single(button=>button.Name=="AgentJobPreview");Check(ToolTip.GetTip(preview)?.ToString()=="http://127.0.0.1:"+port+"/fixture","native preview candidate removes credentials, query and fragment");
             preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await browser.Ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            Check(File.Exists(requests)&&File.ReadAllText(requests).Contains("GET /fixture HTTP/")&&!File.ReadAllText(requests).Contains("secret"),"explicit Avalonia click loads the fixture body in actual isolated Edge");
+            string received = File.Exists(requests) ? ReadRequests(requests) : string.Empty;
+            Check(received.Contains("GET /fixture HTTP/") && !received.Contains("secret"),
+                "explicit Avalonia click loads the fixture body in actual isolated Edge");
             await browser.CaptureAsync(Path.Combine(output,"native-browser.png"));using(var capture=new RenderTargetBitmap(new PixelSize((int)window.Bounds.Width,(int)window.Bounds.Height),new Vector(96,96))){capture.Render(window);capture.Save(Path.Combine(output,"native-panel.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());}
             AgentJobUiChecks.All<Button>(panel).Single(button=>button.Name=="AgentJobStop").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await WaitAsync(()=>owner.WorkBindings.Jobs.Manager.ListForProject(project.Id).Single(value=>value.Id==job.Id).CleanupConfirmed,6000,"native UI stop confirmation");
             var reuse=new TcpListener(IPAddress.Loopback,port);reuse.Start();reuse.Stop();Check(true,"native stop button confirms cleanup and releases the real listening port");
@@ -99,7 +107,7 @@ internal static class AgentJobNativeUiChecks
                     {
                         using var state=await CallAsync("Runtime.evaluate",new{expression="JSON.stringify({url:location.href,ready:document.readyState,body:document.body?.innerText,html:document.documentElement?.outerHTML})",returnByValue=true});
                         File.WriteAllText(Path.Combine(evidence,"browser-failure.json"),state.RootElement.ToString());
-                        string requests=Path.Combine(root,"server.requests");File.WriteAllText(Path.Combine(evidence,"browser-failure-requests.txt"),File.Exists(requests)?File.ReadAllText(requests):"No request received");
+                        string requests=Path.Combine(root,"server.requests");File.WriteAllText(Path.Combine(evidence,"browser-failure-requests.txt"),File.Exists(requests)?ReadRequests(requests):"No request received");
                         await CaptureAsync(Path.Combine(evidence,"browser-failure.png"));
                     }
                     catch(Exception diagnostic){File.WriteAllText(Path.Combine(evidence,"browser-failure-diagnostic.txt"),diagnostic.ToString());}

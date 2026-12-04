@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "AI अभिवादन मॉडल की क्षमता और प्रतिक्रिया गति पर निर्भर करता है। पूर्वावलोकन में कुछ समय लग सकता है।",
   "settingsPage.greetingJitter": "उतार-चढ़ाव",
   "authorizationCenter.title": "प्राधिकरण केंद्र",
+  "authorizationCenter.betaTooltip": "इस सुविधा का अभी परीक्षण चल रहा है और यह अस्थिर हो सकती है।",
   "authorizationCenter.description": "सदस्यता खाते, उनसे जुड़े मॉडल और कोटा प्रबंधित करें।",
   "authorizationCenter.refreshAll": "सभी रीफ़्रेश करें",
   "authorizationCenter.refresh": "रीफ़्रेश करें",

@@ -6,36 +6,76 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Threading;
 namespace Dafeiyu
 {
     internal sealed class ImageWorkspacePage:Grid,IDisposable
     {
-        readonly ImageTaskCenterPage taskCenter;readonly PetWindow pet;readonly ComboBox providers,size,quality;readonly TextBox prompt,search;readonly CheckBox referenceOption;readonly MenuItem favoritesOnly,trashOnly;readonly ComboBox galleryProvider,galleryModel,gallerySource,gallerySort,layoutPicker;readonly TextBox fromDate,toDate;readonly ImageGallerySelection selection=new ImageGallerySelection();readonly TextBlock galleryCount,galleryActionNotice;readonly Button loadMore,trashAction;readonly MenuItem multiSelect,restoreAction,purgeAction,cancelExport,clearTrash,galleryActions,modelMenu,providerMenu,sourceMenu;
-        readonly Grid generated=new Grid();readonly StackPanel galleryStatus=new StackPanel(),referencePreview=new StackPanel();readonly ImageGalleryPanel gallery=new ImageGalleryPanel{Margin=new Thickness(0,8,0,12)};readonly ContentControl page=new ContentControl();readonly TextBlock notice,referenceLabel;readonly Button start,upload,removeReference;readonly SettingsPageHeader heading;readonly ContextMenu filterMenu;
-        CancellationTokenSource exportCancellation;bool submitting;string imageJobId;byte[] reference;byte[][] additionalReferences=new byte[0][];string referenceMedia="image/png";bool disposed,missingReference,filterUpdating,selecting;string referenceId;int galleryLimit=40,galleryRevision,galleryTotal;IList<GeneratedImage> loadedGallery=new List<GeneratedImage>();
+        const double ParameterColumnWidth=236;
+        readonly ImageTaskCenterPage taskCenter;readonly PetWindow pet;readonly ComboBox providers,models,size,quality;readonly TextBox prompt,search;readonly CheckBox referenceOption;readonly MenuItem favoritesOnly,trashOnly;readonly ComboBox galleryProvider,galleryModel,gallerySource,gallerySort,layoutPicker;readonly TextBox fromDate,toDate;readonly ImageGallerySelection selection=new ImageGallerySelection();readonly TextBlock galleryCount,galleryActionNotice;readonly Button loadMore,trashAction;readonly MenuItem multiSelect,restoreAction,purgeAction,cancelExport,clearTrash,galleryActions,modelMenu,providerMenu,sourceMenu;
+        readonly Grid generated=new Grid();readonly StackPanel galleryStatus=new StackPanel(),referencePreview=new StackPanel{Orientation=Orientation.Horizontal};readonly ScrollViewer referenceStrip=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled};readonly ImageGalleryPanel gallery=new ImageGalleryPanel{Margin=new Thickness(0,8,0,12)};readonly ContentControl page=new ContentControl();readonly TextBlock notice,referenceLabel;readonly Button start,upload,removeReference;readonly SettingsPageHeader heading;readonly ContextMenu filterMenu;
+        CancellationTokenSource exportCancellation;bool submitting;string imageJobId;readonly List<ReferenceImage> references=new List<ReferenceImage>();bool disposed,missingReference,filterUpdating,selecting,refreshingProviders;
+        ImageGenerationProvider SelectedModel {get{var choice=models.SelectedItem as ImageModelChoice;return choice==null?null:choice.Provider;}}
+        sealed class ImageParametersGrid:Grid
+        {
+            protected override AutomationPeer OnCreateAutomationPeer(){return new ParametersPeer(this);}
+            sealed class ParametersPeer:FrameworkElementAutomationPeer
+            {
+                internal ParametersPeer(FrameworkElement owner):base(owner){}
+                protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Group;}
+            }
+        }
+        sealed class ImageModelChoice
+        {
+            public ImageGenerationProvider Provider {get; private set;}
+            public string Caption {get; private set;}
+            public ImageModelChoice(ImageGenerationProvider provider)
+            {
+                Provider=provider;
+                Caption=!String.IsNullOrWhiteSpace(provider.ModelDisplayName)?provider.ModelDisplayName:
+                    !String.IsNullOrWhiteSpace(provider.Connection.Model)?provider.Connection.Model:provider.Name;
+            }
+        }
+        sealed class ReferenceImage
+        {
+            public readonly byte[] Bytes;
+            public readonly string Name,MediaType,Id;
+            public readonly System.Windows.Media.Imaging.BitmapSource Preview;
+            public ReferenceImage(byte[] bytes,string name,string id)
+            {
+                Bytes=bytes;Name=name;Id=id;MediaType=GeneratedImageValidation.Validate(bytes).MediaType;
+                int width,height;bool limited;
+                Preview=ChatImagePreview.DecodeGeneratedImage(bytes,128,out width,out height,out limited);
+            }
+        }
+       int galleryLimit=40,galleryRevision,galleryTotal;IList<GeneratedImage> loadedGallery=new List<GeneratedImage>();
         internal ImageWorkspacePage(PetWindow owner)
         {
             pet=owner;Name="ImageWorkspacePage";Margin=new Thickness(24,22,24,16);RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});RowDefinitions.Add(new RowDefinition());
             heading=new SettingsPageHeader(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.headingSettingsPageHeader")),()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.headingSettingsPageHeader.alternativeA")),()=>(new[]{TextResources.Get("imageWorkspacePage.imageWorkspacePage.headingSettingsPageHeader.alternativeB"),TextResources.Get("imageWorkspacePage.imageWorkspacePage.headingSettingsPageHeader.alternativeC"),TextResources.Get("imageWorkspacePage.imageWorkspacePage.headingSettingsPageHeader.alternativeD")}),new[]{"ImageGenerateTab","ImageGalleryTab","ImageTasksTab"}){Margin=new Thickness(0,0,0,12)};Children.Add(heading);Grid.SetRow(page,1);Children.Add(page);
-            var form=new Grid{Name="ImageGenerationLayout"};form.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(214)});form.ColumnDefinitions.Add(new ColumnDefinition());form.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});form.RowDefinitions.Add(new RowDefinition());
-            var parameters=new Grid{Name="ImageGenerationParameters",Margin=new Thickness(0,6,20,0)};for(int i=0;i<3;i++)parameters.ColumnDefinitions.Add(new ColumnDefinition());for(int i=0;i<4;i++)parameters.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});form.Children.Add(parameters);Grid.SetRowSpan(parameters,2);
-            providers=new ComboBox{Name="ImageServicePicker",MinHeight=36,Padding=new Thickness(6)};providers.SelectionChanged+=delegate{var p=providers.SelectedItem as ImageGenerationProvider;if(p!=null){LocalizedUi.SetOptions(size,()=>(new[]{TextResources.Get("imageWorkspacePage.imageWorkspacePage.concat")}.Concat(ImageServicePresets.Sizes(p.Protocol)).ToArray()));LocalizedUi.SetOptions(quality,()=>(new[]{TextResources.Get("imageWorkspacePage.imageWorkspacePage.concat")}.Concat(ImageServicePresets.Qualities(p.Protocol)).ToArray()));size.Text=String.IsNullOrEmpty(p.Size)?TextResources.Get("imageWorkspacePage.imageWorkspacePage.sizeStringIsNullOrEmpty"):p.Size;quality.Text=String.IsNullOrEmpty(p.Quality)?TextResources.Get("imageWorkspacePage.imageWorkspacePage.qualityStringIsNullOrEmpty"):p.Quality;}RefreshReferenceAvailability();};
+            var form=new Grid{Name="ImageGenerationLayout"};form.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(ParameterColumnWidth)});form.ColumnDefinitions.Add(new ColumnDefinition());form.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});form.RowDefinitions.Add(new RowDefinition());
+            var parameters=new ImageParametersGrid{Name="ImageGenerationParameters",Margin=new Thickness(0,6,20,0)};for(int i=0;i<2;i++)parameters.ColumnDefinitions.Add(new ColumnDefinition());for(int i=0;i<5;i++)parameters.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});form.Children.Add(parameters);Grid.SetRowSpan(parameters,2);
+            LocalizedUi.Automation(parameters,()=>TextResources.Get("imageWorkspacePage.imageWorkspacePage.parameter"));
+            providers=new ComboBox{Name="ImageServicePicker",MinHeight=42,Padding=new Thickness(6,4,6,4),VerticalContentAlignment=VerticalAlignment.Center};
+            models=new ComboBox{Name="ImageModelPicker",DisplayMemberPath="Caption",MinHeight=42,Padding=new Thickness(6,4,6,4),VerticalContentAlignment=VerticalAlignment.Center};
+            providers.SelectionChanged+=delegate{if(!refreshingProviders)SelectModels(null);};
+            models.SelectionChanged+=delegate{var p=SelectedModel;if(p!=null){LocalizedUi.SetOptions(size,()=>(new[]{TextResources.Get("imageWorkspacePage.imageWorkspacePage.concat")}.Concat(ImageServicePresets.Sizes(p.Protocol)).ToArray()));LocalizedUi.SetOptions(quality,()=>(new[]{TextResources.Get("imageWorkspacePage.imageWorkspacePage.concat")}.Concat(ImageServicePresets.Qualities(p.Protocol)).ToArray()));size.Text=String.IsNullOrEmpty(p.Size)?TextResources.Get("imageWorkspacePage.imageWorkspacePage.sizeStringIsNullOrEmpty"):p.Size;quality.Text=String.IsNullOrEmpty(p.Quality)?TextResources.Get("imageWorkspacePage.imageWorkspacePage.qualityStringIsNullOrEmpty"):p.Quality;}RefreshReferenceAvailability();};
             size=ImageGenerationSettings.DefaultChoices(new[]{"1024x1024","1536x1024","1024x1536","auto"});size.Name="ImageSize";quality=ImageGenerationSettings.DefaultChoices(new[]{"auto","low","medium","high","standard","hd"});quality.Name="ImageQuality";
-            var providerField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.parameter")),providers);var sizeField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.parameter.alternativeA")),size);var qualityField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.parameter.alternativeB")),quality);var fields=new[]{providerField,sizeField,qualityField};foreach(var field in fields)parameters.Children.Add(field);
+            var providerField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.field")),providers);var modelField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeA")),models);var sizeField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.parameter.alternativeA")),size);var qualityField=Parameter(()=> (TextResources.Get("imageWorkspacePage.imageWorkspacePage.parameter.alternativeB")),quality);var fields=new[]{providerField,modelField,sizeField,qualityField};foreach(var field in fields)parameters.Children.Add(field);
             var configure=LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeF")));configure.Name="ConfigureImageService";configure.HorizontalAlignment=HorizontalAlignment.Left;configure.Margin=new Thickness(0,2,0,10);configure.Click+=delegate{pet.ShowImageConfiguration();};parameters.Children.Add(configure);
             var stage=new Border{Name="ImageGenerationPreview",Background=ThemeManager.Brush("#F1F3F6","#20242B"),CornerRadius=new CornerRadius(20),Padding=new Thickness(18)};Grid.SetColumn(stage,1);Grid.SetRowSpan(stage,2);form.Children.Add(stage);var stageBody=new Grid();stageBody.RowDefinitions.Add(new RowDefinition());stageBody.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});stage.Child=stageBody;
-            var preview=new Grid{MinHeight=150,Margin=new Thickness(0,0,0,14)};stageBody.Children.Add(preview);var empty=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};empty.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeG")),18,Ui.Muted));empty.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeH")),12,Ui.Muted));preview.Children.Add(empty);preview.Children.Add(generated);generated.LayoutUpdated+=delegate{empty.Visibility=generated.Children.Count==0?Visibility.Visible:Visibility.Collapsed;};
+            var preview=new Grid{MinHeight=150,Margin=new Thickness(0,0,0,14)};stageBody.Children.Add(preview);var empty=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};empty.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeG")),18,Ui.Muted));empty.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeH")),12,Ui.Muted));preview.Children.Add(empty);preview.Children.Add(generated);generated.SizeChanged+=delegate(object sender,SizeChangedEventArgs e){var card=generated.Children.OfType<ImageGenerationPendingCard>().FirstOrDefault();if(card!=null)card.FitWorkspaceStage(e.NewSize);};generated.LayoutUpdated+=delegate{empty.Visibility=generated.Children.Count==0?Visibility.Visible:Visibility.Collapsed;};
             var composer=new Border{Name="ImagePromptComposer",Background=ThemeManager.Surface,BorderBrush=Ui.Line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(22),Padding=new Thickness(14,10,14,10),VerticalAlignment=VerticalAlignment.Bottom};Grid.SetRow(composer,1);stageBody.Children.Add(composer);var composerBody=new StackPanel();composer.Child=composerBody;
-            referencePreview.Orientation=Orientation.Horizontal;composerBody.Children.Add(referencePreview);prompt=Ui.Field("",true);prompt.Name="ImagePrompt";prompt.MinHeight=62;prompt.MaxHeight=120;prompt.MaxLength=16000;prompt.BorderThickness=new Thickness(0);prompt.Background=Ui.Brush("#F3F3F3");prompt.Padding=new Thickness(2,4,2,4);prompt.Margin=new Thickness(0,0,0,6);LocalizedUi.Set(prompt,"ToolTip",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.promptToolTip")));LocalizedUi.Automation(prompt,()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.automationAutomationPropertiesSetName")));var promptField=new Grid();promptField.Children.Add(prompt);var promptHint=LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeI")),14,Ui.Muted);promptHint.Name="ImagePromptPlaceholder";promptHint.VerticalAlignment=VerticalAlignment.Top;promptHint.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;promptHint.SetBinding(TextBlock.FontSizeProperty,new System.Windows.Data.Binding("FontSize"){Source=prompt});promptHint.SetBinding(TextBlock.FontFamilyProperty,new System.Windows.Data.Binding("FontFamily"){Source=prompt});promptHint.IsHitTestVisible=false;promptField.Children.Add(promptHint);
+            referenceStrip.Content=referencePreview;referenceStrip.Visibility=Visibility.Collapsed;composerBody.Children.Add(referenceStrip);prompt=Ui.Field("",true);prompt.Name="ImagePrompt";prompt.MinHeight=62;prompt.MaxHeight=120;prompt.MaxLength=16000;prompt.BorderThickness=new Thickness(0);prompt.Background=Ui.Brush("#F3F3F3");prompt.Padding=new Thickness(2,4,2,4);prompt.Margin=new Thickness(0,0,0,6);LocalizedUi.Set(prompt,"ToolTip",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.promptToolTip")));LocalizedUi.Automation(prompt,()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.automationAutomationPropertiesSetName")));var promptField=new Grid();promptField.Children.Add(prompt);var promptHint=LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeI")),14,Ui.Muted);promptHint.Name="ImagePromptPlaceholder";promptHint.VerticalAlignment=VerticalAlignment.Top;promptHint.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;promptHint.SetBinding(TextBlock.FontSizeProperty,new System.Windows.Data.Binding("FontSize"){Source=prompt});promptHint.SetBinding(TextBlock.FontFamilyProperty,new System.Windows.Data.Binding("FontFamily"){Source=prompt});promptHint.IsHitTestVisible=false;promptField.Children.Add(promptHint);
             prompt.LayoutUpdated+=delegate{if(prompt.Text.Length!=0||!prompt.IsVisible)return;var caret=prompt.GetRectFromCharacterIndex(0);if(caret.IsEmpty||caret.Height<=0)return;var origin=prompt.TranslatePoint(caret.TopLeft,promptField);var inset=new Thickness(origin.X,origin.Y,prompt.Margin.Right,0);if(promptHint.Margin!=inset)promptHint.Margin=inset;if(Double.IsNaN(promptHint.LineHeight)||Math.Abs(promptHint.LineHeight-caret.Height)>0.01)promptHint.LineHeight=caret.Height;};
             prompt.TextChanged+=delegate{promptHint.Visibility=prompt.Text.Length==0?Visibility.Visible:Visibility.Collapsed;};composerBody.Children.Add(promptField);
             var composerActions=new Grid();composerActions.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});composerActions.ColumnDefinitions.Add(new ColumnDefinition());composerActions.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});composerBody.Children.Add(composerActions);
             upload=Ui.Button("+");upload.Name="ImageReferenceUpload";LocalizedUi.Set(upload,"ToolTip",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.uploadToolTip")));LocalizedUi.Automation(upload,()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.automationAutomationPropertiesSetName.alternativeA")));upload.FontSize=22;upload.Width=upload.Height=34;upload.MinHeight=0;upload.Padding=new Thickness(0);upload.Margin=new Thickness(0);upload.Click+=delegate{PickReference();};composerActions.Children.Add(upload);
-            var referenceMenu=ChatUi.Menu();var remove=LocalizedUi.With(new MenuItem{Name="RemoveImageReference",Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeF")},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeF")));remove.Click+=delegate{reference=null;additionalReferences=new byte[0][];referenceId=null;missingReference=false;referencePreview.Children.Clear();RefreshReferenceAvailability();};referenceMenu.Items.Add(remove);referencePreview.ContextMenu=referenceMenu;upload.ContextMenu=referenceMenu;removeReference=LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeJ")));removeReference.Name="ImageReferenceRemove";removeReference.FontSize=11;removeReference.Padding=new Thickness(4);removeReference.Margin=new Thickness(6,0,0,0);removeReference.HorizontalAlignment=HorizontalAlignment.Left;Grid.SetColumn(removeReference,1);removeReference.Click+=delegate{reference=null;additionalReferences=new byte[0][];referenceId=null;missingReference=false;referencePreview.Children.Clear();RefreshReferenceAvailability();};composerActions.Children.Add(removeReference);var referenceActions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};Grid.SetColumn(referenceActions,2);composerActions.Children.Add(referenceActions);var cancel=LocalizedUi.Button(()=>(TextResources.Get("common.cancel")));cancel.Name="CancelImageGeneration";LocalizedUi.Set(cancel,"ToolTip",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.cancelToolTip")));cancel.Click+=delegate{if(imageJobId!=null)pet.ImageTasks.CancelAsync(imageJobId);};referenceActions.Children.Add(cancel);start=LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeK")),true);start.Name="StartImageGeneration";start.Margin=new Thickness(6,0,0,0);start.Click+=async delegate{await GenerateAsync();};referenceActions.Children.Add(start);
+            var referenceMenu=ChatUi.Menu();var remove=LocalizedUi.With(new MenuItem{Name="RemoveImageReference",Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeF")},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeF")));remove.Click+=delegate{ClearReferences();};referenceMenu.Items.Add(remove);referencePreview.ContextMenu=referenceMenu;upload.ContextMenu=referenceMenu;removeReference=LocalizedUi.Button(RemoveReferenceText);removeReference.Name="ImageReferenceRemove";removeReference.FontSize=11;removeReference.Padding=new Thickness(4);removeReference.Margin=new Thickness(6,0,0,0);removeReference.HorizontalAlignment=HorizontalAlignment.Left;Grid.SetColumn(removeReference,1);removeReference.Click+=delegate{ClearReferences();};composerActions.Children.Add(removeReference);var referenceActions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};Grid.SetColumn(referenceActions,2);composerActions.Children.Add(referenceActions);var cancel=LocalizedUi.Button(()=>(TextResources.Get("common.cancel")));cancel.Name="CancelImageGeneration";LocalizedUi.Set(cancel,"ToolTip",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.cancelToolTip")));cancel.Click+=delegate{if(imageJobId!=null)pet.ImageTasks.CancelAsync(imageJobId);};referenceActions.Children.Add(cancel);start=LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeK")),true);start.Name="StartImageGeneration";start.Margin=new Thickness(6,0,0,0);start.Click+=async delegate{await GenerateAsync();};referenceActions.Children.Add(start);
             referenceLabel=Ui.Text("",11,Ui.Muted);referenceLabel.Margin=new Thickness(0,5,0,0);composerBody.Children.Add(referenceLabel);referenceOption=LocalizedUi.With(new CheckBox{Content=TextResources.Get("imageWorkspacePage.imageWorkspacePage.content"),Visibility=Visibility.Collapsed,IsChecked=true},"Content",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.content")));composerBody.Children.Add(referenceOption);notice=Ui.Text("",12,Ui.Muted);notice.Name="ImageGenerationStatus";notice.Margin=new Thickness(0,4,0,0);composerBody.Children.Add(notice);
-            Action arrange=delegate{bool narrow=form.ActualWidth<660;form.ColumnDefinitions[0].Width=narrow?new GridLength(0):new GridLength(214);Grid.SetColumn(stage,narrow?0:1);Grid.SetColumnSpan(stage,narrow?2:1);Grid.SetRow(stage,narrow?1:0);Grid.SetRowSpan(stage,narrow?1:2);Grid.SetRowSpan(parameters,narrow?1:2);Grid.SetColumnSpan(parameters,narrow?2:1);parameters.Margin=narrow?new Thickness(0,0,0,4):new Thickness(0,6,20,0);for(int i=0;i<fields.Length;i++){Grid.SetRow(fields[i],narrow?0:i);Grid.SetColumn(fields[i],narrow?i:0);Grid.SetColumnSpan(fields[i],narrow?1:3);fields[i].Margin=narrow?new Thickness(i==0?0:8,0,0,2):new Thickness(0,0,0,12);}Grid.SetRow(configure,narrow?1:3);Grid.SetColumnSpan(configure,3);};form.SizeChanged+=delegate{arrange();};arrange();
+            Action arrange=delegate{bool narrow=form.ActualWidth<660;form.ColumnDefinitions[0].Width=narrow?new GridLength(0):new GridLength(ParameterColumnWidth);Grid.SetColumn(stage,narrow?0:1);Grid.SetColumnSpan(stage,narrow?2:1);Grid.SetRow(stage,narrow?1:0);Grid.SetRowSpan(stage,narrow?1:2);Grid.SetRowSpan(parameters,narrow?1:2);Grid.SetColumnSpan(parameters,narrow?2:1);parameters.Margin=narrow?new Thickness(0,0,0,4):new Thickness(0,6,20,0);for(int i=0;i<fields.Length;i++){Grid.SetRow(fields[i],narrow?i/2:i);Grid.SetColumn(fields[i],narrow?i%2:0);Grid.SetColumnSpan(fields[i],narrow?1:2);fields[i].Margin=narrow?new Thickness(i%2==0?0:8,0,0,4):new Thickness(0,0,0,12);}Grid.SetRow(configure,narrow?2:4);Grid.SetColumnSpan(configure,2);};form.SizeChanged+=delegate{arrange();};arrange();
             search=Ui.Field("");search.Name="ImageGallerySearch";LocalizedUi.Set(search,"ToolTip",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.searchToolTip")));LocalizedUi.Automation(search,()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.automationAutomationPropertiesSetName.alternativeB")));search.MinWidth=36;search.Margin=new Thickness(0,0,6,0);search.Padding=new Thickness(8,5,8,5);search.FontSize=12;
             galleryProvider=new ComboBox();galleryModel=new ComboBox();gallerySource=new ComboBox();galleryProvider.Items.Add(TextResources.Get("imageWorkspacePage.imageWorkspacePage.galleryProviderItems"));galleryModel.Items.Add(TextResources.Get("imageWorkspacePage.imageWorkspacePage.galleryModelItems"));LocalizedUi.SetOptions(gallerySource,()=>(new[]{TextResources.Get("imageWorkspacePage.imageWorkspacePage.gallerySourceItemsSource"),TextResources.Get("imageWorkspacePage.imageWorkspacePage.gallerySourceItemsSource.alternativeA"),TextResources.Get("imageWorkspacePage.imageWorkspacePage.gallerySourceItemsSource.alternativeB"),TextResources.Get("imageWorkspacePage.imageWorkspacePage.gallerySourceItemsSource.alternativeC"),TextResources.Get("imageWorkspacePage.imageWorkspacePage.gallerySourceItemsSource.alternativeD")}));gallerySource.SelectedIndex=0;galleryProvider.SelectedIndex=galleryModel.SelectedIndex=0;
             filterMenu=ChatUi.Menu();favoritesOnly=LocalizedUi.With(new MenuItem{Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header"),Name="GalleryFavoritesOnly",IsCheckable=true},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header")));favoritesOnly.Click+=delegate{FilterChanged();};filterMenu.Items.Add(favoritesOnly);modelMenu=LocalizedUi.With(new MenuItem{Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeG"),Name="GalleryModelFilter"},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeG")));sourceMenu=LocalizedUi.With(new MenuItem{Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeH"),Name="GallerySourceFilter"},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeH")));providerMenu=LocalizedUi.With(new MenuItem{Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeI"),Name="GalleryProviderFilter"},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeI")));filterMenu.Items.Add(modelMenu);filterMenu.Items.Add(sourceMenu);filterMenu.Items.Add(providerMenu);filterMenu.Items.Add(new Separator());trashOnly=LocalizedUi.With(new MenuItem{Header=TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeA"),Name="GalleryTrashFilter",IsCheckable=true},"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeA")));trashOnly.Click+=delegate{FilterChanged();};filterMenu.Items.Add(trashOnly);
@@ -60,7 +100,7 @@ namespace Dafeiyu
             var generationScroll=Ui.Scroll(form);generationScroll.Name="ImageGenerationScroll";
             // Constrain both axes to the viewport so a completed bitmap cannot retain a wide layout or push the composer out of view.
             Action fitGeneration=delegate{double width=generationScroll.ViewportWidth;if(width<=0||Double.IsNaN(width)||Double.IsInfinity(width))width=generationScroll.ActualWidth;form.Width=Math.Max(1,width);double minimum=stage.Padding.Top+stage.Padding.Bottom+preview.MinHeight+preview.Margin.Bottom+composer.ActualHeight+(width<660?parameters.ActualHeight:0);form.Height=Math.Max(generationScroll.ActualHeight,minimum);};generationScroll.SizeChanged+=delegate{fitGeneration();};generationScroll.ScrollChanged+=delegate{fitGeneration();};composer.SizeChanged+=delegate{fitGeneration();};parameters.SizeChanged+=delegate{fitGeneration();};taskCenter=new ImageTaskCenterPage(pet);heading.SelectionChanged+=index=>{page.Content=index==0?generationScroll:index==1?(object)galleryRoot:taskCenter;if(index==1)RefreshGallery();};heading.Select(0);
-            Loaded+=delegate{RefreshProviders();RebindTask();};pet.ImageStore.Changed+=StoreChanged;pet.ImageTasks.Changed+=TaskChanged;RefreshTaskCount();
+            Loaded+=delegate{RefreshProviders();};pet.ImageStore.Changed+=StoreChanged;pet.ImageTasks.Changed+=TaskChanged;RefreshTaskCount();
         }
         // Match the native ComboBox: center its arrow directly in the one-pixel border.
         // Keep it above the normal button highlight and outside the doubly centered content presenter.
@@ -71,30 +111,124 @@ namespace Dafeiyu
         void FillOptions(MenuItem parent,ComboBox options,string name){parent.Items.Clear();for(int i=0;i<options.Items.Count;i++){object value=options.Items[i];var choice=new MenuItem{Name=name,Header=value.ToString(),Tag=value,IsCheckable=true,IsChecked=options.SelectedIndex==i};choice.Click+=delegate{options.SelectedItem=value;};parent.Items.Add(choice);}}
         internal void Prepare(GeneratedImage image)
         {
-            heading.Select(0);RefreshProviders();if(image==null)return;var p=pet.Settings.ImageProviders.FirstOrDefault(v=>v.Id==image.ProviderId);if(p!=null)providers.SelectedItem=p;prompt.Text=image.Prompt;size.Text=String.IsNullOrEmpty(image.Size)?TextResources.Get("imageWorkspacePage.prepare.sizeStringIsNullOrEmpty"):image.Size;quality.Text=String.IsNullOrEmpty(image.Quality)?TextResources.Get("imageWorkspacePage.prepare.qualityStringIsNullOrEmpty"):image.Quality;
-            reference=null;additionalReferences=new byte[0][];referenceId=null;missingReference=false;referencePreview.Children.Clear();LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.notice")));
-            if(!String.IsNullOrEmpty(image.ReferenceImageId))try{var original=pet.ImageStore.Get(image.ReferenceImageId);reference=pet.ImageStore.Read(image.ReferenceImageId);referenceId=image.ReferenceImageId;referenceMedia=original.MediaType;additionalReferences=(image.AdditionalReferenceIds??new string[0]).Select(id=>pet.ImageStore.Read(id)).ToArray();int width,height;bool limited;var bitmap=ChatImagePreview.DecodeGeneratedImage(reference,220,out width,out height,out limited);referencePreview.Children.Add(new Image{Source=bitmap,MaxHeight=130,HorizontalAlignment=HorizontalAlignment.Left});}catch(Exception error){if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException))throw;reference=null;missingReference=true;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.notice.alternativeA")));}
+            heading.Select(0);RefreshProviders();if(image==null)return;var p=pet.Settings.ImageProviders.FirstOrDefault(v=>v.Id==image.ProviderId);if(p!=null)SelectProviderModel(p);prompt.Text=image.Prompt;size.Text=String.IsNullOrEmpty(image.Size)?TextResources.Get("imageWorkspacePage.prepare.sizeStringIsNullOrEmpty"):image.Size;quality.Text=String.IsNullOrEmpty(image.Quality)?TextResources.Get("imageWorkspacePage.prepare.qualityStringIsNullOrEmpty"):image.Quality;
+            references.Clear();missingReference=false;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.notice")));
+            if(!String.IsNullOrEmpty(image.ReferenceImageId))try
+            {
+                foreach(string id in new[]{image.ReferenceImageId}.Concat(image.AdditionalReferenceIds??new string[0]))
+                    references.Add(new ReferenceImage(pet.ImageStore.Read(id),id,id));
+            }
+            catch(Exception error)
+            {
+                if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException||error is InvalidOperationException))throw;
+                missingReference=true;LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.notice.alternativeA")));
+            }
+            RenderReferences();
+        }
+        internal void RefreshProviders()
+        {
+            var previousProvider=providers.SelectedItem as ImageGenerationProvider;
+            string selectedGroup=previousProvider==null?null:previousProvider.GroupId;
+            var previousModel=SelectedModel;
+            string selectedModel=previousModel==null?null:previousModel.Id;
+            pet.Settings.EnsureImageProviders();
+            var entries=pet.Settings.ImageProviders;
+            var active=entries.FirstOrDefault(p=>p.Id==pet.Settings.ActiveImageProviderId);
+            var groups=entries.GroupBy(p=>p.GroupId).Select(group=>group.First()).ToList();
+            refreshingProviders=true;
+            try
+            {
+                providers.ItemsSource=groups;
+                providers.SelectedItem=groups.FirstOrDefault(p=>p.GroupId==selectedGroup)
+                    ??groups.FirstOrDefault(p=>active!=null&&p.GroupId==active.GroupId)
+                    ??groups.FirstOrDefault();
+            }
+            finally {refreshingProviders=false;}
+            SelectModels(selectedModel);
+        }
+        void SelectModels(string preferred)
+        {
+            var provider=providers.SelectedItem as ImageGenerationProvider;
+            var choices=provider==null?new List<ImageModelChoice>():pet.Settings.ImageProviders
+                .Where(p=>p.GroupId==provider.GroupId).Select(p=>new ImageModelChoice(p)).ToList();
+            models.ItemsSource=choices;
+            models.SelectedItem=choices.FirstOrDefault(option=>option.Provider.Id==preferred)
+                ??choices.FirstOrDefault(option=>option.Provider.Id==pet.Settings.ActiveImageProviderId)
+                ??choices.FirstOrDefault();
             RefreshReferenceAvailability();
         }
-        internal void RefreshProviders(){string selected=(providers.SelectedItem as ImageGenerationProvider??pet.Settings.SelectedImageProvider())==null?null:(providers.SelectedItem as ImageGenerationProvider??pet.Settings.SelectedImageProvider()).Id;providers.ItemsSource=null;providers.ItemsSource=pet.Settings.ImageProviders;providers.SelectedItem=pet.Settings.ImageProviders.FirstOrDefault(p=>p.Id==selected)??pet.Settings.SelectedImageProvider();RefreshReferenceAvailability();}
-        void RefreshReferenceAvailability(){if(upload==null||referenceLabel==null)return;var p=providers.SelectedItem as ImageGenerationProvider;upload.IsEnabled=p!=null&&p.SupportsEdits&&!submitting;removeReference.Visibility=reference!=null||missingReference?Visibility.Visible:Visibility.Collapsed;LocalizedUi.Set(referenceLabel,"Text",()=>(reference!=null?TextResources.Format("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull",(reference.Length/1024)):p==null?TextResources.Get("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull.alternativeA"):!p.SupportsEdits?TextResources.Get("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull.alternativeB"):TextResources.Get("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull.alternativeC")));}
-        void PickReference(){var picker=LocalizedUi.With(new Microsoft.Win32.OpenFileDialog{Title=TextResources.Get("imageWorkspacePage.pickReference.title"),Filter=TextResources.Get("imageWorkspacePage.pickReference.filter"),Multiselect=true},"Title",()=>(TextResources.Get("imageWorkspacePage.pickReference.title")));if(picker.ShowDialog(Window.GetWindow(this))!=true)return;try{var provider=providers.SelectedItem as ImageGenerationProvider;
-                var files=picker.FileNames;
-                if(provider==null || files.Length>provider.ReferenceLimit)throw new InvalidOperationException(TextResources.Get("modelSettings.media.tooManyRefs"));
-                var buffers=new List<byte[]>();var thumbnails=new List<Image>();long total=0;
-                foreach(string path in files){
-                    var info=new FileInfo(path);total+=info.Length;
-                    if(total>50L*1024*1024)throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.pickReference.text"));
-                    byte[] bytes=File.ReadAllBytes(path);GeneratedImageValidation.Validate(bytes);
-                    int width,height;bool limited;var bitmap=ChatImagePreview.DecodeGeneratedImage(bytes,220,out width,out height,out limited);
-                    buffers.Add(bytes);thumbnails.Add(new Image{Source=bitmap,MaxHeight=100,MaxWidth=100});
+        void SelectProviderModel(ImageGenerationProvider model)
+        {
+            providers.SelectedItem=providers.Items.Cast<ImageGenerationProvider>().FirstOrDefault(p=>p.GroupId==model.GroupId);
+            models.SelectedItem=models.Items.Cast<ImageModelChoice>().FirstOrDefault(choice=>choice.Provider.Id==model.Id);
+        }
+        static string RemoveReferenceText(){return TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeJ");}
+        static string ReferenceLimitText(){return TextResources.Get("modelSettings.media.tooManyRefs");}
+        void RefreshReferenceAvailability()
+        {
+            if(upload==null||referenceLabel==null)return;
+            var provider=SelectedModel;
+            upload.IsEnabled=provider!=null&&provider.SupportsEdits&&!submitting&&!missingReference&&references.Count<provider.ReferenceLimit;
+            removeReference.Visibility=references.Count>0||missingReference?Visibility.Visible:Visibility.Collapsed;
+            LocalizedUi.Set(referenceLabel,"Text",()=>(references.Count>0
+                ?TextResources.Format("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull",references.Sum(reference=>(long)reference.Bytes.Length)/1024)
+                    +(provider!=null&&provider.SupportsEdits?" · "+references.Count+"/"+provider.ReferenceLimit:"")
+                :provider==null?TextResources.Get("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull.alternativeA")
+                :!provider.SupportsEdits?TextResources.Get("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull.alternativeB")
+                :TextResources.Get("imageWorkspacePage.refreshReferenceAvailability.referenceLabelReferenceNull.alternativeC")));
+        }
+        void ClearReferences()
+        {
+            if(disposed||submitting)return;
+            references.Clear();missingReference=false;RenderReferences();
+        }
+        void RenderReferences()
+        {
+            referencePreview.Children.Clear();
+            foreach(var reference in references)
+            {
+                var image=new Image{Source=reference.Preview,Width=56,Height=56,ToolTip=reference.Name};
+                var remove=Ui.Button("×");remove.Name="RemoveIndividualImageReference";
+                remove.HorizontalAlignment=HorizontalAlignment.Right;remove.VerticalAlignment=VerticalAlignment.Top;
+                remove.MinHeight=0;remove.Padding=new Thickness(4,0,4,0);remove.Margin=new Thickness(0);
+                LocalizedUi.Automation(remove,()=>RemoveReferenceText()+" "+reference.Name);
+                remove.Click+=delegate{if(disposed||submitting)return;references.Remove(reference);RenderReferences();};
+                var tile=new Grid{Margin=new Thickness(0,0,6,4)};tile.Children.Add(image);tile.Children.Add(remove);referencePreview.Children.Add(tile);
+            }
+            referenceStrip.Visibility=references.Count>0?Visibility.Visible:Visibility.Collapsed;
+            RefreshReferenceAvailability();
+        }
+        void PickReference()
+        {
+            var picker=LocalizedUi.With(new Microsoft.Win32.OpenFileDialog{Title=TextResources.Get("imageWorkspacePage.pickReference.title"),Filter=TextResources.Get("imageWorkspacePage.pickReference.filter"),Multiselect=true},"Title",()=>(TextResources.Get("imageWorkspacePage.pickReference.title")));
+            if(picker.ShowDialog(Window.GetWindow(this))!=true)return;
+            try{AppendReferenceFiles(picker.FileNames);}
+            catch(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is InvalidOperationException?e.Message:TextResources.Get("imageWorkspacePage.pickReference.invalidOperationExceptionEMessage")));}
+        }
+        internal void AppendReferenceFiles(IReadOnlyList<string> paths)
+        {
+            if(disposed||submitting||missingReference||paths.Count==0)return;
+            var provider=SelectedModel;
+            if(provider==null||!provider.SupportsEdits||references.Count+paths.Count>provider.ReferenceLimit)
+                throw new InvalidOperationException(ReferenceLimitText());
+            var pending=new List<ReferenceImage>();
+            long total=references.Sum(reference=>(long)reference.Bytes.Length);
+            foreach(string path in paths)using(var input=File.OpenRead(path))
+            {
+                total+=input.Length;
+                if(total>GeneratedImageStore.MaximumBytes)throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.pickReference.text"));
+                using(var buffer=new MemoryStream())
+                {
+                    input.CopyTo(buffer);
+                    pending.Add(new ReferenceImage(buffer.ToArray(),Path.GetFileName(path),null));
                 }
-                reference=buffers[0];additionalReferences=buffers.Skip(1).ToArray();referenceId=null;missingReference=false;referenceMedia=GeneratedImageValidation.Validate(reference).MediaType;
-                referencePreview.Children.Clear();foreach(var thumbnail in thumbnails)referencePreview.Children.Add(thumbnail);
-                RefreshReferenceAvailability();}catch(Exception e){LocalizedUi.Set(notice,"Text",()=>(e is InvalidOperationException?e.Message:TextResources.Get("imageWorkspacePage.pickReference.invalidOperationExceptionEMessage")));}}
+            }
+            references.AddRange(pending);RenderReferences();
+        }
         internal async Task GenerateAsync()
         {
-            if(disposed||submitting)return;var provider=providers.SelectedItem as ImageGenerationProvider;if(provider==null){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice")));return;}if(String.IsNullOrWhiteSpace(prompt.Text)){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeA")));return;}if(missingReference){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeB")));return;}if(reference!=null&&!provider.SupportsEdits){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeC")));return;}
+            if(disposed||submitting)return;var provider=SelectedModel;if(provider==null){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice")));return;}if(String.IsNullOrWhiteSpace(prompt.Text)){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeA")));return;}if(missingReference){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeB")));return;}if(references.Count>0&&!provider.SupportsEdits){LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeC")));return;}
+            if(references.Count>provider.ReferenceLimit){LocalizedUi.Set(notice,"Text",ReferenceLimitText);return;}
             ImageGenerationTaskHandle handle=null;submitting=true;start.IsEnabled=false;RefreshReferenceAvailability();
             try{
                 try{handle=await AcceptSubmission(provider);if(!disposed)LocalizedUi.Set(notice,"Text",()=>(TextResources.Get("imageWorkspacePage.generateAsync.notice.alternativeD")));}
@@ -105,13 +239,13 @@ namespace Dafeiyu
         }
         Task<ImageGenerationTaskHandle> AcceptSubmission(ImageGenerationProvider provider)
         {
-            var request=new ImageGenerationRequest{Provider=provider.Copy(),Prompt=prompt.Text,Size=ImageGenerationSettings.Optional(size),Quality=ImageGenerationSettings.Optional(quality),ReferenceImageBytes=reference,AdditionalReferences=additionalReferences,ReferenceMediaType=referenceMedia,ReferenceImageId=referenceId,SessionId="image-workspace",Persistent=pet.Settings.SaveChatHistory};
+            var primary=references.FirstOrDefault();
+            var request=new ImageGenerationRequest{Provider=provider.Copy(),Prompt=prompt.Text,Size=ImageGenerationSettings.Optional(size),Quality=ImageGenerationSettings.Optional(quality),ReferenceImageBytes=primary==null?null:primary.Bytes,AdditionalReferences=references.Skip(1).Select(reference=>reference.Bytes).ToArray(),ReferenceMediaType=primary==null?null:primary.MediaType,ReferenceImageId=primary==null?null:primary.Id,SessionId="image-workspace",Persistent=pet.Settings.SaveChatHistory};
             return pet.ImageTasks.EnqueueAsync(new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),request,new ImageTaskOrigin{Source=ImageGenerationSource.Workspace}){BeforeStart=id=>{if(!disposed){imageJobId=id;generated.Children.Clear();generated.Children.Add(CreatePreview(id));}return Task.FromResult(0);}},CancellationToken.None);
         }
-        ImageGenerationPendingCard CreatePreview(string id){var card=new ImageGenerationPendingCard(pet.ImageTasks,id,()=>pet.Settings.ImageGenerationMotionEnabled,()=>pet.ImageTasks.CancelAsync(id),asset=>new WorkspaceImagePreview(pet,Window.GetWindow(this),pet.ImageStore.Get(asset),Prepare)){HorizontalAlignment=HorizontalAlignment.Stretch,MaxWidth=Double.PositiveInfinity};foreach(FrameworkElement child in card.Children){child.HorizontalAlignment=HorizontalAlignment.Center;child.VerticalAlignment=VerticalAlignment.Center;}return card;}
+        ImageGenerationPendingCard CreatePreview(string id){var card=new ImageGenerationPendingCard(pet.ImageTasks,id,()=>pet.Settings.ImageGenerationMotionEnabled,()=>pet.ImageTasks.CancelAsync(id),asset=>new WorkspaceImagePreview(pet,Window.GetWindow(this),pet.ImageStore.Get(asset),Prepare)){HorizontalAlignment=HorizontalAlignment.Stretch,MaxWidth=Double.PositiveInfinity};foreach(FrameworkElement child in card.Children){child.HorizontalAlignment=HorizontalAlignment.Center;child.VerticalAlignment=VerticalAlignment.Center;}card.FitWorkspaceStage(generated.RenderSize);return card;}
         void TaskChanged(ImageGenerationTaskSnapshot snapshot){if(disposed||Dispatcher.HasShutdownStarted)return;Dispatcher.BeginInvoke(new Action(delegate{if(!disposed)RefreshTaskCount();}));}
         void RefreshTaskCount(){((TextBlock)heading.Tabs[2].Content).Text=TextResources.Format("imageWorkspacePage.refreshTaskCount.template",pet.ImageTasks.List().Count(t=>!t.IsTerminal));}
-        void RebindTask(){if(disposed||imageJobId!=null)return;var task=pet.ImageTasks.List().LastOrDefault(t=>t.Source==ImageGenerationSource.Workspace);if(task==null)return;imageJobId=task.Id;generated.Children.Clear();generated.Children.Add(CreatePreview(task.Id));}
         void StoreChanged(){if(disposed||Dispatcher.HasShutdownStarted)return;Dispatcher.BeginInvoke(new Action(delegate{if(!disposed)RefreshGallery();}));}
         void FilterChanged(){if(filterUpdating)return;galleryLimit=40;selection.Clear();RefreshSelection();RefreshGallery();}
         void RefreshGallery()
@@ -148,6 +282,7 @@ namespace Dafeiyu
         async Task CleanupOrphansAsync(){try{var preview=await pet.ImageManagement.InspectOrphanReferencesAsync(CancellationToken.None);if(preview.Count==0){LocalizedUi.Set(galleryActionNotice,"Text",()=>(TextResources.Get("imageWorkspacePage.cleanupOrphansAsync.galleryActionNotice")));return;}var ids=preview.Candidates.Select(i=>i.Id).ToArray();if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),TextResources.Get("imageWorkspacePage.cleanupOrphansAsync.permissionChangeDialogConfirm.alternativeA"),TextResources.Format("imageWorkspacePage.cleanupOrphansAsync.permissionChangeDialogConfirm",preview.Count,(preview.TotalBytes/1024))))return;var result=await pet.ImageManagement.CleanupOrphanReferencesAsync(ids,CancellationToken.None);galleryActionNotice.Text=ManagementSummary(result);}catch(Exception error){LocalizedUi.Set(galleryActionNotice,"Text",()=>(TextResources.Format("imageWorkspacePage.cleanupOrphansAsync.galleryActionNoticeErrorMessage",error.Message)));}}
         void SetGalleryMode(string mode){pet.Settings.ImageGalleryLayout=mode;pet.SaveSettings();RefreshGallery();}
         internal void ShowTasks(string id){heading.Select(2);taskCenter.SelectTask(id);}
-        public void Dispose(){taskCenter.Dispose();if(disposed)return;disposed=true;galleryRevision++;if(exportCancellation!=null)exportCancellation.Cancel();pet.ImageStore.Changed-=StoreChanged;pet.ImageTasks.Changed-=TaskChanged;reference=null;additionalReferences=new byte[0][];referenceId=null;referencePreview.Children.Clear();generated.Children.Clear();foreach(ImageGalleryTile tile in gallery.Children)tile.Dispose();}
+        public void Dispose(){taskCenter.Dispose();if(disposed)return;disposed=true;galleryRevision++;if(exportCancellation!=null)exportCancellation.Cancel();pet.ImageStore.Changed-=StoreChanged;pet.ImageTasks.Changed-=TaskChanged;references.Clear();referencePreview.Children.Clear();generated.Children.Clear();foreach(ImageGalleryTile tile in gallery.Children)tile.Dispose();}
     }
 }
+

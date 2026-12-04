@@ -45,18 +45,21 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         reopenDevice.IsVisible = false;
         var heading = new WrapPanel { Orientation = Orientation.Horizontal };
         heading.Children.Add(SettingsVisual.Header("authorization", () => TextResources.Get("authorizationCenter.title"), 22));
-        heading.Children.Add(new Border
+        var betaBadge = new Border
         {
             Name = "AuthorizationCenterBetaBadge", Child = SettingsVisual.Text("Beta", 11),
-            Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(6, 1),
+            Margin = new Thickness(10, 0, 0, 2), Padding = new Thickness(6, 1),
             CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-            BorderBrush = DesktopTheme.CardBorder, VerticalAlignment = VerticalAlignment.Center
-        });
+            BorderBrush = DesktopTheme.CardBorder, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center
+        };
+        LocalizedUi.Tooltip(betaBadge, AuthorizationAccounts.BetaTooltip);
+        heading.Children.Add(betaBadge);
         Children.Add(heading);
         Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.description"), 13, true));
         var refreshAll = SettingsVisual.Button(() => TextResources.Get("authorizationCenter.refreshAll"), () => Begin(token => RefreshAllAsync(token, true)));
         refreshAll.Name = "AuthorizationRefreshAll";
         Children.Add(SettingsVisual.Wrap(refreshAll, cancel, progress));
+        Children.Add(new CopilotRuntimeProgressView());
         Children.Add(SettingsVisual.Wrap(deviceCode, reopenDevice));
         Children.Add(cards);
         authorization.Changed += RefreshView;

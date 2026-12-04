@@ -5929,6 +5929,7 @@
   "modelSettings.subscription.cliAccountHelp": "使用官方 CLI 登录账号。登录后可获取模型，或发送测试请求验证连接。",
   "modelSettings.subscription.cliLoginOpened": "已打开 CLI 登录流程。完成登录后，可获取模型或测试连接。",
   "authorizationCenter.title": "授权中心",
+  "authorizationCenter.betaTooltip": "此功能仍在测试中，使用时可能遇到不稳定情况。",
   "authorizationCenter.description": "管理订阅账号并查看额度。",
   "authorizationCenter.refreshAll": "全部刷新",
   "authorizationCenter.refresh": "刷新",

@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "Les capacités et la vitesse du modèle peuvent retarder l’aperçu des salutations IA.",
   "settingsPage.greetingJitter": "Variation",
   "authorizationCenter.title": "Centre d’autorisations",
+  "authorizationCenter.betaTooltip": "Cette fonctionnalité est encore en cours de test et peut être instable.",
   "authorizationCenter.description": "Gérez les comptes d’abonnement, les associations de modèles et les quotas.",
   "authorizationCenter.refreshAll": "Tout actualiser",
   "authorizationCenter.refresh": "Actualiser",

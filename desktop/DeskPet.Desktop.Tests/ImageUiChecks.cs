@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Dafeiyu;
 using DeskPet.Desktop;
 
@@ -32,10 +33,16 @@ internal static class ImageUiChecks
         checks += ImageWorkspaceLayoutUiChecks.Capture(owner, window, workspace, "empty");
         window.NavigateHistory(-1); Check(window.CurrentPage == "chat", "back restores chat"); window.NavigateHistory(1); Check(window.CurrentPage == "images", "forward restores image workspace instance");
         var provider = new ImageGenerationProvider { Name = "Fixture image service", Connection = new ConnectionSettings { BaseUrl = "https://images.example/v1", Model = "ui-image-model", ApiKey = "fixture-secret", UseProxy = false }, SupportsEdits = false };
-        var editProvider = provider.Copy(); editProvider.Id = Guid.NewGuid().ToString("N"); editProvider.Name = "Fixture editor"; editProvider.SupportsEdits = true;
-        owner.Settings.ImageProviders = new() { provider, editProvider }; owner.Settings.ActiveImageProviderId = provider.Id; owner.Save(); Dispatcher.UIThread.RunJobs();
+        var editProvider = provider.Copy(); editProvider.Id = Guid.NewGuid().ToString("N"); editProvider.Name = provider.Name; editProvider.SupportsEdits = true; editProvider.ReferenceLimit = 2;
+        editProvider.GroupId = editProvider.Id;
+        var otherModel = editProvider.Copy(); otherModel.Id = Guid.NewGuid().ToString("N");
+        otherModel.Connection.Model = "ui-image-alternate"; otherModel.ModelDisplayName = "Alternate editing model";
+        otherModel.Size = "1536x1024"; otherModel.ReferenceLimit = 1;
+        owner.Settings.ImageProviders = new() { provider, editProvider, otherModel }; owner.Settings.ActiveImageProviderId = provider.Id; owner.Save(); Dispatcher.UIThread.RunJobs();
         Check(workspace.ProviderChoices.Items.Count == 2 && !workspace.ReferenceButton.IsEnabled, "configured providers refresh without opening a new page");
         workspace.ProviderChoices.SelectedIndex = 1; Check(workspace.ReferenceButton.IsEnabled && owner.Settings.ActiveImageProviderId == editProvider.Id, "provider selection persists and enables supported reference upload");
+        Check(workspace.ModelChoices.Items.Count == 2 && workspace.ModelChoices.SelectedIndex == 0,
+            "distinct same-name services remain separate and the selected service offers only its two saved models");
         using var bitmap = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(640, 400), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
         using (var pixels = bitmap.Lock())
         {
@@ -44,9 +51,32 @@ internal static class ImageUiChecks
         }
         byte[] png; using (var output = new MemoryStream()) { bitmap.Save(output, new Avalonia.Media.Imaging.PngBitmapEncoderOptions()); png = output.ToArray(); } handler.Png = png;
         workspace.SetReference(png, "fixture.png");
-        workspace.ProviderChoices.SelectedIndex = 0;
-        Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        workspace.SetReference(png, "second.png");
+        Button[] ReferenceRemovers()
+        {
+            Dispatcher.UIThread.RunJobs();
+            return workspace.GetLogicalDescendants().OfType<Button>().Distinct()
+                .Where(button => button.Name == "RemoveIndividualImageReference").ToArray();
+        }
+        int attachedReferences = ReferenceRemovers().Length;
+        Check(attachedReferences == 2 && !workspace.ReferenceButton.IsEnabled,
+            $"successive additions retain both references and reach the selected model limit ({attachedReferences} visible)");
+        ReferenceRemovers()[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(ReferenceRemovers().Length == 1 && workspace.ReferenceButton.IsEnabled,
+            "removing one image preserves the other reference and reopens one slot");
+        workspace.SetReference(png, "third.png");
         var prompt = workspace.GetLogicalDescendants().OfType<TextBox>().Distinct().Single(t => t.Name == "ImagePrompt"); prompt.Text = "portable test image";
+        workspace.ModelChoices.SelectedIndex = 1;
+        Check(workspace.SizeChoices.SelectedItem as string == "1536x1024" && !workspace.ReferenceButton.IsEnabled,
+            "the chosen model controls defaults and the reference limit");
+        try { Complete(workspace.GenerateAsync()); throw new Exception("FAIL: over-limit references accepted"); } catch (InvalidOperationException) { checks++; }
+        Check(handler.Requests == 0 && ReferenceRemovers().Length == 2, "model switch retains references and blocks a paid request above its limit");
+        owner.Save(); Dispatcher.UIThread.RunJobs();
+        Check(workspace.ModelChoices.SelectedItem?.ToString() == "Alternate editing model", "settings refresh retains a valid selected model");
+        workspace.ModelChoices.SelectedIndex = 0;
+        workspace.ProviderChoices.SelectedIndex = 0;
+        Check(workspace.ModelChoices.Items.Count == 1, "models from a second service are never shown in the first service");
+        Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         try { Complete(workspace.GenerateAsync()); throw new Exception("FAIL: unsupported edit accepted"); } catch (InvalidOperationException) { checks++; }
         Check(handler.Requests == 0, "unsupported reference edit is rejected before any request");
         workspace.ProviderChoices.SelectedIndex = 1;
@@ -56,11 +86,21 @@ internal static class ImageUiChecks
         var pendingCard=workspace.GetLogicalDescendants().OfType<ImageGenerationPendingCard>().First(c=>ImageMotionUiChecks.GeneratingCardReady(window,c));
         Console.WriteLine("Avalonia pending motion fixture: "+PendingDiagnostic());
         checks += ImageWorkspaceLayoutUiChecks.Capture(owner, window, workspace, "pending");
+        var dots = pendingCard.GetVisualDescendants().OfType<ImageGenerationDots>().Single();
+        window.Width = 680; window.Height = 580; Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        double compactMotion = dots.Bounds.Width;
+        window.Width = 1100; window.Height = 900;
+        Until(() => dots.Bounds.Width > compactMotion + 30);
+        Check(compactMotion > 0 && Math.Abs(dots.Bounds.Width - dots.Bounds.Height) < 1,
+            "workspace animation scales with the available preview while staying square");
+        window.Width = 880; window.Height = 760; Dispatcher.UIThread.RunJobs();
         checks+=ImageMotionUiChecks.Run(owner,window,pendingCard);handler.Gate.SetResult(true);handler.Gate=null; Check(workspace.IsGenerating, "generation exposes running state");
         window.NavigateHistory(-1); Check(window.CurrentPage == "chat" && workspace.IsGenerating, "leaving image page retains running request");
         Complete(generation); Complete(handler.LastResponse);
         Check(handler.Requests == 1 && handler.LastPath.EndsWith("/images/edits") && owner.ImageStore.List().Count == 1, "reference generation performs exactly one edit and commits gallery asset");
         var image = owner.ImageStore.List()[0];
+        Check(!string.IsNullOrEmpty(image.ReferenceImageId) && image.AdditionalReferenceIds?.Length == 1,
+            "the paid edit persists metadata for both references");
         var revisionField=typeof(ImageWorkspacePage).GetField("galleryRevision",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
         var loadedField=typeof(ImageWorkspacePage).GetField("loadedGallery",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
         var statusField=typeof(ImageWorkspacePage).GetField("galleryCount",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
@@ -75,6 +115,8 @@ internal static class ImageUiChecks
         finally{Monitor.Exit(queryGate);}
         AwaitGallery(1);Check(workspace.GalleryCount==1,"gallery model search finds asset");Console.WriteLine("Completed gallery query: "+GalleryDiagnostic());
         workspace.Prepare(image); Check(workspace.SelectedIndex == 0 && prompt.Text == image.Prompt && !workspace.IsGenerating, "regenerate prepares explicit new request without automatic call");
+        Check(ReferenceRemovers().Length == 2, "regenerating restores both reference thumbnails");
+        owner.Settings.ImageProviders = new() { provider, editProvider }; owner.Save();
         var unavailableReference = image.Copy(); unavailableReference.ReferenceImageId = Guid.NewGuid().ToString("N"); workspace.Prepare(unavailableReference); Dispatcher.UIThread.RunJobs();
         var removeUnavailable = workspace.GetLogicalDescendants().OfType<Button>().Distinct().Single(b=>b.Name=="RemoveImageReference");
         Check(removeUnavailable.IsEffectivelyVisible, "missing original reference keeps its explicit remove action reachable");
@@ -132,6 +174,16 @@ internal static class ImageUiChecks
         detachedPage.GetLogicalDescendants().OfType<TextBox>().Distinct().Single(t=>t.Name=="ImagePrompt").Text="closed view fixture";
         int beforeCloseRequests=handler.Requests;var detachedGeneration=detachedPage.GenerateAsync();Until(()=>handler.Requests>beforeCloseRequests);var detachedId=owner.ImageTasks.List().Last().Id;detachedPage.Dispose();detachedHost.Close();Complete(detachedGeneration);
         Check(owner.ImageTasks.Get(detachedId).State==ImageGenerationTaskState.Succeeded,"ViewCloseKeepsTaskAccessible: disposed workspace completes in shared manager");
+        var reopenedHost = new Window();
+        using (var reopenedPage = new ImageWorkspacePage(owner, reopenedHost))
+        {
+            reopenedHost.Content = reopenedPage; reopenedHost.Show(); Dispatcher.UIThread.RunJobs();
+            var reopenedPreview = reopenedPage.GetLogicalDescendants().OfType<ImageWorkspacePreview>().Distinct().Single();
+            Check(reopenedPreview.Child is TextBlock && !reopenedPage.IsGenerating &&
+                owner.ImageStore.FindByJobId(detachedId) != null,
+                "reopening starts with an empty preview and the completed image stays in the gallery");
+            reopenedHost.Close();
+        }
         var deleteHost=new Window();using var deleteEditor=new ImageProviderEditor(owner,deleteHost);deleteHost.Content=deleteEditor;deleteHost.Show();Dispatcher.UIThread.RunJobs();handler.Delay=true;int beforeDeleteRequests=handler.Requests;
         var deleteTest=deleteEditor.GetLogicalDescendants().OfType<Button>().Distinct().Single(b=>b.Content as string=="测试生成（会调用服务并计费）");deleteTest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Until(()=>handler.Requests>beforeDeleteRequests);var deletingId=owner.ImageTasks.List().Last().Id;
         deleteEditor.GetLogicalDescendants().OfType<Button>().Distinct().Single(b=>b.Name=="DeleteImageProvider").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Dispatcher.UIThread.RunJobs();var deleteDialog=deleteHost.OwnedWindows.Single();
@@ -163,3 +215,4 @@ internal static class ImageUiChecks
         }
     }
 }
+

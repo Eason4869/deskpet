@@ -5,11 +5,13 @@ namespace Dafeiyu
 {
     public static class ReleaseInfo
     {
-        public const string AssemblyVersion="1.0.11.0";
-        public const string DisplayVersion="1.0.11";
+        public const string AssemblyVersion="1.0.12.0";
+        public const string DisplayVersion="1.0.12";
         public const string ProductName="桌面伙伴";
         public const string Author="彧晟Eason";
         public const string RepositoryUrl="https://github.com/Eason4869/deskpet";
+        internal const long MaximumWindowsUpdateBytes=1024L*1024*1024;
+        internal const long MaximumWindowsUpdateExpandedBytes=2L*1024*1024*1024;
         public const string InstallationMutex="Local\\Dafeiyu.DeskPet.Installation";
 
         // 0.5.x remains discoverable by older clients. From 0.6.0 onward the
@@ -44,6 +46,16 @@ namespace Dafeiyu
             if(!TryAssetVersion(version,out text,out numeric))return false;
             if(portable)return name=="DeskPet-Windows-"+text+".zip";
             return name=="DeskPet-Setup-"+text+".exe" || name=="DeskPet-Windows-Setup-"+text+".exe";
+        }
+        internal static bool UsesLightweightWindowsUpdate(string version)
+        {
+            string text;Version numeric;
+            return TryAssetVersion(version,out text,out numeric)&&numeric>=new Version(1,0,11,0);
+        }
+        internal static bool WindowsAutomaticUpdateAsset(string name,string version,bool portable)
+        {
+            if(!WindowsUpdateAsset(name,version,portable))return false;
+            return portable||!UsesLightweightWindowsUpdate(version)||name.StartsWith("DeskPet-Setup-",StringComparison.Ordinal);
         }
         static bool TryAssetVersion(string version,out string text,out Version numeric)
         {

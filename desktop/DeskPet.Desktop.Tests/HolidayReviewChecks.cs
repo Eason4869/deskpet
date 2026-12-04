@@ -115,7 +115,8 @@ internal static class HolidayReviewChecks
             var data = Path.Combine(root, "data"); Directory.CreateDirectory(data);
             new SettingsStore(Path.Combine(data, "settings.json")).Save(new PetSettings { SkinId = character, GreetingEnabled = false, Wander = false, FollowCursor = false });
             Owner = new DesktopController(new ClassicDesktopStyleApplicationLifetime(), new TestRuntime(data), holidays: holidays,
-                spriteAssetsFactory: () => new SpriteAssets(name => File.OpenRead(Path.Combine(root, name.Substring("Dafeiyu.Holidays.".Length)))));
+                spriteAssetsFactory: () => new SpriteAssets(name => File.OpenRead(Path.Combine(root, name.Substring("Dafeiyu.Holidays.".Length)))),
+                officialSourceFactory: _ => new OfficialCompanionUiChecks.FakeSource { NoNewerBundle = true });
             Owner.Pet.HolidayLocalNow = () => Date; Owner.Pet.HolidayMonotonicNow = () => Seconds; Owner.Pet.HolidayHoverRandom = () => 0;
         }
         internal void EnterHoliday() { Owner.Pet.ProbeHolidayForTest(); Owner.Pet.Show(); Dispatcher.UIThread.RunJobs(); Owner.Pet.ProbeHolidayForTest(); }

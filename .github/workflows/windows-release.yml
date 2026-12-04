@@ -28,8 +28,9 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
@@ -68,6 +69,8 @@ jobs:
             & ./Build.ps1 -Target $target
             if ($LASTEXITCODE) { throw "Failed: $target" }
           }
+          python -X utf8 tests/CopilotRuntimePackagingTests.py
+          if ($LASTEXITCODE) { throw 'Copilot split-download packaging tests failed' }
           python tests/RuntimePackageTests.py
           if ($LASTEXITCODE) { throw 'Runtime staging checks failed' }
           python tests/ReleaseAssetTests.py
@@ -133,6 +136,7 @@ jobs:
           $env:DESKPET_COPILOT_ARCHIVE = Join-Path $env:RUNNER_TEMP 'deskpet-copilot-runtime.zip'
           ./tools/BuildCopilotRuntime.ps1 -OutputFile $env:DESKPET_COPILOT_ARCHIVE
           $appBuild = @{ Target = 'App'; OutputDirectory = (Join-Path $artifacts 'DafeiyuDeskPet') }
+          $compatApp = Join-Path $artifacts 'UpdateApp'
           $gmailManifest = $null
           try {
             if ($env:DESKPET_GMAIL_OAUTH_CLIENT_JSON) {
@@ -143,6 +147,11 @@ jobs:
             }
             & ./Build.ps1 @appBuild
             if ($LASTEXITCODE) { throw 'Application build failed' }
+            $compatBuild = $appBuild.Clone()
+            $compatBuild.OutputDirectory = $compatApp
+            $compatBuild.CopilotRuntimeDownloadArchive = $env:DESKPET_COPILOT_ARCHIVE
+            & ./Build.ps1 @compatBuild
+            if ($LASTEXITCODE) { throw 'Compatible application build failed' }
           } finally {
             if ($gmailManifest -and (Test-Path -LiteralPath $gmailManifest)) { Remove-Item -LiteralPath $gmailManifest }
           }
@@ -156,16 +165,48 @@ jobs:
               ArtifactSigningPublisherSubject = $env:SIGNING_SUBJECT
             }
             $signing = Get-DeskPetSigningContext @signingParameters
-            foreach ($name in @('桌面伙伴.exe','DeskPet.Update.exe')) {
-              Set-DeskPetPublisherSignature (Join-Path $appBuild.OutputDirectory $name) $signing
+            foreach ($appDirectory in @($appBuild.OutputDirectory, $compatApp)) {
+              foreach ($name in @('桌面伙伴.exe','DeskPet.Update.exe')) {
+                Set-DeskPetPublisherSignature (Join-Path $appDirectory $name) $signing
+              }
             }
             $installer += $signingParameters
           }
-          python Package.py --output-directory $artifacts
+          python Package.py --output-directory $artifacts --compat-app-directory $compatApp --copilot-runtime-archive $env:DESKPET_COPILOT_ARCHIVE
           if ($LASTEXITCODE) { throw 'Packaging failed' }
           & ./BuildInstaller.ps1 @installer
           if ($LASTEXITCODE) { throw 'Installer build failed' }
+          & ./BuildInstaller.ps1 @installer -Compatibility -AppDirectory $compatApp
+          if ($LASTEXITCODE) { throw 'Compatible installer build failed' }
           Copy-Item work/release-metadata.json $artifacts
+      - name: Open and verify the complete installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content work/release-metadata.json -Raw | ConvertFrom-Json).version
+          $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
+          python -X utf8 tests/InstallerStartupSmoke.py --after (Join-Path $artifacts "DeskPet-Windows-Setup-$version.exe") --output work/release-installer-startup --rounds 3 --max-ready-seconds 2 --ready-timeout-seconds 10
+          if ($LASTEXITCODE) { throw 'Complete release installer UI acceptance failed' }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: release-installer-startup-evidence
+          path: work/release-installer-startup/*
+          if-no-files-found: ignore
+      - name: Retrieve the original v1.0.11 Windows assets from CI
+        if: ${{ inputs.tag == 'v1.0.12' }}
+        uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47326643024
+          name: verified-windows-release
+          path: ${{ runner.temp }}/deskpet-legacy-v1011
+      - name: Upgrade genuine v1.0.10, v1.0.11-dev.2 and v1.0.11
+        if: ${{ inputs.tag == 'v1.0.12' }}
+        shell: pwsh
+        run: |
+          $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
+          python tests/LegacyWindowsCompatibilitySmoke.py --portable (Join-Path $artifacts 'DeskPet-Windows-1.0.12.zip') --setup (Join-Path $artifacts 'DeskPet-Setup-1.0.12.exe') --full-setup (Join-Path $artifacts 'DeskPet-Windows-Setup-1.0.12.exe') --work-directory $env:RUNNER_TEMP --archived-v1011 (Join-Path $env:RUNNER_TEMP 'deskpet-legacy-v1011')
+          if ($LASTEXITCODE) { throw 'Genuine legacy Windows upgrade acceptance failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: verified-windows-release
@@ -236,7 +277,7 @@ jobs:
           if ($env:SIGN_WINDOWS -eq 'true') {
             . ./tools/WindowsPublisherSigning.ps1
             $publisher = @{ Subject = $env:SIGNING_SUBJECT }
-            foreach ($name in @("DeskPet-Windows-Setup-$($expected.version).exe", "DeskPet-Windows-App-$($expected.version).exe")) {
+            foreach ($name in @("DeskPet-Windows-Setup-$($expected.version).exe", "DeskPet-Setup-$($expected.version).exe", "DeskPet-Windows-App-$($expected.version).exe")) {
               if (!$hashes.ContainsKey($name)) { throw "Signed release is missing ${name}." }
               Assert-DeskPetPublisherSignature (Join-Path "$PWD/work/artifacts" $name) $publisher
             }

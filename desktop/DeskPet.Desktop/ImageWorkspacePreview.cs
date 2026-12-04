@@ -24,12 +24,22 @@ internal sealed class ImageWorkspacePreview : Border, IDisposable
         Child = LocalizedUi.With(new TextBlock { Text = TextResources.Get("imageWorkspacePreview.imageWorkspacePreview.text"), FontSize = 20, Foreground = DesktopTheme.Brush("#777F89"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },"Text",()=>(TextResources.Get("imageWorkspacePreview.imageWorkspacePreview.text")));
         AttachedToVisualTree += (_, _) => { if (disposed) return; attached = true; owner.ImageTasks.Changed += Changed; Update(); };
         DetachedFromVisualTree += (_, _) => { attached = false; owner.ImageTasks.Changed -= Changed; ReleaseCard(); };
+        SizeChanged += (_, _) => ResizePending();
     }
     internal void ShowTask(string id)
     {
         taskId = id; displayedAsset = null; ReleaseCard();
         Child = new ImageGenerationPendingCard(owner, host, id, repeat) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Update();
+        ResizePending(); Update();
+    }
+    private void ResizePending()
+    {
+        if (Child is not ImageGenerationPendingCard pending) return;
+        double width = Math.Max(0, Bounds.Width - Padding.Left - Padding.Right);
+        double height = Math.Max(0, Bounds.Height - Padding.Top - Padding.Bottom - 88);
+        double available = Math.Min(width, height);
+        if (available == 0) return;
+        pending.SetWorkspaceMotionSize(Math.Min(available, Math.Clamp(available * 0.64, 64, 320)));
     }
     private void Changed(ImageGenerationTaskSnapshot task)
     {
@@ -53,3 +63,4 @@ internal sealed class ImageWorkspacePreview : Border, IDisposable
     private void ReleaseCard() { if (card == null) return; Child = null; card.Dispose(); card = null; displayedAsset = null; }
     public void Dispose() { disposed = true; owner.ImageTasks.Changed -= Changed; Child = null; ReleaseCard(); }
 }
+

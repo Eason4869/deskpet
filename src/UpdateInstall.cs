@@ -94,7 +94,7 @@ namespace Dafeiyu
             string name=Path.GetFileName(package);
             Uri uri;string url=ReleaseInfo.RepositoryUrl+"/releases/download/v"+version+"/"+name;
             if(!ReleaseInfo.WindowsUpdateAsset(name,version,mode=="portable") || !Uri.TryCreate(job.AssetUrl,UriKind.Absolute,out uri) || !String.Equals(uri.AbsoluteUri,url,StringComparison.Ordinal) || uri.UserInfo.Length>0)throw new InvalidOperationException(TextResources.Get("updateInstall.validate.text.alternativeI"));
-            if(job.Size<=0 || job.Size>300L*1024*1024 || !Regex.IsMatch(job.Digest??"","^[a-fA-F0-9]{64}$") || !File.Exists(package) || new FileInfo(package).Length!=job.Size || !String.Equals(Hash(package),job.Digest,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(TextResources.Get("updateInstall.validate.text.alternativeJ"));
+            if(job.Size<=0 || job.Size>ReleaseInfo.MaximumWindowsUpdateBytes || !Regex.IsMatch(job.Digest??"","^[a-fA-F0-9]{64}$") || !File.Exists(package) || new FileInfo(package).Length!=job.Size || !String.Equals(Hash(package),job.Digest,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException(TextResources.Get("updateInstall.validate.text.alternativeJ"));
         }
         public static void CheckInstalled(UpdateJob job)
         {
@@ -157,7 +157,9 @@ namespace Dafeiyu
                 {
                     string relative=Relative(entry);if(relative==null)continue;
                     if(!seen.Add(relative))throw new InvalidOperationException(TextResources.Get("updateInstall.applyPortable.text.alternativeA"));
-                    total+=entry.Length;if(total>400L*1024*1024 || files.Count>=500)throw new InvalidOperationException(TextResources.Get("updateInstall.applyPortable.text.alternativeB"));files.Add(relative);
+                    if(entry.Length<0 || entry.Length>ReleaseInfo.MaximumWindowsUpdateExpandedBytes-total || files.Count>=500)
+                        throw new InvalidOperationException(TextResources.Get("updateInstall.applyPortable.text.alternativeB"));
+                    total+=entry.Length;files.Add(relative);
                 }
                 if(!seen.Contains(ExecutableName) || !seen.Contains(ExecutableName+".config") || !seen.Contains(WorkerName))throw new InvalidOperationException(TextResources.Get("updateInstall.applyPortable.text.alternativeC"));
                 Directory.CreateDirectory(stage);

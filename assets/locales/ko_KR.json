@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "AI 인사는 모델 성능과 응답 속도에 따라 미리보기가 지연될 수 있습니다.",
   "settingsPage.greetingJitter": "변동",
   "authorizationCenter.title": "인증 센터",
+  "authorizationCenter.betaTooltip": "이 기능은 아직 테스트 중이며, 작동이 불안정할 수 있습니다.",
   "authorizationCenter.description": "구독 계정, 모델 연결, 사용 한도를 관리합니다.",
   "authorizationCenter.refreshAll": "모두 새로 고침",
   "authorizationCenter.refresh": "새로 고침",

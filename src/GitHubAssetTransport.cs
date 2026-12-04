@@ -24,6 +24,16 @@ namespace Dafeiyu
             if(!TrustedOfficialAsset(url,name)||size<=0||size>maximum||maximum>(name.EndsWith(".json",StringComparison.Ordinal)?1024*1024:OfficialCompanionRules.MaximumPackage)||!OfficialCompanionRules.Hash(hash))throw new ApiException(TextResources.Get("gitHubAssetTransport.officialAssetAsync.text"));
             return TransferAssetAsync(url,name,size,"sha256:"+hash,maximum,folder,routing,progress,reporter,cancel,routeChanged);
         }
+        internal const long MaximumCopilotRuntimeSize=300L*1024*1024;
+        internal Task<string> CopilotRuntimeAssetAsync(long size,string hash,string folder,OfficialDownloadRouting routing,CancellationToken cancel)
+        {
+            if(size<=0||size>MaximumCopilotRuntimeSize||!Regex.IsMatch(hash??"",@"\A[0-9a-f]{64}\z"))
+                throw new ApiException(TextResources.Get("gitHubAssetTransport.officialAssetAsync.text"));
+            string name="DeskPet-Windows-Copilot-Runtime-"+ReleaseInfo.DisplayVersion+".zip";
+            string url=ReleaseInfo.RepositoryUrl+"/releases/download/v"+ReleaseInfo.DisplayVersion+"/"+name;
+            return TransferAssetAsync(url,hash+".zip",size,"sha256:"+hash,MaximumCopilotRuntimeSize,folder,
+                routing,null,null,cancel);
+        }
         static bool TrustedOfficialAsset(string url,string name)
         {
             if(String.IsNullOrEmpty(url)||String.IsNullOrEmpty(name)||name.Length>150)return false;

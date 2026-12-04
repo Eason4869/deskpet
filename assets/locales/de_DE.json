@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "Die Vorschau von KI-Grüßen kann je nach Modellfähigkeit und Antwortzeit verzögert sein.",
   "settingsPage.greetingJitter": "Abweichung",
   "authorizationCenter.title": "Autorisierungscenter",
+  "authorizationCenter.betaTooltip": "Diese Funktion wird noch getestet und kann instabil sein.",
   "authorizationCenter.description": "Verwalten Sie Abonnementkonten, Modellverknüpfungen und Kontingente.",
   "authorizationCenter.refreshAll": "Alle aktualisieren",
   "authorizationCenter.refresh": "Aktualisieren",

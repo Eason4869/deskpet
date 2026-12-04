@@ -8558,6 +8558,12 @@
       "argument_count": 0
     },
     {
+      "key": "authorizationCenter.betaTooltip",
+      "expected": "此功能仍在测试中，使用时可能遇到不稳定情况。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "authorizationCenter.copilotRuntime",
       "expected": "Copilot SDK 运行组件",
       "format": false,

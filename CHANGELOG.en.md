@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.12
+
+- **Windows automatic updates.** DeskPet uses lightweight packages for in-app updates, including updates from older versions. Full offline installers and portable packages remain available for manual download. The updated updater supports downloads up to 1 GiB and portable archives up to 2 GiB when extracted.
+- **Copilot runtime.** The lightweight build downloads and verifies the runtime when it first needs it. Chat and Authorization Center show the download status and resume the original action when it finishes. Full offline packages include the runtime.
+- **Stability.** Fix a shutdown error when canceling official companion updates and improve the first screenshot in Windows playtests.
+- **Image workspace.** Choose the provider and model separately, add reference images in batches, and remove them individually. The chosen model controls the reference limit. Reopening starts with an empty preview and keeps finished images in the gallery. The generation animation scales with the available space.
+- **Windows interface.** Align the Authorization Center Beta badge and add a tooltip. Keep conversation previews anchored when switching chats, unify stock disclosure icons, and highlight the blocking app dialog when a click hits its disabled owner.
+
 ## 1.0.11
 
 - **Authorization Center.** Sign in, sign in again, or disconnect Codex, GitHub Copilot, Google Antigravity, Grok Build, and DeepSeek Harness from settings on Windows and macOS. Model settings can bind accounts that are already signed in. xAI API device sign-in requires a configured OAuth client ID. xAI API usage is billed separately.
