@@ -39,10 +39,10 @@ namespace Dafeiyu
                     var result=new UpdateRelease{VersionTag=tagName,PageUrl=pageUrl,TargetAssemblyVersion=bestVersion.AssemblyBase.ToString()};
                     object assets;int score=-1;if(best.TryGetValue("assets",out assets)&&assets is object[])foreach(var item in (object[])assets) {
                         var asset=item as Dictionary<string,object>;if(asset==null)continue;object nameValue,urlValue,digest,sizeValue;
-                        if(!asset.TryGetValue("name",out nameValue)||!(nameValue is string)||!ReleaseInfo.WindowsUpdateAsset((string)nameValue,bestVersion.Canonical,portable))continue;
+                        if(!asset.TryGetValue("name",out nameValue)||!(nameValue is string)||!ReleaseInfo.WindowsAutomaticUpdateAsset((string)nameValue,bestVersion.Canonical,portable))continue;
                         if(!asset.TryGetValue("browser_download_url",out urlValue)||!asset.TryGetValue("digest",out digest)||!asset.TryGetValue("size",out sizeValue))continue;
                         string name=(string)nameValue;long size;string url=urlValue as string;
-                        if(url!="https://github.com/"+repo+"/releases/download/"+tagName+"/"+name||!SafeAsset(url)||!Int64.TryParse(Convert.ToString(sizeValue),out size)||size<=0||size>300L*1024*1024||!Regex.IsMatch(digest as string??"",@"\Asha256:[a-fA-F0-9]{64}\z"))continue;
+                        if(url!="https://github.com/"+repo+"/releases/download/"+tagName+"/"+name||!SafeAsset(url)||!Int64.TryParse(Convert.ToString(sizeValue),out size)||size<=0||size>ReleaseInfo.MaximumWindowsUpdateBytes||!Regex.IsMatch(digest as string??"",@"\Asha256:[a-fA-F0-9]{64}\z"))continue;
                         int candidate=Score(name);if(candidate<=score)continue;score=candidate;result.AssetName=name;result.AssetUrl=url;result.Digest=(string)digest;result.Size=size;
                     }
                     if(result.AssetName==null)throw new ApiException(TextResources.Format("gitHubReleaseChannels.checkAsync.template",tagName));

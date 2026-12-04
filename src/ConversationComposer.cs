@@ -13,6 +13,7 @@ namespace Dafeiyu
     {
         PredictionSuggestions predictionSuggestions;AgentChangeStatus changeStatus;AgentApprovalSurface approvals;
         readonly PetWindow pet;readonly Window host;readonly MarkdownEditor input;readonly TextBlock status,aiNotice;ConversationQueue queue;ConversationSession session;
+        readonly StackPanel copilotRuntimeProgress=new StackPanel{Name="CopilotRuntimeDownloadStatus",Visibility=Visibility.Collapsed,Margin=new Thickness(3,2,3,2)};
         readonly Button primary,options;readonly Border queueBox;readonly StackPanel rows;readonly TextBlock queueLabel;readonly Button resume;
         readonly Button modelPicker;readonly TextBlock modelLabel;readonly ContextMenu modelMenu;
         readonly Button modePicker;readonly TextBlock modeLabel;readonly Border modeIcon;
@@ -160,6 +161,15 @@ namespace Dafeiyu
             status.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=status});
             aiNotice=Ui.Text("",10,Ui.Brush("#969BA2"));aiNotice.Name="AiAccuracyNotice";aiNotice.TextAlignment=TextAlignment.Right;aiNotice.TextWrapping=TextWrapping.NoWrap;aiNotice.TextTrimming=TextTrimming.CharacterEllipsis;aiNotice.LineHeight=12;aiNotice.Margin=new Thickness(8,0,0,0);aiNotice.VerticalAlignment=VerticalAlignment.Center;aiNotice.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=aiNotice});Grid.SetColumn(aiNotice,1);if(!conversationOnly)footer.Children.Add(aiNotice);Children.Add(footer);
             footer.SizeChanged+=delegate{status.MaxWidth=Math.Max(80,footer.ActualWidth*(conversationOnly?1:.4));};
+            copilotRuntimeProgress.Children.Add(LocalizedUi.Text(()=>AuthorizationCopilot.RuntimeDownloadStatus,11,Ui.Muted));
+            var runtimeIndicator=new ProgressBar{Name="CopilotRuntimeDownloadProgress",IsIndeterminate=true,Height=6,
+                Width=140,HorizontalAlignment=HorizontalAlignment.Left,Foreground=Ui.Blue,Background=Ui.Pale,
+                BorderThickness=new Thickness(0),IsHitTestVisible=false};
+            LocalizedUi.Automation(runtimeIndicator,()=>AuthorizationCopilot.RuntimeDownloadStatus);
+            copilotRuntimeProgress.Children.Add(runtimeIndicator);
+            Children.Add(copilotRuntimeProgress);
+            AuthorizationCopilot.RuntimeDownloadChanged+=RefreshCopilotRuntimeProgress;
+            RefreshCopilotRuntimeProgress();
             Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(!session.UsesDeepSeekWeb)Try(delegate{dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
             meter.Tick+=async delegate{if(!dictation.Owns(this)){meter.Stop();return;}waveform.Push(dictation.InputLevel);if(dictation.Stage==DictationStage.Recording && recordingTime.Elapsed.TotalSeconds>=60)await FinishDictation(false);};
             host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}};
@@ -840,10 +850,17 @@ namespace Dafeiyu
             triggerItems.Add(LocalizedUi.With(new TriggerItem{Group=TextResources.Get("conversationComposer.buildSlashItems.group.alternativeA"),Title=TextResources.Get("conversationComposer.buildSlashItems.title.alternativeH"),Hint=TextResources.Get("conversationComposer.buildSlashItems.hint.alternativeG"),Icon="file",Action=delegate{LocalizedUi.Set(status,"Text",()=>(TextResources.Get("conversationComposer.buildSlashItems.status.alternativeA")));}},"Title",()=>(TextResources.Get("conversationComposer.buildSlashItems.title.alternativeH"))));
             triggerItems.Add(LocalizedUi.With(new TriggerItem{Title=TextResources.Get("conversationComposer.buildSlashItems.title.alternativeI"),Hint=TextResources.Get("conversationComposer.buildSlashItems.hint.alternativeH"),Icon="settings",Action=delegate{pet.ShowSettings(true);}},"Title",()=>(TextResources.Get("conversationComposer.buildSlashItems.title.alternativeI"))));
         }
+        void RefreshCopilotRuntimeProgress()
+        {
+            if(closed)return;
+            if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshCopilotRuntimeProgress));return;}
+            copilotRuntimeProgress.Visibility=AuthorizationCopilot.IsDownloadingRuntime?Visibility.Visible:Visibility.Collapsed;
+        }
+
         internal void Detach()
         {
             if(pluginCompanionSlot!=null)pet.Plugins.Changed-=ReloadPluginCompanion;
-            if(closed)return;closed=true;if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;input.InlinePrefixRemoved-=RemovePluginAuthoringReference;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
+            if(closed)return;closed=true;AuthorizationCopilot.RuntimeDownloadChanged-=RefreshCopilotRuntimeProgress;if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;input.InlinePrefixRemoved-=RemovePluginAuthoringReference;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
             if(questionSurface!=null)
             {
                 host.SizeChanged-=UpdateQuestionHeight;

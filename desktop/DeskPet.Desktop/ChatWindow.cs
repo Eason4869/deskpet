@@ -20,6 +20,7 @@ internal sealed partial class ChatWindow : Window
     private readonly bool quick;
     private readonly TextBox draft = LocalizedUi.Input("", ()=>(TextResources.Get("chatWindow.draft.input")));
     private readonly TextBlock status = Ui.Text("");
+    private readonly StackPanel copilotRuntimeProgress = new() { Name = "CopilotRuntimeDownloadStatus", IsVisible = false };
     private readonly StackPanel messages = Ui.Column();
     private readonly StackPanel queue = Ui.Column();
     private readonly StackPanel questions = Ui.Column();
@@ -93,6 +94,18 @@ internal sealed partial class ChatWindow : Window
         LocalizedUi.Automation(profileButton,()=>(TextResources.Get("chatAppShell.initializeAppShell.shellIcons.alternativeK")));
         questions.Name = "AgentQuestions";
         var header = Ui.Column(Ui.Row(profileButton, partnerName, LocalizedUi.Button(()=>(TextResources.Get("chatWindow.chatWindow.text")), owner.ShowSettings), LocalizedUi.Button(()=>(quick ? TextResources.Get("chatWindow.chatWindow.text.alternativeA") : TextResources.Get("chatWindow.chatWindow.text.alternativeB")), () => {if(ProactiveBinding!=null)owner.ExpandProactive(ProactiveBinding);else owner.ShowChat(!quick);})), status);
+        var copilotProgressLabel = Ui.Text("");
+        LocalizedUi.Set(copilotProgressLabel, "Text", () => AuthorizationCopilot.RuntimeDownloadStatus);
+        var copilotProgress = new ProgressBar
+        {
+            Name = "CopilotRuntimeDownloadProgress", IsIndeterminate = true, Height = 6, Width = 140,
+            HorizontalAlignment = HorizontalAlignment.Left, Background = DesktopTheme.Brush("#DCE5F4", "#52637C"),
+            Foreground = SettingsVisual.Accent, IsHitTestVisible = false
+        };
+        LocalizedUi.Automation(copilotProgress, () => AuthorizationCopilot.RuntimeDownloadStatus);
+        copilotRuntimeProgress.Children.Add(copilotProgressLabel);
+        copilotRuntimeProgress.Children.Add(copilotProgress);
+        header.Children.Add(copilotRuntimeProgress);
         if (!quick && ProactiveBinding == null)
         {
             header.Children.Add(CreateWorkBindingActions());
@@ -216,7 +229,9 @@ internal sealed partial class ChatWindow : Window
         };
         owner.RegisterChatHost(this);
         if(ProactiveBinding!=null){ProactiveBinding.ComposerChanged+=RefreshProactiveComposer;Closed+=(_,_)=>ProactiveBinding.ComposerChanged-=RefreshProactiveComposer;}
-        owner.Changed += Refresh; Closed += (_, _) => { closed = true; DisposeCompanionRoutes(); owner.ChatHostClosed(this); imageWorkspace.Dispose(); foreach (var view in rendered.Values) view.DisposeImages(); uploadEpoch++; snapshotCancel.Cancel(); snapshotCancel.Dispose(); snapshotIcon?.Dispose(); SaveDraft(); owner.ComposerDrafts.Flush();owner.Changed -= Refresh; DisposeAttachmentImages(); avatarAssets.Dispose(); if (owner.Dictation.Owns(this)) owner.Run(() => owner.Dictation.CancelAsync(this)); };
+        AuthorizationCopilot.RuntimeDownloadChanged += RefreshCopilotRuntimeProgress;
+        RefreshCopilotRuntimeProgress();
+        owner.Changed += Refresh; Closed += (_, _) => { closed = true; AuthorizationCopilot.RuntimeDownloadChanged -= RefreshCopilotRuntimeProgress; DisposeCompanionRoutes(); owner.ChatHostClosed(this); imageWorkspace.Dispose(); foreach (var view in rendered.Values) view.DisposeImages(); uploadEpoch++; snapshotCancel.Cancel(); snapshotCancel.Dispose(); snapshotIcon?.Dispose(); SaveDraft(); owner.ComposerDrafts.Flush();owner.Changed -= Refresh; DisposeAttachmentImages(); avatarAssets.Dispose(); if (owner.Dictation.Owns(this)) owner.Run(() => owner.Dictation.CancelAsync(this)); };
         Refresh();
         history.SizeChanged += (_, _) => ResizeBubbles();
     }
@@ -573,6 +588,13 @@ internal sealed partial class ChatWindow : Window
         if (owner.Live.IsActive || BoundSession.IsBusy || owner.Dictation.IsBusy) throw new InvalidOperationException(TextResources.Get("chatWindow.dictateAsync.text.alternativeC"));
         BoundQueue.Hold(); owner.Dictation.Start(this);
     }
+    private void RefreshCopilotRuntimeProgress()
+    {
+        if (closed) return;
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(RefreshCopilotRuntimeProgress); return; }
+        copilotRuntimeProgress.IsVisible = AuthorizationCopilot.IsDownloadingRuntime;
+    }
+
     private void Refresh()
     {
         if(owner.WorkBindings.IsDraining)return;

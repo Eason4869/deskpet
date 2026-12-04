@@ -8,6 +8,8 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -309,9 +311,9 @@ namespace Dafeiyu
             object input,Action<string> delta,CancellationToken token,
             Func<string,IDictionary<string,object>,CancellationToken,Task<object>> dispatch=null)
         {
-            string executable=await Task.Run(new Func<string>(FindRuntime),token).ConfigureAwait(false);
-            if(!File.Exists(executable))throw new ApiException(AuthorizationAccounts.Text("copilotRuntimeMissing"));
             string access=await TokenAsync(settings,account,token).ConfigureAwait(false);
+            string executable=await FindRuntimeAsync(settings,token).ConfigureAwait(false);
+            if(!File.Exists(executable))throw new ApiException(AuthorizationAccounts.Text("copilotRuntimeMissing"));
             string runtimeHome=Path.Combine(AuthorizationAccounts.StorageDirectory,"copilot-runtime");
             bool ephemeral=method=="work";
             // Copilot can journal tool results even with its cross-session store disabled.
@@ -358,61 +360,177 @@ namespace Dafeiyu
             }
         }
 
-        static readonly object runtimeGate=new object();
+        static readonly SemaphoreSlim runtimeGate=new SemaphoreSlim(1,1);
+        const string WindowsBridge="DeskPet.CopilotBridge.exe";
         static string verifiedRuntime;
-        static string FindRuntime()
+
+        static async Task<string> FindRuntimeAsync(ConnectionSettings settings,CancellationToken token)
         {
-            string name=WindowsCommandRunner.IsWindowsHost?"DeskPet.CopilotBridge.exe":"DeskPet.CopilotBridge";
+            bool windows=WindowsCommandRunner.IsWindowsHost;
+            string name=windows?WindowsBridge:"DeskPet.CopilotBridge";
             string installed=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"runtime","copilot",name);
             if(File.Exists(installed))return installed;
-            lock(runtimeGate)
+
+            await runtimeGate.WaitAsync(token).ConfigureAwait(false);
+            try
             {
-                if(verifiedRuntime!=null && File.Exists(verifiedRuntime))return verifiedRuntime;
-                using(var stream=typeof(AuthorizationCopilot).Assembly.GetManifestResourceStream("Dafeiyu.CopilotRuntimeArchive"))
+                if(File.Exists(verifiedRuntime))return verifiedRuntime;
+                string parent=Path.Combine(AuthorizationAccounts.StorageDirectory,"copilot-bundles");
+                var assembly=typeof(AuthorizationCopilot).Assembly;
+                using(var archive=assembly.GetManifestResourceStream("Dafeiyu.CopilotRuntimeArchive"))
                 {
-                    if(stream==null)return installed;
-                    string digest;
-                    using(var sha=System.Security.Cryptography.SHA256.Create())
-                        digest=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
-                    stream.Position=0;
-                    string parent=Path.Combine(AuthorizationAccounts.StorageDirectory,"copilot-bundles");
-                    string target=Path.Combine(parent,digest);
-                    Directory.CreateDirectory(parent);
-                    string temporary=Path.Combine(parent,Guid.NewGuid().ToString("N"));
-                    using(var archive=new ZipArchive(stream,ZipArchiveMode.Read,true))
+                    if(archive!=null)
                     {
-                        var entry=archive.GetEntry(name);
-                        if(entry==null)throw new InvalidDataException();
-                        if(!File.Exists(Path.Combine(target,name)))
+                        verifiedRuntime=await Task.Run(()=>
                         {
-                            try
-                            {
-                                Directory.CreateDirectory(temporary);
-                                string root=Path.GetFullPath(temporary)+Path.DirectorySeparatorChar;
-                                foreach(var file in archive.Entries)
-                                {
-                                    if(String.IsNullOrEmpty(file.Name))continue;
-                                    string path=Path.GetFullPath(Path.Combine(temporary,file.FullName));
-                                    if(!path.StartsWith(root,StringComparison.Ordinal))throw new InvalidDataException();
-                                    Directory.CreateDirectory(Path.GetDirectoryName(path));
-                                    using(var input=file.Open())
-                                    using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-                                        input.CopyTo(output);
-                                }
-                                try { Directory.Move(temporary,target); }
-                                catch(IOException) { if(!File.Exists(Path.Combine(target,name)))throw; }
-                            }
-                            finally { if(Directory.Exists(temporary))Directory.Delete(temporary,true); }
-                        }
-                        using(var sha=System.Security.Cryptography.SHA256.Create())
-                        using(var expected=entry.Open())
-                        using(var actual=File.OpenRead(Path.Combine(target,name)))
-                            if(!sha.ComputeHash(expected).SequenceEqual(sha.ComputeHash(actual)))throw new InvalidDataException();
+                            string digest=ArchiveDigest(archive);
+                            archive.Position=0;
+                            return ExtractRuntime(archive,parent,digest,name);
+                        },token).ConfigureAwait(false);
+                        return verifiedRuntime;
                     }
-                    verifiedRuntime=Path.Combine(target,name);
-                    return verifiedRuntime;
                 }
+                if(!windows)return installed;
+                using(var manifest=assembly.GetManifestResourceStream("Dafeiyu.CopilotRuntimeDownload"))
+                {
+                    if(manifest==null)return installed;
+                    using(var updates=new GitHubUpdates())
+                        verifiedRuntime=await DownloadRuntimeAsync(updates,settings,manifest,parent,token).ConfigureAwait(false);
+                }
+                return verifiedRuntime;
             }
+            finally { runtimeGate.Release(); }
+        }
+
+        static int runtimeDownloads;
+        internal static bool IsDownloadingRuntime { get { return Volatile.Read(ref runtimeDownloads)>0; } }
+        internal static string RuntimeDownloadStatus
+        {
+            get { return TextResources.Format("updateCoordinator.checkAndUpdateAsync.statusReleaseVersionTag",
+                TextResources.Get("authorizationCenter.copilotRuntime")); }
+        }
+        internal static event Action RuntimeDownloadChanged;
+
+        static void SetRuntimeDownloadActive(bool active)
+        {
+            int count=active?Interlocked.Increment(ref runtimeDownloads):Interlocked.Decrement(ref runtimeDownloads);
+            if(count!=(active?1:0))return;
+            var changed=RuntimeDownloadChanged;
+            if(changed==null)return;
+            foreach(Action listener in changed.GetInvocationList())
+            {
+                try { listener(); }
+                catch(Exception) { Trace.TraceWarning("Copilot runtime download status could not be refreshed."); }
+            }
+        }
+
+        internal static async Task<string> DownloadRuntimeAsync(GitHubUpdates updates,ConnectionSettings settings,
+            Stream manifest,string parent,CancellationToken token)
+        {
+            if(manifest.Length>96)throw new InvalidDataException();
+            Match metadata;
+            using(var reader=new StreamReader(manifest,new UTF8Encoding(false,true),false,128,true))
+                metadata=Regex.Match(reader.ReadToEnd(),@"\A([0-9a-f]{64})\n([0-9]+)\n\z",RegexOptions.CultureInvariant);
+            long size;
+            if(!metadata.Success||!Int64.TryParse(metadata.Groups[2].Value,NumberStyles.None,CultureInfo.InvariantCulture,out size)||
+                size<=0||size>GitHubUpdates.MaximumCopilotRuntimeSize)
+                throw new InvalidDataException();
+
+            string digest=metadata.Groups[1].Value;
+            string package=Path.Combine(parent,digest+".zip");
+            Directory.CreateDirectory(parent);
+            // Serialize access for app instances sharing this cache, even across logon sessions.
+            using(await LockRuntimeDownloadAsync(package+".lock",token).ConfigureAwait(false))
+            {
+                string existing=await Task.Run(()=>ReadCachedRuntime(package,parent,digest,size),token).ConfigureAwait(false);
+                if(existing!=null)return existing;
+
+                File.Delete(package);
+                var routing=new OfficialDownloadRouting(false,null,settings.UseProxy,settings.ProxyAddress);
+                token.ThrowIfCancellationRequested();
+                SetRuntimeDownloadActive(true);
+                try
+                {
+                    string verified=await updates.CopilotRuntimeAssetAsync(size,digest,parent,routing,token).ConfigureAwait(false);
+                    return await Task.Run(()=>
+                    {
+                        using(var archive=File.OpenRead(verified))
+                            return ExtractRuntime(archive,parent,digest,WindowsBridge);
+                    },token).ConfigureAwait(false);
+                }
+                finally { SetRuntimeDownloadActive(false); }
+            }
+        }
+
+        static async Task<FileStream> LockRuntimeDownloadAsync(string path,CancellationToken token)
+        {
+            while(true)
+            {
+                token.ThrowIfCancellationRequested();
+                try { return new FileStream(path,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None); }
+                catch(IOException error)
+                {
+                    int code=error.HResult&0xffff;
+                    if(code!=32&&code!=33)throw; // Windows sharing or lock violation.
+                }
+                await Task.Delay(100,token).ConfigureAwait(false);
+            }
+        }
+
+        static string ReadCachedRuntime(string package,string parent,string digest,long size)
+        {
+            if(!File.Exists(package))return null;
+            using(var archive=File.OpenRead(package))
+            {
+                if(archive.Length!=size||ArchiveDigest(archive)!=digest)return null;
+                archive.Position=0;
+                return ExtractRuntime(archive,parent,digest,WindowsBridge);
+            }
+        }
+
+        static string ArchiveDigest(Stream archive)
+        {
+            using(var sha=SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(archive)).Replace("-","").ToLowerInvariant();
+        }
+
+        static string ExtractRuntime(Stream stream,string parent,string digest,string name)
+        {
+            string target=Path.Combine(parent,digest);
+            string executable=Path.Combine(target,name);
+            Directory.CreateDirectory(parent);
+            string temporary=Path.Combine(parent,Guid.NewGuid().ToString("N"));
+            using(var archive=new ZipArchive(stream,ZipArchiveMode.Read,true))
+            {
+                var entry=archive.GetEntry(name);
+                if(entry==null)throw new InvalidDataException();
+                if(!File.Exists(executable))
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(temporary);
+                        string root=Path.GetFullPath(temporary)+Path.DirectorySeparatorChar;
+                        foreach(var file in archive.Entries)
+                        {
+                            if(String.IsNullOrEmpty(file.Name))continue;
+                            string path=Path.GetFullPath(Path.Combine(temporary,file.FullName));
+                            if(!path.StartsWith(root,StringComparison.Ordinal))throw new InvalidDataException();
+                            Directory.CreateDirectory(Path.GetDirectoryName(path));
+                            using(var input=file.Open())
+                            using(var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                                input.CopyTo(output);
+                        }
+                        try { Directory.Move(temporary,target); }
+                        catch(IOException) { if(!File.Exists(executable))throw; }
+                    }
+                    finally { if(Directory.Exists(temporary))Directory.Delete(temporary,true); }
+                }
+                using(var sha=SHA256.Create())
+                using(var expected=entry.Open())
+                using(var actual=File.OpenRead(executable))
+                    if(!sha.ComputeHash(expected).SequenceEqual(sha.ComputeHash(actual)))throw new InvalidDataException();
+            }
+            return executable;
         }
 
         static string ClientId()

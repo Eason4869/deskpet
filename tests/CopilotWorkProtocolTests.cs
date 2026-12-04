@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,6 +41,121 @@ namespace Dafeiyu.Tests
             if (!condition) throw new Exception(message);
         }
 
+        sealed class RuntimeResponse : HttpMessageHandler
+        {
+            readonly byte[] package;
+            internal int Requests;
+            internal RuntimeResponse(byte[] package) { this.package=package; }
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+            {
+                Interlocked.Increment(ref Requests);
+                Check(AuthorizationCopilot.IsDownloadingRuntime,"download status is visible while requesting the runtime");
+                Check(request.RequestUri.AbsoluteUri=="https://github.com/Eason4869/deskpet/releases/download/v"+
+                    ReleaseInfo.DisplayVersion+"/DeskPet-Windows-Copilot-Runtime-"+ReleaseInfo.DisplayVersion+".zip",
+                    "runtime download is bound to the installed DeskPet release");
+                Check(request.Headers.Authorization==null,"runtime download is anonymous");
+                await Task.Delay(30,token).ConfigureAwait(false);
+                return new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(package)};
+            }
+        }
+
+        static byte[] RuntimeArchive(string extraEntry=null)
+        {
+            using(var data=new MemoryStream())
+            {
+                using(var zip=new ZipArchive(data,ZipArchiveMode.Create,true))
+                {
+                    using(var writer=new StreamWriter(zip.CreateEntry("DeskPet.CopilotBridge.exe").Open()))
+                        writer.Write("verified bridge fixture");
+                    if(extraEntry!=null)
+                    {
+                        using(var writer=new StreamWriter(zip.CreateEntry(extraEntry).Open()))writer.Write("outside");
+                    }
+                }
+                return data.ToArray();
+            }
+        }
+
+        static Stream RuntimeMetadata(byte[] package,long? size=null,string digest=null)
+        {
+            using(var sha=SHA256.Create())
+            {
+                string hash=digest??BitConverter.ToString(sha.ComputeHash(package)).Replace("-","").ToLowerInvariant();
+                return new MemoryStream(Encoding.UTF8.GetBytes(hash+"\n"+
+                    (size??package.LongLength).ToString(System.Globalization.CultureInfo.InvariantCulture)+"\n"));
+            }
+        }
+
+        static async Task<string> ResolveDownloadedRuntimeAsync(GitHubUpdates updates,ConnectionSettings settings,
+            Stream manifest,string parent)
+        {
+            using(manifest)
+                return await AuthorizationCopilot.DownloadRuntimeAsync(updates,settings,manifest,parent,CancellationToken.None);
+        }
+
+        static async Task RuntimeDownloadAsync(string parent)
+        {
+            var archive=RuntimeArchive();
+            var proxied=new RuntimeResponse(archive);
+            var settings=new ConnectionSettings{UseProxy=true,ProxyAddress="127.0.0.1:7890"};
+            using(var updates=new GitHubUpdates(new Uri("https://api.github.com/"),new RuntimeResponse(new byte[0])))
+            {
+                updates.AssetClientFactory=(enabled,address)=>
+                {
+                    Check(enabled&&address==settings.ProxyAddress,"runtime download uses the configured proxy");
+                    return new HttpClient(proxied,false);
+                };
+                var first=ResolveDownloadedRuntimeAsync(updates,settings,RuntimeMetadata(archive),parent);
+                var second=ResolveDownloadedRuntimeAsync(updates,settings,RuntimeMetadata(archive),parent);
+                string[] paths=await Task.WhenAll(first,second);
+                Check(paths[0]==paths[1]&&Path.IsPathRooted(paths[0])&&File.ReadAllText(paths[0])=="verified bridge fixture",
+                    "concurrent calls get the verified extracted bridge");
+                Check(proxied.Requests==1,"concurrent calls share one archive download");
+                Check(!AuthorizationCopilot.IsDownloadingRuntime,"download status clears when the verified bridge is available");
+            }
+            var offline=new RuntimeResponse(new byte[0]);
+            using(var updates=new GitHubUpdates(new Uri("https://api.github.com/"),offline))
+            {
+                string path=await ResolveDownloadedRuntimeAsync(updates,new ConnectionSettings(),RuntimeMetadata(archive),parent);
+                Check(File.ReadAllText(path)=="verified bridge fixture"&&offline.Requests==0,
+                    "a fresh lookup can use the persistent verified runtime archive without a request");
+            }
+            Console.WriteLine("PASS Copilot runtime download shares verified archive with concurrent and offline requests");
+
+            var wrong=new RuntimeResponse(archive);
+            using(var updates=new GitHubUpdates(new Uri("https://api.github.com/"),wrong))
+            {
+                string rejected=Path.Combine(parent,"rejected");
+                await ExpectRuntimeFailureAsync<ApiException>(ResolveDownloadedRuntimeAsync(updates,new ConnectionSettings(),
+                    RuntimeMetadata(archive,archive.LongLength+1),rejected),"runtime archive size mismatch must fail");
+                await ExpectRuntimeFailureAsync<ApiException>(ResolveDownloadedRuntimeAsync(updates,new ConnectionSettings(),
+                    RuntimeMetadata(archive,digest:new String('0',64)),rejected),"runtime archive digest mismatch must fail");
+                Check(!Directory.EnumerateFiles(rejected,"*.zip",SearchOption.AllDirectories).Any()&&
+                    !Directory.EnumerateFiles(rejected,"*.part",SearchOption.AllDirectories).Any(),
+                    "a rejected transfer leaves neither a cached archive nor a partial download");
+                await ExpectRuntimeFailureAsync<InvalidDataException>(ResolveDownloadedRuntimeAsync(updates,new ConnectionSettings(),
+                    RuntimeMetadata(archive,300L*1024*1024+1),rejected),"oversized runtime manifest must fail");
+                Check(wrong.Requests==2,"oversized runtime manifest fails before any request");
+                Check(!AuthorizationCopilot.IsDownloadingRuntime,"download status clears when verification fails");
+            }
+            var traversal=RuntimeArchive("../outside.txt");
+            using(var updates=new GitHubUpdates(new Uri("https://api.github.com/"),new RuntimeResponse(traversal)))
+            {
+                await ExpectRuntimeFailureAsync<InvalidDataException>(ResolveDownloadedRuntimeAsync(updates,new ConnectionSettings(),
+                    RuntimeMetadata(traversal),parent),"a verified archive still rejects paths outside the extraction directory");
+                Check(!File.Exists(Path.Combine(parent,"outside.txt")),"no runtime archive entry escaped extraction");
+            }
+            Console.WriteLine("PASS Copilot runtime rejects oversized, truncated, altered and unsafe archives");
+        }
+
+        static async Task ExpectRuntimeFailureAsync<T>(Task<string> result,string message) where T:Exception
+        {
+            try { await result; }
+            catch(T) { return; }
+            throw new Exception(message);
+        }
+
         static async Task RunAsync()
         {
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"copilot-"+Guid.NewGuid().ToString("N").Substring(0,8));
@@ -49,6 +168,7 @@ namespace Dafeiyu.Tests
             File.Copy(Assembly.GetExecutingAssembly().Location,bridge);
             try
             {
+                await RuntimeDownloadAsync(Path.Combine(root,"bundles"));
                 typeof(AuthorizationAccounts).GetField("StorageDirectory",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,accounts);
                 typeof(AuthorizationAccounts).GetField("Default",BindingFlags.Static|BindingFlags.NonPublic)
                     .SetValue(null,new AuthorizationAccounts(accounts,DeepSeekHarnessAuth.Default));
