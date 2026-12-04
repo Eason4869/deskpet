@@ -213,7 +213,7 @@ namespace Dafeiyu
         [DataMember] public string LastOnboardingSeries { get; set; }
         [DataMember] public bool SaveChatHistory { get; set; }
         [DataMember(EmitDefaultValue=false)] public bool QuickChatUsesDeepSeekWeb { get; set; }
-        [DataMember(EmitDefaultValue=false)] public bool DeepSeekWebUsePersona { get; set; }
+        [DataMember] public bool DeepSeekWebUsePersona { get; set; }
         [DataMember(EmitDefaultValue=false)] public double ChatWindowWidth {get;set;}
         [DataMember(EmitDefaultValue=false)] public double ChatWindowHeight {get;set;}
         [DataMember(EmitDefaultValue=false)] public bool ChatWindowMaximized {get;set;}
@@ -356,6 +356,7 @@ namespace Dafeiyu
             UiLanguage=UiLanguages.Default;
             OnboardingLessonId="";OnboardingCompletedLessons=new List<string>();OnboardingSkippedLessons=new List<string>();OnboardingVerifiedLessons=new List<string>();AgentSystemPrompt=DefaultAgentSystemPrompt;OnboardingState="new";OnboardingStep=0;OnboardingVersion=1;LastOnboardingSeries="";
             SaveChatHistory=true; QuietMode=false; NotificationSoundsEnabled=true; CompanionOperationSoundVolume=50; HideOnFullscreen=true; ClickThrough=false; LockPosition=false;
+            DeepSeekWebUsePersona=true;
             AgentFullAccess=true;AgentBackupFiles=true;AgentContextTokenLimit=32768;AgentDetailedProcess=false;ShowPredictedMessages=true;PlainTextEditor=false;ShowContextUsage=true;SendOnEnter=true;FollowUpBehavior="queue";
             // Full conversation defaults to work mode; quick chat is always
             // conversation-only and switches its own requests regardless.

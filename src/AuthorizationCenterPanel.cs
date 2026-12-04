@@ -38,7 +38,15 @@ namespace Dafeiyu
             header.ColumnDefinitions.Add(new ColumnDefinition());
             var title=LocalizedUi.Text(()=>AuthorizationAccounts.Text("title"),26);
             title.FontWeight=FontWeights.Bold;
-            header.Children.Add(title);
+            var heading=new WrapPanel { VerticalAlignment=VerticalAlignment.Center };
+            heading.Children.Add(title);
+            heading.Children.Add(new Border {
+                Name="AuthorizationCenterBetaBadge", Child=Ui.InlineText("Beta",11,Ui.Ink),
+                Margin=new Thickness(10,0,0,0), Padding=new Thickness(6,1,6,1),
+                CornerRadius=new CornerRadius(10), BorderThickness=new Thickness(1),
+                BorderBrush=ThemeManager.CardBorder, VerticalAlignment=VerticalAlignment.Center
+            });
+            header.Children.Add(heading);
             var toolbar=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center };
             working=LocalizedUi.InlineText(()=>AuthorizationAccounts.Text("working"),12,Ui.Muted);
             working.Visibility=Visibility.Collapsed;

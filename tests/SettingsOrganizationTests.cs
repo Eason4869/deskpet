@@ -115,6 +115,9 @@ namespace Dafeiyu.Tests
                 page.SelectNavigation(8);Pump();
                 var authorization=Named<FrameworkElement>(page,"AuthorizationCenter");
                 Check(authorization.IsVisible && Named<Button>(page,"AuthorizationCenterRefreshAll").IsVisible,"authorization center exposes account refresh");
+                var beta=All<Border>(authorization).SingleOrDefault(element=>element.Name=="AuthorizationCenterBetaBadge");
+                Check(beta!=null && beta.IsVisible && beta.Child is TextBlock && ((TextBlock)beta.Child).Text=="Beta",
+                    "authorization center displays the Beta badge");
                 page.SelectNavigation(1);Pump();page.SelectNavigation(8);Pump();
                 Check(ReferenceEquals(authorization,Named<FrameworkElement>(page,"AuthorizationCenter")),"authorization page can reopen without reparenting its content");
                 Check(Named<Button>(page,"SettingsAboutNavigation").IsVisible,"about and updates has a permanent footer entry");

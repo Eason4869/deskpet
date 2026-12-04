@@ -8,7 +8,6 @@ namespace Dafeiyu
     public sealed partial class TextProviderEditor
     {
         bool IsEmptyInitial(TextProviderSettings provider){return emptyInitialIds.Contains(provider.Id)&&String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)&&String.IsNullOrWhiteSpace(provider.Connection.ApiKey)&&provider.Models.Count==0;}
-        void UpdateEmptyProviders(){if(providerDetail==null)return;bool empty=drafts.All(IsEmptyInitial);providerDetail.Visibility=empty?Visibility.Collapsed:Visibility.Visible;emptyProviderHint.Visibility=empty?Visibility.Visible:Visibility.Collapsed;}
         UIElement DiscoveryModelRow(string id)
         {
             var row=new DockPanel();var add=GlyphButton(0xE710,()=>(TextResources.Get("modelConfigurationUi.discoveryModelRow.uiIcons")));add.Name="AddDiscoveredModel";add.Tag=id;add.Width=add.Height=add.MinHeight=26;add.Padding=new Thickness(4);add.Margin=new Thickness(6,0,0,0);add.Click+=delegate{OpenModelEditor(id);};DockPanel.SetDock(add,Dock.Right);row.Children.Add(add);var info=new StackPanel();info.Children.Add(Ui.Text(id,12));int capacity=selected.ContextCapacity(id);info.Children.Add(LocalizedUi.Text(()=>(capacity>0?TextResources.Format("modelConfigurationUi.discoveryModelRow.template",capacity.ToString("N0")):TextResources.Get("modelConfigurationUi.discoveryModelRow.text")),10,Ui.Muted));row.Children.Add(info);return row;

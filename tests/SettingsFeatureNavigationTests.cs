@@ -57,25 +57,31 @@ namespace Dafeiyu.Tests
             var card=Named<FrameworkElement>(page,"DeepSeekWebAuthorization");
             var toggle=Named<CheckBox>(card,"DeepSeekWebUsePersona");
             string path=Path.Combine(root,"data","settings.json");
-            Func<bool> saved=()=>File.ReadAllText(path).Contains("\"DeepSeekWebUsePersona\":true");
-            Check(toggle.IsChecked==false && !saved(),"DeepSeek Web persona sharing is off by default");
+            string legacyPath=Path.Combine(root,"legacy-persona.json");
+            File.WriteAllText(legacyPath,"{}");
+            Check(toggle.IsChecked==true && new SettingsStore(legacyPath).Load().DeepSeekWebUsePersona,
+                "DeepSeek Web persona sharing defaults on for new and older settings");
             Check(AutomationProperties.GetHelpText(toggle)==TextResources.Get("deepSeekWeb.usePersonaHelp"),
                 "DeepSeek Web persona disclosure is attached to the toggle");
             pet.Store.BeforeExactSave=()=>{throw new IOException("fixture persona save failure");};
             try
             {
-                toggle.IsChecked=true;
+                toggle.IsChecked=false;
                 await WaitForPersonaSave(toggle);
-                Check(toggle.IsChecked==false && !saved(),"failed persona opt-in rolls back the switch and the saved value");
+                Check(toggle.IsChecked==true && new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                    "failed persona opt-out rolls back the switch and the saved value");
             }
             finally { pet.Store.BeforeExactSave=null; }
-            toggle.IsChecked=true;
-            await WaitForPersonaSave(toggle);
-            Check(toggle.IsChecked==true && saved(),"DeepSeek Web persona opt-in is persisted");
-            Check(await pet.SaveSettingsAsync() && saved(),"persona opt-in survives a later settings snapshot");
             toggle.IsChecked=false;
             await WaitForPersonaSave(toggle);
-            Check(toggle.IsChecked==false && !saved(),"DeepSeek Web persona sharing can be turned off again");
+            Check(toggle.IsChecked==false && !new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                "DeepSeek Web persona opt-out persists after reloading settings");
+            Check(await pet.SaveSettingsAsync() && !new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                "persona opt-out survives a later settings snapshot");
+            toggle.IsChecked=true;
+            await WaitForPersonaSave(toggle);
+            Check(toggle.IsChecked==true && new SettingsStore(path).Load().DeepSeekWebUsePersona,
+                "DeepSeek Web persona sharing can be turned on again");
         }
         static string CreateHost(string locale)
         {

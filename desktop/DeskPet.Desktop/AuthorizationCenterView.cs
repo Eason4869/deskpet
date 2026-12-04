@@ -43,7 +43,16 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
             if (authorization.DevicePrompt?.VerificationUri is { } uri) open(uri);
         });
         reopenDevice.IsVisible = false;
-        Children.Add(SettingsVisual.Header("authorization", () => TextResources.Get("authorizationCenter.title"), 22));
+        var heading = new WrapPanel { Orientation = Orientation.Horizontal };
+        heading.Children.Add(SettingsVisual.Header("authorization", () => TextResources.Get("authorizationCenter.title"), 22));
+        heading.Children.Add(new Border
+        {
+            Name = "AuthorizationCenterBetaBadge", Child = SettingsVisual.Text("Beta", 11),
+            Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(6, 1),
+            CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
+            BorderBrush = DesktopTheme.CardBorder, VerticalAlignment = VerticalAlignment.Center
+        });
+        Children.Add(heading);
         Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.description"), 13, true));
         var refreshAll = SettingsVisual.Button(() => TextResources.Get("authorizationCenter.refreshAll"), () => Begin(token => RefreshAllAsync(token, true)));
         refreshAll.Name = "AuthorizationRefreshAll";
