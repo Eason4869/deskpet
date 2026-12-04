@@ -9000,6 +9000,30 @@
       "expected": "模型配置已保存。DeskPet 未能断开 {0} 的连接，请重试。",
       "format": true,
       "argument_count": 1
+    },
+    {
+      "key": "deepSeekWeb.personaMessageTooLong",
+      "expected": "消息与人格设定合计不能超过 8,000 字符。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.personaSuffix",
+      "expected": "以上是你的人格设定，无需回复，下面是用户发你的内容，请回复：",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.usePersona",
+      "expected": "使用当前桌宠人格",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.usePersonaHelp",
+      "expected": "首条消息或人格有变化时，设定会随消息发往 DeepSeek，并出现在官网会话中。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
