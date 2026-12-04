@@ -66,16 +66,24 @@ namespace Dafeiyu
         {
             using(var request=new HttpRequestMessage(HttpMethod.Get,new Uri(apiRoot,path))) {
                 request.Headers.Accept.ParseAdd("application/vnd.github+json");
-                using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false))
-                using(token.Register(response.Dispose)) {
-                    if(response.StatusCode==HttpStatusCode.Forbidden||(int)response.StatusCode==429)throw new ApiException(TextResources.Get("gitHubReleaseChannels.readReleaseJson.text"));
-                    if(!response.IsSuccessStatusCode)throw new ApiException(TextResources.Format("gitHubReleaseChannels.readReleaseJson.template",(int)response.StatusCode));
-                    using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))using(var buffer=new MemoryStream()) {
-                        var block=new byte[8192];int count;
-                        while((count=await stream.ReadAsync(block,0,block.Length,token).ConfigureAwait(false))>0){if(buffer.Length+count>4*1024*1024)throw new ApiException(TextResources.Get("gitHubReleaseChannels.readReleaseJson.text.alternativeA"));buffer.Write(block,0,count);}
-                        IEnumerable<string> links;bool next=false;if(response.Headers.TryGetValues("Link",out links))foreach(string link in links)if(link.Contains("rel=\"next\""))next=true;
-                        return new ReleaseJson{Value=new JavaScriptSerializer{MaxJsonLength=4*1024*1024}.DeserializeObject(Encoding.UTF8.GetString(buffer.ToArray())),HasNext=next};
+                try {
+                    using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false))
+                    using(token.Register(response.Dispose)) {
+                        token.ThrowIfCancellationRequested();
+                        if(response.StatusCode==HttpStatusCode.Forbidden||(int)response.StatusCode==429)throw new ApiException(TextResources.Get("gitHubReleaseChannels.readReleaseJson.text"));
+                        if(!response.IsSuccessStatusCode)throw new ApiException(TextResources.Format("gitHubReleaseChannels.readReleaseJson.template",(int)response.StatusCode));
+                        using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))using(var buffer=new MemoryStream()) {
+                            var block=new byte[8192];int count;
+                            while((count=await stream.ReadAsync(block,0,block.Length,token).ConfigureAwait(false))>0){if(buffer.Length+count>4*1024*1024)throw new ApiException(TextResources.Get("gitHubReleaseChannels.readReleaseJson.text.alternativeA"));buffer.Write(block,0,count);}
+                            IEnumerable<string> links;bool next=false;if(response.Headers.TryGetValues("Link",out links))foreach(string link in links)if(link.Contains("rel=\"next\""))next=true;
+                            return new ReleaseJson{Value=new JavaScriptSerializer{MaxJsonLength=4*1024*1024}.DeserializeObject(Encoding.UTF8.GetString(buffer.ToArray())),HasNext=next};
+                        }
                     }
+                }catch(Exception error) {
+                    // Cancellation can close the response while its content is being opened or read.
+                    if(token.IsCancellationRequested&&(error is ObjectDisposedException||error is IOException||error is HttpRequestException))
+                        throw new OperationCanceledException(null,error,token);
+                    throw;
                 }
             }
         }

@@ -14,6 +14,7 @@ namespace Dafeiyu.Tests
         {
             try {
                 if(Environment.GetCommandLineArgs().Contains("--automatic-cleanup")){RetainOneHistory();MaintenanceColdSelection();CoalescedReaderRetry();NativeReaderRetirement().GetAwaiter().GetResult();SnapshotReaderRetirement().GetAwaiter().GetResult();Console.WriteLine("Automatic cleanup tests: "+passed+" passed");return 0;}
+                ReleaseMetadataCancellation().GetAwaiter().GetResult();
                 BundleDownloadBaseline().GetAwaiter().GetResult();
                 if(Environment.GetCommandLineArgs().Contains("--bundle-baseline-only")){Console.WriteLine("Bundle download baseline tests: "+passed+" passed");return 0;}
                 CorruptPointerRepair().GetAwaiter().GetResult();
@@ -518,6 +519,41 @@ namespace Dafeiyu.Tests
         }
         static async Task Reject(Func<Task> action,string name)
         {bool rejected=false;try{await action();}catch(Exception error){if(!(error is ApiException||error is InvalidDataException||error is AggregateException))throw;rejected=true;}Check(rejected,name);}
+        static async Task ReleaseMetadataCancellation()
+        {
+            using(var fixture=new OfficialCompanionFixture())
+            using(var transport=fixture.Transport())
+            using(var cancel=new CancellationTokenSource()) {
+                fixture.Intercept=(request,token)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+                    Content=new CancelOnReleaseBody(cancel)
+                });
+
+                var pending=transport.OfficialReleasePageAsync(1,Direct,cancel.Token);
+                try{await pending;throw new InvalidOperationException("Release metadata completed after cancellation");}
+                catch(OperationCanceledException error) {
+                    Check(error.CancellationToken==cancel.Token&&pending.IsCanceled,"disposing the release response during body access completes as cancellation");
+                }
+            }
+        }
+        sealed class CancelOnReleaseBody : StreamContent
+        {
+            readonly MemoryStream body;
+            readonly CancellationTokenSource cancel;
+            internal CancelOnReleaseBody(CancellationTokenSource cancel)
+                : this(cancel,new MemoryStream(new byte[]{91,93})) {}
+            CancelOnReleaseBody(CancellationTokenSource cancel,MemoryStream body) : base(body)
+            {
+                this.cancel=cancel;
+                this.body=body;
+            }
+            protected override Task<Stream> CreateContentReadStreamAsync()
+            {
+                // Closing the HTTP response while opening its body disposes the underlying stream.
+                cancel.Cancel();
+                body.Position=0;
+                return Task.FromResult<Stream>(body);
+            }
+        }
         static async Task MetadataSecurity()
         {
             using(var f=new OfficialCompanionFixture())using(var t=new GitHubUpdates(new Uri("https://foreign-api.example/"),f)) {
