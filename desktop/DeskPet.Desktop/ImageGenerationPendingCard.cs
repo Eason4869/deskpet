@@ -21,6 +21,13 @@ internal sealed class ImageGenerationPendingCard : Grid
         cancel=LocalizedUi.Button(()=>(TextResources.Get("imageGenerationPendingCard.imageGenerationPendingCard.text")),()=>{_=owner.ImageTasks.CancelAsync(id);});Children.Add(Ui.Column(dots,label,elapsed,cancel));
         frames.Tick+=(_,_)=>Draw();seconds.Tick+=(_,_)=>UpdateClock();AttachedToVisualTree+=(_,_)=>Attach();DetachedFromVisualTree+=(_,_)=>Detach();PropertyChanged+=(_,e)=>{if(e.Property==IsVisibleProperty)UpdateClock();};
     }
+    internal void SetWorkspaceMotionSize(double size)
+    {
+        MaxWidth = Math.Max(224, size);
+        dots.ScaleWithViewport = true;
+        dots.MaxWidth = size;
+        dots.Width = dots.Height = size;
+    }
     void Attach(){if(attached)return;attached=true;foreach(var parent in this.GetVisualAncestors()){ancestors.Add(parent);parent.PropertyChanged+=HostChanged;}owner.ImageTasks.Changed+=Changed;host.PropertyChanged+=HostChanged;snapshot=owner.ImageTasks.Get(id);Update();}
     void Detach(){attached=false;foreach(var parent in ancestors)parent.PropertyChanged-=HostChanged;ancestors.Clear();owner.ImageTasks.Changed-=Changed;host.PropertyChanged-=HostChanged;frames.Stop();seconds.Stop();result?.Dispose();result=null;if(replaced)replaced=false;}
     void HostChanged(object? sender,AvaloniaPropertyChangedEventArgs e){if(e.Property==Window.WindowStateProperty||e.Property==IsVisibleProperty)UpdateClock();}
@@ -43,11 +50,23 @@ internal sealed class ImageGenerationPendingCard : Grid
 internal sealed class ImageGenerationDots : Control
 {
     internal double Phase;
+    internal bool ScaleWithViewport;
     internal ImageGenerationDots(){MaxWidth=224;}
     protected override Size MeasureOverride(Size available){double size=Math.Min(224,Double.IsInfinity(available.Width)?224:available.Width);return new Size(size,size);}
         public override void Render(DrawingContext context)
     {
-        base.Render(context);double width=Math.Min(224,Bounds.Width),height=Math.Min(224,Bounds.Height);context.DrawRectangle(DesktopTheme.Brush("#EDF3FF"),null,new RoundedRect(new Rect(0,0,width,height),18));var sample=ImageGenerationMotion.Sample(Phase);
-        for(double y=16;y<height-12;y+=12)for(double x=16;x<width-12;x+=12){using(context.PushOpacity(ImageGenerationMotion.DotOpacity(sample,x/width,y/height)))context.DrawEllipse(DesktopTheme.Brush("#61738B"),null,new Point(x,y),.75,.75);}
+        base.Render(context);
+        double size=Math.Min(Bounds.Width,Bounds.Height);
+        if(size<=0)return;
+        double scale=ScaleWithViewport?size/224:1;
+        context.DrawRectangle(DesktopTheme.Brush("#EDF3FF"),null,new RoundedRect(new Rect(0,0,size,size),18*scale));
+        var sample=ImageGenerationMotion.Sample(Phase);
+        double spacing=12*scale,radius=Math.Max(.6,.75*scale);
+        for(double y=16*scale;y<size-spacing;y+=spacing)for(double x=16*scale;x<size-spacing;x+=spacing)
+        {
+            using(context.PushOpacity(ImageGenerationMotion.DotOpacity(sample,x/size,y/size)))
+                context.DrawEllipse(DesktopTheme.Brush("#61738B"),null,new Point(x,y),radius,radius);
+        }
     }
 }
+

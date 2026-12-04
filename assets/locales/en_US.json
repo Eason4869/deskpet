@@ -5929,6 +5929,7 @@
   "modelSettings.subscription.cliAccountHelp": "Sign in with the official CLI. Then fetch models or send a test request to verify the connection.",
   "modelSettings.subscription.cliLoginOpened": "CLI sign-in has opened. Once you have signed in, fetch models or test the connection.",
   "authorizationCenter.title": "Authorization Center",
+  "authorizationCenter.betaTooltip": "This feature is still in testing and may be unstable.",
   "authorizationCenter.description": "Manage subscription accounts and view their usage.",
   "authorizationCenter.refreshAll": "Refresh all",
   "authorizationCenter.refresh": "Refresh",

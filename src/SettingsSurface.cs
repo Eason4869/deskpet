@@ -92,6 +92,59 @@ namespace Dafeiyu
             }),true);
             return slider;
         }
+        internal static void InstallCompactExpanderStyle(Application app)
+        {
+            if(app.Resources.Contains(typeof(Expander)))return;
+            var style=new Style(typeof(Expander));
+            style.Setters.Add(new Setter(Control.TemplateProperty,ThemeManager.Parse(@"
+<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Expander'>
+  <Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='{TemplateBinding BorderThickness}' Padding='{TemplateBinding Padding}' SnapsToDevicePixels='True'>
+    <DockPanel>
+      <ToggleButton x:Name='HeaderSite' DockPanel.Dock='Top' Tag='0' MinHeight='28' MinWidth='24' Foreground='{TemplateBinding Foreground}' Content='{TemplateBinding Header}' ContentTemplate='{TemplateBinding HeaderTemplate}' ContentTemplateSelector='{TemplateBinding HeaderTemplateSelector}' HorizontalContentAlignment='{TemplateBinding HorizontalContentAlignment}' IsChecked='{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}' FocusVisualStyle='{x:Null}'>
+        <ToggleButton.Template>
+          <ControlTemplate TargetType='ToggleButton'>
+            <Border x:Name='headerSurface' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' CornerRadius='5'>
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width='22'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
+                <Path x:Name='DisclosureChevron' Width='14' Height='14' Data='M 3,5 L 7,9 L 11,5' Stroke='#72839B' StrokeThickness='1.5' StrokeStartLineCap='Round' StrokeEndLineCap='Round' StrokeLineJoin='Round' HorizontalAlignment='Center' VerticalAlignment='Center' RenderTransformOrigin='.5,.5' IsHitTestVisible='False'>
+                  <Path.RenderTransform><RotateTransform Angle='{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}'/></Path.RenderTransform>
+                </Path>
+                <ContentPresenter Grid.Column='1' ContentSource='Content' RecognizesAccessKey='True' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/>
+              </Grid>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='headerSurface' Property='Background' Value='#F1F1F1'/></Trigger>
+              <Trigger Property='IsPressed' Value='True'><Setter TargetName='headerSurface' Property='Background' Value='#EAEAEA'/></Trigger>
+              <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='headerSurface' Property='BorderBrush' Value='#6B809E'/></Trigger>
+              <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.5'/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </ToggleButton.Template>
+      </ToggleButton>
+      <ContentPresenter x:Name='ExpandSite' ContentSource='Content' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='{TemplateBinding VerticalContentAlignment}' Visibility='Collapsed'/>
+    </DockPanel>
+  </Border>
+  <ControlTemplate.Triggers>
+    <Trigger Property='ExpandDirection' Value='Up'><Setter TargetName='HeaderSite' Property='DockPanel.Dock' Value='Bottom'/><Setter TargetName='HeaderSite' Property='Tag' Value='180'/></Trigger>
+    <Trigger Property='ExpandDirection' Value='Left'><Setter TargetName='HeaderSite' Property='DockPanel.Dock' Value='Right'/><Setter TargetName='HeaderSite' Property='Tag' Value='90'/></Trigger>
+    <Trigger Property='ExpandDirection' Value='Right'><Setter TargetName='HeaderSite' Property='DockPanel.Dock' Value='Left'/><Setter TargetName='HeaderSite' Property='Tag' Value='-90'/></Trigger>
+    <Trigger Property='IsExpanded' Value='True'><Setter TargetName='ExpandSite' Property='Visibility' Value='Visible'/><Setter TargetName='HeaderSite' Property='Tag' Value='180'/></Trigger>
+    <MultiTrigger>
+      <MultiTrigger.Conditions><Condition Property='ExpandDirection' Value='Up'/><Condition Property='IsExpanded' Value='True'/></MultiTrigger.Conditions>
+      <Setter TargetName='HeaderSite' Property='Tag' Value='0'/>
+    </MultiTrigger>
+    <MultiTrigger>
+      <MultiTrigger.Conditions><Condition Property='ExpandDirection' Value='Left'/><Condition Property='IsExpanded' Value='True'/></MultiTrigger.Conditions>
+      <Setter TargetName='HeaderSite' Property='Tag' Value='-90'/>
+    </MultiTrigger>
+    <MultiTrigger>
+      <MultiTrigger.Conditions><Condition Property='ExpandDirection' Value='Right'/><Condition Property='IsExpanded' Value='True'/></MultiTrigger.Conditions>
+      <Setter TargetName='HeaderSite' Property='Tag' Value='90'/>
+    </MultiTrigger>
+  </ControlTemplate.Triggers>
+</ControlTemplate>")));
+            app.Resources.Add(typeof(Expander),style);
+        }
         internal static void StyleExpander(Expander expander)
         {
             if(expanderTemplate==null)expanderTemplate=(ControlTemplate)ThemeManager.Parse(@"

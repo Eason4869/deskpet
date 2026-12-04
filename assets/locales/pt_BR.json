@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "As saudações de IA dependem dos recursos e da velocidade do modelo. A prévia pode demorar um pouco.",
   "settingsPage.greetingJitter": "Variação",
   "authorizationCenter.title": "Central de autorizações",
+  "authorizationCenter.betaTooltip": "Este recurso ainda está em fase de testes e pode apresentar instabilidade.",
   "authorizationCenter.description": "Gerencie contas de assinatura, vínculos de modelos e cotas.",
   "authorizationCenter.refreshAll": "Atualizar tudo",
   "authorizationCenter.refresh": "Atualizar",

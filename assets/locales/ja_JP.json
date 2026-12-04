@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "AI の挨拶はモデルの能力と応答速度に左右され、プレビューに少し時間がかかる場合があります。",
   "settingsPage.greetingJitter": "揺らぎ",
   "authorizationCenter.title": "認証センター",
+  "authorizationCenter.betaTooltip": "この機能はまだテスト中のため、動作が不安定な場合があります。",
   "authorizationCenter.description": "サブスクリプションのアカウント、モデルの関連付け、利用枠を管理します。",
   "authorizationCenter.refreshAll": "すべて更新",
   "authorizationCenter.refresh": "更新",

@@ -97,6 +97,8 @@ namespace Dafeiyu
             if(changed!=null)changed();
         }
 
+        internal static string BetaTooltip() { return TextResources.Get("authorizationCenter.betaTooltip"); }
+
         internal static string Text(string key)
         {
             switch(key)

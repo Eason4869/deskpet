@@ -112,7 +112,8 @@ namespace Dafeiyu
                                     if(onboarding.ShowGuide||resume)pet.ShowOnboarding();
                                 }));
                         };
-                        pet.Closed += async delegate {await ShutdownAfterCloseAsync(app,pet);}; normalExit=app.Run(pet)==0;
+                        pet.Closed += async delegate {await ShutdownAfterCloseAsync(app,pet);};
+                        using(WpfModalAttention.Install())normalExit=app.Run(pet)==0;
                     }
                     catch (Exception error)
                     {

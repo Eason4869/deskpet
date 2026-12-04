@@ -19,6 +19,9 @@ jobs:
         run: |
           python tests/ProactiveRegistrationTests.py
           if ($LASTEXITCODE) { throw 'Proactive core and UI test registration failed' }
+      - name: Verify blocked Windows modal attention
+        shell: powershell
+        run: .\Build.ps1 -Target ModalAttentionTests
       - name: Check background job acceptance registration
         shell: powershell
         run: |

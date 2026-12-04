@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "L’anteprima dei saluti IA può richiedere tempo in base alle capacità e alla velocità del modello.",
   "settingsPage.greetingJitter": "Variazione",
   "authorizationCenter.title": "Centro autorizzazioni",
+  "authorizationCenter.betaTooltip": "Questa funzionalità è ancora in fase di test e potrebbe essere instabile.",
   "authorizationCenter.description": "Gestisci gli account in abbonamento, i modelli associati e le quote.",
   "authorizationCenter.refreshAll": "Aggiorna tutto",
   "authorizationCenter.refresh": "Aggiorna",

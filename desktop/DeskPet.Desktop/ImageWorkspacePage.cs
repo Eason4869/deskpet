@@ -17,16 +17,19 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
     private readonly ImageTaskCenterPage taskCenter;
     private readonly DesktopController owner;
     private readonly Window host;
-    private readonly ComboBox providers = new() { Name = "WorkspaceImageProvider", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox providers = new() { Name = "WorkspaceImageProvider", HorizontalAlignment = HorizontalAlignment.Stretch,
+        MinHeight = 38, Padding = new Thickness(10, 6), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly ComboBox models = new() { Name = "GeneratorModel", HorizontalAlignment = HorizontalAlignment.Stretch,
+        MinHeight = 38, Padding = new Thickness(10, 6), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly TextBox prompt = LocalizedUi.Input("", ()=>(TextResources.Get("imageWorkspacePage.prompt.input")));
     private readonly ComboBox size = ParameterChoices("WorkspaceImageSize", new[] { "1024x1024", "1536x1024", "1024x1536", "auto" });
     private readonly ComboBox quality = ParameterChoices("WorkspaceImageQuality", new[] { "auto", "low", "medium", "high", "standard", "hd" });
     private readonly TextBlock status = Ui.Text(""), referenceLabel = LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.status.text"))), capability = Ui.Text(""), warning = Ui.Text("");
     private readonly Button generate, cancel, referenceButton;
-    private readonly Image referencePreview = new() { Height = 100, Stretch = Stretch.Uniform, IsVisible = false };
+    private readonly StackPanel referencePreviews = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
+    private readonly ScrollViewer referenceStrip;
     private readonly StackPanel referenceChip;
     private readonly ImageWorkspacePreview result;
-    private readonly TextBlock model = Ui.Text("", 13);
     private readonly ImageGalleryPanel gallery = new() { Name = "ImageGalleryTiles" };
     private readonly TextBlock galleryEmpty = Ui.Text("");
     private readonly TextBlock galleryCount = Ui.Text("");
@@ -55,20 +58,31 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
     private bool submitting;
     private readonly TabItem taskTab = LocalizedUi.With(new TabItem(){ Header = TextResources.Get("imageWorkspacePage.taskTab.header") },"Header",()=>(TextResources.Get("imageWorkspacePage.taskTab.header")));
     private string? imageJobId;
-    private byte[]? referenceBytes;
-    private string? referenceMediaType;
-    private string? referenceId;
-    private bool missingReference;
-    private Bitmap? referenceBitmap;
+    private sealed record ReferenceImage(byte[] Bytes, string Name, string MediaType, string? Id, Bitmap Preview);
+    private readonly List<ReferenceImage> references = new();
+    private bool missingReference, uploadingReferences;
     private bool refreshing, disposed;
     private int galleryRefreshPending;
-    private string? providerSignature;
+    private string? providerSignature, observedActiveModelId;
+    private sealed record ServiceChoice(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+    private sealed record ModelChoice(ImageGenerationProvider Provider)
+    {
+        public override string ToString() => string.IsNullOrWhiteSpace(Provider.ModelDisplayName)
+            ? Provider.Connection.Model : Provider.ModelDisplayName;
+    }
+    private ImageGenerationProvider[] configuredModels = Array.Empty<ImageGenerationProvider>();
+    private readonly Dictionary<string, string> chosenModels = new();
+    private ImageGenerationProvider? SelectedModel => (models.SelectedItem as ModelChoice)?.Provider;
     internal bool IsGenerating => imageJobId != null && owner.ImageTasks.Get(imageJobId) is { IsTerminal: false };
     internal int GalleryCount => galleryCards.Count;
     internal int GallerySelectedCount => gallerySelection.Count;
     internal ImageGalleryPanel GalleryPanel => gallery;
     internal TextBox Search => search;
     internal ComboBox ProviderChoices => providers;
+    internal ComboBox ModelChoices => models;
     internal ComboBox SizeChoices => size;
     internal ComboBox QualityChoices => quality;
     internal Button ReferenceButton => referenceButton;
@@ -87,33 +101,59 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
         result = new ImageWorkspacePreview(owner, host, Prepare);
         prompt.Name = "ImagePrompt"; prompt.AcceptsReturn = true; prompt.Height = 70; prompt.MinWidth = 0; prompt.TextWrapping = TextWrapping.Wrap;
         prompt.Background = Brushes.Transparent; prompt.BorderThickness = new Thickness(0); prompt.Padding = new Thickness(4); prompt.UseFloatingPlaceholder = false;
-        providers.SelectionChanged += (_, _) => { if (refreshing) return; if (providers.SelectedItem is ImageGenerationProvider p) { owner.Settings.ActiveImageProviderId = p.Id; owner.Save(); ConfigureParameters(size, quality, p.Protocol); SelectParameter(size, p.Size); SelectParameter(quality, p.Quality); } UpdateCapability(); };
+        providers.SelectionChanged += (_, _) =>
+        {
+            if (refreshing) return;
+            refreshing = true;
+            SetModelChoices();
+            refreshing = false;
+            ApplySelectedModel(true);
+        };
+        models.SelectionChanged += (_, _) => { if (!refreshing) ApplySelectedModel(true); };
+        LocalizedUi.Set(models,"PlaceholderText",()=>(TextResources.Get("imageWorkspacePage.updateCapability.selectedConnectionModel")));
         generate = LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text")), () => owner.Run(GenerateAsync)); generate.Name = "StartImageGeneration"; generate.CornerRadius = new CornerRadius(18); generate.Background = DesktopTheme.Brush("#357FF5"); generate.Foreground = Brushes.White;
         cancel = LocalizedUi.Button(()=>(TextResources.Get("common.cancel")), () => { if (imageJobId != null) _ = owner.ImageTasks.CancelAsync(imageJobId); }); cancel.Name = "CancelImageGeneration"; cancel.IsEnabled = false;
         referenceButton = Ui.AsyncButton("+", UploadAsync, owner.Error); referenceButton.Name = "UploadImageReference"; referenceButton.Width = referenceButton.Height = 34; referenceButton.Padding = new Thickness(0); referenceButton.FontSize = 23; referenceButton.CornerRadius = new CornerRadius(17); LocalizedUi.Tooltip(referenceButton,()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.toolTipSetTip"))); LocalizedUi.Automation(referenceButton,()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.automationPropertiesSetName")));
-        var remove = LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeA")), ClearReference); remove.Name = "RemoveImageReference";
-        referenceLabel.FontSize = 11; referenceLabel.MaxWidth = 140; referenceLabel.MaxHeight = 28; referencePreview.Height = 44;
-        referenceChip = Ui.Row(referencePreview, referenceLabel, remove); referenceChip.IsVisible = false;
-        referencePreview.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) referenceChip.IsVisible = referencePreview.IsVisible || missingReference; };
-        var parameters = Ui.Column(LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeB")), 20), LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field")), providers), LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeA")), model), LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeB")), size), LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeC")), quality), capability, LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeC")), () => owner.ShowSettingsSection("image")), cancel);
-        capability.FontSize = 11; parameters.Spacing = 14;
-        var parameterSurface = new Border { Name = "ImageGenerationParameters", Padding = new Thickness(16), Background = DesktopTheme.Surface, CornerRadius = new CornerRadius(16), Child = parameters };
-        var stage = new Grid { Name = "ImageGenerationStage", ColumnDefinitions = new ColumnDefinitions("208,*"), RowDefinitions = new RowDefinitions("*"), ColumnSpacing = 16 };
+        var remove = LocalizedUi.Button(RemoveReferenceText, ClearReference); remove.Name = "RemoveImageReference";
+        referenceLabel.FontSize = 11; referenceLabel.MaxHeight = 28;
+        referenceChip = Ui.Row(referenceLabel, remove); referenceChip.IsVisible = false;
+        referenceStrip = new ScrollViewer { Content = referencePreviews, IsVisible = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var fields = new Grid { ColumnSpacing = 8, RowSpacing = 8 };
+        fields.Children.Add(LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field")), providers));
+        fields.Children.Add(LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeA")), models));
+        fields.Children.Add(LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeB")), size));
+        fields.Children.Add(LocalizedUi.Field(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.field.alternativeC")), quality));
+        var parameters = Ui.Column(LocalizedUi.Text(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeB")), 20), fields, capability, LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeC")), () => owner.ShowSettingsSection("image")), cancel);
+        capability.FontSize = 11; parameters.Spacing = 10;
+        providers.MinWidth = models.MinWidth = size.MinWidth = quality.MinWidth = 0;
+        LayoutFields(false);
+        void LayoutFields(bool narrow)
+        {
+            fields.ColumnDefinitions = new ColumnDefinitions(narrow ? "*,*" : "*");
+            fields.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto" : "Auto,Auto,Auto,Auto");
+            for (int i = 0; i < fields.Children.Count; i++)
+            {
+                Grid.SetColumn(fields.Children[i], narrow ? i % 2 : 0);
+                Grid.SetRow(fields.Children[i], narrow ? i / 2 : i);
+            }
+        }
+        var parameterScroll = new ScrollViewer { Content = parameters, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var parameterSurface = new Border { Name = "ImageGenerationParameters", Padding = new Thickness(16), Background = DesktopTheme.Surface, CornerRadius = new CornerRadius(16), Child = parameterScroll };
+        var stage = new Grid { Name = "ImageGenerationStage", ColumnDefinitions = new ColumnDefinitions("232,*"), RowDefinitions = new RowDefinitions("*"), ColumnSpacing = 16 };
         stage.Children.Add(parameterSurface); Grid.SetColumn(result, 1); stage.Children.Add(result);
         var composerActions = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 }; composerActions.Children.Add(referenceButton); Grid.SetColumn(referenceChip, 1); composerActions.Children.Add(referenceChip); Grid.SetColumn(generate, 2); composerActions.Children.Add(generate);
-        var composer = new Border { Name = "ImagePromptComposer", CornerRadius = new CornerRadius(24), Padding = new Thickness(14, 10), Background = DesktopTheme.Surface, BorderBrush = DesktopTheme.Brush("#E0E4E9"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 12, 0, 0), Child = Ui.Column(prompt, composerActions) };
+        var composer = new Border { Name = "ImagePromptComposer", CornerRadius = new CornerRadius(24), Padding = new Thickness(14, 10), Background = DesktopTheme.Surface, BorderBrush = DesktopTheme.Brush("#E0E4E9"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 12, 0, 0), Child = Ui.Column(referenceStrip, prompt, composerActions) };
         var generation = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto"), Margin = new Thickness(14) }; generation.Children.Add(stage); Grid.SetRow(composer, 1); generation.Children.Add(composer); Grid.SetRow(status, 2); status.FontSize = 11; status.Margin = new Thickness(6, 4, 0, 0); generation.Children.Add(status);
         generation.SizeChanged += (_, _) =>
         {
             bool narrow = generation.Bounds.Width < 610;
-            stage.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "208,*"); stage.RowDefinitions = new RowDefinitions(narrow ? "Auto,*" : "*");
+            stage.ColumnDefinitions = new ColumnDefinitions(narrow ? "*" : "232,*"); stage.RowDefinitions = new RowDefinitions(narrow ? "Auto,*" : "*");
             Grid.SetColumn(result, narrow ? 0 : 1); Grid.SetRow(result, narrow ? 1 : 0);
             parameterSurface.Margin = new Thickness(0, 0, 0, narrow ? 10 : 0); parameterSurface.Padding = new Thickness(narrow ? 10 : 16);
-            parameters.Orientation = narrow ? Orientation.Horizontal : Orientation.Vertical; parameters.Spacing = narrow ? 8 : 14;
-            for (int i = 0; i < parameters.Children.Count; i++) parameters.Children[i].IsVisible = !narrow || i == 1 || i == 3 || i == 4;
-            parameters.Children[1].Width = narrow ? Math.Max(86, generation.Bounds.Width - 254) : double.NaN;
-            parameters.Children[3].Width = parameters.Children[4].Width = narrow ? 100 : double.NaN;
-            providers.MinWidth = size.MinWidth = quality.MinWidth = 0;
+            for (int i = 0; i < parameters.Children.Count; i++) parameters.Children[i].IsVisible = !narrow || i == 1;
+            LayoutFields(narrow);
         };
         loadMore = LocalizedUi.Button(()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeD")), () => { galleryLimit += 40; RefreshGallery(); }); loadMore.Name = "LoadMoreGalleryImages";
         LocalizedUi.SetOptions(providerFilter,()=>(new[] { TextResources.Get("imageWorkspacePage.imageWorkspacePage.providerFilterItemsSource") })); providerFilter.SelectedIndex = 0; LocalizedUi.SetOptions(modelFilter,()=>(new[] { TextResources.Get("imageWorkspacePage.imageWorkspacePage.modelFilterItemsSource") })); modelFilter.SelectedIndex = 0;
@@ -169,7 +209,7 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
         ItemsSource = new[] { LocalizedUi.With(new TabItem { Header = TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeD"), Content = generation },"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeD"))), LocalizedUi.With(new TabItem { Header = TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeE"), Content = galleryPage },"Header",()=>(TextResources.Get("imageWorkspacePage.imageWorkspacePage.header.alternativeE"))), taskTab };
         SelectedIndex = 0;
         search.TextChanged += (_, _) => { LocalizedUi.Tooltip(search,()=>(string.IsNullOrEmpty(search.Text) ? TextResources.Get("imageWorkspacePage.imageWorkspacePage.toolTipSetTip.alternativeA") : search.Text)); FilterChanged(); }; favoritesOnly.IsCheckedChanged += (_, _) => FilterChanged(); trashOnly.IsCheckedChanged += (_, _) => FilterChanged(); providerFilter.SelectionChanged += (_, _) => FilterChanged(); modelFilter.SelectionChanged += (_, _) => FilterChanged(); sourceFilter.SelectionChanged += (_, _) => FilterChanged(); sortFilter.SelectionChanged += (_, _) => FilterChanged(); fromDate.TextChanged += (_, _) => FilterChanged(); toDate.TextChanged += (_, _) => FilterChanged(); owner.ImageStore.Changed += StoreChanged; owner.Changed += RefreshProviders;
-        RefreshProviders(); RefreshGallery(); owner.ImageTasks.Changed += TaskChanged; TaskChanged(null!); RebindTask();
+        RefreshProviders(); RefreshGallery(); owner.ImageTasks.Changed += TaskChanged; TaskChanged(null!);
     }
     private static MenuItem MenuAction(string name, string title, Action action)
     {
@@ -193,10 +233,48 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
     private void RefreshProviders()
     {
         if (disposed) return; RefreshGalleryLayout(); owner.Settings.EnsureImageProviders();
-        var signature = string.Join("|", owner.Settings.ImageProviders.Select(p => p.Id + p.Name + p.Protocol + p.Connection.Model + p.Connection.BaseUrl + p.Connection.EncryptedKey + p.Connection.UseProxy + p.Connection.ProxyAddress + p.TimeoutSeconds + p.SupportsEdits + p.Size + p.Quality)) + owner.Settings.ActiveImageProviderId;
-        if (signature == providerSignature) return; providerSignature = signature; refreshing = true;
-        providers.ItemsSource = owner.Settings.ImageProviders.Select(p => p.Copy()).ToList(); providers.SelectedItem = providers.ItemsSource.Cast<ImageGenerationProvider>().FirstOrDefault(p => p.Id == owner.Settings.ActiveImageProviderId) ?? providers.ItemsSource.Cast<ImageGenerationProvider>().FirstOrDefault(); refreshing = false;
-        if (providers.SelectedItem is ImageGenerationProvider selected) { ConfigureParameters(size, quality, selected.Protocol); SelectParameter(size, selected.Size); SelectParameter(quality, selected.Quality); }
+        var signature = string.Join("|", owner.Settings.ImageProviders.Select(p => p.Id + p.GroupId + p.Name + p.ModelDisplayName + p.Protocol + p.Connection.Model + p.Connection.BaseUrl + p.Connection.EncryptedKey + p.Connection.UseProxy + p.Connection.ProxyAddress + p.TimeoutSeconds + p.SupportsEdits + p.ReferenceLimit + p.Size + p.Quality)) + owner.Settings.ActiveImageProviderId;
+        if (signature == providerSignature) return;
+        providerSignature = signature;
+        string activeModel = owner.Settings.ActiveImageProviderId;
+        string? preferredId = activeModel != observedActiveModelId ? activeModel : SelectedModel?.Id;
+        observedActiveModelId = activeModel;
+        configuredModels = owner.Settings.ImageProviders.Select(p => p.Copy()).ToArray();
+        var preferred = configuredModels.FirstOrDefault(p => p.Id == preferredId)
+            ?? configuredModels.FirstOrDefault(p => p.Id == activeModel);
+        var services = configuredModels.GroupBy(p => p.GroupId).Select(group => new ServiceChoice(group.Key, group.First().Name)).ToArray();
+        refreshing = true;
+        providers.ItemsSource = services;
+        providers.SelectedItem = services.FirstOrDefault(service => service.Id == preferred?.GroupId) ?? services.FirstOrDefault();
+        SetModelChoices(preferred?.Id);
+        refreshing = false;
+        ApplySelectedModel(false);
+    }
+    private void SetModelChoices(string? preferred = null)
+    {
+        var service = providers.SelectedItem as ServiceChoice;
+        var options = service == null ? Array.Empty<ModelChoice>() :
+            configuredModels.Where(p => p.GroupId == service.Id).Select(p => new ModelChoice(p)).ToArray();
+        models.ItemsSource = options;
+        var remembered = service == null ? null : chosenModels.GetValueOrDefault(service.Id);
+        models.SelectedItem = options.FirstOrDefault(option => option.Provider.Id == preferred)
+            ?? options.FirstOrDefault(option => option.Provider.Id == remembered)
+            ?? options.FirstOrDefault(option => option.Provider.Id == owner.Settings.ActiveImageProviderId)
+            ?? options.FirstOrDefault();
+    }
+    private void ApplySelectedModel(bool persist)
+    {
+        if (SelectedModel is { } selected)
+        {
+            chosenModels[selected.GroupId] = selected.Id;
+            ConfigureParameters(size, quality, selected.Protocol);
+            SelectParameter(size, selected.Size); SelectParameter(quality, selected.Quality);
+            if (persist && owner.Settings.ActiveImageProviderId != selected.Id)
+            {
+                owner.Settings.ActiveImageProviderId = selected.Id;
+                owner.Save();
+            }
+        }
         UpdateCapability();
     }
     private void SelectGalleryLayout(string layout)
@@ -215,48 +293,160 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
     }
     private void UpdateCapability()
     {
-        var selected = providers.SelectedItem as ImageGenerationProvider; var busy = submitting;
-        LocalizedUi.Set(model,"Text",()=>(selected?.Connection.Model ?? TextResources.Get("imageWorkspacePage.updateCapability.selectedConnectionModel"))); model.MaxHeight = 48; model.TextTrimming = TextTrimming.CharacterEllipsis; ToolTip.SetTip(model, model.Text); LocalizedUi.Tooltip(providers,()=>(selected == null ? TextResources.Get("imageWorkspacePage.updateCapability.toolTipSetTip") : selected.Name + " · " + selected.Connection.Model));
-        LocalizedUi.Set(capability,"Text",()=>(selected == null ? TextResources.Get("imageWorkspacePage.updateCapability.nullSelectedSupportsEdits") : selected.SupportsEdits ? TextResources.Get("imageWorkspacePage.updateCapability.nullSelectedSupportsEdits.alternativeA") : TextResources.Get("imageWorkspacePage.updateCapability.nullSelectedSupportsEdits.alternativeB")));
-        referenceButton.IsEnabled = !busy && selected?.SupportsEdits == true; generate.IsEnabled = !busy && selected != null; providers.IsEnabled = !busy;
+        var selected = SelectedModel; var busy = submitting;
+        ToolTip.SetTip(models, selected?.Connection.Model);
+        LocalizedUi.Tooltip(providers,()=>(selected == null ? TextResources.Get("imageWorkspacePage.updateCapability.toolTipSetTip") : selected.Name));
+        LocalizedUi.Set(capability,"Text",()=>(selected == null ? TextResources.Get("imageWorkspacePage.updateCapability.nullSelectedSupportsEdits") : selected is { SupportsEdits: true, ReferenceLimit: > 1 } ? TextResources.Get("imageProviderEditor.useProxy.content.alternativeA") : selected.SupportsEdits ? TextResources.Get("imageWorkspacePage.updateCapability.nullSelectedSupportsEdits.alternativeA") : TextResources.Get("imageWorkspacePage.updateCapability.nullSelectedSupportsEdits.alternativeB")));
+        referenceButton.IsEnabled = !busy && !uploadingReferences && !missingReference &&
+            selected?.SupportsEdits == true && references.Count < selected.ReferenceLimit;
+        generate.IsEnabled = !busy && !uploadingReferences && selected != null; providers.IsEnabled = !busy && !uploadingReferences;
+        models.IsEnabled = providers.IsEnabled && models.ItemCount > 0;
+        if (!missingReference && references.Count > 0)
+            referenceLabel.Text = references.Count + " / " + (selected?.SupportsEdits == true ? selected.ReferenceLimit : 0);
         prompt.IsReadOnly = busy; size.IsEnabled = quality.IsEnabled = !busy; cancel.IsEnabled = IsGenerating;
     }
+    private void CheckReferenceCount(int additional)
+    {
+        if (SelectedModel is not { SupportsEdits: true } provider)
+            throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.uploadAsync.text"));
+        if (references.Count + additional > provider.ReferenceLimit)
+            throw new InvalidOperationException(TextResources.Get("modelSettings.media.tooManyRefs"));
+    }
+
+    private static string RemoveReferenceText() => TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeA");
+
     private async Task UploadAsync()
     {
-        if (providers.SelectedItem is not ImageGenerationProvider { SupportsEdits: true }) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.uploadAsync.text"));
-        var files = await host.StorageProvider.OpenFilePickerAsync(LocalizedUi.With(new FilePickerOpenOptions { Title = TextResources.Get("imageWorkspacePage.uploadAsync.title"), AllowMultiple = false, FileTypeFilter = new[] { new FilePickerFileType(TextResources.Get("imageWorkspacePage.uploadAsync.fileTypeFilterFilePickerFileType")) { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp" } } } },"Title",()=>(TextResources.Get("imageWorkspacePage.uploadAsync.title"))));
-        var file = files.FirstOrDefault(); if (file == null || disposed || submitting) return;
-        await using var input = await file.OpenReadAsync(); using var output = new MemoryStream(); var buffer = new byte[81920]; int count;
-        while ((count = await input.ReadAsync(buffer)) != 0) { if (output.Length + count > 50L * 1024 * 1024) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.uploadAsync.text.alternativeA")); await output.WriteAsync(buffer.AsMemory(0, count)); }
-        SetReference(output.ToArray(), file.Name);
+        if (uploadingReferences || submitting || disposed || missingReference) return;
+        CheckReferenceCount(1);
+        uploadingReferences = true; UpdateCapability();
+        var pending = new List<ReferenceImage>();
+        try
+        {
+            var files = await host.StorageProvider.OpenFilePickerAsync(LocalizedUi.With(new FilePickerOpenOptions { Title = TextResources.Get("imageWorkspacePage.uploadAsync.title"), AllowMultiple = true, FileTypeFilter = new[] { new FilePickerFileType(TextResources.Get("imageWorkspacePage.uploadAsync.fileTypeFilterFilePickerFileType")) { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp" } } } },"Title",()=>(TextResources.Get("imageWorkspacePage.uploadAsync.title"))));
+            if (files.Count == 0 || disposed || missingReference) return;
+            CheckReferenceCount(files.Count);
+            long total = references.Sum(reference => (long)reference.Bytes.Length);
+            var buffer = new byte[81920];
+            foreach (var file in files)
+            {
+                await using var input = await file.OpenReadAsync();
+                using var output = new MemoryStream();
+                int count;
+                while ((count = await input.ReadAsync(buffer)) != 0)
+                {
+                    total += count;
+                    if (total > GeneratedImageStore.MaximumBytes)
+                        throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.uploadAsync.text.alternativeA"));
+                    await output.WriteAsync(buffer.AsMemory(0, count));
+                }
+                pending.Add(CreateReference(output.ToArray(), file.Name));
+            }
+            if (disposed || missingReference) return;
+            CheckReferenceCount(pending.Count);
+            references.AddRange(pending); pending.Clear(); RenderReferences();
+        }
+        finally
+        {
+            foreach (var reference in pending) reference.Preview.Dispose();
+            uploadingReferences = false;
+            if (!disposed) UpdateCapability();
+        }
     }
+
     internal void SetReference(byte[] bytes, string filename)
     {
-        if (submitting || disposed) return;
-        if (bytes.Length > 50L * 1024 * 1024) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.setReference.text"));
-        var media = bytes.Length >= 8 && bytes[0] == 137 && bytes[1] == 80 && bytes[2] == 78 && bytes[3] == 71 ? "image/png" : bytes.Length >= 3 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 ? "image/jpeg" : bytes.Length >= 12 && System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "RIFF" && System.Text.Encoding.ASCII.GetString(bytes, 8, 4) == "WEBP" ? "image/webp" : throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.setReference.encodingASCIIGetString"));
-        using var stream = new MemoryStream(bytes); var bitmap = Bitmap.DecodeToWidth(stream, 240); ClearReference(); referenceBitmap = bitmap; referenceBytes = bytes.ToArray(); referenceMediaType = media; referencePreview.Source = bitmap; referencePreview.IsVisible = true; referenceLabel.Text = filename;
+        if (submitting || disposed || uploadingReferences || missingReference) return;
+        CheckReferenceCount(1);
+        if (references.Sum(reference => (long)reference.Bytes.Length) + bytes.Length > GeneratedImageStore.MaximumBytes)
+            throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.setReference.text"));
+        references.Add(CreateReference(bytes.ToArray(), filename)); RenderReferences();
     }
-    private void ClearReference() { if (submitting || disposed) return; if (missingReference) LocalizedUi.Set(status,"Text",()=>(TextResources.Get("imageWorkspacePage.clearReference.status"))); referencePreview.Source = null; referenceBitmap?.Dispose(); referenceBitmap = null; referenceBytes = null; referenceMediaType = null; referenceId = null; missingReference = false; referencePreview.IsVisible = false; referenceChip.IsVisible = false; LocalizedUi.Set(referenceLabel,"Text",()=>(TextResources.Get("imageWorkspacePage.clearReference.referenceLabel"))); }
+
+    private static ReferenceImage CreateReference(byte[] bytes, string filename, string? id = null)
+    {
+        var media = GeneratedImageValidation.Validate(bytes).MediaType;
+        using var stream = new MemoryStream(bytes);
+        return new ReferenceImage(bytes, filename, media, id, Bitmap.DecodeToWidth(stream, 96));
+    }
+
+    private void RenderReferences()
+    {
+        referencePreviews.Children.Clear();
+        foreach (var reference in references)
+        {
+            var preview = new Image { Source = reference.Preview, Width = 56, Height = 56, Stretch = Stretch.Uniform };
+            ToolTip.SetTip(preview, reference.Name);
+            var remove = Ui.Button("×", () =>
+            {
+                if (submitting || disposed) return;
+                references.Remove(reference); RenderReferences(); reference.Preview.Dispose();
+            });
+            remove.Name = "RemoveIndividualImageReference";
+            remove.HorizontalAlignment = HorizontalAlignment.Right; remove.VerticalAlignment = VerticalAlignment.Top;
+            remove.Padding = new Thickness(4, 0);
+            LocalizedUi.Automation(remove, () => RemoveReferenceText() + " " + reference.Name);
+            var tile = new Grid { Children = { preview, remove } };
+            referencePreviews.Children.Add(tile);
+        }
+        referenceStrip.IsVisible = references.Count > 0;
+        referenceChip.IsVisible = references.Count > 0 || missingReference;
+        UpdateCapability();
+    }
+
+    private void DisposeReferences()
+    {
+        referencePreviews.Children.Clear();
+        foreach (var reference in references) reference.Preview.Dispose();
+        references.Clear();
+    }
+
+    private void ClearReference()
+    {
+        if (submitting || disposed) return;
+        if (missingReference) LocalizedUi.Set(status,"Text",()=>(TextResources.Get("imageWorkspacePage.clearReference.status")));
+        DisposeReferences(); missingReference = false;
+        LocalizedUi.Set(referenceLabel,"Text",()=>(TextResources.Get("imageWorkspacePage.clearReference.referenceLabel")));
+        RenderReferences();
+    }
+
     internal void Prepare(GeneratedImage image)
     {
-        if (submitting || disposed) return; SelectedIndex = 0; prompt.Text = image.Prompt;
-        var selected = providers.ItemsSource?.Cast<ImageGenerationProvider>().FirstOrDefault(p => p.Id == image.ProviderId);
-        if (selected != null) providers.SelectedItem = selected; SelectParameter(size, image.Size); SelectParameter(quality, image.Quality); ClearReference();
+        if (submitting || disposed || uploadingReferences) return; SelectedIndex = 0; prompt.Text = image.Prompt;
+        var selected = configuredModels.FirstOrDefault(p => p.Id == image.ProviderId);
+        if (selected != null)
+        {
+            refreshing = true;
+            providers.SelectedItem = providers.ItemsSource?.Cast<ServiceChoice>().FirstOrDefault(service => service.Id == selected.GroupId);
+            SetModelChoices(selected.Id);
+            refreshing = false;
+            ApplySelectedModel(true);
+        }
+        SelectParameter(size, image.Size); SelectParameter(quality, image.Quality); ClearReference();
         LocalizedUi.Set(status,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.status")));
         if (!string.IsNullOrEmpty(image.ReferenceImageId))
         {
-            try { SetReference(owner.ImageStore.Read(image.ReferenceImageId), TextResources.Get("imageWorkspacePage.prepare.setReference")); referenceId = image.ReferenceImageId; }
-            catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException) { missingReference = true; referenceChip.IsVisible = true; LocalizedUi.Set(referenceLabel,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.referenceLabel"))); status.Text = referenceLabel.Text; }
+            try
+            {
+                foreach (var id in new[] { image.ReferenceImageId }.Concat(image.AdditionalReferenceIds ?? Array.Empty<string>()))
+                    references.Add(CreateReference(owner.ImageStore.Read(id), TextResources.Get("imageWorkspacePage.prepare.setReference"), id));
+            }
+            catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException)
+            {
+                DisposeReferences(); missingReference = true;
+                LocalizedUi.Set(referenceLabel,"Text",()=>(TextResources.Get("imageWorkspacePage.prepare.referenceLabel"))); status.Text = referenceLabel.Text;
+            }
+            RenderReferences();
         }
     }
     internal async Task GenerateAsync()
     {
-        if (submitting || disposed) return;
-        var provider = (providers.SelectedItem as ImageGenerationProvider)?.Copy() ?? throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.generateAsync.provider"));
+        if (submitting || uploadingReferences || disposed) return;
+        var provider = SelectedModel?.Copy() ?? throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.generateAsync.provider"));
         var text = prompt.Text?.Trim(); if (string.IsNullOrEmpty(text)) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.generateAsync.text"));
         if (missingReference) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.generateAsync.text.alternativeA"));
-        if (referenceBytes != null && !provider.SupportsEdits) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.generateAsync.text.alternativeB"));
+        if (references.Count > 0 && !provider.SupportsEdits) throw new InvalidOperationException(TextResources.Get("imageWorkspacePage.generateAsync.text.alternativeB"));
+        if (references.Count > 0) CheckReferenceCount(0);
         ImageGenerationTaskHandle? handle=null;submitting=true;UpdateCapability();
         try
         {
@@ -271,10 +461,10 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
     }
     private Task<ImageGenerationTaskHandle> AcceptSubmission(ImageGenerationProvider provider,string text)
     {
-        return owner.ImageTasks.EnqueueAsync(new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),new ImageGenerationRequest { Provider=provider,Prompt=text,Size=Parameter(size),Quality=Parameter(quality),ReferenceImageBytes=referenceBytes,ReferenceMediaType=referenceMediaType,ReferenceImageId=referenceId,Persistent=owner.Settings.SaveChatHistory,TaskId=Guid.NewGuid().ToString("N") },new ImageTaskOrigin{Source=ImageGenerationSource.Workspace}) { BeforeStart=id=>{ if(!disposed){imageJobId=id;result.ShowTask(id);}return Task.CompletedTask;} },CancellationToken.None);
+        var primary = references.FirstOrDefault();
+        return owner.ImageTasks.EnqueueAsync(new ImageGenerationTaskSubmission(Guid.NewGuid().ToString("N"),new ImageGenerationRequest { Provider=provider,Prompt=text,Size=Parameter(size),Quality=Parameter(quality),ReferenceImageBytes=primary?.Bytes,ReferenceMediaType=primary?.MediaType,ReferenceImageId=primary?.Id,AdditionalReferences=references.Skip(1).Select(reference=>reference.Bytes).ToArray(),Persistent=owner.Settings.SaveChatHistory,TaskId=Guid.NewGuid().ToString("N") },new ImageTaskOrigin{Source=ImageGenerationSource.Workspace}) { BeforeStart=id=>{ if(!disposed){imageJobId=id;result.ShowTask(id);}return Task.CompletedTask;} },CancellationToken.None);
     }
     private void TaskChanged(ImageGenerationTaskSnapshot task)=>Dispatcher.UIThread.Post(()=>{if(!disposed){taskTab.Header=TextResources.Format("imageWorkspacePage.taskChanged.ownerImageTasksList",owner.ImageTasks.List().Count(t=>!t.IsTerminal));UpdateCapability();}});
-    private void RebindTask(){var task=owner.ImageTasks.List().LastOrDefault(t=>t.Source==ImageGenerationSource.Workspace);if(task==null)return;imageJobId=task.Id;result.ShowTask(task.Id);}
     private void FilterChanged() { if (updatingFilters) return; galleryLimit = 40; gallerySelection.Clear(); RefreshSelection(); RefreshGallery(); }
     internal void RefreshGallery()
     {
@@ -372,5 +562,6 @@ internal sealed class ImageWorkspacePage : TabControl, IDisposable
         var result = await owner.ImageManagement.CleanupOrphanReferencesAsync(ids, CancellationToken.None); galleryActionNotice.Text = ManagementSummary(result);
     }
     internal void ShowTasks(string id) { SelectedIndex = 2; taskCenter.SelectTask(id); }
-    public void Dispose() { taskCenter.Dispose(); disposed = true; Interlocked.Increment(ref galleryRevision); exportCancellation?.Cancel(); owner.ImageStore.Changed -= StoreChanged; owner.Changed -= RefreshProviders; owner.ImageTasks.Changed-=TaskChanged; referenceBytes=null;referenceId=null;referenceMediaType=null;referencePreview.Source=null;result.Dispose(); foreach (var card in galleryCards) card.Dispose(); referenceBitmap?.Dispose();referenceBitmap=null; }
+    public void Dispose() { taskCenter.Dispose(); disposed = true; Interlocked.Increment(ref galleryRevision); exportCancellation?.Cancel(); owner.ImageStore.Changed -= StoreChanged; owner.Changed -= RefreshProviders; owner.ImageTasks.Changed-=TaskChanged; DisposeReferences();result.Dispose(); foreach (var card in galleryCards) card.Dispose(); }
 private static MenuItem MenuAction(string name, System.Func<string> title, Action action){return LocalizedUi.With(MenuAction(name,title(),action),"Header",title);}}
+

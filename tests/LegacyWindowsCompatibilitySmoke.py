@@ -24,7 +24,7 @@ PUBLISHED = {
         (278251334, "e1d1afdfb8e26050141f1db74458ce7e6db85635aeb11b9b878b2ed5dd7b06c0"),
     ),
     "1.0.11-dev.2": (
-        (289521468, "2a96be91a8a7693fd85ee8c5d55e78addd3cb3db2e5cc8db52f4fea812d"),
+        (289521468, "2a96be91a8a7693fd85ee8c5d55e78addd3cb3db2e5cc8a27c8db52f4fea812d"),
         (278449761, "b8ab6085298fae65dbbe324c1a7f1a0ab42b13404d367c13e03d7705c1155c11"),
     ),
     "1.0.11": (

@@ -26,7 +26,7 @@ namespace Dafeiyu
         // Row/card leave handlers own dismissal. Capturing the mouse here causes
         // leave/re-enter loops and consumes clicks intended for the conversation.
         static Popup NewHover(){return new Popup{Name="ProjectHoverDetails",Placement=PlacementMode.Right,HorizontalOffset=-1,VerticalOffset=-15,StaysOpen=true,AllowsTransparency=true};}
-        Popup hover=NewHover();ProjectDefinition hovered;
+        Popup hover=NewHover();ProjectDefinition hovered;Control hoverAnchor;
         // A short close delay keeps the details open while the pointer crosses the
         // gap between the row and the popup; without it the popup flickers.
         readonly System.Windows.Threading.DispatcherTimer hoverClose=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(180)};bool hoverPinned;bool hoverLatched;
@@ -77,15 +77,37 @@ namespace Dafeiyu
             row.MouseEnter+=delegate{ShowHover(row,project);};row.MouseLeave+=delegate{HideHover();};row.GotKeyboardFocus+=delegate{ShowHover(row,project);};row.LostKeyboardFocus+=delegate{HideHover();};
             row.MouseLeftButtonDown+=delegate{CloseHover();};
         }
+        // The sidebar and its rows are replaced when switching conversations. Keep
+        // the native popup placed against the surviving window if WPF repositions
+        // it while an old row is leaving that window's visual tree.
+        static bool TryGetHoverPlacement(Control row,out Window owner,out Rect anchor)
+        {
+            owner=Window.GetWindow(row);
+            anchor=Rect.Empty;
+            if(owner==null||!owner.IsVisible||!row.IsLoaded||!row.IsVisible||!row.IsArrangeValid)return false;
+            var source=PresentationSource.FromVisual(row);
+            if(source==null||!ReferenceEquals(source,PresentationSource.FromVisual(owner)))return false;
+            anchor=new Rect(row.TranslatePoint(new Point(0,0),owner),row.RenderSize);
+            return true;
+        }
+        void PlaceHover(Control row,Window owner,Rect anchor,Border card)
+        {
+            hoverAnchor=row;
+            hover.Child=card;
+            hover.PlacementTarget=owner;
+            hover.PlacementRectangle=anchor;
+            hover.IsOpen=true;
+        }
         void ShowHover(Control row,ProjectDefinition project)
         {
             // A rebuild just happened under the cursor: stay closed so the card
             // does not flash open again immediately.
-            if(hoverLatched)return;
+            Window owner;Rect anchor;
+            if(hoverLatched||!TryGetHoverPlacement(row,out owner,out anchor))return;
             hoverClose.Stop();hoverPinned=false;
             // Already showing this project: keep the existing card so a re-enter
             // does not rebuild (and re-flash) the popup.
-            if(hover.IsOpen && hovered!=null && hovered.Id==project.Id && ReferenceEquals(hover.PlacementTarget,row))return;
+            if(hover.IsOpen && hovered!=null && hovered.Id==project.Id && ReferenceEquals(hoverAnchor,row))return;
             CloseHover();hovered=project;var body=new StackPanel{Margin=new Thickness(11),Width=250};var name=Ui.Text(project.Name,15,AgentUi.Ink);name.Name="ProjectHoverName";body.Children.Add(name);
             var count=Ui.Text(TextResources.Format("projectSidebar.showHover.template",project.Conversations.Count,project.Conversations.Count(c=>c.Status=="running")),11,AgentUi.Muted);count.Name="ProjectHoverCount";body.Children.Add(count);
             var workspace=Ui.Text(project.Workspace,11,AgentUi.Muted);workspace.Name="ProjectHoverWorkspace";workspace.TextWrapping=TextWrapping.Wrap;body.Children.Add(workspace);
@@ -96,10 +118,10 @@ namespace Dafeiyu
             // moving toward the details closes and reopens them in a loop.
             var cardPopup=hover;card.MouseEnter+=delegate{if(!ReferenceEquals(hover,cardPopup))return;hoverPinned=true;hoverClose.Stop();};
             card.MouseLeave+=delegate{if(!ReferenceEquals(hover,cardPopup))return;hoverPinned=false;HideHover();};
-            hover.Child=card;hover.PlacementTarget=row;hover.IsOpen=true;
+            PlaceHover(row,owner,anchor,card);
         }
         void HideHover(){if(hover==null || !hover.IsOpen)return;hoverClose.Stop();hoverClose.Start();}
-        void CloseHover(){hoverClose.Stop();hoverPinned=false;hoverLatched=false;hovered=null;if(hover==null||hover.Child==null&&!hover.IsOpen)return;
+        void CloseHover(){hoverClose.Stop();hoverPinned=false;hoverLatched=false;hovered=null;hoverAnchor=null;if(hover==null||hover.Child==null&&!hover.IsOpen)return;
             // Native Popup teardown completes later. Never replace its visual child
             // while its old HWND can still process a queued resize/layout event.
             var retiring=hover;hover=NewHover();retiring.IsOpen=false;

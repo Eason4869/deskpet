@@ -5026,6 +5026,7 @@
   "settingsPage.greetingPreviewHelp": "Sapaan AI bergantung pada kemampuan dan kecepatan model. Pratinjau mungkin memerlukan waktu.",
   "settingsPage.greetingJitter": "Variasi",
   "authorizationCenter.title": "Pusat Otorisasi",
+  "authorizationCenter.betaTooltip": "Fitur ini masih dalam tahap pengujian dan mungkin tidak selalu berfungsi dengan stabil.",
   "authorizationCenter.description": "Kelola akun langganan, tautan model, dan kuota.",
   "authorizationCenter.refreshAll": "Segarkan semua",
   "authorizationCenter.refresh": "Segarkan",
