@@ -1,8 +1,9 @@
-"""Apply staged Windows 1.0.11 assets to both published clients on a disposable x64 runner."""
+"""Apply a staged Windows stable release to published clients on a disposable x64 runner."""
 import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -26,13 +27,21 @@ PUBLISHED = {
         (289521468, "2a96be91a8a7693fd85ee8c5d55e78addd3cb3db2e5cc8db52f4fea812d"),
         (278449761, "b8ab6085298fae65dbbe324c1a7f1a0ab42b13404d367c13e03d7705c1155c11"),
     ),
+    "1.0.11": (
+        (475580529, "61d133b33ca8e21ebbd2c86f281f9ae17ac956bb0f8c9e62e1d94f1d0915ead4"),
+        (463198511, "68c743ce6e93db8e13ebe33d0d9f1ea1bc89857385b096e51b819452674a2f7f"),
+    ),
 }
 
 
 def staged_assets(options):
     assets = tuple(path.resolve(strict=True) for path in (options.portable, options.setup, options.full_setup))
-    names = ("DeskPet-Windows-1.0.11.zip", "DeskPet-Setup-1.0.11.exe", "DeskPet-Windows-Setup-1.0.11.exe")
-    for asset, name in zip(assets, names):
+    match = re.fullmatch(r"DeskPet-Windows-([0-9]+\.[0-9]+\.[0-9]+)\.zip", assets[0].name)
+    if not match:
+        raise ValueError(f"Expected DeskPet-Windows-<stable-version>.zip, got {assets[0].name}")
+    version = match.group(1)
+    names = (f"DeskPet-Setup-{version}.exe", f"DeskPet-Windows-Setup-{version}.exe")
+    for asset, name in zip(assets[1:], names):
         if asset.name != name:
             raise ValueError(f"Expected staged asset {name}, got {asset.name}")
     for asset in assets[:2]:
@@ -40,7 +49,7 @@ def staged_assets(options):
             raise ValueError(f"{asset.name} exceeds the published clients' 300 MiB download limit or is empty.")
     if assets[2].stat().st_size <= 300 * MIB:
         raise ValueError(f"{assets[2].name} must exceed 300 MiB to test selection of the compatible installer.")
-    return assets
+    return version, assets
 
 
 def extract_target(package, directory):
@@ -93,8 +102,7 @@ def registered_at(location):
     return any(entry and Path(entry).resolve() == location for entry in install_registrations())
 
 
-def exercise(root, version, pins, runner, target, assets):
-    root.mkdir()
+def exercise(root, version, pins, runner, target, target_version, assets):
     package = download_published(root, version, f"DeskPet-Windows-{version}.zip", pins[0])
     installer = download_published(root, version, f"DeskPet-Windows-Setup-{version}.exe", pins[1])
 
@@ -103,7 +111,7 @@ def exercise(root, version, pins, runner, target, assets):
     original = root / RUNTIME
     portable = root / "portable"
     shutil.copytree(original, portable)
-    common = [str(runner), version]
+    common = [str(runner), version, target_version]
     inputs = [str(asset) for asset in assets]
     subprocess.run(
         [*common, str(portable), str(original), str(target), "portable", *inputs],
@@ -139,7 +147,7 @@ def main():
     parser.add_argument("--work-directory", required=True, type=Path, help="Short writable path on a disposable Windows runner.")
     options = parser.parse_args()
 
-    assets = staged_assets(options)
+    target_version, assets = staged_assets(options)
     if os.name != "nt":
         parser.error("A disposable x64 Windows runner with .NET Framework 4.8 is required.")
     if list(install_registrations()):
@@ -156,7 +164,8 @@ def main():
             str(Path(__file__).with_suffix(".cs")),
         ], check=True, timeout=30)
         for version, pins in PUBLISHED.items():
-            exercise(root / version, version, pins, runner, target, assets)
+            with tempfile.TemporaryDirectory(prefix=f"{version}-", dir=root) as fixture:
+                exercise(Path(fixture), version, pins, runner, target, target_version, assets)
 
 
 if __name__ == "__main__":

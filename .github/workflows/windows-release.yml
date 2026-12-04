@@ -178,12 +178,12 @@ jobs:
           & ./BuildInstaller.ps1 @installer -Compatibility -AppDirectory $compatApp
           if ($LASTEXITCODE) { throw 'Compatible installer build failed' }
           Copy-Item work/release-metadata.json $artifacts
-      - name: Upgrade genuine v1.0.10 and v1.0.11-dev.2
-        if: ${{ inputs.tag == 'v1.0.11' }}
+      - name: Upgrade genuine v1.0.10, v1.0.11-dev.2 and v1.0.11
+        if: ${{ inputs.tag == 'v1.0.12' }}
         shell: pwsh
         run: |
           $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
-          python tests/LegacyWindowsCompatibilitySmoke.py --portable (Join-Path $artifacts 'DeskPet-Windows-1.0.11.zip') --setup (Join-Path $artifacts 'DeskPet-Setup-1.0.11.exe') --full-setup (Join-Path $artifacts 'DeskPet-Windows-Setup-1.0.11.exe') --work-directory $env:RUNNER_TEMP
+          python tests/LegacyWindowsCompatibilitySmoke.py --portable (Join-Path $artifacts 'DeskPet-Windows-1.0.12.zip') --setup (Join-Path $artifacts 'DeskPet-Setup-1.0.12.exe') --full-setup (Join-Path $artifacts 'DeskPet-Windows-Setup-1.0.12.exe') --work-directory $env:RUNNER_TEMP
           if ($LASTEXITCODE) { throw 'Genuine legacy Windows upgrade acceptance failed' }
       - uses: actions/upload-artifact@v6
         with:

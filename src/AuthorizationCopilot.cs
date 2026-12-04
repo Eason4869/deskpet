@@ -407,7 +407,7 @@ namespace Dafeiyu
         internal static string RuntimeDownloadStatus
         {
             get { return TextResources.Format("updateCoordinator.checkAndUpdateAsync.statusReleaseVersionTag",
-                TextResources.Get("authorizationCenter.copilotRuntime")); }
+                AuthorizationAccounts.Text("copilotRuntime")); }
         }
         internal static event Action RuntimeDownloadChanged;
 

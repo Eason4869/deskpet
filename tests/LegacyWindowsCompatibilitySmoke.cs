@@ -17,20 +17,20 @@ class LegacyWindowsCompatibilitySmoke
 {
     const string Repository = "https://github.com/Eason4869/deskpet";
     const string ApiRepository = "https://api.github.com/repos/Eason4869/deskpet";
-    const string Target = "1.0.11";
     const string AppName = "桌面伙伴.exe";
     const string WorkerName = "DeskPet.Update.exe";
 
     sealed class Asset
     {
-        internal readonly string Path, Name, Url, Digest;
+        internal readonly string Path, Name, Url, Digest, Version;
         internal readonly long Size;
 
-        internal Asset(string path)
+        internal Asset(string path, string version)
         {
             Path = path;
             Name = System.IO.Path.GetFileName(path);
-            Url = Repository + "/releases/download/v" + Target + "/" + Name;
+            Version = version;
+            Url = Repository + "/releases/download/v" + Version + "/" + Name;
             Digest = Hash(path);
             Size = new FileInfo(path).Length;
         }
@@ -53,8 +53,8 @@ class LegacyWindowsCompatibilitySmoke
             var json = new JavaScriptSerializer();
             var metadata = Array.ConvertAll(assets, asset => asset.Metadata());
             feed = json.Serialize(new[] { new {
-                draft = false, prerelease = false, tag_name = "v" + Target,
-                html_url = Repository + "/releases/tag/v" + Target, assets = metadata
+                draft = false, prerelease = false, tag_name = "v" + expected.Version,
+                html_url = Repository + "/releases/tag/v" + expected.Version, assets = metadata
             } });
             reference = json.Serialize(new { @object = new { type = "commit", sha = commit } });
         }
@@ -69,7 +69,7 @@ class LegacyWindowsCompatibilitySmoke
                 FeedRequests++;
                 content = new StringContent(feed);
             }
-            else if (url == ApiRepository + "/git/ref/tags/v" + Target)
+            else if (url == ApiRepository + "/git/ref/tags/v" + expected.Version)
             {
                 TagRequests++;
                 content = new StringContent(reference);
@@ -139,13 +139,13 @@ class LegacyWindowsCompatibilitySmoke
                 Enum.Parse(channel, version.Contains("-dev") ? "Preview" : "Stable"), CancellationToken.None }));
             var isNewer = release.GetType().GetMethod("IsNewerThan", new[] { typeof(string) });
             Require((bool)isNewer.Invoke(release, new object[] { version }), "Published client did not offer the stable upgrade.");
-            Require((string)Field(release, "VersionTag") == "v" + Target
+            Require((string)Field(release, "VersionTag") == "v" + expected.Version
                 && (string)Field(release, "AssetName") == expected.Name
                 && (string)Field(release, "AssetUrl") == expected.Url
                 && (string)Field(release, "Digest") == "sha256:" + expected.Digest
                 && (long)Field(release, "Size") == expected.Size
                 && (string)Field(release, "CommitSha") == commit
-                && (string)Field(release, "TargetAssemblyVersion") == "1.0.11.0",
+                && (string)Field(release, "TargetAssemblyVersion") == expected.Version + ".0",
                 "Published client chose the wrong asset or release identity.");
 
             downloaded = (string)Await(download.Invoke(feed,
@@ -165,16 +165,17 @@ class LegacyWindowsCompatibilitySmoke
         var jobType = app.GetType("Dafeiyu.UpdateJob", true);
         var job = Activator.CreateInstance(jobType);
         var oldApp = Path.Combine(install, AppName);
+        string targetVersion = ((string)Field(release, "VersionTag")).Substring(1);
         // Match the published coordinator's protocol-2 handoff, including the preview series identity.
         var values = new Dictionary<string, object> {
             { "InstallationDirectory", install }, { "WorkDirectory", work }, { "PackagePath", package },
             { "Mode", portable ? "portable" : "installed" }, { "InstalledVersion", version },
-            { "TargetVersion", ((string)Field(release, "VersionTag")).Substring(1) },
+            { "TargetVersion", targetVersion },
             { "Size", Field(release, "Size") }, { "Digest", ((string)Field(release, "Digest")).Substring(7) },
             { "AssetUrl", Field(release, "AssetUrl") }, { "ProtocolVersion", 2 },
             { "InstalledAssemblyVersion", AssemblyName.GetAssemblyName(oldApp).Version.ToString() },
             { "InstalledBuildId", BuildId(oldApp) }, { "TargetAssemblyVersion", Field(release, "TargetAssemblyVersion") },
-            { "TargetBuildId", Target + "+" + (string)Field(release, "CommitSha") }
+            { "TargetBuildId", targetVersion + "+" + (string)Field(release, "CommitSha") }
         };
         foreach (var value in values)
             jobType.GetField(value.Key).SetValue(job, value.Value);
@@ -201,15 +202,17 @@ class LegacyWindowsCompatibilitySmoke
     {
         try
         {
-            string version = args[0], install = args[1], original = args[2], target = args[3];
-            bool portable = args[4] == "portable";
-            var assets = new[] { new Asset(args[5]), new Asset(args[6]), new Asset(args[7]) };
+            string version = args[0], targetVersion = args[1], install = args[2], original = args[3], target = args[4];
+            string mode = args[5];
+            bool portable = mode == "portable";
+            var assets = new[] { new Asset(args[6], targetVersion), new Asset(args[7], targetVersion),
+                new Asset(args[8], targetVersion) };
             Asset expected = portable ? assets[0] : assets[1];
             string originalApp = Path.Combine(original, AppName), originalWorker = Path.Combine(original, WorkerName);
             string oldAppHash = Hash(originalApp), oldWorkerHash = Hash(originalWorker);
             string targetApp = Path.Combine(target, AppName), targetWorker = Path.Combine(target, WorkerName);
             string targetBuild = BuildId(targetApp);
-            Require(Regex.IsMatch(targetBuild ?? "", @"\A1\.0\.11\+[a-f0-9]{40}\z")
+            Require(Regex.IsMatch(targetBuild ?? "", @"\A" + Regex.Escape(targetVersion) + @"\+[a-f0-9]{40}\z")
                 && BuildId(targetWorker) == targetBuild, "Staged app and worker need the same complete stable build identity.");
             string sourceBuild = BuildId(originalApp);
             Require(Regex.IsMatch(sourceBuild ?? "", @"\A" + Regex.Escape(version) + @"\+[a-f0-9]{40}\z")
@@ -240,9 +243,9 @@ class LegacyWindowsCompatibilitySmoke
             }
 
             string downloaded;
-            var release = CheckAndDownload(app, assets, expected, targetBuild.Substring(Target.Length + 1),
+            var release = CheckAndDownload(app, assets, expected, targetBuild.Substring(targetVersion.Length + 1),
                 version, work, portable, out downloaded);
-            Console.WriteLine("PASS v" + version + " " + args[4] + " selected " + expected.Name
+            Console.WriteLine("PASS v" + version + " " + mode + " selected " + expected.Name
                 + " and verified " + expected.Size + " bytes against SHA-256.");
             Apply(app, originalWorker, release, install, work, downloaded, version, portable);
 
@@ -267,7 +270,7 @@ class LegacyWindowsCompatibilitySmoke
                 "Worker did not retain a byte-identical backup of the original runtime.");
             foreach (var sentinel in sentinels)
                 Require(Hash(sentinel.Key) == sentinel.Value, "Update changed user data: " + sentinel.Key);
-            Console.WriteLine("PASS v" + version + " " + args[4] + " worker applied v" + Target
+            Console.WriteLine("PASS v" + version + " " + mode + " worker applied v" + targetVersion
                 + "; runtime backup and settings, wardrobe, history, and skin bytes were preserved.");
             return 0;
         }

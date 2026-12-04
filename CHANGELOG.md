@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.12
+
+- **Windows 自动更新。** 应用内使用轻量更新包，兼容旧版更新器。完整离线安装包和便携包仍可手动下载。新版更新器支持最大 1 GiB 的下载包和 2 GiB 的便携包解压内容。
+- **Copilot 运行组件。** 轻量版在首次需要时自动下载并校验运行组件。聊天和授权中心会显示加载提示，完成后继续原操作。完整离线包已包含运行组件。
+- **稳定性。** 修复退出时取消官方伙伴更新可能引发的异常，并改善 Windows 应用试运行的首次截图。
+
 ## 1.0.11
 
 - **授权中心**。在 Windows 和 macOS 的设置中集中登录、重新授权和断开 Codex、GitHub Copilot、Google Antigravity、Grok Build 与 DeepSeek Harness，模型配置可绑定已登录账号。xAI API 设备授权需要配置对应的 OAuth Client ID，API 用量单独计费。
