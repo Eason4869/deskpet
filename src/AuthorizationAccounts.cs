@@ -81,12 +81,7 @@ namespace Dafeiyu
                 case "noAccounts": return TextResources.Get("authorizationCenter.noAccounts");
                 case "activeAccount": return TextResources.Get("authorizationCenter.activeAccount");
                 case "activeAntigravityProfile": return TextResources.Get("authorizationCenter.activeAntigravityProfile");
-                case "resetCards": return TextResources.Get("authorizationCenter.resetCards");
-                case "resetCardExpiry": return TextResources.Get("authorizationCenter.resetCardExpiry");
-                case "refreshedAt": return TextResources.Get("authorizationCenter.refreshedAt");
                 case "staleData": return TextResources.Get("authorizationCenter.staleData");
-                case "resetsAt": return TextResources.Get("authorizationCenter.resetsAt");
-                case "bindings": return TextResources.Get("authorizationCenter.bindings");
                 case "notBound": return TextResources.Get("authorizationCenter.notBound");
                 case "chooseAccount": return TextResources.Get("authorizationCenter.chooseAccount");
                 case "manageAccounts": return TextResources.Get("authorizationCenter.manageAccounts");
@@ -101,14 +96,10 @@ namespace Dafeiyu
                 case "usageConnectionNeeded": return TextResources.Get("authorizationCenter.usageConnectionNeeded");
                 case "codexRuntimeNeeded": return TextResources.Get("authorizationCenter.codexRuntimeNeeded");
                 case "resetCardsUnavailable": return TextResources.Get("authorizationCenter.resetCardsUnavailable");
-                case "remainingPercent": return TextResources.Get("authorizationCenter.remainingPercent");
-                case "windowMinutes": return TextResources.Get("authorizationCenter.windowMinutes");
                 case "runtimeHelp": return TextResources.Get("authorizationCenter.runtimeHelp");
-                case "disconnectConfirm": return TextResources.Get("authorizationCenter.disconnectConfirm");
                 case "bind": return TextResources.Get("authorizationCenter.bind");
                 case "runtime": return TextResources.Get("authorizationCenter.runtime");
                 case "copilotRuntime": return TextResources.Get("authorizationCenter.copilotRuntime");
-                case "deviceCode": return TextResources.Get("authorizationCenter.deviceCode");
                 case "copilotClientMissing": return TextResources.Get("authorizationCenter.copilotClientMissing");
                 case "copilotRuntimeMissing": return TextResources.Get("authorizationCenter.copilotRuntimeMissing");
                 case "copilotQuota.chat": return TextResources.Get("authorizationCenter.copilotQuota.chat");
