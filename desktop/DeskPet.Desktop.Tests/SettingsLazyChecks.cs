@@ -148,6 +148,12 @@ internal static class SettingsLazyChecks
                 var body=window.GetVisualDescendants().OfType<ScrollViewer>().SingleOrDefault(view=>view.Name=="SettingsScrollBody");
                 Check(body?.Content is Border bodyContent&&bodyContent.Bounds.Width<=SettingsVisual.BodyWidth&&bodyContent.Bounds.Width<=body.Bounds.Width,
                     "settings page uses the shared responsive scroll body "+section+" "+theme+" "+width);
+                if(section=="authorization"){
+                    var logo=Named<Image>(window,"ProviderLogo_codex");
+                    var vector=(DrawingGroup)((DrawingImage)logo.Source!).Drawing!;
+                    Check(vector.Children.Last() is GeometryDrawing path && path.Brush is ISolidColorBrush ink &&
+                        ink.Color==Color.Parse("#203754"),"Codex logo keeps its contrast on a white tile "+theme+" "+width);
+                }
                 if(section=="behavior"){
                     double Right(Control control)=>control.TranslatePoint(new Point(control.Bounds.Width,0),window)!.Value.X;
                     var language=Named<Button>(window,"SettingsLanguage");

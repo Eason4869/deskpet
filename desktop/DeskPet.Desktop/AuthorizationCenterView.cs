@@ -161,7 +161,7 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
                     string fillRule = path.GetProperty("evenOdd").GetBoolean() ? "F0 " : "F1 ";
                     drawing.Children.Add(new GeometryDrawing
                     {
-                        Brush = path.TryGetProperty("fill", out var fill) ? DesktopTheme.Brush(fill.GetString()!) : DesktopTheme.Brush("#203754"),
+                        Brush = new SolidColorBrush(Color.Parse(path.TryGetProperty("fill", out var fill) ? fill.GetString()! : "#203754")),
                         Geometry = StreamGeometry.Parse(fillRule + path.GetProperty("data").GetString())
                     });
                 }
