@@ -35,6 +35,12 @@ namespace Dafeiyu
             return new AuthorizationUsage { Rows=Rows, ResetCards=ResetCards, ResetCardExpiry=ResetCardExpiry,
                 RefreshedAt=RefreshedAt, Plan=Plan, CodexUsageWorkspace=CodexUsageWorkspace, StatusKey=key, Stale=RefreshedAt.HasValue };
         }
+        internal AuthorizationUsage CompleteRefresh(AuthorizationUsage previous)
+        {
+            if(StatusKey=="refreshFailed")return (previous??new AuthorizationUsage()).Failure(StatusKey);
+            if(Rows.Length!=0 || ResetCards.HasValue)RefreshedAt=DateTimeOffset.UtcNow;
+            return this;
+        }
     }
 
     internal sealed class AuthorizationLocalRecord
@@ -233,6 +239,25 @@ namespace Dafeiyu
             remove(settings.Live,settings.AudioProviders.TryGetValue("live",out active) && active!=null?active.ActiveProviderId:null);
             foreach(var provider in settings.ImageProviders)remove(provider.Connection,provider.Id);
             return changed;
+        }
+        internal static bool HasBindingOutsideRemoval(PetSettings settings,string protocol,AuthorizationAccount account,ISet<string> removedProviders)
+        {
+            Func<ConnectionSettings,string,bool,bool> keepsBinding=(connection,id,hasModel)=>{
+                if(!IsBound(connection,id,account))return false;
+                string sharedId=connection.AccountProviderId;
+                if(connection.Protocol!=protocol && String.IsNullOrEmpty(sharedId))return false;
+                return hasModel || !removedProviders.Contains(String.IsNullOrEmpty(sharedId)?id:sharedId);
+            };
+            if(settings.TextProviders.Any(provider=>keepsBinding(provider.Connection,provider.Id,provider.Models.Count>0)))return true;
+            foreach(var group in new[]{new{Kind="asr",Connection=settings.Transcription},new{Kind="speech",Connection=settings.Speech},new{Kind="live",Connection=settings.Live}}){
+                ServiceProviderSettings providers;
+                if(settings.AudioProviders.TryGetValue(group.Kind,out providers) && providers!=null && providers.Providers!=null){
+                    if(providers.Providers.Any(provider=>keepsBinding(provider.Connection,provider.Id,provider.Models.Count>0)))return true;
+                    if(providers.Providers.Any(provider=>provider.Id==providers.ActiveProviderId))continue;
+                }
+                if(keepsBinding(group.Connection,null,group.Connection!=null && !String.IsNullOrWhiteSpace(group.Connection.Model)))return true;
+            }
+            return settings.ImageProviders.Any(provider=>keepsBinding(provider.Connection,provider.Id,!String.IsNullOrWhiteSpace(provider.Connection.Model)));
         }
         internal static string LocalDisconnectNotice(string protocol)
         {
@@ -502,9 +527,7 @@ namespace Dafeiyu
                             if(last.RefreshedAt.HasValue)previous=last;
                         }
                         token.ThrowIfCancellationRequested();
-                        result=await ReadUsageAsync(selected,open,token,manualRefresh).ConfigureAwait(false);
-                        if (result.StatusKey=="refreshFailed") result=(previous??new AuthorizationUsage()).Failure(result.StatusKey);
-                        else if (result.Rows.Length!=0||result.ResetCards.HasValue) result.RefreshedAt=DateTimeOffset.UtcNow;
+                        result=(await ReadUsageAsync(selected,open,token,manualRefresh).ConfigureAwait(false)).CompleteRefresh(previous);
                     }
                     catch (OperationCanceledException) { result=token.IsCancellationRequested?previous??new AuthorizationUsage():
                         (previous??new AuthorizationUsage()).Failure("refreshFailed"); }

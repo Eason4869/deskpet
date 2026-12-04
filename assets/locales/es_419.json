@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "Pendiente de guardar",
   "modelSettings.unset": "Sin configurar",
   "modelSettings.subscriptions": "Acceso por suscripción",
+  "modelSettings.disconnectSubscriptionOnSave": "Si este es el último vínculo, al guardar también se desconectará {0} de DeskPet.",
+  "modelSettings.subscriptionDisconnectFailed": "Se guardó la configuración de modelos. DeskPet no pudo desconectar {0}. Inténtalo de nuevo.",
   "modelSettings.providers": "Proveedores",
   "modelSettings.login": "Iniciar sesión",
   "modelSettings.test": "Probar conexión",

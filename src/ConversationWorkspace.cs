@@ -120,6 +120,22 @@ namespace Dafeiyu
         private DeepSeekWebTopic webTopic;
         private bool webTopicLoaded;
 
+        internal async Task<string> ReadDeepSeekWebTitleAsync(DeepSeekWebAccount account)
+        {
+            try
+            {
+                var topic = CurrentDeepSeekWebTopic();
+                if (topic == null) return "";
+                string title = await account.ReadTopicTitleAsync(topic.ProfileId,topic.Topic);
+                var current = CurrentDeepSeekWebTopic();
+                return current != null && current.ProfileId == topic.ProfileId && current.Topic == topic.Topic ? title : "";
+            }
+            catch (ApiException) { return ""; }
+        }
+
+        private DeepSeekWebTopic CurrentDeepSeekWebTopic()
+        { return webTopicLoaded ? webTopic : saveHistory() ? ReadDeepSeekWebTopic() : null; }
+
         internal void ConfigureDeepSeekWeb(DeepSeekWebAccount account)
         {
             if (account == null || (Definition.Mode != "chat" && Definition.Mode != "quick")) return;
@@ -127,7 +143,7 @@ namespace Dafeiyu
             {
                 if (!webTopicLoaded)
                 {
-                    webTopic = saveHistory() ? ReadDeepSeekWebTopic() : null;
+                    webTopic = CurrentDeepSeekWebTopic();
                     webTopicLoaded = true;
                 }
                 if (webTopic == null && Session.History.Messages.Any(message=>message.Role=="assistant" && message.Status=="complete"))

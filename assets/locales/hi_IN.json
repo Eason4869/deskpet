@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "सहेजना शेष",
   "modelSettings.unset": "कॉन्फ़िगर नहीं किया गया",
   "modelSettings.subscriptions": "सदस्यता लॉगिन",
+  "modelSettings.disconnectSubscriptionOnSave": "अगर यह आखिरी लिंक है, तो सेव करने पर {0} का DeskPet से कनेक्शन भी हट जाएगा।",
+  "modelSettings.subscriptionDisconnectFailed": "मॉडल सेटिंग सेव हो गई हैं। DeskPet {0} का कनेक्शन नहीं हटा सका। फिर से कोशिश करें।",
   "modelSettings.providers": "प्रदाता",
   "modelSettings.login": "लॉग इन करें",
   "modelSettings.test": "कनेक्शन जाँचें",

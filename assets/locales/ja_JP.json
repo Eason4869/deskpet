@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "保存待ち",
   "modelSettings.unset": "未設定",
   "modelSettings.subscriptions": "サブスクリプションログイン",
+  "modelSettings.disconnectSubscriptionOnSave": "これが最後の関連付けの場合、保存すると {0} と DeskPet の接続も解除されます。",
+  "modelSettings.subscriptionDisconnectFailed": "モデル設定を保存しました。DeskPet から {0} の接続を解除できませんでした。もう一度お試しください。",
   "modelSettings.providers": "プロバイダー",
   "modelSettings.login": "ログイン",
   "modelSettings.test": "接続をテスト",

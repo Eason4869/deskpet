@@ -432,9 +432,10 @@ namespace Dafeiyu
             string toolInstruction = "";
             bool preprocessing = false;
             var search=op.Snapshot.WebSearch;
-            // Harness conversation uses a dedicated chat transport without DeskPet tool calls.
+            bool harness=op.Snapshot.Text.Protocol==DeepSeekHarnessAuth.Protocol;
+            // Harness chat has no tool loop. Work can use configured external search through its DeskPet tools.
             bool searchEnabled=search!=null && search.Enabled &&
-                (op.Snapshot.AgentEnabled || op.Snapshot.Text.Protocol!=DeepSeekHarnessAuth.Protocol);
+                (!harness || op.Snapshot.AgentEnabled&&WebSearchProviders.IsExternal(search.Provider));
             if (op.WebReply == null)
             {
             string persona=PersonaProfiles.LocalizeDefaultPrompt(op.Snapshot.AgentEnabled?op.Snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt:op.Snapshot.SystemPrompt??"",op.Language).Replace("{pet_name}",op.Snapshot.AgentEnabled?TextResources.Get("conversationSession.requestReply.text",op.Language):petName??TextResources.Get("app.displayName",op.Language));

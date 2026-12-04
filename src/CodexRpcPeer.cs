@@ -15,6 +15,8 @@ namespace Dafeiyu
         internal const int MaximumJsonLength = 8 * 1024 * 1024;
         internal const string AuthenticationError = "acp_auth_required";
         internal const string UnsupportedMethodError = "acp_unsupported_method";
+        internal const string CodexUsageUnauthorized = "codex_usage_unauthorized";
+        internal const string CodexUsageLoginRequired = "codex_usage_login_required";
         readonly WindowsCommandRunner.StdioProcess process;
         readonly TextWriter input;
         readonly TextReader output;
@@ -136,13 +138,31 @@ namespace Dafeiyu
                             string category=code==-32000?AuthenticationError:code==-32601?UnsupportedMethodError:"acp_rejected";
                             call.TrySetException(new ApiException(message+(code==0?"":" (ACP "+code+")"),category));
                         }
-                        else call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), "codex_rpc_rejected"));
+                        else call.TrySetException(new ApiException(TextResources.Get("codexWork.protocolError"), CodexErrorCode(Object(item,"error"))));
                     }
                     else call.TrySetResult(Object(item, "result"));
                 }
                 Fail(Error());
             }
             catch (Exception error) { Fail(error is ApiException ? error : Error()); }
+        }
+
+        static string CodexErrorCode(IDictionary<string,object> problem)
+        {
+            string message=String(problem,"message");
+            object code=Value(problem,"code");
+            if(Equals(code,-32600) && (message=="codex account authentication required to read rate limits" ||
+                message=="chatgpt authentication required to read rate limits"))return CodexUsageLoginRequired;
+            const string prefix="failed to fetch codex rate limits: GET ";
+            const string unauthorized=" failed: 401 Unauthorized";
+            // Read only the runtime's leading HTTP status. The rest can contain a private response body.
+            if(Equals(code,-32603) && message.StartsWith(prefix,StringComparison.Ordinal))
+            {
+                int endOfUrl=message.IndexOf(' ',prefix.Length);
+                if(endOfUrl>prefix.Length && string.CompareOrdinal(message,endOfUrl,unauthorized,0,unauthorized.Length)==0)
+                    return CodexUsageUnauthorized;
+            }
+            return "codex_rpc_rejected";
         }
 
         async Task AnswerAsync(object id, string method, IDictionary<string, object> parameters)

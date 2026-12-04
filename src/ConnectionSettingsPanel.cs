@@ -19,7 +19,7 @@ namespace Dafeiyu
         int speechTestGeneration;
         public bool HasUnsavedChanges
         {
-            get{return accountsChanged || (images!=null&&images.HasUnsavedChanges) ||
+            get{return accountsChanged || subscriptionRemovals.Count>0 || (images!=null&&images.HasUnsavedChanges) ||
                 new[]{text,recognition,synthesis,live}.Any(editor=>editor!=null&&editor.HasDraftChanges()) ||
                 (draftVoiceMode!=null && draftVoiceMode!=pet.Settings.VoiceMode);}
         }
@@ -47,13 +47,80 @@ namespace Dafeiyu
         {
             DisposeImageGeneration();Array.Clear(sections,0,sections.Length);Array.Clear(sectionScrolls,0,sectionScrolls.Length);
             text=recognition=synthesis=live=null;images=null;draftVoiceMode=null;accounts.Clear();removedAccounts.Clear();editedAccounts.Clear();accountsChanged=false;
+            subscriptionRemovals.Clear();
             foreach(var account in pet.Settings.TextProviders.Where(p=>IsAccount(p.Connection)))accounts[account.Id]=account.Copy();
             ShowSection(currentSection);notice.Text="";RefreshChangeActions();
         }
         readonly HashSet<string> removedAccounts=new HashSet<string>();
         readonly HashSet<string> editedAccounts=new HashSet<string>();
         readonly Dictionary<string,TextProviderSettings> accounts=new Dictionary<string,TextProviderSettings>();
+        readonly List<SubscriptionRemoval> subscriptionRemovals=new List<SubscriptionRemoval>();
         bool accountsChanged;
+        sealed class SubscriptionRemoval
+        {
+            internal readonly TextProviderSettings Provider;
+            internal readonly AuthorizationAccount Account;
+            internal readonly HashSet<string> ProviderIds=new HashSet<string>(StringComparer.Ordinal);
+            internal string Protocol {get{return Provider.Connection.Protocol;}}
+            internal SubscriptionRemoval(TextProviderSettings provider,AuthorizationAccount account)
+            {
+                Provider=provider.Copy();Account=account;
+                AuthorizationAccounts.Bind(Provider,account);
+            }
+        }
+        bool ConfirmSubscriptionRemoval(TextProviderSettings provider,string title,string description)
+        {
+            var account=String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId)?null:
+                AuthorizationAccounts.Default.Accounts(provider).FirstOrDefault(entry=>AuthorizationAccounts.IsBound(provider,entry));
+            if(account!=null)description+=Environment.NewLine+Environment.NewLine+TextResources.Format("modelSettings.disconnectSubscriptionOnSave",account.Label);
+            if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),title,description))return false;
+            if(account!=null){
+                var pending=subscriptionRemovals.Find(item=>item.Protocol==provider.Connection.Protocol && item.Account.ProviderId==account.ProviderId && item.Account.Id==account.Id);
+                if(pending==null){pending=new SubscriptionRemoval(provider,account);subscriptionRemovals.Add(pending);}
+                pending.ProviderIds.Add(String.IsNullOrEmpty(provider.Connection.AccountProviderId)?provider.Id:provider.Connection.AccountProviderId);
+            }
+            return true;
+        }
+        static void ApplySubscriptionRemovals(PetSettings target,SubscriptionRemoval[] submitted,ICollection<SubscriptionRemoval> ready)
+        {
+            ready.Clear();
+            foreach(var item in submitted){
+                if(AuthorizationAccounts.HasBindingOutsideRemoval(target,item.Protocol,item.Account,item.ProviderIds))continue;
+                AuthorizationAccounts.RemoveBindings(target,item.Protocol,item.Account);
+                ready.Add(item);
+            }
+        }
+        void RefreshCachedSubscriptionBindings(ICollection<SubscriptionRemoval> ready)
+        {
+            foreach(var item in ready)
+                foreach(var cached in accounts.Values)AuthorizationAccounts.RemoveBinding(cached,item.Protocol,item.Account);
+            if(images!=null && ready.Count>0)images.SetSharedAccounts(accounts.Values);
+        }
+        async Task<bool> CompleteSubscriptionRemovalsAsync(SubscriptionRemoval[] submitted,ICollection<SubscriptionRemoval> ready,
+            string successNotice,bool synchronous)
+        {
+            bool completed=true;
+            var notices=new List<string>();
+            foreach(var item in submitted){
+                if(ready.Contains(item)){
+                    bool confirmed;
+                    try{
+                        var operation=AuthorizationAccounts.Default.DisconnectAsync(item.Provider,item.Account.Id,System.Threading.CancellationToken.None);
+                        confirmed=synchronous?operation.GetAwaiter().GetResult():await operation;
+                    }catch(Exception){
+                        completed=false;
+                        notices.Add(TextResources.Format("modelSettings.subscriptionDisconnectFailed",item.Account.Label));
+                        continue;
+                    }
+                    pet.RefreshSubscriptionRemoval(item.Protocol,item.Account);
+                    if(!confirmed)notices.Add(AuthorizationAccounts.LocalDisconnectNotice(item.Protocol));
+                }
+                subscriptionRemovals.Remove(item);
+            }
+            RefreshChangeActions();
+            notice.Text=notices.Count>0?String.Join(Environment.NewLine,notices.Distinct()):successNotice;
+            return completed;
+        }
         void UpdateSharedAccount(TextProviderEditor source,TextProviderSettings account,bool remove)
         {
             if(!String.IsNullOrEmpty(account.Connection.AccountProviderId) && account.Connection.AccountProviderId!=account.Id){
@@ -94,6 +161,7 @@ namespace Dafeiyu
                     await BindAuthorizedSubscriptionAsync(pet,owner,protocol,account);
                 };
                 editor.DisconnectSubscriptionAccountAsync=(owner,provider,account,token)=>DisconnectSubscriptionAsync(pet,owner,provider,account,token);
+                editor.ConfirmSubscriptionRemoval=ConfirmSubscriptionRemoval;
                 editor.SharedAccountChanged=(account,remove)=>UpdateSharedAccount(editor,account,remove);editor.Changed+=RefreshChangeActions;
             }
         }
@@ -190,9 +258,9 @@ namespace Dafeiyu
         }
         public void RefreshPersonaVoices(){RefreshCreatedEditors();}
         // Synchronous entry remains for the compatibility host and existing automation.
-        public bool Save(){return SaveCoreAsync(change=>Task.FromResult(pet.CommitSettingsNow(change))).GetAwaiter().GetResult();}
+        public bool Save(){return SaveCoreAsync(change=>Task.FromResult(pet.CommitSettingsNow(change)),true).GetAwaiter().GetResult();}
         public Task<bool> SaveAsync(){return pet.RunSettingsEditAsync(this,()=>SaveCoreAsync(change=>pet.PersistSettingsAsync(change)));}
-        async Task<bool> SaveCoreAsync(Func<Action<PetSettings>,Task<bool>> commit)
+        async Task<bool> SaveCoreAsync(Func<Action<PetSettings>,Task<bool>> commit,bool synchronous=false)
         {
             try
             {
@@ -222,10 +290,13 @@ namespace Dafeiyu
                 var submittedAccounts=editedAccounts.ToDictionary(id=>id,id=>accounts[id]);
                 var savedAccounts=submittedAccounts.Values.Select(account=>account.Copy()).ToArray();
                 var savedRemovals=removedAccounts.ToArray();
+                var submittedSubscriptions=subscriptionRemovals.ToArray();
+                var subscriptionsToDisconnect=new List<SubscriptionRemoval>();
                 bool saved=await commit(target=>{
                     if(imageChange!=null)imageChange(target);
                     ApplyConnectionDraft(draft,target,mask);
                     if(savedAccounts.Length>0 || savedRemovals.Length>0)ApplySharedAccounts(target,savedAccounts,savedRemovals);
+                    ApplySubscriptionRemovals(target,submittedSubscriptions,subscriptionsToDisconnect);
                     for(int index=0;index<4;index++)InvalidateGuideTest(target,index);
                 });
                 if(!saved){notice.Text=pet.Notice;return false;}
@@ -235,13 +306,15 @@ namespace Dafeiyu
                 }
                 removedAccounts.ExceptWith(savedRemovals);
                 accountsChanged=editedAccounts.Count>0 || removedAccounts.Count>0;
+                RefreshCachedSubscriptionBindings(subscriptionsToDisconnect);
                 if(imageAcknowledge!=null)imageAcknowledge();
                 foreach(var item in submittedEditors){
                     item.Key.AcceptSaved(pet.Settings,item.Value);
                     foreach(var account in accounts.Values)item.Key.SyncSharedAccount(account,false);
                 }
-                RefreshChangeActions();pet.RefreshChatAppearance();
-                notice.Text=TextResources.Get("connectionSettingsPanel.save.noticeStringIsNullOrEmpty");return true;
+                pet.RefreshChatAppearance();
+                return await CompleteSubscriptionRemovalsAsync(submittedSubscriptions,subscriptionsToDisconnect,
+                    TextResources.Get("connectionSettingsPanel.save.noticeStringIsNullOrEmpty"),synchronous);
             }
             catch(Exception e){ShowError(e);return false;}
         }
@@ -264,9 +337,9 @@ namespace Dafeiyu
             string id=new[]{"text.test","chat.dictation","speech.test","live.test"}[index];
             target.OnboardingVerifiedLessons.Remove(id);target.OnboardingCompletedLessons.Remove(id);
         }
-        public bool SaveGuideSection(int index){return SaveGuideCoreAsync(index,change=>Task.FromResult(pet.CommitSettingsNow(change))).GetAwaiter().GetResult();}
+        public bool SaveGuideSection(int index){return SaveGuideCoreAsync(index,change=>Task.FromResult(pet.CommitSettingsNow(change)),true).GetAwaiter().GetResult();}
         public Task<bool> SaveGuideSectionAsync(int index){return pet.RunSettingsEditAsync(this,()=>SaveGuideCoreAsync(index,change=>pet.PersistSettingsAsync(change)),"guide:"+index);}
-        async Task<bool> SaveGuideCoreAsync(int index,Func<Action<PetSettings>,Task<bool>> commit)
+        async Task<bool> SaveGuideCoreAsync(int index,Func<Action<PetSettings>,Task<bool>> commit,bool synchronous=false)
         {
             string error;if(!ValidateGuideSection(index,out error)){notice.Text=error;return false;}
             try
@@ -290,9 +363,18 @@ namespace Dafeiyu
                     draft.ApplyProviders("live",live.ReadProviders(),live.SelectedProviderId,draft.Live);
                 }
                 InvalidateGuideTest(draft,index);
-                bool saved=await commit(target=>{ApplyConnectionDraft(draft,target,1<<index);InvalidateGuideTest(target,index);});
+                var submittedSubscriptions=index==0?subscriptionRemovals.ToArray():new SubscriptionRemoval[0];
+                var subscriptionsToDisconnect=new List<SubscriptionRemoval>();
+                bool saved=await commit(target=>{
+                    ApplyConnectionDraft(draft,target,1<<index);
+                    ApplySubscriptionRemovals(target,submittedSubscriptions,subscriptionsToDisconnect);
+                    InvalidateGuideTest(target,index);
+                });
                 if(!saved){notice.Text=pet.Notice;return false;}
-                RefreshCreatedEditors();RefreshChangeActions();pet.RefreshChatAppearance();notice.Text=TextResources.Get("connectionSettingsPanel.saveGuideSection.noticeStringIsNullOrEmpty");return true;
+                RefreshCachedSubscriptionBindings(subscriptionsToDisconnect);
+                RefreshCreatedEditors();pet.RefreshChatAppearance();
+                return await CompleteSubscriptionRemovalsAsync(submittedSubscriptions,subscriptionsToDisconnect,
+                    TextResources.Get("connectionSettingsPanel.saveGuideSection.noticeStringIsNullOrEmpty"),synchronous);
             }
             catch(Exception e){ShowError(e);return false;}
         }

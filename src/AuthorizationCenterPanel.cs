@@ -19,33 +19,44 @@ namespace Dafeiyu
         readonly PetWindow pet;
         readonly StackPanel cards = new StackPanel();
         readonly TextBlock notice = Ui.Text("",12,Ui.Muted);
+        readonly TextBlock working;
+        readonly StackPanel devicePrompt = new StackPanel { Visibility=Visibility.Collapsed };
         readonly TextBlock deviceCode = Ui.Text("",13,Ui.PageInk);
-        readonly Button reopenDevice;
+        readonly Button cancel,reopenDevice;
         readonly AuthorizationAccounts accounts = AuthorizationAccounts.Default;
         CancellationTokenSource operation;
-        bool initialRefresh,cancellableOperation;
+        bool initialRefresh;
 
         internal AuthorizationCenterPanel(PetWindow pet)
         {
             this.pet=pet;
             Name="AuthorizationCenter";
-            Margin=new Thickness(16,10,16,24);
-            var header=new DockPanel { LastChildFill=true };
-            var refresh=Button("refreshAll",()=>RefreshAllAsync(false));
-            refresh.Name="AuthorizationCenterRefreshAll";
-            DockPanel.SetDock(refresh,Dock.Right);
-            header.Children.Add(refresh);
+            Margin=new Thickness(16,6,16,24);
+            var header=new Grid();
+            header.ColumnDefinitions.Add(new ColumnDefinition());
+            header.ColumnDefinitions.Add(new ColumnDefinition());
             var title=LocalizedUi.Text(()=>AuthorizationAccounts.Text("title"),26);
             title.FontWeight=FontWeights.Bold;
             header.Children.Add(title);
+            var toolbar=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center };
+            working=LocalizedUi.InlineText(()=>AuthorizationAccounts.Text("working"),12,Ui.Muted);
+            working.Visibility=Visibility.Collapsed;
+            toolbar.Children.Add(working);
+            cancel=Button("cancelSignIn",()=>{if(operation!=null)operation.Cancel();return Task.CompletedTask;});
+            cancel.Margin=new Thickness(8,0,0,0);
+            cancel.Visibility=Visibility.Collapsed;
+            toolbar.Children.Add(cancel);
+            var refresh=Button("refreshAll",()=>RefreshAllAsync(false));
+            refresh.Name="AuthorizationCenterRefreshAll";
+            refresh.Margin=new Thickness(8,0,0,0);
+            toolbar.Children.Add(refresh);
+            Grid.SetColumn(toolbar,1);
+            header.Children.Add(toolbar);
             Children.Add(header);
             Children.Add(LocalizedUi.Text(()=>AuthorizationAccounts.Text("description"),12,Ui.Muted));
-            var cancel=Button("cancelSignIn",()=>{if(operation!=null)operation.Cancel();return Task.CompletedTask;});
-            cancel.HorizontalAlignment=HorizontalAlignment.Left;
-            cancel.Visibility=Visibility.Collapsed;
-            Children.Add(cancel);
+            notice.Visibility=Visibility.Collapsed;
             Children.Add(notice);
-            Children.Add(deviceCode);
+            devicePrompt.Children.Add(deviceCode);
             reopenDevice=Button(()=>TextResources.Get("codexOAuth.reopen"),()=>{
                 var prompt=accounts.DevicePrompt;
                 if(prompt!=null && prompt.VerificationUri!=null)Open(prompt.VerificationUri);
@@ -53,19 +64,19 @@ namespace Dafeiyu
             });
             reopenDevice.HorizontalAlignment=HorizontalAlignment.Left;
             reopenDevice.Visibility=Visibility.Collapsed;
-            Children.Add(reopenDevice);
+            devicePrompt.Children.Add(reopenDevice);
+            Children.Add(devicePrompt);
             Children.Add(cards);
             Loaded+=async delegate {
                 accounts.Changed+=Update;
                 accounts.DeviceCodeChanged+=ShowDeviceCode;
                 pet.DeepSeekWeb.Changed+=Update;
+                ShowDeviceCode();
                 Render();
                 if(!initialRefresh){initialRefresh=true;await RefreshAllAsync(true);}
             };
             Unloaded+=delegate{accounts.Changed-=Update;accounts.DeviceCodeChanged-=ShowDeviceCode;pet.DeepSeekWeb.Changed-=Update;if(operation!=null)operation.Cancel();};
-            statusChanged=()=>cancel.Visibility=operation!=null&&cancellableOperation?Visibility.Visible:Visibility.Collapsed;
         }
-        readonly Action statusChanged;
 
         void Update()
         {
@@ -74,9 +85,11 @@ namespace Dafeiyu
         void ShowDeviceCode()
         {
             Dispatcher.BeginInvoke(new Action(()=>{
+                if(!IsLoaded)return;
                 var prompt=accounts.DevicePrompt;
                 LocalizedUi.Set(deviceCode,"Text",()=>prompt==null?"":prompt.Label());
                 reopenDevice.Visibility=prompt!=null && prompt.VerificationUri!=null ? Visibility.Visible : Visibility.Collapsed;
+                devicePrompt.Visibility=prompt!=null?Visibility.Visible:Visibility.Collapsed;
             }));
         }
 
@@ -88,7 +101,7 @@ namespace Dafeiyu
         {
             cards.Children.Clear();
             AddDeepSeekWebCard();
-            foreach(string protocol in AuthorizationAccounts.Protocols)
+            foreach(string protocol in AuthorizationAccounts.Protocols.OrderBy(protocol=>protocol!=DeepSeekHarnessAuth.Protocol))
             {
                 var provider=FindProvider(protocol);
                 var section=new StackPanel();
@@ -340,16 +353,24 @@ namespace Dafeiyu
             using(var cancellation=new CancellationTokenSource())
             {
                 operation=cancellation;
-                cancellableOperation=cancellable;
                 cards.IsEnabled=false;
-                statusChanged();
-                notice.Text=quiet?"":AuthorizationAccounts.Text("working");
-                try { await action(cancellation.Token);notice.Text=""; }
-                catch(OperationCanceledException) { notice.Text=""; }
+                cancel.Visibility=cancellable?Visibility.Visible:Visibility.Collapsed;
+                working.Visibility=quiet?Visibility.Collapsed:Visibility.Visible;
+                notice.Visibility=Visibility.Collapsed;
+                notice.Text="";
+                try { await action(cancellation.Token); }
+                catch(OperationCanceledException) { }
                 catch(ApiException error) { notice.Text=error.Message; }
                 catch(CodexOAuthException error) { notice.Text=error.Message; }
                 catch(Exception) { notice.Text=AuthorizationAccounts.Text("refreshFailed"); }
-                finally { operation=null;cards.IsEnabled=true;statusChanged();if(IsLoaded)Render(); }
+                finally
+                {
+                    operation=null;
+                    cards.IsEnabled=true;
+                    working.Visibility=cancel.Visibility=Visibility.Collapsed;
+                    notice.Visibility=String.IsNullOrWhiteSpace(notice.Text)?Visibility.Collapsed:Visibility.Visible;
+                    if(IsLoaded)Render();
+                }
             }
         }
         static string Date(DateTimeOffset value) { return value.ToLocalTime().ToString("g",CultureInfo.CurrentCulture); }

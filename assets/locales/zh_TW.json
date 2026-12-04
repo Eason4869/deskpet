@@ -5835,6 +5835,8 @@
   "modelSettings.pending": "待儲存",
   "modelSettings.unset": "尚未設定",
   "modelSettings.subscriptions": "訂閱登入",
+  "modelSettings.disconnectSubscriptionOnSave": "如果這是最後一個繫結，儲存後也會中斷 {0} 與 DeskPet 的連線。",
+  "modelSettings.subscriptionDisconnectFailed": "模型設定已儲存。DeskPet 無法中斷 {0} 的連線，請重試。",
   "modelSettings.providers": "服務商",
   "modelSettings.login": "登入帳戶",
   "modelSettings.test": "測試連線",

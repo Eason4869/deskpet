@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "À enregistrer",
   "modelSettings.unset": "Non configuré",
   "modelSettings.subscriptions": "Connexion par abonnement",
+  "modelSettings.disconnectSubscriptionOnSave": "S’il s’agit de la dernière association, l’enregistrement déconnectera également {0} de DeskPet.",
+  "modelSettings.subscriptionDisconnectFailed": "Les réglages des modèles ont été enregistrés. DeskPet n’a pas pu déconnecter {0}. Réessayez.",
   "modelSettings.providers": "Fournisseurs",
   "modelSettings.login": "Se connecter",
   "modelSettings.test": "Tester la connexion",

@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "저장 대기",
   "modelSettings.unset": "설정되지 않음",
   "modelSettings.subscriptions": "구독 로그인",
+  "modelSettings.disconnectSubscriptionOnSave": "마지막 연결인 경우 저장하면 DeskPet에서 {0}의 연결도 해제됩니다.",
+  "modelSettings.subscriptionDisconnectFailed": "모델 설정을 저장했습니다. DeskPet에서 {0}의 연결을 해제하지 못했습니다. 다시 시도하세요.",
   "modelSettings.providers": "공급자",
   "modelSettings.login": "로그인",
   "modelSettings.test": "연결 테스트",

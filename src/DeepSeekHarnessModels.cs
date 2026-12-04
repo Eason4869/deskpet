@@ -31,7 +31,7 @@ namespace Dafeiyu
 
         internal Task<IList<string>> ModelsAsync(ConnectionSettings settings, AuthorizationLocalRecord account, CancellationToken cancel)
         {
-            return SendAsync(settings,account,ModelsEndpoint,null,TimeSpan.FromSeconds(5),ReadModelsAsync,cancel);
+            return SendAsync(settings,account,ModelsEndpoint,null,false,TimeSpan.FromSeconds(5),ReadModelsAsync,cancel);
         }
 
         internal async Task<string> ChatAsync(ConnectionSettings settings, AuthorizationLocalRecord account,
@@ -55,16 +55,23 @@ namespace Dafeiyu
             if(!AgentContextBudget.FitsWireBytes(payload)) throw new ApiException(TextResources.Get("apiClient.readChatStreamAsync.text"));
 
             using(var usage=UsageTracking.BeginRequest(settings,cancel))
+            using(var content=new StringContent(new JavaScriptSerializer { MaxJsonLength=32*1024*1024 }.Serialize(payload),Encoding.UTF8,"application/json"))
             {
-                string reply = await SendAsync(settings,account,MessagesEndpoint,payload,TimeSpan.FromSeconds(120),
+                string reply = await SendMessagesAsync(settings,account,content,true,
                     (stream,token)=>ChatStream.ReadAsync(stream,true,delta,token,MaximumResponseBytes),cancel).ConfigureAwait(false);
                 usage.Complete();
                 return reply;
             }
         }
 
+        internal Task<T> SendMessagesAsync<T>(ConnectionSettings settings, AuthorizationLocalRecord account,
+            HttpContent content, bool stream, Func<Stream,CancellationToken,Task<T>> read, CancellationToken cancel)
+        {
+            return SendAsync(settings,account,MessagesEndpoint,content,stream,TimeSpan.FromSeconds(120),read,cancel);
+        }
+
         private async Task<T> SendAsync<T>(ConnectionSettings settings, AuthorizationLocalRecord account, Uri endpoint,
-            object payload, TimeSpan timeout, Func<Stream,CancellationToken,Task<T>> read, CancellationToken cancel)
+            HttpContent content, bool streamResponse, TimeSpan timeout, Func<Stream,CancellationToken,Task<T>> read, CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
             string grant = account==null ? null : account.AccessToken;
@@ -72,19 +79,19 @@ namespace Dafeiyu
                 grant.StartsWith("dsh_mock_",StringComparison.Ordinal) || grant.Any(character=>character<'!' || character>'~'))
                 throw new ApiException(TextResources.Get("authorizationCenter.signedOut"));
 
-            bool streaming = payload!=null;
-            using(var request = new HttpRequestMessage(streaming ? HttpMethod.Post : HttpMethod.Get,endpoint))
+            bool messages = content!=null;
+            using(var request = new HttpRequestMessage(messages ? HttpMethod.Post : HttpMethod.Get,endpoint))
             using(var proxy = settings.UseProxy ? ProxyConfiguration.CreateHttpClient(settings.ProxyAddress,false) : null)
             using(var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
                 request.Headers.Add("x-dsh-auth-token",grant);
                 request.Headers.UserAgent.ParseAdd("DeskPet/"+ReleaseInfo.DisplayVersion+" (+"+ReleaseInfo.RepositoryUrl+")");
-                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(streaming ? "text/event-stream" : "application/json"));
-                if(streaming)
+                request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(streamResponse ? "text/event-stream" : "application/json"));
+                if(messages)
                 {
                     request.Headers.Add("anthropic-version","2023-06-01");
                     request.Headers.Add("x-deepseek-harness-user-id",AnonymousUserId.ToString("D"));
-                    request.Content = new StringContent(new JavaScriptSerializer { MaxJsonLength=32*1024*1024 }.Serialize(payload),Encoding.UTF8,"application/json");
+                    request.Content = content;
                 }
                 bounded.CancelAfter(timeout);
                 CancellationToken token = bounded.Token;
@@ -95,7 +102,7 @@ namespace Dafeiyu
                     {
                         if(!response.IsSuccessStatusCode) throw ResponseError((int)response.StatusCode);
                         if(response.Content==null || response.Content.Headers.ContentLength>MaximumResponseBytes)
-                            throw new ApiException(streaming ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeA") :
+                            throw new ApiException(messages ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeA") :
                                 TextResources.Get("apiClient.listModelsAsync.text"));
                         using(var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         {
@@ -110,10 +117,10 @@ namespace Dafeiyu
                     if(!(error is OperationCanceledException || error is HttpRequestException || error is IOException || error is ObjectDisposedException)) throw;
                     cancel.ThrowIfCancellationRequested();
                     if(token.IsCancellationRequested || error is OperationCanceledException)
-                        throw new ApiException(streaming ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeB") :
-                            TextResources.Get("apiClient.listModelsAsync.text.alternativeB"));
+                        throw new ApiException(messages ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeB") :
+                            TextResources.Get("apiClient.listModelsAsync.text.alternativeB"),"timeout");
                     throw new ApiException(settings.UseProxy ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeC") :
-                        TextResources.Get("apiClient.readChatStreamAsync.text.alternativeD"));
+                        TextResources.Get("apiClient.readChatStreamAsync.text.alternativeD"),"transient");
                 }
             }
         }
@@ -172,7 +179,7 @@ namespace Dafeiyu
 
         private static bool CompatibleClient(object model, string id)
         {
-            bool bundled = id=="deepseek-flash" || id=="deepseek-v4-pro";
+            bool bundled = IsBundledModel(id);
             object requirements;
             if(!((IDictionary<string,object>)model).TryGetValue("client_requirements",out requirements)) return bundled;
             var clients = requirements as IDictionary<string,object>;
@@ -189,6 +196,8 @@ namespace Dafeiyu
             return required.Success && !required.Groups[4].Value.Split('.').Any(part=>part.Length>1 && part[0]=='0' && part.All(Char.IsDigit)) &&
                 CompareVersions(required,SupportedVersion)<=0;
         }
+
+        internal static bool IsBundledModel(string id){return id=="deepseek-flash" || id=="deepseek-v4-pro";}
 
         private static int CompareVersions(Match left, Match right)
         {

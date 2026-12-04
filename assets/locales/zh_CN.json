@@ -5835,6 +5835,8 @@
   "modelSettings.pending": "待保存",
   "modelSettings.unset": "未设置",
   "modelSettings.subscriptions": "订阅登录",
+  "modelSettings.disconnectSubscriptionOnSave": "如果这是最后一处绑定，保存后也会从 DeskPet 断开 {0} 的连接。",
+  "modelSettings.subscriptionDisconnectFailed": "模型配置已保存。DeskPet 未能断开 {0} 的连接，请重试。",
   "modelSettings.providers": "服务商",
   "modelSettings.login": "登录账户",
   "modelSettings.test": "测试连接",

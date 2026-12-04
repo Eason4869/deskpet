@@ -13,7 +13,7 @@ function fixture(startPath = '/') {
     const script = fs.readFileSync(source, 'utf8').match(/const string Script = @"([\s\S]*?)";/)[1].replace(/""/g, '"');
     const observers = new Set();
     const state = { location: { origin: site, pathname: startPath, search: '', hash: '' },
-        answers: [], users: [], buttons: [], links: [], sent: [], stops: 0, namedComposer: true, extraEditors: [],
+        answers: [], users: [], textNodes: [], buttons: [], links: [], sent: [], stops: 0, namedComposer: true, extraEditors: [],
         flush() { for (const observer of observers) observer(); },
     };
     let position = 0;
@@ -21,7 +21,14 @@ function fixture(startPath = '/') {
         position: position++,
         innerText: text, getClientRects: () => [1], getAttribute: key => attributes[key] ?? null,
         matches: () => false,
-        closest: selector => reason && selector.includes('ds-think-content') ? {} : null,
+        querySelector: () => null,
+        closest: selector => {
+            if (reason && selector.includes('ds-think-content')) return {};
+            if (attributes.sidebar && selector.includes('[role=navigation]')) return {};
+            if (selector === '[data-virtual-list-item-key]' && attributes.virtualKey)
+                return { getAttribute: () => attributes.virtualKey, querySelectorAll: () => attributes.actions || [] };
+            return null;
+        },
         compareDocumentPosition(other) { return this.position < other.position ? 4 : 2; },
     });
     const toolbar = { querySelectorAll: () => state.buttons };
@@ -36,7 +43,11 @@ function fixture(startPath = '/') {
     };
     const document = {
         body: {},
-        createTreeWalker() { return { nextNode: () => null }; },
+        querySelector() { return null; },
+        createTreeWalker() {
+            let index = 0;
+            return { nextNode: () => index < state.textNodes.length ? { parentElement: state.textNodes[index++] } : null };
+        },
         querySelectorAll(selector) {
             if (selector === 'textarea#chat-input') return state.namedComposer ? [composer] : [];
             if (selector === 'textarea') return [composer, ...state.extraEditors];
@@ -111,6 +122,90 @@ test('streams fresh visible answer nodes, excluding reasoning and previous repli
     assert.equal(page.read('active-send').valid, false);
     assert.equal(page.stop('active-send'), false);
     assert.equal(state.stops, 0);
+});
+
+test('continues the reopened topic when its virtual list drops older rendered replies', () => {
+    const { page, node, state, stop } = fixture(first);
+    state.answers.push(node('Older reply'));
+    state.users.push(node('哈哈哈'));
+    const previous = node('Previous reply');
+    state.answers.push(previous);
+    assert.equal(page.start('resumed-send', first, '哈哈哈'), 'sent');
+    state.answers.shift();
+    state.buttons.push(stop);
+    state.answers.push(node('New reply'));
+    assert.equal(page.read('resumed-send').busy, true);
+    assert.equal(page.read('resumed-send').text, 'New reply');
+    assert.deepEqual(state.sent, ['哈哈哈']);
+});
+
+test('finds an exact new prompt in the transcript when only an older row has a role marker', () => {
+    const { page, node, state, stop } = fixture(first);
+    state.users.push(node('哈哈哈'));
+    state.answers.push(node('Previous reply'));
+    assert.equal(page.start('resumed-send', first, '哈哈哈'), 'sent');
+    state.textNodes.push(state.users.pop());
+    state.buttons.push(stop);
+    state.answers.push(node('New reply'));
+    assert.equal(page.read('resumed-send').text, 'New reply');
+});
+
+test('recognizes a fast reply in an existing topic even if stop disappears between host polls', () => {
+    const { page, node, state, stop } = fixture(first);
+    state.answers.push(node('Previous reply'));
+    assert.equal(page.start('resumed-send', first, 'Hello'), 'sent');
+    state.buttons.push(stop);
+    state.flush();
+    state.answers.push(node('Fast reply'));
+    state.buttons.length = 0;
+    state.flush();
+    assert.equal(page.read('resumed-send').finished, true);
+});
+
+test('only accepts the witnessed current reply when the previous rows remount or disappear', () => {
+    const { page, node, state, stop } = fixture(first);
+    state.users.push(node('Hello', { virtualKey: '9' }));
+    state.answers.push(node('Previous reply', { virtualKey: '10' }));
+    assert.equal(page.start('resumed-send', first, 'Hello'), 'sent');
+    const newUser = state.users.pop();
+    state.users.splice(0, 1, node('Hello', { virtualKey: '9' }));
+    state.answers.splice(0, 1, node('Previous reply', { virtualKey: '10' }));
+    assert.equal(page.read('resumed-send').text, '');
+    state.buttons.push(stop);
+    state.users.splice(0, 1, node('Hello', { virtualKey: '3' }));
+    state.answers.splice(0, 1, node('Previously offscreen reply', { virtualKey: '4' }));
+    state.flush();
+    assert.equal(page.read('resumed-send').text, '');
+    state.users.splice(0, 1, { ...newUser, closest: node('', { virtualKey: '11' }).closest });
+    state.answers.length = 0;
+    state.flush();
+    state.answers.push(node('Actual reply', { virtualKey: '12' }));
+    state.buttons.length = 0;
+    assert.equal(page.read('resumed-send').text, 'Actual reply');
+    assert.equal(page.read('resumed-send').finished, true);
+});
+
+test('accepts completion from the current reply row quota control without relying on polling stop', () => {
+    const { page, node, state } = fixture(first);
+    state.answers.push(node('Previous reply'));
+    assert.equal(page.start('resumed-send', first, 'Hello'), 'sent');
+    state.answers.push(node('Fast reply', { virtualKey: 'new-answer', actions: [node('', { 'aria-label': '本轮消耗额度' })] }));
+    assert.equal(page.read('resumed-send').finished, true);
+});
+
+test('reads only the requested official topic title and waits for its generated label', () => {
+    const { page, node, state } = fixture(second);
+    const expected = node('新对话', { href: first, sidebar: true });
+    expected.getClientRects = () => [];
+    state.links.push(node('Other topic', { href: second, sidebar: true }),
+        node('Foreign placeholder', { href: `${site}.example.net${first}`, sidebar: true }),
+        node('Link in a transcript', { href: first }), expected);
+    assert.equal(page.title(first), '');
+    expected.innerText = '树木和花卉';
+    assert.equal(page.title(first), '树木和花卉');
+    assert.equal(page.title(second), 'Other topic');
+    state.location.pathname = '/sign_in';
+    assert.equal(page.title(first), '');
 });
 
 test('fresh send binds one newly observed official topic before snapshots and stop', () => {

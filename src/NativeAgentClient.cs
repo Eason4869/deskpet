@@ -35,7 +35,8 @@ namespace Dafeiyu
         async Task<string> ChatAgentCoreAsync(ConnectionSettings settings,IList<ChatMessage> messages,AgentWorkspace workspace,WebSearchSession search,Action<string> onDelta,Action<string> onReasoning,Action<AgentToolEvent> onToolEvent,bool stream,CancellationToken cancel)
         {
             if(settings==null || messages==null)throw new ArgumentNullException(settings==null?"settings":"messages");
-            bool anthropic=settings.Protocol=="anthropic";
+            bool harness=settings.Protocol==DeepSeekHarnessAuth.Protocol;
+            bool anthropic=settings.Protocol=="anthropic"||harness;
             var history=new List<object>();var wireMessages=new List<object>();var system=new StringBuilder();int lastSystemIndex=-1;
             foreach(ChatMessage message in messages)
             {
@@ -86,6 +87,7 @@ namespace Dafeiyu
                 if(responses)return responsesHistory.Body(settings,items,tools,stream);
                 var body=new Dictionary<string,object>{{"model",settings.Model},{"messages",items},{"stream",stream}};
                 if(anthropic){body["system"]=system.ToString().Trim();body["max_tokens"]=AgentContextPolicy.Resolve(workspace==null?ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192):workspace.ContextTokenLimit).OutputReserve;}
+                if(harness)body["thinking"]=new{type="disabled"};
                 if(stream && !anthropic)body["stream_options"]=new {include_usage=true};
                 if(workspace!=null||search!=null)body["tools"]=tools;return body;
             };
@@ -127,17 +129,31 @@ namespace Dafeiyu
                             AgentReply reply=null;
                             try
                             {
-                                string path=gemini?GeminiAgentPath(settings.Model):responses?"responses":ChatPath(settings);
-                                using(var request=Request(settings,path,content))
                                 using(var usage=UsageTracking.BeginRequest(settings,overall.Token))
                                 {
                                     overall.Token.ThrowIfCancellationRequested();
                                     if(workspace!=null)workspace.RecordModelRequest();
-                                    if(stream && !gemini)reply=await ReadAgentStreamResponseAsync(settings,request,anthropic,text,reasoning,overall.Token,responses).ConfigureAwait(false);
+                                    if(harness)
+                                    {
+                                        if(String.IsNullOrWhiteSpace(settings.Model))throw new ApiException(TextResources.Get("apiClient.endpoint.text"));
+                                        reply=await DeepSeekHarnessModels.Default.SendMessagesAsync(settings,AuthorizationAccounts.RequireDeepSeekAccount(settings),content,stream,
+                                            (response,token)=>AgentEventReader.ReadAsync(response,true,stream?text:null,stream?reasoning:null,token),overall.Token).ConfigureAwait(false);
+                                    }
                                     else
                                     {
-                                        byte[] bytes=await SendAsync(settings,request,MaxJsonBytes,overall.Token).ConfigureAwait(false);
-                                        reply=gemini?ParseGeminiAgent(bytes,geminiTools):responses?ParseAgentResponses(bytes):ParseAgentReply(bytes,anthropic);
+                                        string path=gemini?GeminiAgentPath(settings.Model):responses?"responses":ChatPath(settings);
+                                        using(var request=Request(settings,path,content))
+                                        {
+                                            if(stream && !gemini)reply=await ReadAgentStreamResponseAsync(settings,request,anthropic,text,reasoning,overall.Token,responses).ConfigureAwait(false);
+                                            else
+                                            {
+                                                byte[] bytes=await SendAsync(settings,request,MaxJsonBytes,overall.Token).ConfigureAwait(false);
+                                                reply=gemini?ParseGeminiAgent(bytes,geminiTools):responses?ParseAgentResponses(bytes):ParseAgentReply(bytes,anthropic);
+                                            }
+                                        }
+                                    }
+                                    if(!stream||gemini)
+                                    {
                                         if(reply.Reasoning.Length>0)reasoning(reply.Reasoning);
                                         if(reply.Text.Length>0)text(reply.Text);
                                     }

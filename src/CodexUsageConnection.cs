@@ -91,32 +91,65 @@ namespace Dafeiyu
             bool firstConnection=expected==Guid.Empty;
             var accountReply=await AccountAsync(peer,token).ConfigureAwait(false);
             var selected=firstConnection?Guid.Empty:await VerifyWorkspaceAsync(peer,accountReply,registration.Email,registeredWorkspace,expected,token).ConfigureAwait(false);
-            if(open!=null && selected==Guid.Empty)
+            bool prompted=false;
+            for(;;)
             {
-                loginAttempted();
-                if(firstConnection && CodexRpcPeer.Object(accountReply,"account")!=null)
-                    await LogoutAsync(peer,token).ConfigureAwait(false);
-                await LoginAsync(peer,open,token).ConfigureAwait(false);
-                accountReply=await AccountAsync(peer,token).ConfigureAwait(false);
-                selected=await VerifyWorkspaceAsync(peer,accountReply,registration.Email,registeredWorkspace,expected,token).ConfigureAwait(false);
+                if(open!=null && !prompted && selected==Guid.Empty)
+                {
+                    prompted=true;
+                    loginAttempted();
+                    if(firstConnection && CodexRpcPeer.Object(accountReply,"account")!=null)
+                        await LogoutAsync(peer,token).ConfigureAwait(false);
+                    await LoginAsync(peer,open,token).ConfigureAwait(false);
+                    accountReply=await AccountAsync(peer,token).ConfigureAwait(false);
+                    selected=await VerifyWorkspaceAsync(peer,accountReply,registration.Email,registeredWorkspace,expected,token).ConfigureAwait(false);
+                }
+                var account=CodexRpcPeer.Object(accountReply,"account");
+                if(account==null)return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
+                if(selected==Guid.Empty)
+                    return new AuthorizationUsage { StatusKey=firstConnection && SameAccount(account,registration.Email)
+                        ?"usageIdentityUnavailable":"differentAccount" };
+                var result=await ReadVerifiedUsageAsync(peer,registration.Email,registeredWorkspace,selected,token).ConfigureAwait(false);
+                if(result.StatusKey=="usageConnectionNeeded" && open!=null && !prompted)
+                {
+                    selected=Guid.Empty;
+                    continue;
+                }
+                if(result.StatusKey=="usageConnectionNeeded" || result.StatusKey=="differentAccount")return result;
+                token.ThrowIfCancellationRequested();
+                if(firstConnection)WritePin(home,registration.RegistrationId,selected);
+                verified();
+                return result;
             }
-            var account=CodexRpcPeer.Object(accountReply,"account");
-            if(account==null)return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
-            if(selected==Guid.Empty)
-                return new AuthorizationUsage { StatusKey=firstConnection && SameAccount(account,registration.Email)
-                    ?"usageIdentityUnavailable":"differentAccount" };
-            var payload=await peer.CallAsync("account/rateLimits/read",new { },token).ConfigureAwait(false);
+        }
+
+        static async Task<AuthorizationUsage> ReadVerifiedUsageAsync(CodexRpcPeer peer,string email,bool registeredWorkspace,Guid selected,CancellationToken token)
+        {
+            IDictionary<string,object> payload;
+            for(int attempt=0;;attempt++)
+            {
+                try { payload=await peer.CallAsync("account/rateLimits/read",new { },token).ConfigureAwait(false);break; }
+                catch(ApiException error)
+                {
+                    if(error.Code==CodexRpcPeer.CodexUsageLoginRequired || (error.Code==CodexRpcPeer.CodexUsageUnauthorized && attempt!=0))
+                        return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
+                    if(error.Code!=CodexRpcPeer.CodexUsageUnauthorized)throw;
+                }
+                // Let the official runtime renew its own credentials once after a quota-specific 401.
+                var refreshed=await AccountAsync(peer,token,true).ConfigureAwait(false);
+                if(CodexRpcPeer.Object(refreshed,"account")==null)return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
+                if(await VerifyWorkspaceAsync(peer,refreshed,email,registeredWorkspace,selected,token).ConfigureAwait(false)==Guid.Empty)
+                    return new AuthorizationUsage { StatusKey="differentAccount" };
+            }
             if(!MatchesUsageWorkspace(payload,selected))return new AuthorizationUsage { StatusKey="differentAccount" };
-            // A usage read can refresh the managed credentials. Check the selected owner again before publishing it.
-            accountReply=await AccountAsync(peer,token).ConfigureAwait(false);
-            if(await VerifyWorkspaceAsync(peer,accountReply,registration.Email,registeredWorkspace,selected,token).ConfigureAwait(false)==Guid.Empty)
+            // Check the selected owner again before publishing usage.
+            var accountReply=await AccountAsync(peer,token).ConfigureAwait(false);
+            if(CodexRpcPeer.Object(accountReply,"account")==null)return new AuthorizationUsage { StatusKey="usageConnectionNeeded" };
+            if(await VerifyWorkspaceAsync(peer,accountReply,email,registeredWorkspace,selected,token).ConfigureAwait(false)==Guid.Empty)
                 return new AuthorizationUsage { StatusKey="differentAccount" };
             var result=Parse(payload);
             result.Plan=CodexRpcPeer.String(CodexRpcPeer.Object(accountReply,"account"),"planType");
             if(!registeredWorkspace)result.CodexUsageWorkspace=selected.ToString("D");
-            token.ThrowIfCancellationRequested();
-            if(firstConnection)WritePin(home,registration.RegistrationId,selected);
-            verified();
             return result;
         }
 
@@ -214,9 +247,9 @@ namespace Dafeiyu
             peer.Notify("initialized");
         }
 
-        static Task<IDictionary<string,object>> AccountAsync(CodexRpcPeer peer,CancellationToken token)
+        static Task<IDictionary<string,object>> AccountAsync(CodexRpcPeer peer,CancellationToken token,bool refreshToken=false)
         {
-            return peer.CallAsync("account/read",new { refreshToken=false },token);
+            return peer.CallAsync("account/read",new { refreshToken },token);
         }
 
         static Task<IDictionary<string,object>> LogoutAsync(CodexRpcPeer peer,CancellationToken token)

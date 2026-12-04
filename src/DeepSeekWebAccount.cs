@@ -35,6 +35,7 @@ namespace Dafeiyu
         private Browser browser;
         private Task<Browser> initialization;
         private Task<bool> signIn;
+        private Task<bool> titleHomeLoad;
         private Task<DeepSeekWebReply> generation;
         private Task websiteObserver;
         private CancellationTokenSource signInCancellation;
@@ -69,6 +70,9 @@ namespace Dafeiyu
         internal Task<DeepSeekWebReply> SendAsync(string profileId,string topic,string prompt,Action<string> snapshot,
             CancellationToken token,Action<string,string> bind=null)
         { return Dispatch(()=>BeginSendAsync(profileId,topic,prompt,snapshot,token,bind)); }
+
+        internal Task<string> ReadTopicTitleAsync(string profileId,string topic)
+        { return Dispatch(()=>ReadTopicTitleCoreAsync(profileId,topic)); }
 
         private Task<T> Dispatch<T>(Func<Task<T>> action)
         { return dispatcher.CheckAccess()?action():dispatcher.InvokeAsync(action).Task.Unwrap(); }
@@ -124,6 +128,7 @@ namespace Dafeiyu
                 try
                 {
                     if(owner!=null)owner.Closed+=ownerClosed;
+                    if(titleHomeLoad!=null)await WithinAsync(titleHomeLoad,InitializationTimeout+PageTimeout,cancel.Token);
                     page=await GetBrowserAsync(cancel.Token);
                     page.Dismissed+=closed;
                     if(!page.HasNavigated)await page.NavigateAsync(Site,cancel.Token);
@@ -165,6 +170,7 @@ namespace Dafeiyu
             if(busy)throw Notice("busy");
             try
             {
+                if(titleHomeLoad!=null)await WithinAsync(titleHomeLoad,InitializationTimeout+PageTimeout,shutdown.Token);
                 var page=await GetBrowserAsync(shutdown.Token);
                 if(busy || disconnecting)throw Notice("busy");
                 page.Show(owner);
@@ -175,6 +181,54 @@ namespace Dafeiyu
             {
                 if(!BrowserFailure(error))throw;
                 throw Notice("unavailable");
+            }
+        }
+
+        private async Task<string> ReadTopicTitleCoreAsync(string requestedProfile,string topic)
+        {
+            if(String.IsNullOrEmpty(requestedProfile) || !DeepSeekWebPage.IsTopic(topic) || disposed || disconnecting)return "";
+            try
+            {
+                CheckProfileAvailable();
+                if(requestedProfile!=GetMappingId())return "";
+                if(browser==null || !browser.HasNavigated)
+                {
+                    if((signIn!=null && !signIn.IsCompleted) || busy)return "";
+                    if(titleHomeLoad==null || titleHomeLoad.IsCompleted)titleHomeLoad=LoadTitleHomeAsync();
+                    if(!await titleHomeLoad)return "";
+                }
+                var page=browser;
+                var clock=Stopwatch.StartNew();
+                do
+                {
+                    if(page==null || !page.OnOfficialSite || disconnecting || requestedProfile!=GetMappingId())return "";
+                    var title=json.Deserialize<string>(await ScriptAsync(page,"title("+json.Serialize(topic)+")",shutdown.Token));
+                    if(disconnecting || disposed || requestedProfile!=GetMappingId())return "";
+                    if(!String.IsNullOrWhiteSpace(title))return title;
+                    await Task.Delay(300,shutdown.Token);
+                }
+                while(clock.Elapsed<TimeSpan.FromSeconds(3));
+            }
+            catch(Exception error)
+            {
+                if(!(error is ApiException) && !(error is OperationCanceledException) && !BrowserFailure(error))throw;
+            }
+            return "";
+        }
+
+        private async Task<bool> LoadTitleHomeAsync()
+        {
+            try
+            {
+                var page=await GetBrowserAsync(shutdown.Token);
+                if(disconnecting || disposed)return false;
+                if(!page.HasNavigated)await page.NavigateAsync(Site,shutdown.Token);
+                return true;
+            }
+            catch(Exception error)
+            {
+                if(!(error is ApiException) && !(error is OperationCanceledException) && !BrowserFailure(error))throw;
+                return false;
             }
         }
 
@@ -523,6 +577,7 @@ namespace Dafeiyu
                     catch(ApiException) {}
                 if(signInCancellation!=null)signInCancellation.Cancel();
                 if(signIn!=null && !signIn.IsCompleted)try{await signIn;}catch(ApiException){}
+                if(titleHomeLoad!=null && !titleHomeLoad.IsCompleted)await titleHomeLoad;
                 if(initialization!=null && !initialization.IsCompleted)
                     try { await WithinAsync(initialization,InitializationTimeout,shutdown.Token); }
                     catch(Exception error) { if(!BrowserFailure(error))throw; }

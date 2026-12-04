@@ -832,8 +832,7 @@ namespace Dafeiyu
                     {
                         var full=owner as ChatWindow;
                         if(!fromQuick&&full==null)throw new ApiException(TextResources.Get("deepSeekWeb.unavailable"));
-                        var next=fromQuick?CreateQuickChatDraft(useWeb):CreateDraftConversation(null,false,workspace.Definition.SectionId,true);
-                        next.Definition.UseDeepSeekWeb=useWeb;
+                        var next=fromQuick?CreateQuickChatDraft(useWeb):CreateDraftConversation(null,false,workspace.Definition.SectionId,true,useWeb);
                         next.Session.InputDraft=session.InputDraft;
                         session.InputDraft="";
                         if(fromQuick)
@@ -870,8 +869,12 @@ namespace Dafeiyu
         }
         internal async Task ResumeDeepSeekWebSubmissionAsync(Func<Task<bool>> signIn,Action submit)
         {
-            if(deepSeekWebSubmissionPending||DeepSeekWeb.Busy||Workspaces.OpenWorkspaces.Any(workspace=>workspace.UsesDeepSeekWeb&&
-                (workspace.Session.IsBusy||workspace.Queue.IsRunning||workspace.Queue.HasPending)))
+            if(deepSeekWebSubmissionPending||DeepSeekWeb.Busy||Workspaces.OpenWorkspaces.Any(workspace=>{
+                if(!workspace.UsesDeepSeekWeb)return false;
+                var session=workspace.Session;
+                var queue=workspace.Queue;
+                return (session!=null&&session.IsBusy)||(queue!=null&&queue.IsRunning);
+            }))
                 throw new ApiException(TextResources.Get("deepSeekWeb.busy"));
             deepSeekWebSubmissionPending=true;
             try
@@ -1083,7 +1086,9 @@ namespace Dafeiyu
                 {
                     if(workspace.IsDisposed || closing)return;
                     var current=ProjectCatalogStore.AllConversations(Projects).FirstOrDefault(c=>c.Id==workspace.Id);if(current==null&&!workspace.IsDraft)return;
-                    conversation=current??conversation;QueueConversationTitle(project,conversation,observedSession);
+                    conversation=current??conversation;
+                    if(workspace.UsesDeepSeekWeb)QueueDeepSeekWebTitle(workspace,conversation,observedSession);
+                    else QueueConversationTitle(project,conversation,observedSession);
                     bool busy=observedSession.IsBusy||observedQueue.IsRunning;string status=busy?"running":"idle";var reply=observedSession.History.Messages.LastOrDefault(m=>m.Role=="assistant"&&m.Status=="complete");bool changed=conversation.Status!=status;conversation.Status=status;
                     if(wasBusy&&!busy&&reply!=null&&reply.Id!=lastComplete){lastComplete=reply.Id;conversation.HasUnreadCompletion=!IsConversationVisible(conversation.Id);changed=true;}wasBusy=busy;
                     if(changed){try{ProjectStore.Save(Projects);}catch(Exception){Notice=TextResources.Get("petWindow.watchConversationTitle.notice");}NotifyProjectsChanged();}
@@ -1091,7 +1096,31 @@ namespace Dafeiyu
                 if(Dispatcher.CheckAccess())update();else Dispatcher.BeginInvoke(update);
             };
             observedSession.HistoryChanged+=refresh;observedSession.StateChanged+=refresh;observedQueue.Changed+=refresh;
+            if(workspace.UsesDeepSeekWeb)QueueDeepSeekWebTitle(workspace,conversation,observedSession);
         }
+
+        async void QueueDeepSeekWebTitle(ConversationWorkspace workspace,ConversationDefinition conversation,ConversationSession session)
+        {
+            if(conversation.NameEdited || session.IsBusy ||
+                !session.History.Messages.Any(m=>m.Role=="assistant" && m.Status=="complete") ||
+                !titleGenerationStarted.Add(conversation.Id))return;
+            try
+            {
+                string title=await workspace.ReadDeepSeekWebTitleAsync(DeepSeekWeb);
+                if(String.IsNullOrWhiteSpace(title) || closing ||
+                    !session.History.Messages.Any(m=>m.Role=="assistant" && m.Status=="complete"))return;
+                var current=ProjectCatalogStore.AllConversations(Projects).FirstOrDefault(c=>c.Id==conversation.Id);
+                if(current==null || !current.UseDeepSeekWeb || current.NameEdited || current.Name==title)return;
+                string previous=current.Name;
+                current.Name=title;
+                try{ProjectStore.Save(Projects);}
+                catch(Exception){current.Name=previous;Notice=TextResources.Get("petWindow.queueConversationTitle.notice");return;}
+                NotifyProjectsChanged();
+                if(chat!=null)chat.RefreshAppearance();
+            }
+            finally {titleGenerationStarted.Remove(conversation.Id);}
+        }
+
         async void QueueConversationTitle(ProjectDefinition project,ConversationDefinition conversation,ConversationSession observedSession)
         {
             if(observedSession!=null&&observedSession.UsesDeepSeekWeb)return;
@@ -1141,13 +1170,26 @@ namespace Dafeiyu
         public void NewActiveConversation(){BeginDraftConversation(null,chat==null?Settings.AgentEnabled:chat.WorkEntry);}
         public void NewProjectConversation(ProjectDefinition project){BeginDraftConversation(project,true);}
         public void NewChatConversation(string sectionId){BeginDraftConversation(null,false,sectionId);}
-        internal ConversationWorkspace CreateDraftConversation(ProjectDefinition project,bool work,string sectionId=null,bool independent=false)
+        bool UseDeepSeekWebForNewChat()
+        {
+            var current=Settings.Text;
+            if(current==null || String.IsNullOrWhiteSpace(current.Model) || current.Protocol=="system-speech")return true;
+            if(AuthorizationAccounts.Protocols.Contains(current.Protocol))
+                return current.SubscriptionAccountDisconnected || String.IsNullOrWhiteSpace(current.OAuthRegistrationId)&&!SubscriptionCli.IsCli(current.Protocol);
+            try
+            {
+                var endpoint=ApiClient.Endpoint(current,ApiClient.ChatPath(current));
+                return String.IsNullOrEmpty(current.EncryptedKey) && !ApiClient.IsLocalService(endpoint);
+            }
+            catch(ApiException){return true;}
+        }
+        internal ConversationWorkspace CreateDraftConversation(ProjectDefinition project,bool work,string sectionId=null,bool independent=false,bool? useWeb=null)
         {
             project=work?(project??ProjectCatalogStore.UnassignedProject(Projects,Settings)):ProjectCatalogStore.UnassignedProject(Projects,Settings);
             string targetSection=work?"":sectionId??ProjectCatalogStore.DefaultChatSectionId;
             var pending=Workspaces.OpenWorkspaces.FirstOrDefault(w=>w.IsDraft&&w.DraftOwner==Skin.PickerKey&&w.Session!=null&&w.ProjectId==project.Id&&w.Definition.Mode==(work?"work":"chat")&&(work||w.Definition.PetId==Skin.Id&&w.Definition.SectionId==targetSection));
             if(!independent&&pending!=null)return pending;
-            var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name=TextResources.Get("petWindow.createDraftConversation.name"),Mode=work?"work":"chat",PetId=work?"":Skin.Id,SectionId=work?"":sectionId??ProjectCatalogStore.DefaultChatSectionId,CreatedUtcTicks=DateTime.UtcNow.Ticks,LastOpenedUtcTicks=DateTime.UtcNow.Ticks};
+            var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name=TextResources.Get("petWindow.createDraftConversation.name"),Mode=work?"work":"chat",PetId=work?"":Skin.Id,SectionId=targetSection,CreatedUtcTicks=DateTime.UtcNow.Ticks,LastOpenedUtcTicks=DateTime.UtcNow.Ticks,UseDeepSeekWeb=!work&&(useWeb??UseDeepSeekWebForNewChat())};
             var workspace=Workspaces.CreateWorkspace(project,definition);workspace.IsDraft=true;if(!independent)Workspaces.BindDraft(workspace,Skin.PickerKey,id=>ProjectCatalogStore.AllConversations(Projects).Any(conversation=>conversation.Id==id));WatchConversationTitle(project,definition,workspace);return workspace;
         }
         void BeginDraftConversation(ProjectDefinition project,bool? workEntry=null,string sectionId=null)
@@ -1265,7 +1307,7 @@ namespace Dafeiyu
             if(quick!=null&&!quick.IsVisible&&quickWorkspace!=null&&quickWorkspace.UsesDeepSeekWeb&&
                 chat!=null&&chat.ConversationId==quickWorkspace.Id)quick.Close();
             CancelInteraction();UpdateFrame();DismissGreeting();visibility.OverrideFullscreen=true;visibility.UserVisible=true;ApplyVisibility();
-            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.QuickChatUsesDeepSeekWeb));
+            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat()));
             if(!quick.IsVisible)quick.Show();quick.FollowPet();quick.SetGuidePreview(preview);quick.Activate();if(!preview)quick.FocusInput();
         }
         ConversationWorkspace CreateQuickChatDraft(bool useWeb)

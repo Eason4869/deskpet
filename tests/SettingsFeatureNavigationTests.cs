@@ -30,6 +30,20 @@ namespace Dafeiyu.Tests
         static string Hash(string file){using(var hash=SHA256.Create())return Convert.ToBase64String(hash.ComputeHash(File.ReadAllBytes(file)));}
         static int HistoryCount(ChatWindow chat){var flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;return ((System.Collections.ICollection)typeof(ChatWindow).GetField("appHistory",flags).GetValue(chat)).Count;}
         static void Capture(FrameworkElement element,string path){element.UpdateLayout();var image=new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth),(int)Math.Ceiling(element.ActualHeight),96,96,PixelFormats.Pbgra32);image.Render(element);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using(var output=File.Create(path))encoder.Save(output);}
+        static void CheckAuthorizationLayout(SettingsPage page)
+        {
+            var center=Named<FrameworkElement>(page,"AuthorizationCenter");
+            var brands=new[]{"deepseek_web","deepseek","codex","copilot","antigravity","xai","grok"};
+            var logos=brands.Select(brand=>Named<Image>(center,"ProviderLogo_"+brand)).ToArray();
+            var tops=logos.Select(logo=>logo.TranslatePoint(new Point(),center).Y).ToArray();
+            Check(tops.Zip(tops.Skip(1),(upper,lower)=>upper<lower).All(ordered=>ordered),
+                "DeepSeek Web and Harness are the first two cards, followed by the other providers in order");
+            var description=All<TextBlock>(center).Single(block=>block.Text==AuthorizationAccounts.Text("description"));
+            var firstCard=Named<FrameworkElement>(center,"DeepSeekWebAuthorization");
+            var descriptionBottom=description.TranslatePoint(new Point(0,description.ActualHeight),center).Y;
+            Check(firstCard.TranslatePoint(new Point(),center).Y-descriptionBottom<=28,
+                "idle status and device-code rows leave no blank space above the first card");
+        }
         static string CreateHost(string locale)
         {
             Trace("startup");TextResources.ConfigureStartupLanguage(locale);
@@ -61,6 +75,7 @@ namespace Dafeiyu.Tests
             search.Text=(string)((ListBoxItem)navigation.Items[0]).Content;Key(search,System.Windows.Input.Key.Enter);await Task.Delay(30);Check(chat.CurrentPage=="settings"&&page.SelectedNavigationIndex==0,"exact category title keeps ordinary companion settings route");
             search.Text="Copilot";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
             Check(page.SelectedNavigationIndex==8&&Named<FrameworkElement>(page,"AuthorizationCenter").IsVisible,"subscription provider search opens the authorization center");
+            CheckAuthorizationLayout(page);
             foreach(string brand in new[]{"codex","copilot","deepseek","antigravity","grok"})
                 Check(Named<Image>(page,"ProviderLogo_"+brand).Source!=null,"authorization provider logo "+brand);
             search.Text="DeepSeek Harness";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);

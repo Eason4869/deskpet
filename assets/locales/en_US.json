@@ -5835,6 +5835,8 @@
   "modelSettings.pending": "Pending save",
   "modelSettings.unset": "Not configured",
   "modelSettings.subscriptions": "Subscription sign-in",
+  "modelSettings.disconnectSubscriptionOnSave": "If this is the last binding, saving also disconnects {0} from DeskPet.",
+  "modelSettings.subscriptionDisconnectFailed": "Model settings saved. DeskPet could not disconnect {0}. Try again.",
   "modelSettings.providers": "Providers",
   "modelSettings.login": "Sign in",
   "modelSettings.test": "Test connection",

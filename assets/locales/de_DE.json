@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "Noch nicht gespeichert",
   "modelSettings.unset": "Nicht konfiguriert",
   "modelSettings.subscriptions": "Abonnement-Anmeldung",
+  "modelSettings.disconnectSubscriptionOnSave": "Wenn dies die letzte Verknüpfung ist, wird beim Speichern auch {0} von DeskPet getrennt.",
+  "modelSettings.subscriptionDisconnectFailed": "Die Modelleinstellungen wurden gespeichert. DeskPet konnte {0} nicht trennen. Versuche es erneut.",
   "modelSettings.providers": "Anbieter",
   "modelSettings.login": "Anmelden",
   "modelSettings.test": "Verbindung testen",

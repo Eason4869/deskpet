@@ -46,15 +46,13 @@ namespace Dafeiyu
             const visible = element => element.getClientRects().length !== 0;
             const path = () => location.origin === origin && !location.search && !location.hash ? location.pathname : '';
             const topic = () => topicPattern.test(path()) ? path() : '';
-            function linkedTopics() {
-                const paths = new Set();
+            function* topicLinks() {
                 for (const link of document.querySelectorAll('a[href]')) {
                     let address;
                     try { address = new URL(link.getAttribute('href'), origin); } catch { continue; }
                     if (address.origin === origin && !address.username && !address.password && topicPattern.test(address.pathname))
-                        paths.add(address.pathname);
+                        yield [address.pathname, link];
                 }
-                return paths;
             }
             function composer() {
                 const named = Array.from(document.querySelectorAll('textarea#chat-input')).find(visible);
@@ -74,11 +72,20 @@ namespace Dafeiyu
             const userMessages = () => Array.from(document.querySelectorAll(userSelectors)).filter(element =>
                 visible(element) && textOf(element) && !(element.parentElement && element.parentElement.closest(userSelectors)));
             const textOf = element => (element.innerText || '').replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ').trim();
-            const follows = (earlier, later) => Boolean(earlier.compareDocumentPosition(later) & 4);
+            const follows = (earlier, later) => (earlier.compareDocumentPosition(later) & 5) === 4;
+            const row = element => element.closest('[data-virtual-list-item-key]');
+            const rowKey = element => row(element)?.getAttribute('data-virtual-list-item-key');
+            const rowKeys = elements => new Set(elements.map(rowKey).filter(Boolean));
+            function rowSequence(key) {
+                if (!/^\d+$/.test(key || '')) return null;
+                const sequence = Number(key);
+                return Number.isSafeInteger(sequence) ? sequence : null;
+            }
             // The site's CSS can change. Use visible exact text, outside controls and assistant text, if role markers are absent.
             function exactText(text) {
                 if (!document.body) return [];
-                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                const transcript = document.querySelector('.ds-virtual-list-visible-items') || document.body;
+                const walker = document.createTreeWalker(transcript, NodeFilter.SHOW_TEXT);
                 const matching = new Set();
                 let node;
                 for (let index = 0; index < 20000 && (node = walker.nextNode()); index++) {
@@ -105,7 +112,8 @@ namespace Dafeiyu
             }
             const finished = element => {
                 const message = element && element.closest('.ds-message, [data-message-id], [data-testid*=assistant-message]');
-                return Boolean(message && control(/^(regenerate|retry|regenerate-response|重新生成|重新回答|重试)$/i, message));
+                return Boolean((message && control(/^(regenerate|retry|regenerate-response|重新生成|重新回答|重试)$/i, message)) ||
+                    (element && row(element) && control(/^(quota used this turn|本轮消耗额度)$/i, row(element))));
             };
             let active = null;
             const invalid = () => ({valid: false, signedIn: signedIn(), signedOut: signedOut(), topic: '', text: '', busy: false, finished: false});
@@ -118,14 +126,33 @@ namespace Dafeiyu
                 }
             }
 
-            function submittedUser() {
+            function submittedUser(current = answers()) {
                 const users = userMessages();
                 if (!active.expectedTopic && users.length > 1) return null;
-                const user = (users.length ? users : exactText(active.prompt)).at(-1);
-                if (!user || textOf(user) !== active.prompt || active.oldUsers.has(user)) return null;
-                const earlier = active.count > 0 ? answers()[active.count-1] : null;
-                if (active.count > 0 && (!earlier || !follows(earlier,user))) return null;
-                return user;
+                const earlier = current.findLast(answer => active.baseline.has(answer) || active.answerKeys.has(rowKey(answer)));
+                const matches = user => {
+                    const key = rowKey(user);
+                    if (textOf(user) !== active.prompt || active.oldUsers.has(user) || active.userKeys.has(key)) return false;
+                    const sequence = rowSequence(key);
+                    const ordered = active.expectedTopic && active.lastSequence >= 0 && sequence !== null;
+                    if (ordered && sequence <= active.lastSequence) return false;
+                    if (earlier) return follows(earlier, user);
+                    // The site virtualizes old rows. If all previous answers moved out of view,
+                    // require a newer sequence or a previously verified submitted row.
+                    return !active.expectedTopic || ordered || active.boundUser === user ||
+                        Boolean(key && key === active.boundUserKey);
+                };
+                const user = users.findLast(matches) || exactText(active.prompt).findLast(matches);
+                if (user && active.expectedTopic) {
+                    active.boundUser = user;
+                    active.boundUserKey = rowKey(user);
+                }
+                return user || null;
+            }
+
+            function inspectBound(state) {
+                if (active === state && topic() === state.expectedTopic && signedIn() && !composer().value.trim() &&
+                    stopButton() && submittedUser()) state.sawStop = true;
             }
 
             function inspectFresh(state) {
@@ -172,6 +199,19 @@ namespace Dafeiyu
                 probe() { return {signedIn: signedIn(), signedOut: signedOut(), busy: Boolean(stopButton()), path: path(),
                     hasHistory: answers().some(answer => answer.innerText.trim())}; },
 
+                title(expectedTopic) {
+                    if (!signedIn() || !topicPattern.test(expectedTopic)) return '';
+                    for (const [linked, link] of topicLinks()) {
+                        if (linked !== expectedTopic || link.closest('.ds-markdown, [data-virtual-list-item-key]')) continue;
+                        const label = link.querySelector(':scope > .c08e6e93');
+                        if (!label && !link.closest('nav, aside, [role=navigation]')) continue;
+                        const title = textOf(label || link).replace(/\s+/g, ' ');
+                        if (title && !/^(deepseek|untitled|new chat|new conversation|新对话|新建对话|新会话|新建会话)$/i.test(title))
+                            return title.slice(0, 80);
+                    }
+                    return '';
+                },
+
                 start(id, expectedTopic, text) {
                     if (!signedIn()) return 'unavailable';
                     if (expectedTopic ? topic() !== expectedTopic : !freshPaths.includes(path())) return 'wrong-topic';
@@ -183,34 +223,38 @@ namespace Dafeiyu
                     if (!expectedTopic && baseline.length !== 0) return 'wrong-topic';
                     if (expectedTopic && !baseline.some(answer => answer.innerText.trim())) return 'wrong-topic';
                     const prompt = text.replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ').trim();
-                    const oldUsers = new Set([...userMessages(), ...exactText(prompt)]);
+                    const oldUsers = [...userMessages(), ...exactText(prompt)];
                     if (active) stopObserving(active);
-                    active = {id, topic: expectedTopic, expectedTopic, prompt, oldUsers, baseline: new Set(baseline), count: baseline.length};
+                    const userKeys = rowKeys(oldUsers);
+                    const answerKeys = rowKeys(baseline);
+                    const lastSequence = Math.max(-1, ...[...userKeys, ...answerKeys].map(rowSequence).filter(value => value !== null));
+                    active = {id, topic: expectedTopic, expectedTopic, prompt, oldUsers: new Set(oldUsers),
+                        userKeys, baseline: new Set(baseline), answerKeys, lastSequence};
                     const state = active;
-                    if (!expectedTopic) {
-                        state.previousTopics = linkedTopics();
-                        state.observer = new MutationObserver(() => inspectFresh(state));
-                        state.observer.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true,
-                            attributeFilter: ['aria-label', 'title', 'data-testid', 'disabled', 'aria-disabled', 'class', 'd']});
-                        state.observerTimeout = setTimeout(() => stopObserving(state), 180000);
-                    }
+                    if (!expectedTopic) state.previousTopics = new Set(Array.from(topicLinks(), pair => pair[0]));
+                    const inspect = expectedTopic ? inspectBound : inspectFresh;
+                    state.observer = new MutationObserver(() => inspect(state));
+                    state.observer.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true,
+                        attributeFilter: ['aria-label', 'title', 'data-testid', 'disabled', 'aria-disabled', 'class', 'd']});
+                    state.observerTimeout = setTimeout(() => stopObserving(state), 180000);
                     box.focus();
                     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text);
                     box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
                     const send = control(/^(send|send message|send-message|发送|发送消息)$/i);
                     if (send) send.click();
                     else box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
-                    if (!expectedTopic) inspectFresh(state);
+                    inspect(state);
                     return 'sent';
                 },
 
                 read(id) {
                     if (!match(id)) return invalid();
                     const current = answers();
-                    const user = active.topic && !composer().value.trim() ? submittedUser() : null;
-                    const reply = user && current.length > active.count ? current.at(-1) : null;
-                    const fresh = reply && !active.baseline.has(reply) && follows(user,reply) ? reply : null;
-                    const busy = Boolean(user && stopButton());
+                    const generating = Boolean(stopButton());
+                    const user = active.topic && !composer().value.trim() ? submittedUser(current) : null;
+                    const fresh = user && current.findLast(reply => follows(user, reply) &&
+                        !active.baseline.has(reply) && !active.answerKeys.has(rowKey(reply)));
+                    const busy = Boolean(user && generating);
                     active.sawStop = active.sawStop || busy;
                     const settled = Boolean(user && !busy && (active.sawStop || finished(fresh)));
                     if (fresh && settled) stopObserving(active);

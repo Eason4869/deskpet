@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "Belum disimpan",
   "modelSettings.unset": "Belum dikonfigurasi",
   "modelSettings.subscriptions": "Masuk langganan",
+  "modelSettings.disconnectSubscriptionOnSave": "Jika ini adalah tautan terakhir, menyimpan juga akan memutuskan koneksi {0} dari DeskPet.",
+  "modelSettings.subscriptionDisconnectFailed": "Pengaturan model disimpan. DeskPet tidak dapat memutuskan koneksi {0}. Coba lagi.",
   "modelSettings.providers": "Penyedia",
   "modelSettings.login": "Masuk",
   "modelSettings.test": "Uji koneksi",

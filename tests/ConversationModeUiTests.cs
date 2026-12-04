@@ -237,6 +237,54 @@ namespace Dafeiyu.Tests
             }
             finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
         }
+        static void VerifyDeepSeekWebDefaults(PetWindow pet)
+        {
+            var web=pet.CreateDraftConversation(null,false,independent:true);
+            Check(web.UsesDeepSeekWeb&&!pet.DeepSeekWeb.Connected,"an unconfigured ordinary draft defaults to Web without requiring sign-in");
+            pet.PrepareConversationSubmission(web);pet.FinishConversationSubmission(web);
+            Check(!pet.CreateDraftConversation(null,true,independent:true).UsesDeepSeekWeb,"Work does not default to the website");
+
+            var quick=OpenQuick(pet);
+            try
+            {
+                var quickWorkspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(quickWorkspace.UsesDeepSeekWeb&&!pet.Settings.QuickChatUsesDeepSeekWeb,
+                    "quick starts on Web without saving an explicit quick preference");
+            }
+            finally {quick.Close();Pump();}
+
+            pet.Settings.EnsureTextProviders();
+            var provider=new TextProviderSettings{Name="Inactive fixture",Connection=new ConnectionSettings{
+                BaseUrl="http://127.0.0.1:1",Protocol="openai",Model="local-fixture"}};
+            provider.Models.Add("local-fixture");
+            pet.Settings.TextProviders.Add(provider);
+            pet.SaveSettings();
+            Check(pet.CreateDraftConversation(null,false,independent:true).UsesDeepSeekWeb,
+                "a model in a provider catalog does not change the default until that model is current");
+
+            Check(pet.Settings.SelectTextModel(provider.Id,"local-fixture"),"the fixture makes its keyless local text model current");
+            pet.SaveSettings();
+            Check(!pet.CreateDraftConversation(null,false,independent:true).UsesDeepSeekWeb,"an ordinary draft keeps a configured current route");
+            Check(pet.ProjectStore.Load().UnassignedConversations.Single(c=>c.Id==web.Id).UseDeepSeekWeb,
+                "making another model current does not alter the saved conversation's route");
+            quick=OpenQuick(pet);
+            try
+            {
+                var quickWorkspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(!quickWorkspace.UsesDeepSeekWeb,"a quick draft without a Web preference keeps the current route");
+            }
+            finally {quick.Close();Pump();}
+
+            pet.Settings.QuickChatUsesDeepSeekWeb=true;
+            quick=OpenQuick(pet);
+            try
+            {
+                var quickWorkspace=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(quickWorkspace.UsesDeepSeekWeb,"an explicit quick Web preference is retained when a model is current");
+            }
+            finally {quick.Close();Pump();}
+        }
+
         static void VerifyDeepSeekWebMenu(PetWindow pet)
         {
             var chat=Open(pet);
@@ -315,6 +363,7 @@ namespace Dafeiyu.Tests
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             var first=pet.CreateDraftConversation(null,false,independent:true);
             var second=pet.CreateDraftConversation(null,false,independent:true);
+            var failed=pet.CreateDraftConversation(null,false,independent:true);
             var sent=new ConcurrentQueue<string>();
             foreach(var workspace in new[]{first,second})
             {
@@ -333,6 +382,12 @@ namespace Dafeiyu.Tests
             host.Content=source;other.Content=competitor;
             try
             {
+                failed.Definition.UseDeepSeekWeb=true;
+                failed.Session.ConfigureDeepSeekWeb(()=>true,(text,update,cancellation)=>
+                    Task.FromException<string>(new ApiException("Simulated unconfirmed web turn")));
+                failed.Queue.Enqueue("Leave this failed message for manual retry",conversationOnly:true);
+                WaitForWebFixture(()=>failed.Queue.HasPending&&failed.Queue.IsPaused&&!failed.Queue.IsRunning,
+                    "a failed web submission stays paused for manual retry");
                 host.Show();host.Activate();Pump();
                 var send=All<Button>(host).Single(b=>b.Name=="SendMessage");
                 firstInput.Text="first explicit message";
@@ -344,7 +399,8 @@ namespace Dafeiyu.Tests
                 Check(logins.Count==1&&secondInput.Text=="competitor stays a draft","the second composer cannot reserve the same login");
                 logins.Dequeue().SetResult(true);
                 WaitForWebFixture(()=>sent.Count==1&&!first.Queue.IsRunning,"the original submission resumes after login");
-                Check(sent.Single()=="first explicit message"&&firstInput.Text=="","login submits the original text exactly once");
+                Check(sent.Single()=="first explicit message"&&firstInput.Text==""&&failed.Queue.HasPending,
+                    "login submits the original text exactly once without replaying another conversation's paused retry");
 
                 firstInput.Text="canceled draft";
                 Click(send);logins.Dequeue().SetResult(false);Pump();
@@ -371,6 +427,7 @@ namespace Dafeiyu.Tests
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             if(args.Contains("--deepseek-web-menu"))
             {
+                Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
                 Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
                 Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
                 app.Shutdown();return failed==0?0:1;
@@ -380,6 +437,7 @@ namespace Dafeiyu.Tests
                 Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);
                 app.Shutdown();return failed==0?0:1;
             }
+            Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
             Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
             Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
             Run("project picker distinguishes an assigned project from unassigned states",VerifyProjectPickerAppearance,true);

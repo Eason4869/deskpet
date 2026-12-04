@@ -5882,6 +5882,8 @@
   "modelSettings.pending": "Da salvare",
   "modelSettings.unset": "Non configurato",
   "modelSettings.subscriptions": "Accesso con abbonamento",
+  "modelSettings.disconnectSubscriptionOnSave": "Se questo è l’ultimo collegamento, il salvataggio disconnetterà anche {0} da DeskPet.",
+  "modelSettings.subscriptionDisconnectFailed": "Impostazioni dei modelli salvate. DeskPet non ha potuto disconnettere {0}. Riprova.",
   "modelSettings.providers": "Fornitori",
   "modelSettings.login": "Accedi",
   "modelSettings.test": "Verifica connessione",

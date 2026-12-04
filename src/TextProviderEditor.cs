@@ -76,6 +76,7 @@ namespace Dafeiyu
         TextProviderSettings selected;
         bool updating;
         internal Action<TextProviderSettings,bool> SharedAccountChanged;
+        internal Func<TextProviderSettings,string,string,bool> ConfirmSubscriptionRemoval;
         internal Func<FrameworkElement,TextProviderSettings,Task> ReuseSubscriptionAccountAsync;
         internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,Task> SaveSubscriptionAccountAsync;
         internal Func<FrameworkElement,TextProviderSettings,AuthorizationAccount,System.Threading.CancellationToken,Task> DisconnectSubscriptionAccountAsync;
@@ -294,7 +295,13 @@ namespace Dafeiyu
             remove.Padding=new Thickness(4);
             remove.Margin=new Thickness(6,0,0,0);
             LocalizedUi.Set(remove,"ToolTip",removeLabel);
-            remove.Click+=delegate{if(PermissionChangeDialog.Confirm(Window.GetWindow(this),TextResources.Get("modelSettings.removeModel"),selected.DisplayName(id)))RemoveModel(id);};
+            remove.Click+=delegate{
+                string dialogTitle=TextResources.Get("modelSettings.removeModel"),description=selected.DisplayName(id);
+                bool accepted=kind=="text" && selected.Models.Count==1
+                    ? ConfirmRemoval(selected,dialogTitle,description)
+                    : PermissionChangeDialog.Confirm(Window.GetWindow(this),dialogTitle,description);
+                if(accepted)RemoveModel(id);
+            };
             DockPanel.SetDock(remove,Dock.Right);
             row.Children.Add(remove);
             if(selected.Id!=activeId || id!=selected.Connection.Model){
@@ -419,13 +426,19 @@ namespace Dafeiyu
         }
         void RemoveProvider(TextProviderSettings target)
         {
-            if(!PermissionChangeDialog.Confirm(Window.GetWindow(this),TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),ProviderIdentity.DisplayName(target)))return;
+            if(!ConfirmRemoval(target,TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),ProviderIdentity.DisplayName(target)))return;
             Capture(false);
             if(IsSubscription(target) && SharedAccountChanged!=null)SharedAccountChanged(target,true);
             drafts.Remove(target);
             if(drafts.Count==0){var blank=new TextProviderSettings();drafts.Add(blank);emptyInitialIds.Add(blank.Id);}
             if(activeId==target.Id)activeId=drafts[0].Id;
             Show(selected==target?drafts[0]:selected);RaiseChanged();
+        }
+        bool ConfirmRemoval(TextProviderSettings target,string title,string description)
+        {
+            return IsSubscription(target) && ConfirmSubscriptionRemoval!=null
+                ? ConfirmSubscriptionRemoval(target,title,description)
+                : PermissionChangeDialog.Confirm(Window.GetWindow(this),title,description);
         }
         bool AddModel()
         {
