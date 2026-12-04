@@ -135,7 +135,7 @@ namespace Dafeiyu
                         return true;
                     }
                     SetConnected(false);
-                    page.Show(owner);
+                    page.Show(owner,topmost:true);
                     if(!page.OnOfficialSite)await page.NavigateAsync(Site,cancel.Token);
                     if(!await WaitForChatAsync(page,null,TimeSpan.FromMinutes(8),cancel.Token))return false;
                     cancel.Token.ThrowIfCancellationRequested();
@@ -730,8 +730,9 @@ namespace Dafeiyu
             internal async Task<bool> ClearDataAsync()
             { await web.CoreWebView2.Profile.ClearBrowsingDataAsync();return true; }
 
-            internal void Show(Window owner)
+            internal void Show(Window owner,bool topmost=false)
             {
+                if(topmost)window.Topmost=true;
                 if(!UserVisible)
                 {
                     Rect area=SystemParameters.WorkArea;
@@ -751,6 +752,7 @@ namespace Dafeiyu
                 if(disposed)return;
                 bool restore=window.IsActive && restoreOwner!=null && restoreOwner.IsVisible;
                 UserVisible=false;
+                window.Topmost=false;
                 window.Hide();
                 if(restore)restoreOwner.Activate();
             }

@@ -139,6 +139,9 @@ namespace Dafeiyu
             var section=new StackPanel { Name="DeepSeekWebAuthorization" };
             var heading=new DockPanel();
             var logo=ProviderLogo.Create("https://chat.deepseek.com","DeepSeek",26,"deepseek");
+            var logoBorder=logo as Border;
+            var logoImage=logoBorder==null?logo:logoBorder.Child as FrameworkElement;
+            if(logoImage!=null)logoImage.Name="ProviderLogo_deepseek_web";
             logo.Margin=new Thickness(0,0,9,0);
             heading.Children.Add(logo);
             var name=LocalizedUi.Text(()=>TextResources.Get("deepSeekWeb.name"),16);

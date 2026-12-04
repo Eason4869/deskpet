@@ -11,7 +11,11 @@ const second = '/a/chat/s/fd7c3ddc-dfd7-45cb-b2cc-b1e9cbc98e10';
 function fixture(startPath = '/') {
     const source = path.join(__dirname, '../src/DeepSeekWebPage.cs');
     const script = fs.readFileSync(source, 'utf8').match(/const string Script = @"([\s\S]*?)";/)[1].replace(/""/g, '"');
-    const state = { location: { origin: site, pathname: startPath, search: '', hash: '' }, answers: [], users: [], buttons: [], sent: [], stops: 0 };
+    const observers = new Set();
+    const state = { location: { origin: site, pathname: startPath, search: '', hash: '' },
+        answers: [], users: [], buttons: [], links: [], sent: [], stops: 0,
+        flush() { for (const observer of observers) observer(); },
+    };
     let position = 0;
     const node = (text, attributes = {}, reason = false) => ({
         position: position++,
@@ -29,17 +33,27 @@ function fixture(startPath = '/') {
         },
     };
     const document = {
+        body: {},
+        createTreeWalker() { return { nextNode: () => null }; },
         querySelectorAll(selector) {
             if (selector.includes('textarea')) return [composer];
             if (selector.includes('button')) return state.buttons;
             if (selector.includes('data-message-author-role')) return state.users;
             if (selector === '.ds-markdown') return state.answers;
+            if (selector === 'a[href]') return state.links;
             return [];
         },
     };
+    class MutationObserver {
+        constructor(callback) { this.callback = callback; }
+        observe() { observers.add(this.callback); }
+        disconnect() { observers.delete(this.callback); }
+    }
     const textarea = { prototype: Object.defineProperty({}, 'value', { set(value) { this.value = value; } }) };
     const Event = class { constructor(type) { this.type = type; } };
-    const page = vm.runInNewContext(script, { document, location: state.location, HTMLTextAreaElement: textarea, InputEvent: Event, KeyboardEvent: Event });
+    const page = vm.runInNewContext(script, { document, location: state.location, URL, MutationObserver,
+        NodeFilter: { SHOW_TEXT: 4 }, setTimeout: () => 1, clearTimeout() {},
+        HTMLTextAreaElement: textarea, InputEvent: Event, KeyboardEvent: Event });
     return { page, node, composer, state, stop: { ...node('', { 'aria-label': 'Stop generating' }), click() { state.stops++; } } };
 }
 
@@ -118,4 +132,55 @@ test('does not stream or stop an unrelated topic reached after a fresh submissio
     assert.equal(page.read('fresh-send').text, '');
     assert.equal(page.stop('fresh-send'), false);
     assert.equal(state.stops, 0);
+});
+
+test('does not mistake an old single-turn topic with the same prompt for the fresh submission', () => {
+    const { page, node, state } = fixture();
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = second;
+    state.users.splice(0, state.users.length, node('Hello'));
+    state.answers.push(node('Self-contained old answer'));
+    assert.equal(page.read('fresh-send').topic, '');
+    assert.equal(page.read('fresh-send').text, '');
+});
+
+test('never claims a previously linked topic even when it has an active stop control', () => {
+    const { page, node, state, stop } = fixture();
+    state.links.push(node('Old topic', { href: `${site}${second}?source=sidebar` }));
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = second;
+    state.users.splice(0, state.users.length, node('Hello'));
+    state.buttons.push(stop);
+    state.answers.push(node('Previously known topic'));
+    assert.equal(page.read('fresh-send').topic, '');
+    assert.equal(page.stop('fresh-send'), false);
+    assert.equal(state.stops, 0);
+});
+
+test('observes a new topic’s fast generation between host polls', () => {
+    const { page, node, state, stop } = fixture();
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = first;
+    state.buttons.push(stop);
+    state.flush();
+    state.answers.push(node('Fast current answer'));
+    state.buttons.length = 0;
+    state.flush();
+    const final = page.read('fresh-send');
+    assert.equal(final.topic, first);
+    assert.equal(final.text, 'Fast current answer');
+    assert.equal(final.finished, true);
+});
+
+test('an empty submitted row can establish identity before its answer appears', () => {
+    const { page, node, state } = fixture();
+    assert.equal(page.start('fresh-send', '', 'Hello'), 'sent');
+    state.location.pathname = first;
+    state.flush();
+    state.answers.push(node('Current response'));
+    assert.equal(page.read('fresh-send').topic, first);
+    assert.equal(page.read('fresh-send').text, 'Current response');
+    state.users.splice(0, state.users.length, node('Hello'));
+    state.answers.splice(0, state.answers.length, node('Old response loaded after the transition'));
+    assert.equal(page.read('fresh-send').valid, false);
 });

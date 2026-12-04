@@ -46,6 +46,16 @@ namespace Dafeiyu
             const visible = element => element.getClientRects().length !== 0;
             const path = () => location.origin === origin && !location.search && !location.hash ? location.pathname : '';
             const topic = () => topicPattern.test(path()) ? path() : '';
+            function linkedTopics() {
+                const paths = new Set();
+                for (const link of document.querySelectorAll('a[href]')) {
+                    let address;
+                    try { address = new URL(link.getAttribute('href'), origin); } catch { continue; }
+                    if (address.origin === origin && !address.username && !address.password && topicPattern.test(address.pathname))
+                        paths.add(address.pathname);
+                }
+                return paths;
+            }
             const composer = () => Array.from(document.querySelectorAll('textarea#chat-input')).find(visible);
             const signedOut = () => Boolean(location.origin === origin &&
                 (/^\/(a\/)?sign_in\/?$/.test(location.pathname) ||
@@ -85,6 +95,14 @@ namespace Dafeiyu
             let active = null;
             const invalid = () => ({valid: false, signedIn: signedIn(), signedOut: signedOut(), topic: '', text: '', busy: false, finished: false});
 
+            function stopObserving(state) {
+                if (state.observer) {
+                    state.observer.disconnect();
+                    clearTimeout(state.observerTimeout);
+                    state.observer = null;
+                }
+            }
+
             function submittedUser() {
                 const users = userMessages();
                 if (!active.expectedTopic && users.length > 1) return null;
@@ -95,15 +113,44 @@ namespace Dafeiyu
                 return user;
             }
 
+            function inspectFresh(state) {
+                if (active !== state || state.rejected || !signedIn()) return;
+                const current = topic();
+                if (current && (state.previousTopics.has(current) || (state.candidate && state.candidate !== current))) {
+                    state.rejected = true;
+                    stopObserving(state);
+                    return;
+                }
+                if (current) state.candidate = current;
+                if (composer().value.trim()) return;
+                const user = submittedUser();
+                if (!user) return;
+                if (state.freshUser && user !== state.freshUser) {
+                    state.rejected = true;
+                    stopObserving(state);
+                    return;
+                }
+                const emptyTurn = !answers().some(answer => follows(user,answer) && textOf(answer));
+                if (!current) {
+                    if (freshPaths.includes(path()) && emptyTurn) state.freshUser = user;
+                    return;
+                }
+                const generating = Boolean(stopButton());
+                // Matching text alone can also occur in an old topic. Require the same live empty turn
+                // as on the new-chat page, or observe generation for the newly rendered user row.
+                if (generating || (state.freshUser === user && emptyTurn)) {
+                    state.topic = current;
+                    state.freshUser = user;
+                }
+                if (state.topic === current && state.freshUser === user) state.sawStop = state.sawStop || generating;
+            }
+
             function match(id) {
                 if (!active || active.id !== id || !signedIn()) return false;
-                const current = topic();
-                if (active.topic) return current === active.topic;
-                if (!current) return freshPaths.includes(path());
-                // A newly opened topic is eligible only after the site's composer accepts the submission.
-                if (composer().value.trim() || !submittedUser()) return true;
-                active.topic = current;
-                return true;
+                if (!active.expectedTopic) inspectFresh(active);
+                if (active.rejected) return false;
+                if (active.topic) return topic() === active.topic;
+                return Boolean(topic() || freshPaths.includes(path()));
             }
 
             return {
@@ -122,13 +169,23 @@ namespace Dafeiyu
                     if (expectedTopic && !baseline.some(answer => answer.innerText.trim())) return 'wrong-topic';
                     const prompt = text.replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ').trim();
                     const oldUsers = new Set([...userMessages(), ...exactText(prompt)]);
+                    if (active) stopObserving(active);
                     active = {id, topic: expectedTopic, expectedTopic, prompt, oldUsers, baseline: new Set(baseline), count: baseline.length};
+                    const state = active;
+                    if (!expectedTopic) {
+                        state.previousTopics = linkedTopics();
+                        state.observer = new MutationObserver(() => inspectFresh(state));
+                        state.observer.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true,
+                            attributeFilter: ['aria-label', 'title', 'data-testid', 'disabled', 'aria-disabled', 'class']});
+                        state.observerTimeout = setTimeout(() => stopObserving(state), 180000);
+                    }
                     box.focus();
                     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, text);
                     box.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
                     const send = control(/^(send|send message|send-message|发送|发送消息)$/i);
                     if (send) send.click();
                     else box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+                    if (!expectedTopic) inspectFresh(state);
                     return 'sent';
                 },
 
@@ -140,10 +197,10 @@ namespace Dafeiyu
                     const fresh = reply && !active.baseline.has(reply) && follows(user,reply) ? reply : null;
                     const busy = Boolean(user && stopButton());
                     active.sawStop = active.sawStop || busy;
-                    const done = finished(fresh);
+                    const settled = Boolean(user && !busy && (active.sawStop || finished(fresh)));
+                    if (fresh && settled) stopObserving(active);
                     return {valid: true, signedIn: true, topic: active.topic,
-                        text: fresh ? fresh.innerText.slice(0, 50001) : '', busy, finished: done,
-                        settled: Boolean(user && !busy && (active.sawStop || done))};
+                        text: fresh ? fresh.innerText.slice(0, 50001) : '', busy, finished: Boolean(fresh && settled), settled};
                 },
 
                 stop(id) {

@@ -1094,7 +1094,8 @@ namespace Dafeiyu
         }
         async void QueueConversationTitle(ProjectDefinition project,ConversationDefinition conversation,ConversationSession observedSession)
         {
-            if(observedSession==null || conversation==null || observedSession.UsesDeepSeekWeb || conversation.NameEdited || conversation.Name!="新对话" || titleGenerationStarted.Contains(conversation.Id) || observedSession.IsBusy)return;
+            if(observedSession!=null&&observedSession.UsesDeepSeekWeb)return;
+            if(observedSession==null || conversation==null || conversation.NameEdited || conversation.Name!="新对话" || titleGenerationStarted.Contains(conversation.Id) || observedSession.IsBusy)return;
             if(!observedSession.History.Messages.Any(m=>m.Role=="assistant" && m.Status=="complete" && !String.IsNullOrWhiteSpace(m.Content)))return;
             titleGenerationStarted.Add(conversation.Id);var snapshot=Settings.Copy();try
             {
