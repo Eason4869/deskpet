@@ -15,7 +15,7 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
 {
     private readonly DesktopController owner;
     private readonly Action<Uri> open;
-    private readonly AuthorizationAccounts authorization = AuthorizationAccounts.Default;
+    private readonly AuthorizationAccounts authorization;
     private readonly StackPanel cards = new() { Name = "AuthorizationCenterProviders", Spacing = 14 };
     private readonly Button cancel;
     private readonly Button reopenDevice;
@@ -25,11 +25,12 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
     private bool started;
     private bool disposed;
 
-    private sealed record ProviderGroup(TextProviderSettings Provider, TextProviderSettings[] Bindings, AuthorizationAccount[] Accounts);
+    private sealed record ProviderGroup(TextProviderSettings Provider, TextProviderSettings[] Bindings, AuthorizationAccount[] Accounts, bool UnreadableCredentials);
 
     internal AuthorizationCenterView(DesktopController owner, Action<Uri> open)
     {
         this.owner = owner;
+        authorization = owner.Authorization;
         this.open = open;
         Name = "AuthorizationCenter";
         Spacing = 14;
@@ -68,7 +69,8 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
         var bindings = owner.Settings.TextProviders.Where(provider => provider.Connection.Protocol == protocol).ToArray();
         var primary = bindings.FirstOrDefault(provider => provider.Id == owner.Settings.ActiveTextProviderId)
             ?? bindings.FirstOrDefault() ?? AuthorizationAccounts.DefaultProvider(protocol);
-        return new ProviderGroup(primary.Copy(), bindings, authorization.Accounts(primary));
+        var accounts = authorization.Accounts(primary, out bool unreadable);
+        return new ProviderGroup(primary.Copy(), bindings, accounts, unreadable);
     }).ToArray();
 
     private static TextProviderSettings AccountProvider(ProviderGroup group, AuthorizationAccount account)
@@ -139,7 +141,9 @@ internal sealed class AuthorizationCenterView : StackPanel, IDisposable
                 if (!XaiDeviceOAuth.IsConfigured) body.Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.xaiClientMissing"), 12, true));
                 body.Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.xaiApiBilling"), 12, true));
             }
-            if (group.Accounts.Length == 0)
+            if (group.UnreadableCredentials)
+                body.Children.Add(SettingsVisual.Text(() => CodexOAuth.Text("Storage"), 12, true));
+            else if (group.Accounts.Length == 0)
                 body.Children.Add(SettingsVisual.Text(() => TextResources.Get("authorizationCenter.noAccounts"), 12, true));
             foreach (var account in group.Accounts) body.Children.Add(AccountRow(group, account));
             cards.Children.Add(SettingsVisual.Card(body));

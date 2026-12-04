@@ -8916,6 +8916,12 @@
       "expected": "本地凭据已清除。未能确认 xAI 远端撤销。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "authorizationCenter.deepseekLocalDisconnect",
+      "expected": "本地凭据已清除。未能确认 DeepSeek Harness 远端撤销。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }

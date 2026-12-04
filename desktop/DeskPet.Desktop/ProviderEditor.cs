@@ -22,7 +22,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
     private readonly TextBlock deviceCode = SettingsVisual.Text("", 13);
     private readonly TextBlock xaiBilling = SettingsVisual.Text(() => TextResources.Get("authorizationCenter.xaiApiBilling"), 12, true);
     private readonly Action<Uri>? open;
-    private readonly AuthorizationAccounts authorization = AuthorizationAccounts.Default;
+    private readonly AuthorizationAccounts authorization;
     private Button? cancelSignIn, reopenDevice, disconnectAccount;
     private readonly ComboBox models = new() { MinWidth = 180, MaxWidth = 280, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
     private readonly CheckBox useProxy = new(), stream = new();
@@ -40,6 +40,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
     public ProviderEditor(DesktopController controller, string service, Action? showAuthorization = null, Action<Uri>? open = null)
     {
         owner = controller; kind = service; this.open = open; Spacing = 12;
+        authorization = owner.Authorization;
         view = owner.Settings.ProviderSnapshot(kind);providerBaseline=view.Copy();
         name.Name = "ModelProviderName";
         key.PasswordChar = '●';

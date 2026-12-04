@@ -56,6 +56,11 @@ var directory = Path.Combine(AppContext.BaseDirectory, "DeskPet-UI-" + Guid.NewG
 Directory.CreateDirectory(directory);
 try
 {
+    if (args.Length == 1 && args[0] is "--authorization-disconnect" or "--authorization-corrupt")
+    {
+        AuthorizationCenterChecks.Run(directory, args[0]);
+        return;
+    }
     if(args.Contains("--companion-window-reveal"))
     {
         if(Dafeiyu.Tests.CompanionTransitionMotionTests.Run()!=0)throw new Exception("Companion geometry failed");

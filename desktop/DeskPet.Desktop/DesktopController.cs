@@ -49,6 +49,7 @@ internal sealed partial class DesktopController : IDisposable
     public DictationSession Dictation { get; }
     public GeminiLiveSession Live { get; }
     public ApiClient Api { get; }
+    internal AuthorizationAccounts Authorization { get; }
     Dafeiyu.ImChannels.ImChannelManager? imChannels;
     internal Dafeiyu.ImChannels.ImChannelManager ImChannels => imChannels ??= new Dafeiyu.ImChannels.ImChannelManager(DataDirectory,()=>Settings.Copy(),DataMaintenance);
     public GeneratedImageStore ImageStore { get; }
@@ -68,11 +69,12 @@ internal sealed partial class DesktopController : IDisposable
     public bool HasOpenPanel => ObservationBlockingPanel(false);
     internal bool ObservationBlockingPanel(bool manual)=>GuideLocked||chatHosts.Any(host=>host.IsVisible)||proactiveHistory?.IsVisible==true||(!manual&&settingsWindow?.IsVisible==true)||liveWindow?.IsVisible==true;
     public event Action? Changed;
-    public DesktopController(IClassicDesktopStyleApplicationLifetime desktop, DesktopRuntime? runtime = null, Func<GeneratedImageStore, ImageGenerationClient>? imageClientFactory = null, HolidayController? holidays = null, Func<SpriteAssets>? spriteAssetsFactory = null, Func<Func<OfficialCompanionInstallation, CancellationToken, Task>, IOfficialCompanionSource>? officialSourceFactory = null,Func<string,AgentJobApplicationService>? jobsFactory=null)
+    public DesktopController(IClassicDesktopStyleApplicationLifetime desktop, DesktopRuntime? runtime = null, Func<GeneratedImageStore, ImageGenerationClient>? imageClientFactory = null, HolidayController? holidays = null, Func<SpriteAssets>? spriteAssetsFactory = null, Func<Func<OfficialCompanionInstallation, CancellationToken, Task>, IOfficialCompanionSource>? officialSourceFactory = null,Func<string,AgentJobApplicationService>? jobsFactory=null,AuthorizationAccounts? authorization=null)
     {
         lifetime = desktop;
         runtime ??= new MacRuntime();
         this.runtime = runtime;
+        Authorization = authorization ?? AuthorizationAccounts.Default;
         DataDirectory = runtime.DataDirectory;
         Relationships=new RelationshipRuntime(DataDirectory,action=>Dispatcher.UIThread.Post(action),DataMaintenance);
         Directory.CreateDirectory(DataDirectory);
@@ -236,7 +238,7 @@ internal sealed partial class DesktopController : IDisposable
         string protocol = provider.Connection.Protocol;
         var selected = provider.Copy();
         AuthorizationAccounts.Bind(selected, account);
-        bool confirmed = await AuthorizationAccounts.Default.DisconnectAsync(selected, account.Id, token);
+        bool confirmed = await Authorization.DisconnectAsync(selected, account.Id, token);
         RemoveSubscriptionBinding(protocol, account);
         if (!confirmed) throw new ApiException(AuthorizationAccounts.LocalDisconnectNotice(protocol));
     }
@@ -259,7 +261,7 @@ internal sealed partial class DesktopController : IDisposable
                 Notify();
             }
             SavedTextProvidersChanged?.Invoke();
-            AuthorizationAccounts.Default.BindingChanged();
+            Authorization.BindingChanged();
         }
         finally { SubscriptionAccountRemoved?.Invoke(protocol, account); }
     }
@@ -278,7 +280,7 @@ internal sealed partial class DesktopController : IDisposable
         if (kind == "text" && providerChanged)
         {
             SavedTextProvidersChanged?.Invoke();
-            AuthorizationAccounts.Default.BindingChanged();
+            Authorization.BindingChanged();
         }
     }
     internal void SaveWebSearchDraft(WebSearchSettings search)
