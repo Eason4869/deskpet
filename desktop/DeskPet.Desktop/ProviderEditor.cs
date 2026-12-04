@@ -22,7 +22,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
     private readonly TextBlock deviceCode = SettingsVisual.Text("", 13);
     private readonly Action<Uri>? open;
     private readonly AuthorizationAccounts authorization = AuthorizationAccounts.Default;
-    private Button? cancelSignIn;
+    private Button? cancelSignIn, reopenDevice;
     private readonly ComboBox models = new() { MinWidth = 180, MaxWidth = 280, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
     private readonly CheckBox useProxy = new(), stream = new();
     private readonly Control proxyToggle, proxyMode, proxyAddress;
@@ -133,10 +133,17 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
             cancelSignIn.IsVisible = false;
             actions.Add(login);
             actions.Add(cancelSignIn);
+            reopenDevice = SettingsVisual.Button(() => TextResources.Get("codexOAuth.reopen"), () =>
+            {
+                var prompt = authorization.DevicePrompt;
+                if (prompt?.Protocol == selected?.Connection.Protocol && prompt?.VerificationUri is { } uri) open(uri);
+            });
+            reopenDevice.Name = "ModelSubscriptionReopenBrowser";
+            reopenDevice.IsVisible = false;
         }
         if (showAuthorization != null) actions.Add(SettingsVisual.Button(() => TextResources.Get("authorizationCenter.manageAccounts"), showAuthorization));
         subscriptionFields.Children.Add(SettingsVisual.Wrap(actions.ToArray()));
-        subscriptionFields.Children.Add(deviceCode);
+        subscriptionFields.Children.Add(reopenDevice == null ? deviceCode : SettingsVisual.Wrap(deviceCode,reopenDevice));
         UpdateDeviceCode();
     }
 
@@ -175,6 +182,7 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         if (disposed) return;
         var prompt = authorization.DevicePrompt;
         deviceCode.IsVisible = prompt != null && selected?.Connection.Protocol == prompt.Protocol;
+        if (reopenDevice != null) reopenDevice.IsVisible = deviceCode.IsVisible && prompt?.VerificationUri != null;
         LocalizedUi.Set(deviceCode, "Text", () => deviceCode.IsVisible ? prompt?.Label() ?? "" : "");
     }
 

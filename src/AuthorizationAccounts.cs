@@ -231,14 +231,24 @@ namespace Dafeiyu
                     if (old!=null && !String.IsNullOrEmpty(old.Identity) && old.Identity!=record.Identity)
                         throw new ApiException(Text("differentAccount"));
                     record.Protocol=protocol;
-                    try { Save(record); }
-                    catch(Exception error)
+                    Exception saveError=null;
+                    try
                     {
-                        if(!(error is IOException || error is UnauthorizedAccessException ||
-                            error is System.Security.Cryptography.CryptographicException))throw;
-                        if(protocol==DeepSeekHarnessAuth.Protocol)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
-                        if(protocol!="copilot-cli")throw;
-                        throw AuthorizationCopilot.SignInFailure("storage","storage");
+                        if(protocol==DeepSeekHarnessAuth.Protocol)token.ThrowIfCancellationRequested();
+                        Save(record);
+                    }
+                    catch(Exception error) { saveError=error; }
+                    if(saveError!=null)
+                    {
+                        bool storageFailure=saveError is IOException || saveError is UnauthorizedAccessException ||
+                            saveError is System.Security.Cryptography.CryptographicException;
+                        if(protocol==DeepSeekHarnessAuth.Protocol)
+                        {
+                            await DeepSeekHarnessAuth.Default.DisconnectAsync(selected.Connection,record,CancellationToken.None).ConfigureAwait(false);
+                            if(storageFailure)throw new ApiException(TextResources.Get("codexOAuth.errorStorage"));
+                        }
+                        if(protocol=="copilot-cli" && storageFailure)throw AuthorizationCopilot.SignInFailure("storage","storage");
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(saveError).Throw();
                     }
                     if (old!=null && protocol=="grok-cli")
                     {

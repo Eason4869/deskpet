@@ -44,7 +44,7 @@ namespace Dafeiyu
 
         internal async Task<AuthorizationLocalRecord> LoginAsync(ConnectionSettings settings, Action<Uri> open, CancellationToken token)
         {
-            string state = Secret(), verifier = Secret(), authorizeId = null;
+            string state = Secret(), verifier = Secret(), authorizeId = null, grant = null;
             var headers = new ClientMetadata();
             var listener = new TcpListener(IPAddress.Loopback, 0);
             var elapsed = Stopwatch.StartNew();
@@ -83,7 +83,7 @@ namespace Dafeiyu
                             code, code_verifier = verifier, redirect_uri = redirect.AbsoluteUri, device_id = deviceId(),
                             device_model = DevicePlatform() + "-" + DeviceArchitecture(), os_version = DevicePlatform() + " " + Environment.OSVersion.Version
                         }, deadline.Token).ConfigureAwait(false);
-                        string grant = VisibleAscii(Text(exchange, "token"), 8192);
+                        grant = VisibleAscii(Text(exchange, "token"), 8192);
                         if (grant == null || BrowserPage(Text(exchange, "authorized_url"), "/dsh/authorized") == null) throw new PlatformFailure();
 
                         var account = await ReadProfileAsync(http, headers, grant, deadline.Token).ConfigureAwait(false);
@@ -107,7 +107,7 @@ namespace Dafeiyu
                 finally
                 {
                     listener.Stop();
-                    if (!completed && authorizeId != null) CancelAttempt(settings, headers, authorizeId, verifier);
+                    if (!completed) AbandonLogin(settings, headers, authorizeId, verifier, grant);
                 }
             }
         }
@@ -139,10 +139,13 @@ namespace Dafeiyu
             if (grant != null) await CleanupAsync(settings, LogoutPath, new ClientMetadata(), grant, null, token).ConfigureAwait(false);
         }
 
-        async void CancelAttempt(ConnectionSettings settings, ClientMetadata headers, string authorizeId, string verifier)
+        async void AbandonLogin(ConnectionSettings settings, ClientMetadata headers, string authorizeId, string verifier, string grant)
         {
-            await CleanupAsync(settings, AuthPath + "auth_cancel", headers, null,
-                new { authorize_id = authorizeId, code_verifier = verifier }, CancellationToken.None).ConfigureAwait(false);
+            if (grant != null)
+                await CleanupAsync(settings, LogoutPath, headers, grant, null, CancellationToken.None).ConfigureAwait(false);
+            else if (authorizeId != null)
+                await CleanupAsync(settings, AuthPath + "auth_cancel", headers, null,
+                    new { authorize_id = authorizeId, code_verifier = verifier }, CancellationToken.None).ConfigureAwait(false);
         }
 
         async Task CleanupAsync(ConnectionSettings settings, string path, ClientMetadata headers, string grant, object body, CancellationToken token)
@@ -157,6 +160,7 @@ namespace Dafeiyu
                 }
                 catch (PlatformFailure) { }
                 catch (OperationCanceledException) { }
+                catch (InvalidOperationException) { }
             }
         }
 

@@ -230,9 +230,21 @@ namespace Dafeiyu
                 dialog.Loaded+=delegate{AuthorizationAccounts.Default.Changed+=accountChange;};
                 dialog.Closed+=delegate{AuthorizationAccounts.Default.Changed-=accountChange;};
                 if(provider.Connection.Protocol=="copilot-cli" || provider.Connection.Protocol=="grok-cli"){
+                    var reopen=LocalizedUi.Button(()=>TextResources.Get("codexOAuth.reopen"));
+                    reopen.Name=prefix+"ReopenBrowser";
+                    reopen.Visibility=Visibility.Collapsed;
+                    reopen.HorizontalAlignment=HorizontalAlignment.Left;
+                    reopen.Click+=delegate{
+                        var prompt=AuthorizationAccounts.Default.DevicePrompt;
+                        if(prompt!=null && prompt.Protocol==draft.Connection.Protocol && prompt.VerificationUri!=null)
+                            MarkdownLinkMenu.OpenExternally(prompt.VerificationUri);
+                    };
+                    fields.Children.Add(reopen);
                     Action showCode=()=>dialog.Dispatcher.BeginInvoke(new Action(()=>{
                         var prompt=AuthorizationAccounts.Default.DevicePrompt;
-                        if(prompt!=null && prompt.Protocol==draft.Connection.Protocol)notice.Text=prompt.Label();
+                        bool relevant=prompt!=null && prompt.Protocol==draft.Connection.Protocol;
+                        if(relevant)notice.Text=prompt.Label();
+                        reopen.Visibility=relevant && prompt.VerificationUri!=null?Visibility.Visible:Visibility.Collapsed;
                     }));
                     dialog.Loaded+=delegate{AuthorizationAccounts.Default.DeviceCodeChanged+=showCode;};
                     dialog.Closed+=delegate{AuthorizationAccounts.Default.DeviceCodeChanged-=showCode;};
