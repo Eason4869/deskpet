@@ -45,9 +45,9 @@ Each companion has its own personal chats, persona, voice preferences, and relat
 
 Select the sun or moon in the main chat window to change the theme, or select the monitor to follow your system. In **Settings → General → Appearance**, you can choose a flow, ripple, refraction, or zipper transition and adjust its sound separately.
 
-![Several light and dark theme transitions in the Windows chat window](previews/release-1.0.8-dev.3/theme-switch.gif)
+![Four light and dark theme transitions in the Windows chat window](previews/release-1.0.11/theme-switch-effects.gif)
 
-The GIF cycles through several effects for switching between the light and dark themes.
+The GIF alternates between light and dark with **Flow → Ripple → Refraction → Zipper**.
 
 In companion settings, choose an avatar ripple, zipper opening, random transition, or turn the animation off. The companion home also shows your relationship progress and shared milestones.
 
