@@ -112,6 +112,27 @@ class MacPackagingTests(unittest.TestCase):
         self.assertIn(payload / bridge, signed)
         self.assertIn(payload / native / 'copilot', signed)
 
+    def test_intel_bundle_keeps_only_the_matching_copilot_search_helpers(self):
+        for name in ['DeskPet', 'libcoreclr.dylib', 'libAvaloniaNative.dylib', 'libDeskPetMac.dylib']:
+            self.binary(self.publish / name, 0x01000007)
+        native = Path('runtime/copilot/runtimes/osx-x64/native')
+        for tool, directory in [('rg', 'ripgrep'), ('tgrep', 'tgrep')]:
+            for target, cpu in [('darwin-x64', 0x01000007), ('darwin-arm64', 0x0100000C)]:
+                path = self.publish / native / directory / 'bin' / target / tool
+                path.parent.mkdir(parents=True)
+                self.binary(path, cpu)
+
+        create_bundle(self.publish, self.app, 'x86_64', '1.0.11', 'preview', self.icon)
+        payload = self.app / 'Contents/MacOS'
+        for tool, directory in [('rg', 'ripgrep'), ('tgrep', 'tgrep')]:
+            base = payload / native / directory / 'bin'
+            self.assertEqual({'x86_64'}, macho_architectures(base / 'darwin-x64' / tool))
+            self.assertFalse((base / 'darwin-arm64').exists())
+            self.assertTrue((self.publish / native / directory / 'bin/darwin-arm64' / tool).is_file())
+        self.binary(payload / 'unexpected-helper', 0x0100000C)
+        with self.assertRaisesRegex(PackagingError, 'Wrong architecture in unexpected-helper'):
+            validate_bundle(self.app, 'x86_64', '1.0.11', 'preview')
+
     def test_managed_files_are_signed_before_bundle_executable(self):
         self.make()
         with patch('mac_package.run') as command:
