@@ -1,8 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Dafeiyu.Tests
 {
@@ -19,6 +23,10 @@ namespace Dafeiyu.Tests
                 string data=Path.Combine(root,"data");
                 var catalog=new SkinCatalog(data);var skin=catalog.Find("xiaobei");
                 var guga=catalog.Find("gugugaga");
+                AssertGaze(guga,true,"bundled Guga");
+                AssertInstalledGaze();
+                AssertGaze(skin,false,"bundled Xiaobei");
+                AssertOutfitGaze();
                 Check(BundledSkinCache.IsCacheGeneration(guga.Source)&&!BundledSkinCache.IsCacheGeneration(guga.Source+"-extra"),
                     "cleanup recognizes exact generated bundle directories only");
                 Check(!BundledSkinCache.CanRetireGeneration(data,guga.Source,CancellationToken.None),
@@ -27,6 +35,7 @@ namespace Dafeiyu.Tests
                 System.IO.Compression.ZipFile.CreateFromDirectory(guga.Source,package);
                 var installed=catalog.Import(package);
                 Check(installed.Id!=guga.Id && installed.BuiltinCharacterId==null && installed.PickerKey=="custom-pack:gugugaga" && catalog.FindOfficial("gugugaga")==guga,"custom ZIP keeps separate persona and cannot replace official provenance");
+                AssertGaze(installed,false,"custom pack with the same Guga manifest ID");
                 Check(installed.Source!=guga.Source && installed.Source.Contains("companion-packs"),"ZIP is installed outside immutable bundled cache");
                 Check(AdditionalInteractions.Has(installed,"stumble") && AdditionalInteractions.HasOriginal(installed,"jumping"),"installed pack retains both extra and alternate motions");
                 Check(SkinCatalog.GetAvatar(installed).PixelWidth>100,"installed ZIP supplies its own avatar");
@@ -108,6 +117,63 @@ namespace Dafeiyu.Tests
             } catch(Exception e){Console.Error.WriteLine(e);return 1;}
             finally {Directory.Delete(root,true);}
         }
+        static byte[] Pixels(BitmapSource image)
+        {
+            var converted=new FormatConvertedBitmap(image,PixelFormats.Pbgra32,null,0);
+            var pixels=new byte[480*520*4];converted.CopyPixels(pixels,480*4,0);return pixels;
+        }
+        static void AssertGazeFrames(BitmapSource sheet,Func<int,BitmapSource> frame,Func<int,int,int,byte> alpha,bool corrected,string label)
+        {
+            int upperLeft=PetMath.LookDirection(-100,-100);
+            Check(upperLeft==14 && PetMath.LookDirection(100,-100)==2,"cursor diagonals still select distinct clockwise sectors");
+            for(int direction=0;direction<16;direction++) {
+                // The existing cell 13 looks up and left. In the affected sheets cell 14 looks up and right.
+                int source=corrected&&direction==upperLeft?13:direction;
+                var expected=new CroppedBitmap(sheet,new Int32Rect(source%4*480,source/4*520,480,520));
+                var pixels=Pixels(expected);
+                if(!Pixels(frame(direction)).SequenceEqual(pixels))throw new Exception(label+" shows incorrect gaze pixels for direction "+direction);
+                if(direction==upperLeft)for(int y=0;y<520;y++)for(int x=0;x<480;x++)
+                    if(alpha(direction,x,y)!=pixels[(y*480+x)*4+3])throw new Exception(label+" uses an inconsistent upper-left hit mask");
+            }
+            Check(true,label+" shows the expected artwork for all 16 cursor directions");
+        }
+        static void AssertGaze(SkinDefinition skin,bool corrected,string label)
+        {
+            var sheet=skin.ReadImage(skin.Manifest.Gaze.File,1920,2080);var atlas=skin.Load();
+            AssertGazeFrames(sheet,direction=>atlas.GetFrame(9+direction/8,direction%8),
+                (direction,x,y)=>atlas.AlphaAt(9+direction/8,direction%8,x,y),corrected,label);
+        }
+        static void AssertInstalledGaze()
+        {
+            string root=Path.Combine(Environment.CurrentDirectory,"assets","complete-defaults","gugugaga");
+            const string gaze="gaze.png";
+            var path=Path.Combine(root,gaze);
+            var files=new Dictionary<string,OfficialCompanionFile>{{gaze,new OfficialCompanionFile(new FileInfo(path).Length,OfficialCompanionSnapshot.Digest(File.ReadAllBytes(path)))}};
+            var asset=new OfficialCompanionAsset("gugugaga","Guga","0.11.0-dev.3","0.11.0-dev.3","companions-v0.11.0-dev.3","DeskPet-Companion-gugugaga-0.11.0-dev.3.zip",1,new string('a',64),new OfficialCompanionOutfit[0]);
+            using(var snapshot=new OfficialCompanionSnapshot(new OfficialCompanionInstallation(asset,root),files,"guga-gaze-test",root,null)) {
+                SkinManifest manifest;
+                using(var input=File.OpenRead(snapshot.Installation.PetManifestPath))manifest=SkinCatalog.ReadManifest(input);
+                var skin=new SkinDefinition("gugugaga",root,manifest){BuiltinCharacterId="gugugaga",Snapshot=snapshot};
+                AssertGaze(skin,true,"receipt-backed official Guga");
+            }
+        }
+        static void AssertOutfitGaze()
+        {
+            string root=Path.Combine(Environment.CurrentDirectory,"assets","holidays");
+            var catalog=new HolidayCatalog(path=>File.OpenRead(Path.Combine(root,path)),"guga-gaze-test",false);
+            var visuals=new HolidayVisualAssets(null);
+            try {
+                foreach(var item in new[]{new{Holiday="halloween",Corrected=true},new{Holiday="christmas",Corrected=false}}) {
+                    var source=catalog.Outfits.Single(outfit=>outfit.CharacterId=="gugugaga"&&outfit.HolidayId==item.Holiday).Gaze;
+                    var sheet=IllustratedPack.ReadImage(source.OpenResource(),1920,2080);
+                    var clip=visuals.Get(source);
+                    Func<int,int> sample=direction=>HolidayVisualAssets.ResolveGazeSample(clip,direction,"gugugaga");
+                    AssertGazeFrames(sheet,direction=>clip.Frame(sample(direction)),
+                        (direction,x,y)=>clip.AlphaAt(sample(direction),x,y),item.Corrected,"Guga "+item.Holiday+" outfit");
+                    Check(HolidayVisualAssets.ResolveGazeSample(clip,14,null)==14,"custom "+item.Holiday+" gaze keeps its original upper-left cell");
+                }
+            } finally {visuals.Clear();}
+        }
         static void LegacyMigration(string root,SkinDefinition original,string package)
         {
             string source=Path.Combine(root,"legacy-source"),data=Path.Combine(root,"migration-data");Directory.CreateDirectory(source);
@@ -122,6 +188,7 @@ namespace Dafeiyu.Tests
             foreach(string relative in IllustratedPack.Files(manifest).Concat(new[]{"pet.json"})){string target=Path.Combine(legacyFolder,relative);Directory.CreateDirectory(Path.GetDirectoryName(target));File.Copy(Path.Combine(source,relative),target);}
             var catalog=new SkinCatalog(data);var legacy=catalog.Find(legacyId);
             Check(legacy.Id==legacyId && legacy.BuiltinCharacterId=="gugugaga" && catalog.Skins.Count(s=>s.PickerKey=="official:gugugaga")==1,"canonical prior legacy import retains personal identity and verified official provenance");
+            AssertGaze(legacy,true,"legacy Guga");
             var settings=new PetSettings();PersonaProfiles.Activate(settings,legacy);PersonaProfiles.Save(settings,legacy,"保留旧版咕嘎人格");settings.VoiceName="private-legacy-voice";PersonaProfiles.SaveVoices(settings);
             var updated=catalog.Import(package);PersonaProfiles.Activate(settings,updated);PersonaProfiles.Activate(settings,legacy);
             Check(updated.Id!=legacy.Id && updated.BuiltinCharacterId==null && settings.SystemPrompt=="保留旧版咕嘎人格" && settings.VoiceName=="private-legacy-voice","manual custom ZIP cannot take over canonical legacy identity or its persona and voice");

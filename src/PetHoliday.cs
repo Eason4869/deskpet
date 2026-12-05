@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -12,6 +13,9 @@ namespace Dafeiyu
     // Drawing and alpha testing share the very same decoded frame.
     internal sealed class HolidayVisualAssets
     {
+        // The marker follows the decoded clip through the shared cache and expires with it.
+        static readonly ConditionalWeakTable<MotionClip,object> correctedGazes=new ConditionalWeakTable<MotionClip,object>();
+        static readonly object correctedGazeMarker=new object();
         readonly Func<OutfitClipDefinition,Stream> open;
         readonly bool shared;
         readonly HashSet<OutfitClipDefinition> sharedReads=new HashSet<OutfitClipDefinition>();
@@ -29,6 +33,12 @@ namespace Dafeiyu
         }
         internal HolidayVisualAssets(Func<OutfitClipDefinition,Stream> source)
         {shared=source==null;open=source??(clip=>clip.OpenResource());}
+        internal static int ResolveGazeSample(MotionClip clip,int sample,string officialCharacter)
+        {
+            object marker;
+            return officialCharacter=="gugugaga" && sample==GugugagaGazeCompatibility.UpperLeft && correctedGazes.TryGetValue(clip,out marker)
+                ?GugugagaGazeCompatibility.AdjacentUpperLeft:sample;
+        }
         internal MotionClip Get(OutfitClipDefinition source)
         {
             if(source==null)throw new InvalidDataException(TextResources.Get("petHoliday.get.text"));
@@ -37,8 +47,10 @@ namespace Dafeiyu
             if(clips.TryGetValue(source,out clip)){recent.Remove(source);recent.AddLast(source);return clip;}
             using(var stream=open(source)) {
                 if(stream==null)throw new InvalidDataException(TextResources.Get("petHoliday.get.text.alternativeA"));
+                bool correctGaze=GugugagaGazeCompatibility.IsFaultyHalloweenSheet(stream,source);
                 var image=BitmapDecoder.Create(stream,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad).Frames[0];
                 clip=new MotionClip(image,source.FrameCount,source.FrameCount/source.Fps,source.Loop,source.FrameWidth,source.FrameHeight,source.Columns);
+                if(correctGaze)correctedGazes.Add(clip,correctedGazeMarker);
                 DecodeCount++;
             }
             // WIC may recover invalid compressed PNG data as empty pixels rather
@@ -212,7 +224,9 @@ namespace Dafeiyu
                     }
                 }
                 if((Skin.Snapshot!=null||Skin.Bundle!=null))spec=WpfPreparedCompanion.ReadyHoliday(spec,outfit.FindClip("idle","default"));
-                if(spec==null)return false;var visual=holidayAssets.Get(spec);sample=Math.Max(0,Math.Min(visual.Count-1,sample));
+                if(spec==null)return false;var visual=holidayAssets.Get(spec);
+                if(outfit!=null && spec==outfit.Gaze)sample=HolidayVisualAssets.ResolveGazeSample(visual,sample,Skin.BuiltinCharacterId);
+                sample=Math.Max(0,Math.Min(visual.Count-1,sample));
                 if(shownMotion==visual && shownSample==sample && shownWidth==Width && shownHeight==Height)return true;
                 WpfPreparedCompanion.PinFrame(visual);shownMotion=visual;shownSample=sample;shownRow=interaction.Active?interaction.Row:Animation.Row;shownCol=sample;shownSupplemental=interaction.Active;
                 shownMirrored=false;shownOffset=new Point(spec.OffsetX,spec.OffsetY);shownWidth=Width;shownHeight=Height;gazeActive=false;

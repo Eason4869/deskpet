@@ -59,14 +59,22 @@ namespace Dafeiyu
             var manifest=skin.Manifest;
             CellWidth=480;CellHeight=520;FrameMultiplier=1;HasGaze=true;DecodedBytes=16L*480*520*5;
             var image=skin.ReadImage(manifest.Gaze.File,1920,2080);
+            bool useAdjacentUpperLeft=false;
             for(int row=0;row<11;row++) { int count=row<9?AnimationPlayer.Counts[row]:8;frames[row]=new BitmapSource[count];alpha[row]=new byte[count][]; }
             for(int i=0;i<16;i++) {
                 var crop=new CroppedBitmap(image,new Int32Rect(i%4*480,i/4*520,480,520));
                 var bgra=new FormatConvertedBitmap(crop,PixelFormats.Bgra32,null,0);
                 byte[] pixels=new byte[480*520*4];bgra.CopyPixels(pixels,480*4,0);
+                if(i==GugugagaGazeCompatibility.UpperLeft && skin.BuiltinCharacterId=="gugugaga")
+                    useAdjacentUpperLeft=GugugagaGazeCompatibility.IsFaultyDefaultFrame(pixels);
                 int row=9+i/8,col=i%8;
                 frames[row][col]=BitmapSource.Create(480,520,96,96,PixelFormats.Bgra32,null,pixels,480*4);frames[row][col].Freeze();
                 alpha[row][col]=new byte[480*520];for(int p=0;p<alpha[row][col].Length;p++)alpha[row][col][p]=pixels[p*4+3];
+            }
+            if(useAdjacentUpperLeft) {
+                int original=GugugagaGazeCompatibility.UpperLeft%8,adjacent=GugugagaGazeCompatibility.AdjacentUpperLeft%8;
+                frames[10][original]=frames[10][adjacent];
+                alpha[10][original]=alpha[10][adjacent];
             }
             // Legacy callers still have a valid fallback; v2 action rendering always
             // uses the independent manifest clips, never these placeholder cells.
