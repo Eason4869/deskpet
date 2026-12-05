@@ -61,6 +61,33 @@ namespace Dafeiyu.Tests
                           "enabling the persona sends it through the web route while local history keeps the original text");
                 }
             });
+            Run("DeepSeek web reads the completed answer once with the live reply setting",async delegate {
+                var api=new FakeApi();var speech=new FakeSpeech();var cfg=Configured();
+                var reply=new Gate<string>();
+                using(var session=Create(api,speech))
+                {
+                    session.ConfigureDeepSeekWeb(()=>true,(turn,update,token)=>{
+                        update("partial");return reply.Arrive();
+                    });
+                    var sending=session.SendTextAsync("read it",cfg,"fixture");
+                    await reply.Entered.Task;
+                    Check(speech.Calls==0,"streamed snapshots must stay silent");
+                    reply.Release.TrySetResult("**final answer**");
+                    await sending;
+                    Check(speech.Calls==1&&speech.LastReply=="final answer"&&api.ChatCalls==0&&
+                        session.History.Messages.Last().Status=="complete","web reply should use the normal read-aloud path after completion");
+
+                    reply=new Gate<string>();
+                    var silenced=session.SendTextAsync("stay quiet",cfg,"fixture");
+                    await reply.Entered.Task;
+                    cfg.ReadReplies=false;
+                    reply.Release.TrySetResult("second answer");
+                    await silenced;
+                    Check(speech.Calls==1,"turning off automatic reading during the web request must take effect");
+                    await session.SpeakReplyAsync(session.History.Messages.Last().Id,cfg);
+                    Check(speech.Calls==2&&speech.LastReply=="second answer","manual playback still works while automatic reading is off");
+                }
+            });
             Run("text completes a pair, resolves pet name and reads reply",async delegate {
                 var api=new FakeApi(); var speech=new FakeSpeech(); using(var s=Create(api,speech)) {
                     var cfg=Configured(); cfg.SystemPrompt="你是{pet_name}"; await s.SendTextAsync("你好",cfg,"E包");
@@ -225,7 +252,7 @@ namespace Dafeiyu.Tests
             public void Dispose(){}
         }
         sealed class FakeSpeech:IReplySpeech {
-            public int Calls;public bool Fail;public Task SpeakAsync(string reply,PetSettings cfg,CancellationToken c){Calls++;if(Fail)throw new InvalidOperationException("test speech failure");return Task.FromResult(0);}
+            public int Calls;public bool Fail;public string LastReply;public Task SpeakAsync(string reply,PetSettings cfg,CancellationToken c){Calls++;LastReply=reply;if(Fail)throw new InvalidOperationException("test speech failure");return Task.FromResult(0);}
             public void SetVolume(int volume){}public void Stop(){}public void Dispose(){}
         }
         sealed class FakeRecorder:IAudioRecorder {

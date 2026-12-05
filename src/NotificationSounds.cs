@@ -28,6 +28,7 @@ namespace Dafeiyu
     // Cues are short, optional feedback. No device operation runs on the caller.
     public sealed class NotificationSoundPlayer:IDisposable
     {
+        const double CueSampleGain=2;
         readonly object gate=new object();
         readonly Func<PetSettings> settings;
         readonly Func<ILiveAudioOutput> createOutput;
@@ -147,6 +148,7 @@ namespace Dafeiyu
                 if(!operation)await playback.WaitAsync().ConfigureAwait(false);entered=true;
                 request.ThrowIfStopped();
                 int rate;byte[] pcm=ReadPcm(cue,operation,out rate);
+                PlaybackGain.AmplifyPcm16(pcm,0,pcm.Length,CueSampleGain);
                 if(!(operation?OperationAllowed(settings(),preview):Allowed(settings()))||audioBusy())return;
                 request.ThrowIfStopped();
                 output=createOutput();

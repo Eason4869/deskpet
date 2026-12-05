@@ -88,7 +88,7 @@
     <Compile Include="../../src/CompanionTransitionMotion.cs;../../src/CompanionRevealPaths.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/RippleThemeShape.cs;../../src/ThemeTransitionMotion.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/ThemeRevealPaths.cs;../../src/RefractionThemeShape.cs;../../src/ZipperThemeShape.cs" Link="Shared/%(Filename)%(Extension)" />
-    <Compile Include="../../src/LiquidThemeAudio.cs;../../src/LiquidThemeSoundPlayback.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Compile Include="../../src/LiquidThemeAudio.cs;../../src/LiquidThemeSoundPlayback.cs;../../src/PlaybackGain.cs" Link="Shared/%(Filename)%(Extension)" />
     <Compile Include="../../src/OnboardingUpgrade.cs" Link="Shared/OnboardingUpgrade.cs" />
     <Compile Include="../../src/WanderSchedule.cs" Link="Shared/WanderSchedule.cs" />
     <Compile Include="../../src/GitHubUpdates.cs;../../src/GitHubReleaseChannels.cs" Link="Shared/GitHubUpdates.cs" />

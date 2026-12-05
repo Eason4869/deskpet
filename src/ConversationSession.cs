@@ -640,7 +640,7 @@ namespace Dafeiyu
                 UpdateReply(op,op.Partial.ToString(),token.IsCancellationRequested || e is OperationCanceledException?"cancelled":interrupted?"interrupted":"error",true);
                 if(apiError!=null)throw new ApiException(TextResources.Format("conversationSession.requestReply.template",e.Message),apiError.Code);throw;
             }
-            if(op.WebReply==null && !op.SuppressSpeech && op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
+            if(!op.SuppressSpeech && op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
             {
                 SetStage(ConversationStage.Speaking);
                 try { await speech.SpeakAsync(MarkdownContent.PlainText(answer),op.Live.Copy(),token).ConfigureAwait(false); }

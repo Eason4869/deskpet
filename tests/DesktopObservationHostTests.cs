@@ -74,8 +74,51 @@ namespace Dafeiyu.Tests
     typeof(PetWindow).GetField("lastObservationReason",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(pet,(int)ObservationReason.NoRoute);finalEpoch=(long)epochField.GetValue(pet);pet.RefreshObservationModels(receiver);
     Check(lifetimePolicy.TryBegin(admissionContext,DateTime.UtcNow.AddHours(2)).Allowed && (long)epochField.GetValue(pet)>finalEpoch && pet.LastObservationReason==null,"explicit WPF model refresh clears matching latch and invalidates old attempts");
     ScreenGreetingPreview(pet,settings,capture,api,lifetimePolicy,stored);
+    ScreenGreetingFromMainSettings(pet,settings,api);
     Console.WriteLine("DesktopObservationHostTests: "+checks+" assertions passed");return 0;
    }catch(Exception error){Console.WriteLine("FAIL "+error);return 1;}finally{if(pet!=null){pet.Close();Pump();}app.Shutdown();}
+  }
+  static void ScreenGreetingFromMainSettings(PetWindow pet,PetSettings settings,Api api)
+  {
+   const System.Reflection.BindingFlags instance=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+   var type=typeof(PetWindow);
+   var nextWalk=type.GetField("nextWalk",instance);
+   var walking=type.GetField("walking",instance);
+   var motionUntil=type.GetField("manualActionUntil",instance);
+   var speech=new PreviewSpeech{Completion=new TaskCompletionSource<int>()};
+   type.GetField("proactiveGreetingSpeech",instance).SetValue(pet,new ProactiveGreetingSpeech(()=>settings,()=>speech,()=>false));
+   settings.Wander=true;settings.GreetingAutoReadEnabled=true;
+   var area=SystemParameters.WorkArea;pet.Left=area.Left+area.Width*.4;pet.Top=area.Top+area.Height*.4;
+   pet.ShowSettings();Pump();
+   var page=(SettingsPage)type.GetField("preferences",instance).GetValue(pet);
+   page.SelectCompanionSection(2);Pump();
+   var shell=page.HostWindow;
+   var preview=(Button)page.FindControl("PreviewObservationGreeting");
+   Check(shell is ChatWindow && shell.IsVisible && preview.IsEnabled,"the real main Settings shell exposes the screen-aware preview");
+   pet.PlayAction("idle",0);
+   nextWalk.SetValue(pet,0d);
+   int calls=api.Calls;
+   api.Answer=new TaskCompletionSource<string>();
+   preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   PumpUntil(()=>api.Calls>calls || preview.IsEnabled);
+   Pump();Pump();
+   Check(api.Calls==calls+1 && !preview.IsEnabled && !(bool)walking.GetValue(pet),"an overdue wander cannot cancel the main Settings preview during foreground handoff");
+
+   api.Answer.SetResult("{\"speak\":true,\"message\":\"The main Settings preview reached my bubble.\"}");
+   PumpUntil(()=>preview.IsEnabled);
+   var bubble=(GreetingBubbleWindow)type.GetField("greeting",instance).GetValue(pet);
+   Check(shell.IsVisible && bubble.IsVisible && speech.Calls==1 && !speech.Token.IsCancellationRequested,
+       "main Settings restores after showing and reading the real preview bubble");
+   shell.Hide();
+   pet.Animation.Play("idle",0);motionUntil.SetValue(pet,0d);nextWalk.SetValue(pet,0d);
+   Pump();Pump();Pump();
+   Check(!(bool)walking.GetValue(pet) && bubble.IsVisible && !speech.Token.IsCancellationRequested,
+       "overdue passive motion cannot dismiss a visible observation preview or interrupt its read-aloud");
+   bubble.Hide();
+   PumpUntil(()=>(bool)walking.GetValue(pet));
+   Check(speech.Token.IsCancellationRequested,"dismissing the preview stops its speech and lets deferred wandering resume");
+   speech.Completion.TrySetResult(0);
+   settings.Wander=false;pet.PlayAction("idle",0);shell.Close();
   }
   static void ScreenGreetingPreview(PetWindow pet,PetSettings settings,Capture capture,Api api,DesktopObservationPolicy policy,System.Collections.IDictionary events)
   {
@@ -178,8 +221,8 @@ namespace Dafeiyu.Tests
   }
   sealed class PreviewSpeech:IReplySpeech
   {
-   public int Calls;public string Text;
-   public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel){Calls++;Text=text;return Task.FromResult(0);}
+   public int Calls;public string Text;public CancellationToken Token;public TaskCompletionSource<int> Completion;
+   public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel){Calls++;Text=text;Token=cancel;return Completion==null?Task.FromResult(0):Completion.Task;}
    public void SetVolume(int volume){}public void Stop(){}public void Dispose(){}
   }
  }

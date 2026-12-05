@@ -14,18 +14,19 @@ namespace Dafeiyu
         static readonly TimeSpan SlideDuration = TimeSpan.FromMilliseconds(190);
         static readonly ControlTemplate ChoiceTemplate = (ControlTemplate)ThemeManager.Parse(@"
 <ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
-  <Border x:Name='face' CornerRadius='13' BorderThickness='1' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'>
+  <Grid x:Name='choice' Background='Transparent'>
+    <Ellipse x:Name='face' Margin='1' Fill='{TemplateBinding Background}' Stroke='{TemplateBinding BorderBrush}' StrokeThickness='1' IsHitTestVisible='False'/>
     <Viewbox Width='16' Height='16' HorizontalAlignment='Center' VerticalAlignment='Center' IsHitTestVisible='False'>
       <Canvas Width='24' Height='24'>
         <Path Data='{Binding Content, RelativeSource={RelativeSource TemplatedParent}}' Stroke='{TemplateBinding Foreground}' StrokeThickness='1.65' StrokeLineJoin='Round' StrokeStartLineCap='Round' StrokeEndLineCap='Round'/>
       </Canvas>
     </Viewbox>
-  </Border>
+  </Grid>
   <ControlTemplate.Triggers>
-    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='face' Property='BorderBrush' Value='#A6B6CD'/></Trigger>
-    <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='face' Property='BorderBrush' Value='#456DE6'/></Trigger>
-    <Trigger Property='IsPressed' Value='True'><Setter TargetName='face' Property='Opacity' Value='.7'/></Trigger>
-    <Trigger Property='IsEnabled' Value='False'><Setter TargetName='face' Property='Opacity' Value='.5'/></Trigger>
+    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='face' Property='Stroke' Value='#A6B6CD'/></Trigger>
+    <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='face' Property='Stroke' Value='#456DE6'/></Trigger>
+    <Trigger Property='IsPressed' Value='True'><Setter TargetName='choice' Property='Opacity' Value='.7'/></Trigger>
+    <Trigger Property='IsEnabled' Value='False'><Setter TargetName='choice' Property='Opacity' Value='.5'/></Trigger>
   </ControlTemplate.Triggers>
 </ControlTemplate>");
 
@@ -88,7 +89,7 @@ namespace Dafeiyu
                 Background = Brushes.Transparent, BorderBrush = Brushes.Transparent,
                 Foreground = AgentUi.Muted, Content = Geometry.Parse(ThemeSwitch.Icon(mode)),
                 Template = ChoiceTemplate, FocusVisualStyle = null, Cursor = Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Center
+                VerticalAlignment = VerticalAlignment.Center, UseLayoutRounding = false
             };
             BindCaption(button, mode);
             button.Click += delegate

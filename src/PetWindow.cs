@@ -483,7 +483,7 @@ namespace Dafeiyu
                 int x=(int)Math.Floor((cursor.X-bounds.Left)/bounds.Width*width-shownOffset.X*width/480),y=(int)Math.Floor((cursor.Y-bounds.Top)/bounds.Height*height-shownOffset.Y*height/520);if(shownMirrored)x=width-1-x;
                 solid=(shownMotion!=null?shownMotion.AlphaAt(shownSample,x,y):shownSupplemental?interactionAtlas.AlphaAt(shownRow,shownCol,x,y):atlas.AlphaAt(shownRow,shownCol,x,y))>=24;
             }
-            bool allowed=!Paused && !dragging && !walking && !interaction.Active && !HolidayPlaying && !holidayTransition.Active && !IsUpdating && !GuideActive && !Settings.ClickThrough && !clickTimer.IsEnabled && (Animation.State=="idle" || DialogueBusy) && (ContextMenu==null || !ContextMenu.IsOpen) && (palette==null || !palette.IsVisible);
+            bool allowed=!Paused && !dragging && !walking && !interaction.Active && !ObservationGreetingPreviewOwnsMotion && !HolidayPlaying && !holidayTransition.Active && !IsUpdating && !GuideActive && !Settings.ClickThrough && !clickTimer.IsEnabled && (Animation.State=="idle" || DialogueBusy) && (ContextMenu==null || !ContextMenu.IsOpen) && (palette==null || !palette.IsVisible);
             if(hover.Update(solid && DesktopInterop.IsWindowAtPoint(handle,cursor),inside,allowed))
             {
                 if(TryHolidayHover()){nextWalk=WanderSchedule.Next(watch.Elapsed.TotalSeconds,random.NextDouble());return;}
@@ -493,7 +493,7 @@ namespace Dafeiyu
         }
         private void Wander(double delta,double now,Point cursor)
         {
-            if(interaction.Active)return;
+            if(interaction.Active || ObservationGreetingPreviewOwnsMotion)return;
             if(Settings.QuietMode || Settings.LockPosition){if(walking){walking=false;Animation.Play("idle",0);SavePosition();}return;}
             if(DialogueBusy || (quick!=null && quick.IsVisible)) return;
             if(!Settings.Wander && walking) { walking=false; Animation.Play("idle",0); SavePosition(); }

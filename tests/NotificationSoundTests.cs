@@ -56,8 +56,8 @@ namespace Dafeiyu.Tests
                 }
                 finally{Directory.Delete(root,true);}
                 Check(typeof(PetSettings).Assembly.GetType("Dafeiyu.NotificationSoundPlayer")!=null&&typeof(PetSettings).Assembly.GetType("Dafeiyu.NotificationCue")!=null,"shared notification sound service exists");
-                VolumeHeadroom();ThemePreferences();ThemePlayback();ThemeMotionProfiles();ThemeInterruption();DelayedDevice();DeferredTail();
-                Resources();Policy(enabled);Lifecycle(enabled);QuietLifecycle();SerializedRestart();
+                VolumeHeadroom();ThemePreferences();ThemePlayback();ThemeLoudness();ThemeMotionProfiles();ThemeInterruption();DelayedDevice();DeferredTail();
+                Resources();CueLoudness();Policy(enabled);Lifecycle(enabled);QuietLifecycle();SerializedRestart();
                 Console.WriteLine("Notification sound tests: "+checks+" passed");return 0;
             }
             catch(Exception e){Console.WriteLine("FAIL notification sound: "+e);return 1;}
@@ -143,6 +143,43 @@ namespace Dafeiyu.Tests
                 sound.Complete();
                 Until(()=>output.Plays==4&&output.Interrupts>0,"normal completion stops the flow and plays one finish");
                 Until(()=>output.Disposals==1,"the finish tail releases the shared device");
+            }
+        }
+
+        static void ThemeLoudness()
+        {
+            const int defaultVolume = 50;
+            const double defaultCueRmsFloor = .011;
+            const double defaultTransientPeakFloor = .017;
+            const double maximumPeak = .63;
+            double defaultDeviceGain = PlaybackGain.Linear(defaultVolume) / PlaybackGain.Maximum;
+            double maxDeviceGain = PlaybackGain.Linear(100) / PlaybackGain.Maximum;
+            var duration = TimeSpan.FromMilliseconds(800);
+            foreach (string motion in ThemeTransitionMotion.AnimatedEffects)
+            foreach (bool dark in new[] { false, true })
+            {
+                bool defaultLevel = true, peakHeadroom = true;
+                foreach (LiquidThemeCue cue in Enum.GetValues(typeof(LiquidThemeCue)))
+                {
+                    var pcm = LiquidThemeAudio.Render(cue, dark, duration, motion);
+                    PlaybackGain.AmplifyPcm16(pcm, 0, pcm.Length, PlaybackGain.Maximum);
+                    double peak = 0;
+                    for (int offset = 0; offset < pcm.Length; offset += 2)
+                    {
+                        int sample = (short)(pcm[offset] | pcm[offset + 1] << 8);
+                        peak = Math.Max(peak, Math.Abs(sample) / 32768.0);
+                    }
+                    // The zipper's short recorded transients leave intentional silence
+                    // between events. Their peaks better represent their audible level.
+                    bool transient = motion == ThemeTransitionMotion.Zipper && cue != LiquidThemeCue.Flow && cue != LiquidThemeCue.Short;
+                    defaultLevel &= transient
+                        ? peak * defaultDeviceGain >= defaultTransientPeakFloor
+                        : AudioLevel.Pcm16(pcm) / 3 * defaultDeviceGain >= defaultCueRmsFloor;
+                    peakHeadroom &= peak * maxDeviceGain < maximumPeak;
+                }
+                string direction = dark ? " to dark" : " to light";
+                Check(defaultLevel, motion + direction + " reaches its cue loudness floor at default volume");
+                Check(peakHeadroom, motion + direction + " keeps peak headroom at full volume");
             }
         }
 
@@ -382,6 +419,35 @@ namespace Dafeiyu.Tests
                 }
             }
         }
+        static void CueLoudness()
+        {
+            var settings = new PetSettings();
+            var cues = new[] { "task-complete", "review-needed", "permission-needed", "attention-failed",
+                "companion-appear", "companion-switch", "companion-hide" };
+            for (int i = 0; i < cues.Length; i++)
+            {
+                var output = new FakeOutput();
+                using (var player = new NotificationSoundPlayer(() => settings, () => output))
+                {
+                    string name = cues[i];
+                    int rate;
+                    byte[] original = NotificationSoundPlayer.ReadPcmResource(name, out rate);
+                    bool accepted = i < 4 ? player.TryPlay((NotificationCue)i, name)
+                        : player.TryPlayOperation((CompanionOperationCue)(i - 4), name, true);
+                    Check(accepted, name + " is admitted");
+                    Until(() => output.Plays > 0, name + " reaches the playback device");
+                    Check(output.Rate == rate && output.Volume == 50 &&
+                        AudioLevel.Pcm16(output.Pcm) >= 1.95 * AudioLevel.Pcm16(original),
+                        name + " is twice as loud in signal amplitude at the same default setting");
+                    byte[] fullVolume = (byte[])output.Pcm.Clone();
+                    PlaybackGain.AmplifyPcm16(fullVolume, 0, fullVolume.Length, PlaybackGain.Maximum);
+                    int peak = 0;
+                    for (int offset = 0; offset < fullVolume.Length; offset += 2)
+                        peak = Math.Max(peak, Math.Abs((int)(short)(fullVolume[offset] | fullVolume[offset + 1] << 8)));
+                    Check(peak < .9 * 32768, name + " retains peak headroom at full volume");
+                }
+            }
+        }
         static void Policy(PropertyInfo enabled)
         {
             var settings=new PetSettings{Volume=37};var outputs=new FakeOutput[3];DateTime now=new DateTime(2026,11,5);bool busy=false;int creates=0;
@@ -473,8 +539,9 @@ namespace Dafeiyu.Tests
         sealed class FakeOutput:ILiveAudioOutput
         {
             internal int Plays,Disposals,Interrupts,Rate,Volume,Bytes;internal bool ThrowOnEnqueue;
+            internal byte[] Pcm;
             public void SetVolume(int value){Volume=value;}
-            public void Enqueue(byte[] bytes,int rate){if(ThrowOnEnqueue)throw new InvalidOperationException("fixture audio failure");Rate=rate;Bytes=bytes.Length;Interlocked.Increment(ref Plays);}
+            public void Enqueue(byte[] bytes,int rate){if(ThrowOnEnqueue)throw new InvalidOperationException("fixture audio failure");Rate=rate;Bytes=bytes.Length;Pcm=bytes;Interlocked.Increment(ref Plays);}
             public void Interrupt(){Interlocked.Increment(ref Interrupts);}
             public void Dispose(){Interlocked.Increment(ref Disposals);}
         }

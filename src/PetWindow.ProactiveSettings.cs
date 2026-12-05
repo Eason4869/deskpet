@@ -66,6 +66,10 @@ namespace Dafeiyu
         }
         internal bool TryBeginManualObservation(DateTime now){if(now-lastObservationTest<TimeSpan.FromSeconds(10))return false;lastObservationTest=now;return true;}
         bool ObservationGreetingPreviewActive {get{return greetingRequest!=null && greetingPreview && greetingObservation;}}
+        bool ObservationGreetingPreviewOwnsMotion
+        {
+            get { return ObservationGreetingPreviewActive || (greetingPreview && greetingObservation && greeting!=null && greeting.IsVisible); }
+        }
         bool ObservationGreetingPreviewAllowed()
         {
             return Settings.DesktopObservationEnabled && !observationPaused && !LiveActive &&
