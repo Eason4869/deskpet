@@ -9060,6 +9060,18 @@
       "expected": "点击「添加服务商」，选择 API 服务或订阅服务。左侧会保留模型卡片，添加服务商后才能获取或手动添加模型。没有账号可以跳过本章。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.enable",
+      "expected": "启用网页版",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "deepSeekWeb.disabled",
+      "expected": "DeepSeek 网页版已关闭，请在授权中心重新启用。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
