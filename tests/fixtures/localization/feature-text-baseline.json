@@ -9072,6 +9072,18 @@
       "expected": "DeepSeek 网页版已关闭，请在授权中心重新启用。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "greeting.previewObservation",
+      "expected": "预览识屏问候",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "desktopObservation.test.running",
+      "expected": "正在测试",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
