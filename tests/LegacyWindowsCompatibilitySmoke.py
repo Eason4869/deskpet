@@ -1,4 +1,4 @@
-"""Apply a staged Windows stable release to published clients on a disposable x64 runner."""
+"""Apply a staged Windows release to published clients on a disposable x64 runner."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -33,6 +33,10 @@ PUBLISHED = {
         (475580529, "61d133b33ca8e21ebbd2c86f281f9ae17ac956bb0f8c9e62e1d94f1d0915ead4"),
         (463198511, "68c743ce6e93db8e13ebe33d0d9f1ea1bc89857385b096e51b819452674a2f7f"),
     ),
+    "1.0.12": (
+        (289821897, "5b8641c364aac54176ee373afb5e19c74a5be1bdaf1bc48d93c33599f5b3c7c2"),
+        (278646751, "e88ea8d88840ceac5416be9578597bfca4c703ada7c44392084a15adb783ebaa"),
+    ),
 }
 
 
@@ -57,9 +61,9 @@ def temporary_directory(*, prefix, dir, cleanup_timeout=30):
 
 def staged_assets(options):
     assets = tuple(path.resolve(strict=True) for path in (options.portable, options.setup, options.full_setup))
-    match = re.fullmatch(r"DeskPet-Windows-([0-9]+\.[0-9]+\.[0-9]+)\.zip", assets[0].name)
+    match = re.fullmatch(r"DeskPet-Windows-([0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[1-9][0-9]*)?)\.zip", assets[0].name)
     if not match:
-        raise ValueError(f"Expected DeskPet-Windows-<stable-version>.zip, got {assets[0].name}")
+        raise ValueError(f"Expected DeskPet-Windows-<version>.zip, got {assets[0].name}")
     version = match.group(1)
     names = (f"DeskPet-Setup-{version}.exe", f"DeskPet-Windows-Setup-{version}.exe")
     for asset, name in zip(assets[1:], names):
@@ -141,7 +145,9 @@ def registered_at(location):
 
 def exercise(root, version, pins, runner, target, target_version, assets, archived_v1011):
     package = legacy_asset(root, version, f"DeskPet-Windows-{version}.zip", pins[0], archived_v1011)
-    installer = legacy_asset(root, version, f"DeskPet-Windows-Setup-{version}.exe", pins[1], archived_v1011)
+    # The lightweight installer and ZIP are the matching source build variants from 1.0.12.
+    setup_prefix = "DeskPet-Setup" if version == "1.0.12" else "DeskPet-Windows-Setup"
+    installer = legacy_asset(root, version, f"{setup_prefix}-{version}.exe", pins[1], archived_v1011)
 
     with ZipFile(package) as archive:
         archive.extractall(root)
@@ -183,6 +189,8 @@ def main():
     parser.add_argument("--full-setup", required=True, type=Path, help="Staged full setup EXE, also present in release metadata.")
     parser.add_argument("--work-directory", required=True, type=Path, help="Short writable path on a disposable Windows runner.")
     parser.add_argument("--archived-v1011", type=Path, help="Original Windows CI artifact contents for the retired v1.0.11 release.")
+    parser.add_argument("--source-version", action="append", choices=PUBLISHED,
+                        help="Published version to upgrade. Repeat to test several versions.")
     options = parser.parse_args()
 
     target_version, assets = staged_assets(options)
@@ -201,9 +209,10 @@ def main():
             "/reference:System.Web.Extensions.dll", f"/out:{runner}",
             str(Path(__file__).with_suffix(".cs")),
         ], check=True, timeout=30)
-        for version, pins in PUBLISHED.items():
+        sources = options.source_version or ("1.0.10", "1.0.11-dev.2", "1.0.11")
+        for version in sources:
             with temporary_directory(prefix=f"{version}-", dir=root) as fixture:
-                exercise(Path(fixture), version, pins, runner, target, target_version, assets, options.archived_v1011)
+                exercise(Path(fixture), version, PUBLISHED[version], runner, target, target_version, assets, options.archived_v1011)
 
 
 if __name__ == "__main__":

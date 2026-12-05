@@ -207,6 +207,19 @@ jobs:
           $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
           python tests/LegacyWindowsCompatibilitySmoke.py --portable (Join-Path $artifacts 'DeskPet-Windows-1.0.12.zip') --setup (Join-Path $artifacts 'DeskPet-Setup-1.0.12.exe') --full-setup (Join-Path $artifacts 'DeskPet-Windows-Setup-1.0.12.exe') --work-directory $env:RUNNER_TEMP --archived-v1011 (Join-Path $env:RUNNER_TEMP 'deskpet-legacy-v1011')
           if ($LASTEXITCODE) { throw 'Genuine legacy Windows upgrade acceptance failed' }
+      - name: Upgrade genuine v1.0.12 to the Windows preview
+        if: ${{ inputs.tag == 'v1.0.13-dev.1' }}
+        shell: pwsh
+        run: |
+          $version = (Get-Content work/release-metadata.json -Raw | ConvertFrom-Json).version
+          $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
+          python -X utf8 tests/LegacyWindowsCompatibilitySmoke.py `
+            --source-version '1.0.12' `
+            --portable (Join-Path $artifacts "DeskPet-Windows-$version.zip") `
+            --setup (Join-Path $artifacts "DeskPet-Setup-$version.exe") `
+            --full-setup (Join-Path $artifacts "DeskPet-Windows-Setup-$version.exe") `
+            --work-directory $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw 'Windows preview upgrade acceptance failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: verified-windows-release

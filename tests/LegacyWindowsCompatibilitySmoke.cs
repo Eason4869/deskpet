@@ -24,6 +24,7 @@ class LegacyWindowsCompatibilitySmoke
     {
         internal readonly string Path, Name, Url, Digest, Version;
         internal readonly long Size;
+        internal bool IsPreview { get { return Version.Contains("-dev."); } }
 
         internal Asset(string path, string version)
         {
@@ -53,7 +54,7 @@ class LegacyWindowsCompatibilitySmoke
             var json = new JavaScriptSerializer();
             var metadata = Array.ConvertAll(assets, asset => asset.Metadata());
             feed = json.Serialize(new[] { new {
-                draft = false, prerelease = false, tag_name = "v" + expected.Version,
+                draft = false, prerelease = expected.IsPreview, tag_name = "v" + expected.Version,
                 html_url = Repository + "/releases/tag/v" + expected.Version, assets = metadata
             } });
             reference = json.Serialize(new { @object = new { type = "commit", sha = commit } });
@@ -135,17 +136,18 @@ class LegacyWindowsCompatibilitySmoke
 
         using (var feed = (IDisposable)constructor.Invoke(new object[] { new Uri("https://api.github.com/"), fixture }))
         {
+            string channelName = expected.IsPreview || version.Contains("-dev.") ? "Preview" : "Stable";
             var release = Await(check.Invoke(feed, new object[] { Repository, false, "", portable,
-                Enum.Parse(channel, version.Contains("-dev") ? "Preview" : "Stable"), CancellationToken.None }));
+                Enum.Parse(channel, channelName), CancellationToken.None }));
             var isNewer = release.GetType().GetMethod("IsNewerThan", new[] { typeof(string) });
-            Require((bool)isNewer.Invoke(release, new object[] { version }), "Published client did not offer the stable upgrade.");
+            Require((bool)isNewer.Invoke(release, new object[] { version }), "Published client did not offer the upgrade on " + channelName + ".");
             Require((string)Field(release, "VersionTag") == "v" + expected.Version
                 && (string)Field(release, "AssetName") == expected.Name
                 && (string)Field(release, "AssetUrl") == expected.Url
                 && (string)Field(release, "Digest") == "sha256:" + expected.Digest
                 && (long)Field(release, "Size") == expected.Size
                 && (string)Field(release, "CommitSha") == commit
-                && (string)Field(release, "TargetAssemblyVersion") == expected.Version + ".0",
+                && (string)Field(release, "TargetAssemblyVersion") == expected.Version.Split('-')[0] + ".0",
                 "Published client chose the wrong asset or release identity.");
 
             downloaded = (string)Await(download.Invoke(feed,
@@ -213,7 +215,7 @@ class LegacyWindowsCompatibilitySmoke
             string targetApp = Path.Combine(target, AppName), targetWorker = Path.Combine(target, WorkerName);
             string targetBuild = BuildId(targetApp);
             Require(Regex.IsMatch(targetBuild ?? "", @"\A" + Regex.Escape(targetVersion) + @"\+[a-f0-9]{40}\z")
-                && BuildId(targetWorker) == targetBuild, "Staged app and worker need the same complete stable build identity.");
+                && BuildId(targetWorker) == targetBuild, "Staged app and worker need the same complete build identity.");
             string sourceBuild = BuildId(originalApp);
             Require(Regex.IsMatch(sourceBuild ?? "", @"\A" + Regex.Escape(version) + @"\+[a-f0-9]{40}\z")
                 && BuildId(originalWorker) == sourceBuild, "Published source app and worker have the wrong release identity.");
