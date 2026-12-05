@@ -37,7 +37,11 @@ internal static class HolidayReviewChecks
             using var panel = new HolidayOutfitPanel(fixture.Owner.Holidays);
             var sprite = Field<SpriteView>(pet, "sprite");
             if (corrupted == "feeding") pet.Interact("feeding");
-            else if (corrupted == "gaze") Call(pet, "PublishHolidayGaze", 0);
+            else if (corrupted == "gaze")
+            {
+                var gaze = SpriteAssets.OutfitClip(fixture.Outfit, fixture.Outfit.Gaze);
+                Call(pet, "PublishHolidayFrame", gaze, 0, false);
+            }
             else if (corrupted == "egg") Check(!(bool)Call(pet, "TryHolidayHover")!, "bad egg candidate cannot begin or start cooldown");
             else if (corrupted is "render" or "hit")
             {
