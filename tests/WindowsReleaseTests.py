@@ -1,13 +1,45 @@
 """Verify release guards in owned Git repositories without any GitHub writes."""
 from pathlib import Path
+import os
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+import LegacyWindowsCompatibilitySmoke as legacy
 
 PROJECT=Path(__file__).resolve().parents[1]
+
+@unittest.skipUnless(os.name == 'nt', 'Windows sharing violations')
+class LegacyFixtureCleanupTests(unittest.TestCase):
+    def test_cleanup_waits_for_uninstall_log_to_close(self):
+        handle = timer = None
+        try:
+            with legacy.temporary_directory(prefix='legacy-lock-', dir=PROJECT/'work') as name:
+                root = Path(name)
+                # Python's Windows file handle denies deletion until closed.
+                handle = (root/'uninstall.log').open('wb')
+                timer = threading.Timer(.3, handle.close)
+                timer.start()
+            self.assertFalse(root.exists())
+        finally:
+            if timer is not None:
+                timer.join()
+            if handle is not None:
+                handle.close()
+
+    def test_persistent_lock_still_fails_cleanup(self):
+        with tempfile.TemporaryDirectory(dir=PROJECT/'work') as parent:
+            handle = None
+            try:
+                with self.assertRaises(PermissionError):
+                    with legacy.temporary_directory(prefix='legacy-lock-', dir=parent, cleanup_timeout=0) as name:
+                        handle = (Path(name)/'uninstall.log').open('wb')
+            finally:
+                if handle is not None:
+                    handle.close()
 
 class WindowsReleaseTests(unittest.TestCase):
     def test_tag_branch_cleanliness_and_latest_guards(self):
