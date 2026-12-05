@@ -56,7 +56,7 @@ namespace Dafeiyu.Maintenance
         }
         internal static string Key(string registry,string path)
         {
-            string canonical=Environment.OSVersion.Platform==PlatformID.Win32NT?path.ToUpperInvariant():path;
+            string canonical=CachePaths.IsWindows?path.ToUpperInvariant():path;
             using(var sha=SHA256.Create())return Path.Combine(registry,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical))).Replace("-","").ToLowerInvariant());
         }
         public void Dispose(){var current=System.Threading.Interlocked.Exchange(ref handle,null);if(current!=null)current.Dispose();}
@@ -71,6 +71,8 @@ namespace Dafeiyu.Maintenance
         }
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern SafeFileHandle CreateFile(string path,uint access,uint share,IntPtr security,uint mode,uint flags,IntPtr template);
         [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetFileInformationByHandle(SafeFileHandle file,out FileInformation information);
+        internal static SafeFileHandle OpenWindowsHandle(string path,uint access,uint share,uint flags)
+        {return CreateFile(NativePath(path),access,share,IntPtr.Zero,3,flags,IntPtr.Zero);}
         [DllImport("libc",EntryPoint="open",SetLastError=true)] static extern int OpenUnix(string path,int flags);
         [DllImport("libc",SetLastError=true)] static extern int fstat(int file,IntPtr stat);
         [DllImport("libc",EntryPoint="fstat$INODE64",SetLastError=true)] static extern int fstatDarwinInode64(int file,IntPtr stat);
@@ -89,8 +91,8 @@ namespace Dafeiyu.Maintenance
         internal static string Identity(string path)
         {
             Check(path);
-            if(Environment.OSVersion.Platform==PlatformID.Win32NT){
-                using(var handle=CreateFile(NativePath(path),0,7,IntPtr.Zero,3,0x02200000,IntPtr.Zero)){
+            if(IsWindows){
+                using(var handle=OpenWindowsHandle(path,0,7,0x02200000)){
                     FileInformation info;if(handle.IsInvalid||!GetFileInformationByHandle(handle,out info))throw new IOException("Cannot read cache file identity.");
                     return info.Volume+":"+info.IndexHigh+":"+info.IndexLow;
                 }
@@ -112,7 +114,9 @@ namespace Dafeiyu.Maintenance
             string full=Path.GetFullPath(path);if(full.StartsWith(@"\\?\",StringComparison.Ordinal))return full;
             return full.StartsWith(@"\\",StringComparison.Ordinal)?@"\\?\UNC\"+full.Substring(2):@"\\?\"+full;
         }
-        internal static readonly StringComparison Comparison=Environment.OSVersion.Platform==PlatformID.Win32NT?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
+        internal static readonly bool IsWindows=Environment.OSVersion.Platform==PlatformID.Win32NT;
+        internal static readonly StringComparer Comparer=IsWindows?StringComparer.OrdinalIgnoreCase:StringComparer.Ordinal;
+        internal static readonly StringComparison Comparison=IsWindows?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
         internal static string Normalize(string path){return Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);}
         internal static string Category(string root,string path)
         {
