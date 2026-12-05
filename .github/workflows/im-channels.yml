@@ -20,7 +20,7 @@ on:
       - '.github/workflows/im-channels.yml'
       - '.github/workflows/bundled-ebao.yml'
   push:
-    branches: [dev, codex/release-1.0.8, codex/release-1.0.11]
+    branches: [main, dev]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,11 +29,7 @@ jobs:
     uses: ./.github/workflows/bundled-ebao.yml
   channels:
     needs: bundle
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -70,7 +66,6 @@ jobs:
       - name: Native controls and all thirteen locales
         run: dotnet desktop/DeskPet.Desktop.Tests/bin/Release/net10.0/DeskPet.Desktop.Tests.dll --im-channels-ui-all-locales
       - name: WPF controls, local QR and route roundtrip
-        if: runner.os == 'Windows'
         shell: powershell
         run: |
           foreach ($target in @('ImChannelTests','FeishuRegistrationTests','OfficialBotRegistrationTests','WecomRegistrationTests','ImChannelUiTests')) {

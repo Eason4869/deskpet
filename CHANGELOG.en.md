@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.13-dev.1 · Development preview
+
+- **macOS maintenance has ended.** [Version 1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) retains the Apple Silicon and Intel previews. Build instructions remain in the [Mac source archive](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac). Future previews are Windows-only.
+- **Repository maintenance.** Removed completed development plans, old acceptance records, and outdated documentation. The 1.0.12 source snapshot retains the historical development log.
+
 ## 1.0.12
 
 - **Windows automatic updates.** DeskPet uses lightweight packages for in-app updates, including updates from older versions. Full offline installers and portable packages remain available for manual download. The updated updater supports downloads up to 1 GiB and portable archives up to 2 GiB when extracted.

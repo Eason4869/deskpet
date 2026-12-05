@@ -15,7 +15,7 @@ on:
         default: false
         type: boolean
       draft_only:
-        description: Retain verified draft for macOS asset promotion before publication
+        description: Retain the verified Windows draft for manual review
         default: false
         type: boolean
 permissions:
@@ -301,7 +301,7 @@ jobs:
           python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/checked-final.json @latestArguments
           if ($LASTEXITCODE) { throw 'Latest changed; draft retained' }
           if ($env:RELEASE_DRAFT_ONLY -eq 'true') {
-            Write-Output 'Verified draft retained for platform asset promotion.'
+            Write-Output 'Verified Windows draft retained for manual review.'
             exit 0
           }
           gh release edit $env:RELEASE_TAG --draft=false "--latest=$($expected.make_latest)"

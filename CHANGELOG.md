@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.13-dev.1 · 开发预览
+
+- **macOS 停止维护。** [1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) 保留 Apple Silicon 和 Intel 预览包。[Mac 源码归档](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac)保留构建资料。后续预览只发布 Windows 版本。
+- **仓库维护。** 清理已完成阶段的计划、旧验收记录和过时说明。历史开发日志可从 1.0.12 源码查阅。
+
 ## 1.0.12
 
 - **Windows 自动更新。** 应用内使用轻量更新包，兼容旧版更新器。完整离线安装包和便携包仍可手动下载。新版更新器支持最大 1 GiB 的下载包和 2 GiB 的便携包解压内容。

@@ -33,8 +33,6 @@ UI_CHECKS = 'desktop/DeskPet.Desktop.Tests/ProactiveConversationChecks.cs'
 COMPOSER_CHECKS = 'desktop/DeskPet.Desktop.Tests/ComposerLayoutUiChecks.cs'
 PORTABLE_PROJECT = 'desktop/DeskPet.Tests/DeskPet.Tests.csproj'
 PORTABLE_DLL = 'desktop/DeskPet.Tests/bin/Release/net10.0/DeskPet.Tests.dll'
-MAC_PROJECT = 'desktop/DeskPet.Platform.Mac/Tests/DeskPet.Platform.Mac.Tests.csproj'
-MAC_DLL = 'desktop/DeskPet.Platform.Mac/Tests/bin/Release/net10.0/DeskPet.Platform.Mac.Tests.dll'
 
 
 def source(path):
@@ -165,10 +163,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertNotIn('DesktopObservationCompatibilityTests', source('desktop/DeskPet.Tests/PortableTests.cs'))
 
     def test_ci_runs_the_registration_guard_with_failure_propagation(self):
-        for name, windows in (('check.yml', True), ('macos.yml', False)):
-            with self.subTest(workflow=name):
-                blocks = run_blocks(source('.github/workflows/' + name))
-                self.assertTrue(checked_command(blocks, r'python3? tests/ProactiveRegistrationTests\.py(?: .*?)?', windows))
+        blocks = run_blocks(source('.github/workflows/check.yml'))
+        self.assertTrue(checked_command(blocks, r'python tests/ProactiveRegistrationTests\.py(?: .*?)?', True))
 
     def test_windows_ci_executes_every_native_target_without_compile_only(self):
         blocks = run_blocks(source('.github/workflows/check.yml'))
@@ -177,44 +173,15 @@ class RegistrationTests(unittest.TestCase):
                 command = r'powershell -NoProfile -ExecutionPolicy Bypass -File \.\\Build\.ps1 -Target ' + suite
                 self.assertTrue(checked_command(blocks, command, True), suite + ' needs an executed Windows target')
 
-    def test_both_ci_workflows_execute_built_portable_focused_flags(self):
-        for name, windows in (('check.yml', True), ('macos.yml', False)):
-            workflow = source('.github/workflows/' + name)
-            blocks = run_blocks(workflow)
-            for suite, flag in CORE.items():
-                with self.subTest(workflow=name, suite=suite):
-                    command = r'dotnet ' + re.escape(PORTABLE_DLL + ' ' + flag) + r'(?: 2>&1)?(?: \| tee .*?)?'
-                    self.assertTrue(checked_command(blocks, command, windows), flag + ' must execute and propagate failures')
-                    build = 'dotnet build ' + PORTABLE_PROJECT + ' -c Release'
-                    self.assertIn(build, workflow)
-                    self.assertLess(workflow.index(build), workflow.index('dotnet ' + PORTABLE_DLL + ' ' + flag))
-
-    def test_macos_managed_observation_has_a_focused_failure_propagating_route(self):
-        runner = source('desktop/DeskPet.Platform.Mac/Tests/Program.cs')
-        branch = runner.split('if (args.Contains("--observation-only"))', 1)[1].split('var checks', 1)[0]
-        self.assertIn('DesktopObservationCaptureTests.Run().GetAwaiter().GetResult()', branch)
-        self.assertIn('Environment.ExitCode = 1', branch)
-        self.assertIn('return;', branch)
-        project = ET.fromstring(source(MAC_PROJECT))
-        self.assertNotEqual('false', project.findtext('./PropertyGroup/EnableDefaultCompileItems'))
-        self.assertTrue((ROOT / 'desktop/DeskPet.Platform.Mac/Tests/DesktopObservationCaptureTests.cs').is_file())
-        workflow = source('.github/workflows/macos.yml')
-        command = r'dotnet ' + re.escape(MAC_DLL + ' --observation-only') + r' 2>&1 \| tee .*'
-        self.assertTrue(checked_command(run_blocks(workflow), command, False))
-        self.assertLess(workflow.index('dotnet build ' + MAC_PROJECT), workflow.index('dotnet ' + MAC_DLL + ' --observation-only'))
-
-    def test_macos_native_observation_test_is_built_and_executed(self):
-        workflow = source('.github/workflows/macos.yml')
-        self.assertTrue(checked_command(run_blocks(workflow), r'bash desktop/DeskPet\.Platform\.Mac/native/self-test\.sh .*', False))
-        native = source('desktop/DeskPet.Platform.Mac/native/self-test.sh')
-        self.assertIn('bash build.sh "$arch"', native)
-        self.assertIn('native_library_self_test.m -o build/native_library_self_test', native)
-        self.assertIn('subprocess.run([sys.argv[1], "--audio-smoke"], check=True, timeout=60)', native)
-        self.assertIn('-dynamiclib DeskPetMac.m DeskPetObservation.m', source('desktop/DeskPet.Platform.Mac/native/build.sh'))
-        self.assertRegex(source('desktop/DeskPet.Platform.Mac/native/native_library_self_test.m'), r'Check\(dp_observation_self_test\(\) == 1,')
-        # No foreground third-party app capture is eligible for unattended CI.
-        for name in ('check.yml', 'macos.yml'):
-            self.assertNotIn('DesktopObservationCompatibilityTests', '\n'.join('\n'.join(b) for b in run_blocks(source('.github/workflows/' + name))))
+    def test_windows_ci_executes_built_portable_focused_flags(self):
+        workflow = source('.github/workflows/check.yml')
+        blocks = run_blocks(workflow)
+        for flag in CORE.values():
+            with self.subTest(flag=flag):
+                command = 'dotnet ' + PORTABLE_DLL + ' ' + flag
+                self.assertTrue(checked_command(blocks, re.escape(command) + r'(?: 2>&1)?(?: \| tee .*?)?', True))
+                build = 'dotnet build ' + PORTABLE_PROJECT + ' -c Release'
+                self.assertLess(workflow.index(build), workflow.index(command))
 
     def required_source(self, path):
         try:
@@ -222,16 +189,12 @@ class RegistrationTests(unittest.TestCase):
         except FileNotFoundError:
             self.fail(path + ' source is mandatory')
 
-    def test_both_ci_workflows_execute_observation_locale_audit(self):
+    def test_windows_ci_executes_observation_locale_audit(self):
         fixture = source('tests/DesktopObservationLocaleAudit.py')
         self.assertIn("value.count('{0}')", fixture)
         self.assertIn('body.count(image) == body.count(text) == 1', fixture)
-        for name, windows in (('check.yml', True), ('macos.yml', False)):
-            workflow = source('.github/workflows/' + name)
-            if not windows:
-                workflow = workflow.split('\n  preview:\n', 1)[1]
-            command = ('python ' if windows else 'python3 ') + 'tests/DesktopObservationLocaleAudit.py'
-            self.assertTrue(checked_command(run_blocks(workflow), re.escape(command), windows), name)
+        blocks = run_blocks(source('.github/workflows/check.yml'))
+        self.assertTrue(checked_command(blocks, re.escape('python tests/DesktopObservationLocaleAudit.py'), True))
 
     def test_windows_ui_targets_compile_entries_and_propagate_failures(self):
         build = source('Build.ps1')
@@ -302,32 +265,21 @@ class RegistrationTests(unittest.TestCase):
             self.assertTrue(checked_command(blocks, re.escape(command), True))
             self.assertLess(baseline.start(), workflow.index(command))
 
-    def test_both_ci_workflows_execute_built_avalonia_ui_flags(self):
-        for name, windows in (('check.yml', True), ('macos.yml', False)):
-            workflow = source('.github/workflows/' + name)
-            if not windows:
-                self.assertIn('\n  preview:\n', workflow)
-                workflow = workflow.split('\n  preview:\n', 1)[1]
-            blocks = run_blocks(workflow)
-            build = 'dotnet build ' + UI_PROJECT + ' -c Release'
-            for flag in AVALONIA_UI:
-                with self.subTest(workflow=name, flag=flag):
-                    command = 'dotnet ' + UI_DLL + ' ' + flag
-                    self.assertTrue(checked_command(blocks, re.escape(command) + r'(?: \| tee .*?)?', windows))
-                    self.assertLess(workflow.index(build), workflow.index(command))
-            # Locale routes call the same WorkBindingUiChecks.Run as --work-binding-ui-only.
-            work = ('dotnet ' + UI_DLL + " ('--work-binding-ui='+$locale)" if windows else
-                    'dotnet ' + UI_DLL + ' --work-binding-ui="$locale"')
-            navigation = ('dotnet ' + UI_DLL + " ('--feature-navigation-ui='+$locale)" if windows else
-                          'dotnet ' + UI_DLL + ' --feature-navigation-ui=zh_CN')
-            for command in (work, navigation):
-                self.assertTrue(checked_command(blocks, re.escape(command) + r'(?: \| tee .*?)?', windows))
+    def test_windows_ci_executes_built_avalonia_ui_flags(self):
+        workflow = source('.github/workflows/check.yml')
+        blocks = run_blocks(workflow)
+        build = 'dotnet build ' + UI_PROJECT + ' -c Release'
+        for flag in AVALONIA_UI:
+            with self.subTest(flag=flag):
+                command = 'dotnet ' + UI_DLL + ' ' + flag
+                self.assertTrue(checked_command(blocks, re.escape(command) + r'(?: \| tee .*?)?', True))
                 self.assertLess(workflow.index(build), workflow.index(command))
-            self.assertIn("foreach ($locale in @('zh_CN'," if windows else 'for locale in zh_CN ', workflow)
-            if not windows:
-                self.assertIn('- arch: arm64', workflow)
-                self.assertIn('- arch: x86_64', workflow)
-                self.assertIn('runs-on: ${{ matrix.runner }}', workflow)
+        # Locale routes call the same WorkBindingUiChecks.Run as --work-binding-ui-only.
+        for flag in ('--work-binding-ui=', '--feature-navigation-ui='):
+            command = 'dotnet ' + UI_DLL + " ('" + flag + "'+$locale)"
+            self.assertTrue(checked_command(blocks, re.escape(command), True))
+            self.assertLess(workflow.index(build), workflow.index(command))
+        self.assertIn("foreach ($locale in @('zh_CN',", workflow)
 
     def test_composer_geometry_compiles_and_runs_first_in_the_default_ui_suite(self):
         fixture = self.required_source(COMPOSER_CHECKS)
@@ -363,47 +315,34 @@ class RegistrationTests(unittest.TestCase):
         self.assertRegex(runner[offset + outer.end() + len(default):], r'^}\s*finally\s*{',
                          'default assertion exceptions must escape rather than be swallowed')
 
-    def test_both_ci_workflows_build_and_execute_default_ui_with_failure_propagation(self):
-        for name, windows in (('check.yml', True), ('macos.yml', False)):
-            with self.subTest(workflow=name):
-                workflow = source('.github/workflows/' + name)
-                if not windows:
-                    workflow = workflow.split('\n  preview:\n', 1)[1]
-                blocks = run_blocks(workflow)
-                build = r'dotnet build ' + re.escape(UI_PROJECT) + r' -c Release(?: [^|]*)?'
-                if windows:
-                    candidates = []
-                    for block in blocks:
-                        text = '\n'.join(block)
-                        alias = re.search(r"\$(\w+)\s*=\s*'" + re.escape(UI_DLL) + "'", text)
-                        if alias is None:
-                            continue
-                        loop = re.search(r'foreach\s*\(\$(\w+)\s+in\s+@\(([^)]*)\)\)\s*{', text)
-                        if loop is None or not re.search(r"(?:^|,)\s*''\s*(?:,|$)", loop[2]):
-                            continue
-                        body = braced_body(text, loop.end() - 1)
-                        var, dll = re.escape(loop[1]), re.escape(alias[1])
-                        dispatch = r'if\s*\(\$' + var + r'\)\s*{\s*dotnet \$' + dll + r' \$' + var + r'\s*}\s*else\s*{\s*dotnet \$' + dll + r'\s*}'
-                        execution = re.search(dispatch, body)
-                        if execution is not None and re.match(r"\s*if \(\$LASTEXITCODE(?: -ne 0)?\) \{ throw ", body[execution.end():]):
-                            candidates.append((block, loop.start(), text))
-                    self.assertTrue(candidates, 'Windows must execute the empty-argument default UI and propagate failure')
-                    self.assertTrue(any(checked_command([block], build, True) and
-                                        re.search(build, text).start() < at for block, at, text in candidates),
-                                    'checked UI build must precede default execution')
-                else:
-                    command = r'dotnet ' + re.escape(UI_DLL) + r'(?: 2>&1)?(?: \| tee [^;]+)?'
-                    self.assertTrue(any(checked_command([block], command, False) and
-                                        checked_command([block], build, False) and
-                                        next(i for i, line in enumerate(block) if re.fullmatch(build, line)) <
-                                        next(i for i, line in enumerate(block) if re.fullmatch(command, line))
-                                        for block in blocks), 'macOS must build then execute the default UI with pipefail')
+    def test_windows_ci_builds_and_executes_default_ui_with_failure_propagation(self):
+        blocks = run_blocks(source('.github/workflows/check.yml'))
+        build = r'dotnet build ' + re.escape(UI_PROJECT) + r' -c Release(?: [^|]*)?'
+        candidates = []
+        for block in blocks:
+            text = '\n'.join(block)
+            alias = re.search(r"\$(\w+)\s*=\s*'" + re.escape(UI_DLL) + "'", text)
+            if alias is None:
+                continue
+            loop = re.search(r'foreach\s*\(\$(\w+)\s+in\s+@\(([^)]*)\)\)\s*{', text)
+            if loop is None or not re.search(r"(?:^|,)\s*''\s*(?:,|$)", loop[2]):
+                continue
+            body = braced_body(text, loop.end() - 1)
+            var, dll = re.escape(loop[1]), re.escape(alias[1])
+            dispatch = r'if\s*\(\$' + var + r'\)\s*{\s*dotnet \$' + dll + r' \$' + var + r'\s*}\s*else\s*{\s*dotnet \$' + dll + r'\s*}'
+            execution = re.search(dispatch, body)
+            if execution is not None and re.match(r"\s*if \(\$LASTEXITCODE(?: -ne 0)?\) \{ throw ", body[execution.end():]):
+                candidates.append((block, loop.start(), text))
+        self.assertTrue(candidates, 'Windows must execute the empty-argument default UI and propagate failure')
+        self.assertTrue(any(checked_command([block], build, True) and
+                            re.search(build, text).start() < at for block, at, text in candidates),
+                        'checked UI build must precede default execution')
 
     def test_composer_guard_rejects_missing_source_compile_runner_and_default_ci(self):
         self.test_composer_geometry_compiles_and_runs_first_in_the_default_ui_suite()
-        self.test_both_ci_workflows_build_and_execute_default_ui_with_failure_propagation()
+        self.test_windows_ci_builds_and_executes_default_ui_with_failure_propagation()
         source_check = 'test_composer_geometry_compiles_and_runs_first_in_the_default_ui_suite'
-        ci_check = 'test_both_ci_workflows_build_and_execute_default_ui_with_failure_propagation'
+        ci_check = 'test_windows_ci_builds_and_executes_default_ui_with_failure_propagation'
         mutations = [
             (COMPOSER_CHECKS, None, None, source_check),
             (UI_PROJECT, r'</Project>', '<ItemGroup><Compile Remove="ComposerLayoutUiChecks.cs" /></ItemGroup></Project>', source_check),
@@ -419,9 +358,6 @@ class RegistrationTests(unittest.TestCase):
             ('.github/workflows/check.yml', r'else\s*{\s*dotnet \$testDll\s*}', 'else { dotnet $testDll --proactive-host-only }', ci_check),
             ('.github/workflows/check.yml', r"if \(\$LASTEXITCODE\) { throw \('Desktop acceptance failed: ' \+ \$arguments\) }", "Write-Host 'ignored'", ci_check),
             ('.github/workflows/check.yml', r'dotnet build ' + re.escape(UI_PROJECT) + r'[^\n]+', '# removed UI build', ci_check),
-            ('.github/workflows/macos.yml', r'dotnet ' + re.escape(UI_DLL) + r' \| tee "\$REPORT_ROOT/headless-ui.log"', 'dotnet ' + UI_DLL + ' --proactive-host-only | tee "$REPORT_ROOT/headless-ui.log"', ci_check),
-            ('.github/workflows/macos.yml', r'dotnet build ' + re.escape(UI_PROJECT) + r' -c Release[^\n]+', '# removed UI build', ci_check),
-            ('.github/workflows/macos.yml', r'set -euo pipefail', 'set -eu', ci_check),
         ]
         read = source
         for path, pattern, replacement, check in mutations:
@@ -455,11 +391,9 @@ class RegistrationTests(unittest.TestCase):
         self.required_source(UI_CHECKS)
         mutations = (
             ('.github/workflows/check.yml', 'python tests/DesktopObservationLocaleAudit.py', '# python tests/DesktopObservationLocaleAudit.py',
-             'test_both_ci_workflows_execute_observation_locale_audit'),
+             'test_windows_ci_executes_observation_locale_audit'),
             ('.github/workflows/check.yml', "if ($LASTEXITCODE) { throw 'Observation locale audit failed' }", "if ($LASTEXITCODE) { Write-Host 'ignored' }",
-             'test_both_ci_workflows_execute_observation_locale_audit'),
-            ('.github/workflows/macos.yml', 'python3 tests/DesktopObservationLocaleAudit.py', '# python3 tests/DesktopObservationLocaleAudit.py',
-             'test_both_ci_workflows_execute_observation_locale_audit'),
+             'test_windows_ci_executes_observation_locale_audit'),
             (UI_PROJECT, '</Project>', '<ItemGroup><Compile Remove="ProactiveConversationChecks.cs" /></ItemGroup></Project>',
              'test_avalonia_ui_sources_compile_and_dispatch_real_failing_checks'),
             (UI_PROJECT, '</Project>', '<PropertyGroup><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup></Project>',
@@ -490,13 +424,7 @@ class RegistrationTests(unittest.TestCase):
             ('.github/workflows/check.yml', 'ExplicitSettingsSaveTests.exe --owner-draft', 'ExplicitSettingsSaveTests.exe',
              'test_windows_ci_executes_ui_targets_and_explicit_image_modes'),
             ('.github/workflows/check.yml', UI_DLL + ' --proactive-settings-only', UI_DLL + ' --not-a-suite',
-             'test_both_ci_workflows_execute_built_avalonia_ui_flags'),
-            ('.github/workflows/macos.yml', UI_DLL + ' --proactive-reply-only', UI_DLL + ' --not-a-suite',
-             'test_both_ci_workflows_execute_built_avalonia_ui_flags'),
-            ('.github/workflows/macos.yml', '--feature-navigation-ui=zh_CN', '--feature-navigation-ui=en_US',
-             'test_both_ci_workflows_execute_built_avalonia_ui_flags'),
-            ('.github/workflows/macos.yml', '- arch: x86_64', '- arch: removed',
-             'test_both_ci_workflows_execute_built_avalonia_ui_flags'),
+             'test_windows_ci_executes_built_avalonia_ui_flags'),
         )
         read = source
         for path, before, after, check in mutations:
@@ -547,8 +475,6 @@ class RegistrationTests(unittest.TestCase):
              'test_portable_focused_flags_return_compiled_test_results'),
             ('.github/workflows/check.yml', '-Target ImageModelResolverTests', '-Target CoreTests',
              'test_windows_ci_executes_every_native_target_without_compile_only'),
-            ('.github/workflows/macos.yml', PORTABLE_DLL + ' --image-model-resolver-only', PORTABLE_DLL + ' --not-a-suite',
-             'test_both_ci_workflows_execute_built_portable_focused_flags'),
         )
         read = source
         for path, before, after, check in mutations:

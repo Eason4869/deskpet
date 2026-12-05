@@ -1,33 +1,30 @@
 # 发布包命名与升级兼容
 
-所有可安装包、运行 ZIP、源码、外观和模板包含版本号；平台包显式区分 Windows 与 macOS，Mac 再区分 CPU。Windows 提供安装／便携包，macOS 按双架构提供预览包；实际版本与附件以 Release 为准。
+从 1.0.13-dev.1 起只发布 Windows 应用包。历史 macOS 预览及其校验文件见 [1.0.12 Release](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12)。
 
-运行包、源码及模板使用应用发行版本；官方完整伙伴 ZIP 使用独立素材版本，包内 `pack_version` 不因应用发版抬高。0.11.3 的附件如下：
+运行包、源码及模板使用完整应用版本。官方伙伴 ZIP 使用独立素材版本，包内 `pack_version` 随素材变更更新。下表中的 `<版本>` 可为 `1.0.13-dev.1`。
 
 | 用途 | 当前命名 |
 | --- | --- |
-| Windows 安装（推荐） | `DeskPet-Windows-Setup-0.11.3.exe` |
-| Windows 便携 | `DeskPet-Windows-0.11.3.zip` |
-| 独立主程序（需完整运行目录） | `DeskPet-Windows-App-0.11.3.exe` |
-| Mac Apple Silicon 预览 | `DeskPet-macOS-0.11.3-arm64-preview.dmg` / `.zip` |
-| Mac Intel 预览 | `DeskPet-macOS-0.11.3-x86_64-preview.dmg` / `.zip` |
-| 源码 | `DeskPet-Source-0.11.3.zip` |
-| 五个官方完整角色包 | `DeskPet-Companion-<id>-0.11.0-dev.3.zip`，ID 为 `e-bao`、`dafeiyu`、`marfu`、`xiaobei`、`gugugaga` |
-| 官方角色目录 | `DeskPet-Companions-0.11.3.json` |
-| 创作模板 | `DeskPet-Skin-Template-v2-0.11.3.zip` |
-| 校验 | `SHA256.txt`，覆盖上述全部 15 个实际分发文件，不包含自身 |
+| Windows 完整安装 | `DeskPet-Windows-Setup-<版本>.exe` |
+| Windows 兼容安装更新 | `DeskPet-Setup-<版本>.exe` |
+| Windows 轻量便携及便携更新 | `DeskPet-Windows-<版本>.zip` |
+| Windows 完整离线便携 | `DeskPet-Windows-Full-<版本>.zip` |
+| 独立主程序（需完整运行目录） | `DeskPet-Windows-App-<版本>.exe` |
+| Copilot 按需下载组件 | `DeskPet-Windows-Copilot-Runtime-<版本>.zip` |
+| 源码 | `DeskPet-Source-<版本>.zip` |
+| 五个官方完整角色包 | `DeskPet-Companion-<id>-<素材版本>.zip`，ID 为 `e-bao`、`dafeiyu`、`marfu`、`xiaobei`、`gugugaga` |
+| 官方角色目录 | `DeskPet-Companions-<版本>.json` |
+| 创作模板 | `DeskPet-Skin-Template-v2-<版本>.zip` |
+| 校验 | `SHA256.txt`，覆盖所有实际分发文件 |
 
-合计 16 个附件。ZIP 中的 `0.11.0-dev.3` 是实际素材版本，不改变应用正式通道。0.5.6 的旧安装名及更早外观命名仍保留为历史兼容，既有附件不覆盖。
-
-开发版按相同规则保留完整后缀，例如 `DeskPet-Windows-Setup-0.10.1-dev.2.exe`、`DeskPet-Windows-0.10.1-dev.2.zip` 和 `DeskPet-macOS-0.10.1-dev.2-arm64-preview.dmg`。独立主程序使用 `DeskPet-Windows-App-0.10.1-dev.2.exe`，用于已有运行目录内替换；首次使用推荐安装包或便携 ZIP。开发版为 prerelease，不替换正式版 latest。
+开发预览在附件名称中保留完整的 `-dev.N` 后缀，并标记为 GitHub Pre-release。首次使用可选择完整安装包或完整便携 ZIP。
 
 0.5.6 的安装包沿用旧名，程序和更新助手则已接受规范的新旧 Windows 安装名，并绑定目标版本及本机安装模式。0.6.0 起安装器、Python 打包脚本、更新筛选与执行器使用同一规则；不靠附件上传顺序判断平台。
 
 0.5.4 及更早正式版的**安装版**不认识新的 Windows 安装名，不能直接内置升级到 0.10.0。请先手动安装 0.5.6 后再使用内置更新，或直接手动覆盖安装最新版，保留 `data`。便携 ZIP 名称与目录布局保持不变，不受本次改名限制。
 
-Release 说明按 Windows 推荐安装、便携、Mac 两架构、源码、外观、模板和校验文件排列。Mac 预览需标明 ad-hoc、未做 Developer ID 签名及未公证；正式模式不得自动降级为预览。GitHub 的附件区可由站点自行排序，推荐顺序以下载表为准。
-
-附件名称不增加 01／02 等排序前缀，以免破坏平台与版本匹配。发布时按下载表的顺序上传，说明中提供逐项直达链接；SHA256.txt 覆盖本轮全部实际发布包，不包含自身。Mac 的 preview、架构与格式必须同时出现在文件名中，不以一个架构包冒充另一个。
+发布说明优先列出 Windows 安装包和便携包，再列出其他内容及校验文件。客户端按约定的附件名和版本筛选，文件名保持表中的格式。`SHA256.txt` 不列出自身。
 
 ## 正式／预览通道合同
 
@@ -52,7 +49,7 @@ Windows EXE 的 AssemblyVersion/FileVersion 保持数字四段（例如 `0.9.5.0
 
 `.github/workflows/windows-release.yml` 接收已存在的不可变 tag，默认 `publish=false`：只构建和上传私有 CI artifact，不创建 Release。工作流校验干净源码、HEAD/tag、main/dev 祖先归属、版本数值、应用与 helper 身份、ZIP/安装器及摘要。
 
-设置 publish=true 时：共享发布队列串行执行，正式 latest 必须递增；创建草稿、上传完整附件、逐项验证 GitHub digest，最后一次复核 latest 后公开。查询失败即停止，dev 永不设置 latest。`SHA256.txt` 覆盖最终实际附件，不包含自身。跨平台发布可同时设置 draft_only=true，完成 Windows 摘要验证后保留草稿，待相同 main 提交的 macOS 构建通过并提升附件、核对最终 SHA256 清单后再公开。默认 draft_only=false 保持原有发布行为。Mac 仍使用已有独立构建/签名流程，数字 bundle 版本与完整显示版本分开，不把 Windows 预览通道冒充 Mac 正式签名。
+设置 `publish=true` 后，发布队列串行创建草稿、上传附件、逐项核对 GitHub digest，再复核 Latest 版本。正式版通过后可设置 Latest，预览版保留既有正式版的 Latest 标记。若需人工验收，设置 `draft_only=true`，工作流在校验后保留 Windows 草稿。
 
 正式发布先核对双语 README／CHANGELOG 和用户教程，再通过 PR 合入 main；完整验证通过后在精确合并提交打不可变 tag，构建、校验并上传全部附件，最后公开 Release 并设置 stable latest。0.11.1 的历史 dev.N 标签保留，后续开发预览使用更高语义版本，不覆盖既有标签或附件。
 
