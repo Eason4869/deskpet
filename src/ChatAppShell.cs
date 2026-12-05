@@ -12,6 +12,7 @@ namespace Dafeiyu
 {
     public sealed partial class ChatWindow
     {
+        const double WindowCornerDiameter=12;
         Grid appPages,homePage;Border appRail;Image shellAvatarImage;Button shellBack,shellForward,shellHome,shellUsage,shellMcp,shellSettings,shellSidebar;
         SettingsPage settingsPage;UsageStatisticsPage usagePage;PluginsPage mcpPage;ImageWorkspacePage imagePage;Button shellImages;string shellPage="home";bool shellReady,restoringRoute,sidebarHidden,sidebarTemporary;
         ScheduledTasksPage scheduledTasksPage;
@@ -28,7 +29,7 @@ namespace Dafeiyu
         {
             Content=null;
             WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.CanResize;
-            WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=46,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(12),UseAeroCaptionButtons=false});
+            WindowChrome.SetWindowChrome(this,new WindowChrome{CaptionHeight=46,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(WindowCornerDiameter),UseAeroCaptionButtons=false});
             var frame=new Grid{Background=Ui.Brush("#EDF3F8")};frame.RowDefinitions.Add(new RowDefinition{Height=new GridLength(46)});frame.RowDefinitions.Add(new RowDefinition());
             var top=new DockPanel{Name="AppTitleBar",LastChildFill=true,Margin=new Thickness(8,0,4,0)};
             var captionButtons=new StackPanel{Orientation=Orientation.Horizontal};
@@ -65,16 +66,26 @@ namespace Dafeiyu
             var companionHost=new Grid{ClipToBounds=true};
             companionHost.Children.Add(body);Grid.SetRow(companionHost,1);frame.Children.Add(companionHost);
             var themeHost=new Grid{ClipToBounds=true};themeHost.Children.Add(frame);Content=themeHost;
-            var outline=new Border{Name="AppWindowOutline",IsHitTestVisible=false,CornerRadius=new CornerRadius(12),BorderBrush=ThemeManager.Brush("#9EABBA","#657382")};
+            var lightOutline=Ui.FixedBrush("#9EABBA");
+            var darkOutline=Ui.FixedBrush("#657382");
+            var outline=new Border{Name="AppWindowOutline",IsHitTestVisible=false,BorderBrush=ThemeManager.IsDark?darkOutline:lightOutline};
             Panel.SetZIndex(outline,1000);themeHost.Children.Add(outline);
             Action updateOutline=delegate{
                 var dpi=VisualTreeHelper.GetDpi(this);
                 outline.BorderThickness=new Thickness(1/dpi.DpiScaleX,1/dpi.DpiScaleY,1/dpi.DpiScaleX,1/dpi.DpiScaleY);
+                // WindowChrome passes a pixel-rounded ellipse diameter to Win32.
+                // Border rounds the centre of its stroke, half a pixel inside that edge.
+                double radius=(Math.Ceiling(WindowCornerDiameter*dpi.DpiScaleX)-1)/(2*dpi.DpiScaleX);
+                outline.CornerRadius=new CornerRadius(radius);
                 outline.Visibility=WindowState==WindowState.Normal&&!SystemParameters.HighContrast?Visibility.Visible:Visibility.Collapsed;
+                if(ThemeReveal==null||!ThemeReveal.HasSnapshot)
+                    outline.BorderBrush=ThemeManager.IsDark?darkOutline:lightOutline;
             };
             Loaded+=delegate{updateOutline();};DpiChanged+=delegate{updateOutline();};StateChanged+=delegate{updateOutline();};
             ThemeReveal = new LiquidThemeReveal(this,themeHost,frame,themeSwitch,pet.SetThemeMode,LiquidThemeShape.DefaultDuration,
                 ()=>pet.Settings.ThemeTransitionEffect,pet.PlayThemeSound);
+            ThemeManager.Changed+=updateOutline;
+            ThemeReveal.AfterReveal=updateOutline;
             CompanionReveal=new CompanionWindowReveal(this,companionHost,body,()=>!closed&&IsActive&&shellPage=="home",
                 ()=>pet.Skin.PickerKey,()=>pet.Settings.CompanionTransitionEffect,
                 ()=>profile.IsVisible?profile.TranslatePoint(new Point(profile.ActualWidth/2,profile.ActualHeight/2),body):
@@ -90,7 +101,7 @@ namespace Dafeiyu
             StateChanged+=delegate{maximize.Content=ShellIcons.Image(WindowState==WindowState.Maximized?"restore":"maximize");};
             SourceInitialized+=delegate{HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(ShellWindowMessage);};
             var compose=ShellIcons.Button("new-chat",()=>(TextResources.Get("chatAppShell.initializeAppShell.shellIcons.alternativeL")),pet.NewShellConversation);compose.Name="ShellNewChat";compose.Margin=new Thickness(0,0,10,0);DockPanel.SetDock(compose,Dock.Left);conversationHeader.Children.Insert(0,compose);
-            Closed+=delegate{if(companionPage!=null)companionPage.Dispose();if(settingsPage!=null)settingsPage.Dispose();if(usagePage!=null)usagePage.Dispose();if(mcpPage!=null)mcpPage.Dispose();if(imagePage!=null)imagePage.Dispose();if(scheduledTasksPage!=null)scheduledTasksPage.Dispose();pet.ReleaseSettingsPage(settingsPage);};
+            Closed+=delegate{ThemeManager.Changed-=updateOutline;if(companionPage!=null)companionPage.Dispose();if(settingsPage!=null)settingsPage.Dispose();if(usagePage!=null)usagePage.Dispose();if(mcpPage!=null)mcpPage.Dispose();if(imagePage!=null)imagePage.Dispose();if(scheduledTasksPage!=null)scheduledTasksPage.Dispose();pet.ReleaseSettingsPage(settingsPage);};
         }
         internal void ShowHomePage(bool record=true)
         {

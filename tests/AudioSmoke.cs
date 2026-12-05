@@ -2,11 +2,14 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Speech.Synthesis;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -15,11 +18,16 @@ namespace Dafeiyu.Tests
     public static class AudioSmoke
     {
         private static int passed,skipped;
-        [STAThread] public static int Main()
+        [STAThread] public static int Main(string[] args)
         {
             try
             {
                 new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
+                if(args.Contains("--segmented-speech"))
+                {
+                    CheckSegmentedSpeech();
+                    Console.WriteLine("Segmented speech: "+passed+" passed");return 0;
+                }
                 CheckLiveBurst();
                 CheckLiveStall();
                 CheckRingOrder();
@@ -70,6 +78,69 @@ namespace Dafeiyu.Tests
             catch(Exception e){Console.WriteLine("FAIL Audio smoke: "+e);return 1;}
         }
         private static void Check(bool value,string message){if(!value)throw new Exception(message);passed++;Console.WriteLine("PASS "+message);}
+        private static void CheckSegmentedSpeech()
+        {
+            string first=String.Concat(Enumerable.Repeat("这是开头的内容，用来确认朗读已经开始。",4));
+            string tail=String.Concat(Enumerable.Repeat("接着朗读下一段。",50));
+            string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"audio-smoke",Guid.NewGuid().ToString("N"));
+            var requests=new ConcurrentQueue<string>();
+            var remainder=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var playerField=typeof(SpeechOutput).GetField("activePlayer",BindingFlags.Instance|BindingFlags.NonPublic);
+            using(var api=new ApiClient())
+            using(var output=new SpeechOutput(api,folder,Dispatcher.CurrentDispatcher))
+            using(var synthesis=new ApiTests.Fixture(WaveData.EncodePcm(new byte[64000]),"audio/wav",requests:8))
+            {
+                synthesis.BeforeResponse=body=>{
+                    var request=new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(body);
+                    requests.Enqueue(request["input"]);
+                    return requests.Count==1?Task.CompletedTask:remainder.Task;
+                };
+                var settings=new PetSettings {UseCloudVoice=true,Volume=50,VoiceName="test",Speech=new ConnectionSettings {BaseUrl=synthesis.Url,Model="test"}};
+                var reading=output.SpeakAsync(first+"\n"+tail,settings,CancellationToken.None);
+                try
+                {
+                    DateTime until=DateTime.UtcNow.AddSeconds(6);
+                    bool firstPlaying=false;
+                    while(DateTime.UtcNow<until && !reading.IsCompleted)
+                    {
+                        Pump(.03);
+                        var player=(System.Windows.Media.MediaPlayer)playerField.GetValue(output);
+                        firstPlaying=player!=null && player.Position>TimeSpan.Zero;
+                        if(requests.Count>=2 && firstPlaying)break;
+                    }
+                    Check(requests.Count==2 && firstPlaying && !remainder.Task.IsCompleted,
+                        "the first segment starts playing while synthesis of the next segment is held");
+                    var received=requests.ToArray();
+                    Check(received[0].Length<=120 && received[0].EndsWith("。") &&
+                        (first+tail).StartsWith((received[0]+received[1]).Replace("\n",""),StringComparison.Ordinal),
+                        "requests start with a short sentence-aligned segment and preserve text order");
+                    output.Stop();Wait(reading,3);
+                    Check(reading.IsCanceled && requests.Count==2 &&
+                        (!Directory.Exists(folder) || Directory.GetFiles(folder,"*.wav").Length==0),
+                        "stop cancels playback and pending synthesis before another segment and clears WAV files");
+                }
+                finally { remainder.TrySetResult(true); }
+            }
+            var delivered=new ConcurrentQueue<string>();
+            using(var api=new ApiClient())
+            using(var output=new SpeechOutput(api,folder,Dispatcher.CurrentDispatcher))
+            using(var synthesis=new ApiTests.Fixture(WaveData.EncodePcm(new byte[16000]),"audio/wav",requests:8))
+            {
+                synthesis.BeforeResponse=body=>{
+                    delivered.Enqueue(new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(body)["input"]);
+                    return Task.CompletedTask;
+                };
+                var settings=new PetSettings {UseCloudVoice=true,Volume=50,VoiceName="test",Speech=new ConnectionSettings {BaseUrl=synthesis.Url,Model="test"}};
+                var reading=output.SpeakAsync(first+"\n"+tail,settings,CancellationToken.None);
+                Wait(reading,12);reading.GetAwaiter().GetResult();
+                Check(delivered.Count>=3 && String.Concat(delivered).Replace("\n","")==first+tail,
+                    "complete playback consumes every segment once and in order");
+                int count=delivered.Count;
+                var shortReading=output.SpeakAsync("简短回复。",settings,CancellationToken.None);
+                Wait(shortReading,5);shortReading.GetAwaiter().GetResult();
+                Check(delivered.Count==count+1&&delivered.Last()=="简短回复。","a short reply stays in one synthesis request");
+            }
+        }
         private static void CheckLiveBurst()
         {
             using(var playback=new PcmOutput())

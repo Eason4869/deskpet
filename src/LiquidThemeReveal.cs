@@ -33,6 +33,8 @@ namespace Dafeiyu
         BitmapSource systemFrame;
         TimeSpan? lastRenderingTime;
         internal Action BeforeCapture { get; set; }
+        internal Action AfterReveal { get; set; }
+        internal bool HasSnapshot { get { return layer != null; } }
 
         internal LiquidThemeReveal(Window window, Grid host, FrameworkElement content, ThemeTitleSwitch themeSwitch,
             Action<string> commit, TimeSpan duration, Func<string> motion, BeginLiquidThemeSound beginSound = null)
@@ -307,6 +309,7 @@ namespace Dafeiyu
             host.Children.Remove(layer);
             layer = null;
             paths = null;
+            if (AfterReveal != null) AfterReveal();
         }
 
         internal BitmapSource TakeOverForCompanion(FrameworkElement region)

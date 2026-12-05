@@ -1,8 +1,10 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Speech.Synthesis;
 using System.Text.RegularExpressions;
@@ -49,10 +51,90 @@ namespace Dafeiyu
                 active=reading;reading.CancelAfter(TimeSpan.FromMinutes(4));
                 try
                 {
-                    if(settings.UseCloudVoice){var wav=await api.SpeechAsync(settings.SpeechConnection(),settings.ModelVoice("speech"),text,reading.Token);await PlayWave(wav,currentVolume,reading.Token);}
+                    if(settings.UseCloudVoice)
+                    {
+                        var connection=settings.SpeechConnection();
+                        var voice=settings.ModelVoice("speech");
+                        await SpeakBuffered(text,(part,token)=>api.SpeechAsync(connection,voice,part,token),reading.Token,language);
+                    }
                     else await SpeakSystem(text,reading.Token,language,ConfiguredSystemVoice(settings));
                 }
                 finally {if(Object.ReferenceEquals(active,reading))active=null;}
+            }
+        }
+        private async Task<bool> SpeakBuffered(string text,Func<string,CancellationToken,Task<byte[]>> synthesize,CancellationToken token,LanguageSelection language)
+        {
+            using(var parts=SpeechParts(text).GetEnumerator())
+            using(var pending=CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                Task<byte[]> next=null;
+                bool played=false;
+                ExceptionDispatchInfo failure=null;
+                try
+                {
+                    if(parts.MoveNext())next=synthesize(parts.Current,pending.Token);
+                    while(next!=null)
+                    {
+                        var current=next;
+                        next=null;
+                        var wave=await current;
+                        token.ThrowIfCancellationRequested();
+                        if(wave==null)
+                        {
+                            if(played)throw SystemVoiceUnavailable(language);
+                            return false;
+                        }
+
+                        var playback=PlayWave(wave,currentVolume,token);
+                        // Keep one segment ready without making the first wait for the rest.
+                        if(parts.MoveNext())next=synthesize(parts.Current,pending.Token);
+                        await playback;
+                        played=true;
+                    }
+                }
+                catch(Exception error)
+                {
+                    if(next!=null)
+                    {
+                        pending.Cancel();
+                        failure=ExceptionDispatchInfo.Capture(error);
+                    }
+                    else throw;
+                }
+                if(failure!=null)
+                {
+                    // Playback owns the outcome when it fails or is stopped.
+                    try{await next;}catch(Exception){}
+                    failure.Throw();
+                }
+                return played;
+            }
+        }
+        private static IEnumerable<string> SpeechParts(string text)
+        {
+            for(int start=0;start<text.Length;)
+            {
+                int limit=Math.Min(text.Length,start+(start==0?120:300));
+                int end=limit;
+                if(limit<text.Length)
+                {
+                    int pause=0;
+                    for(int index=limit-1;index>=start+(limit-start)/2;index--)
+                    {
+                        char value=text[index];
+                        if("\n。！？!?".IndexOf(value)>=0 || (value=='.'&&char.IsWhiteSpace(text[index+1])))
+                        {
+                            end=index+1;
+                            break;
+                        }
+                        if(pause==0 && (char.IsWhiteSpace(value)||"；;，,、：:".IndexOf(value)>=0))pause=index+1;
+                    }
+                    if(end==limit && pause!=0)end=pause;
+                    if(char.IsHighSurrogate(text[end-1])&&char.IsLowSurrogate(text[end]))end--;
+                }
+                string part=text.Substring(start,end-start).Trim();
+                if(part.Length>0)yield return part;
+                start=end;
             }
         }
         private void CancelOnUi(CancellationToken token,TaskCompletionSource<bool> completion,Action stop)
@@ -71,32 +153,33 @@ namespace Dafeiyu
         {
             token.ThrowIfCancellationRequested();
             bool automatic=String.IsNullOrWhiteSpace(requestedVoice),hasLanguageVoice;
-            MemoryStream wave=null;
-            try
+            using(var voice=OpenSystemVoice(language,requestedVoice,automatic,out hasLanguageVoice))
             {
-                using(var voice=OpenSystemVoice(language,requestedVoice,automatic,out hasLanguageVoice))
+                if(automatic&&!hasLanguageVoice)
                 {
-                    if(automatic&&!hasLanguageVoice)
-                    {
-                        bool useDefault=voice==null;
-                        var fallback=await Task.Run(()=>TrySynthesizeWindowsVoice(text,language.Code,useDefault,token),token);
-                        if(fallback!=null){await PlayWave(fallback,currentVolume,token);return;}
-                    }
-                    token.ThrowIfCancellationRequested();
-                    if(voice==null)throw SystemVoiceUnavailable(language);
-                    if(PlaybackGain.Linear(currentVolume)<=1.0)
-                    {
-                        await SpeakWithSystemVoice(voice,text,token,true);
-                        return;
-                    }
-                    wave=new MemoryStream();
-                    voice.SetOutputToWaveStream(wave);
-                    await SpeakWithSystemVoice(voice,text,token,false);
-                    voice.SetOutputToNull();
+                    bool useDefault=voice==null;
+                    if(await SpeakBuffered(text,(part,segmentToken)=>Task.Run(
+                        ()=>TrySynthesizeWindowsVoice(part,language.Code,useDefault,segmentToken),segmentToken),token,language))return;
                 }
-                await PlayWave(wave.ToArray(),currentVolume,token);
+                token.ThrowIfCancellationRequested();
+                if(voice==null)throw SystemVoiceUnavailable(language);
+                if(PlaybackGain.Linear(currentVolume)<=1.0)
+                {
+                    foreach(string part in SpeechParts(text))
+                        await SpeakWithSystemVoice(voice,part,token,true);
+                    return;
+                }
+                await SpeakBuffered(text,async (part,segmentToken)=>
+                {
+                    using(var wave=new MemoryStream())
+                    {
+                        voice.SetOutputToWaveStream(wave);
+                        try{await SpeakWithSystemVoice(voice,part,segmentToken,false);}
+                        finally{voice.SetOutputToNull();}
+                        return wave.ToArray();
+                    }
+                },token,language);
             }
-            finally{if(wave!=null)wave.Dispose();}
         }
         private static SpeechSynthesizer OpenSystemVoice(LanguageSelection language,string requestedVoice,bool automatic,out bool hasLanguageVoice)
         {
