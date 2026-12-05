@@ -90,8 +90,12 @@ namespace Dafeiyu
                 if(preferences!=null)preferences.RefreshObservation();
                 var decision=await pending;var currentInput=ObservationInputTick();
                 if(epoch!=Interlocked.Read(ref observationEpoch)||!currentInput.HasValue||currentInput.Value!=lastInput.Value||settingsSignature!=ObservationSettingsSignature(ObservationSettingsSnapshot())){decision.Dispose();return null;}
-                if(mode==DesktopObservationMode.Automatic && decision.Kind!=ProactiveDecisionKind.Skip){lock(observationStartGate){if(observationTarget==null || epoch!=Interlocked.Read(ref observationEpoch)){decision.Dispose();return null;}observationTargets.Clear();observationTargets[decision]=observationTarget;}}
-                Interlocked.Exchange(ref observationResultEpoch,epoch);Interlocked.Exchange(ref lastObservationReason,(int)decision.Reason);if(mode==DesktopObservationMode.Automatic && (decision.Kind!=ProactiveDecisionKind.Skip || decision.Reason==ObservationReason.ModelSkip || decision.Reason==ObservationReason.DuplicateMessage))lastAutomaticObservationUtc=DateTime.UtcNow;
+                bool storesTarget=mode==DesktopObservationMode.Automatic && decision.Kind!=ProactiveDecisionKind.Skip ||
+                    mode==DesktopObservationMode.GreetingPreview && decision.Kind==ProactiveDecisionKind.Speak;
+                if(storesTarget){lock(observationStartGate){if(observationTarget==null || epoch!=Interlocked.Read(ref observationEpoch)){decision.Dispose();return null;}observationTargets.Clear();observationTargets[decision]=observationTarget;}}
+                Interlocked.Exchange(ref observationResultEpoch,epoch);
+                if(mode!=DesktopObservationMode.GreetingPreview)Interlocked.Exchange(ref lastObservationReason,(int)decision.Reason);
+                if(mode==DesktopObservationMode.Automatic && (decision.Kind!=ProactiveDecisionKind.Skip || decision.Reason==ObservationReason.ModelSkip || decision.Reason==ObservationReason.DuplicateMessage))lastAutomaticObservationUtc=DateTime.UtcNow;
                 if(preferences!=null)preferences.RefreshObservation();return decision;
             } finally { if(admitted)lock(observationStartGate){observationAdmission=false;observationTarget=null;}if(service==null)activity.Dispose();else {var ignored=ReleaseObservationActivityAsync(service,activity);} }
         }
@@ -101,6 +105,13 @@ namespace Dafeiyu
             DesktopObservationIdentity target;lock(observationStartGate){if(!observationTargets.TryGetValue(decision,out target))return false;}
             try{using(var metadata=new DesktopObservationFrame(new byte[0],DateTimeOffset.UtcNow,target))return observationCapture!=null && observationCapture.IsCurrent(metadata);}
             catch(Exception error){if(error is InvalidOperationException || error is System.ComponentModel.Win32Exception)return false;throw;}
+        }
+        bool ObservationGreetingCurrent(ProactiveDecision decision)
+        {
+            return Interlocked.Read(ref observationResultEpoch)==Interlocked.Read(ref observationEpoch) &&
+                ObservationInputCurrent() && !observationPaused && Settings.DesktopObservationEnabled &&
+                DesktopObservationConsent.IsConfirmed(ObservationSettingsSnapshot()) && ObservationTargetCurrent(decision) &&
+                Interlocked.Read(ref observationResultEpoch)==Interlocked.Read(ref observationEpoch) && ObservationInputCurrent();
         }
         void ReleaseObservationTarget(ProactiveDecision decision){if(decision!=null)lock(observationStartGate)observationTargets.Remove(decision);}
         bool ObservationInputCurrent(){var tick=ObservationInputTick();return tick.HasValue && tick.Value==(uint)Interlocked.Read(ref observedInput);}

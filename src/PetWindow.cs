@@ -419,8 +419,10 @@ namespace Dafeiyu
         private void ProbeGreetings(DateTime now,bool fullscreen)
         {
             bool allowed=GreetingAllowed(fullscreen,false);
+            bool wasObservationPreview=ObservationGreetingPreviewActive;
             if(greetingRequest!=null && !GreetingAllowed(fullscreen,greetingPreview))CancelPendingGreeting();
             if(fullscreen && greeting!=null && greeting.IsVisible)greeting.Hide();
+            if(wasObservationPreview)return;
             if(greetingSchedule.TryTake(now,allowed && greetingRequest==null))ShowGreeting();
         }
         private void RecordPetInteraction(){InvalidateObservation();if(idleSleep!=null)idleSleep.Touch(watch.Elapsed.TotalSeconds);}
@@ -1362,6 +1364,13 @@ namespace Dafeiyu
         {InvalidateObservation();greetingGeneration++;relationshipContentEpoch++;var pending=greetingRequest;greetingRequest=null;if(pending!=null){pending.Cancel();if(retry && !greetingPreview && !greetingObservation && !closing && greetingSchedule!=null)greetingSchedule.Defer(DateTime.UtcNow);}}
         private void DismissGreeting(bool restartTimer=false){StopProactiveGreetingSpeech();if(restartTimer)InvalidateObservation(true);CancelPendingGreeting(!restartTimer);if(greeting!=null)greeting.Hide();if(restartTimer)ResetGreetingSchedule();}
         public void PreviewGreeting(){if(!closing && IsPetVisible)RunGreeting(true);}
+        bool ShowGreetingBubble(string line,string eventId)
+        {
+            if(greeting==null)greeting=new GreetingBubbleWindow(this);
+            greeting.ShowGreeting(line,eventId);
+            if(!greeting.IsVisible)return false;
+            SpeakProactiveGreeting(line);return true;
+        }
         private void ShowGreeting(){RunGreeting(false);}
         private async void RunGreeting(bool preview)
         {
@@ -1394,12 +1403,10 @@ namespace Dafeiyu
                 if(snapshot.GreetingEnabled!=Settings.GreetingEnabled || snapshot.AiGreetingEnabled!=Settings.AiGreetingEnabled || snapshot.SystemPrompt!=Settings.SystemPrompt || !SameGreetingConnection(snapshot.Text,Settings.Text) || !GreetingAllowed(DesktopInterop.ForegroundIsFullScreen(handle),preview)){CancelPendingGreeting();return;}
                 greetingRequest=null;
 
-                if(greeting==null)greeting=new GreetingBubbleWindow(this);
                 string eventId=null;
                 if(!preview) eventId=decision!=null && decision.CandidateEvent!=null ? decision.CandidateEvent.Id : Guid.NewGuid().ToString("N");
-                if(decision!=null && (System.Threading.Interlocked.Read(ref observationResultEpoch)!=System.Threading.Interlocked.Read(ref observationEpoch) || !ObservationInputCurrent() || observationPaused || !Settings.DesktopObservationEnabled || !DesktopObservationConsent.IsConfirmed(ObservationSettingsSnapshot()) || !ObservationTargetCurrent(decision) || System.Threading.Interlocked.Read(ref observationResultEpoch)!=System.Threading.Interlocked.Read(ref observationEpoch) || !ObservationInputCurrent()))return;
-                greeting.ShowGreeting(line,eventId);
-                if(greeting.IsVisible){SpeakProactiveGreeting(line);recent.Add(line);while(recent.Count>8)recent.RemoveAt(0);}
+                if(decision!=null && !ObservationGreetingCurrent(decision))return;
+                if(ShowGreetingBubble(line,eventId)){recent.Add(line);while(recent.Count>8)recent.RemoveAt(0);}
                 if(!preview&&greeting.IsVisible){
                     var shown=decision!=null && decision.CandidateEvent!=null?decision.CandidateEvent:new ProactiveEvent(eventId,skinId,line,null,DateTime.UtcNow,null,null);
                     observationEvents.Register(shown);RememberProactiveEvent(eventId,snapshot);RememberRelationshipWelcome(stage,line);if(Holidays!=null)Holidays.MarkGreetingShown(holiday);

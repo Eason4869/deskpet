@@ -20,7 +20,7 @@ namespace Dafeiyu
         public Task Delay(TimeSpan duration, CancellationToken cancel) { return Task.Delay(duration, cancel); }
     }
 
-    public enum DesktopObservationMode { Automatic, ManualTest }
+    public enum DesktopObservationMode { Automatic, ManualTest, GreetingPreview }
     // Stable codes for host localization. No native identity, provider error or settings text.
     public enum ObservationReason
     {
@@ -181,8 +181,9 @@ namespace Dafeiyu
             {
                 attempts.RemoveAll(t => now >= t && now - t >= TimeSpan.FromHours(1));
                 var settings = context.Settings;
+                bool greetingPreview=context.Mode==DesktopObservationMode.GreetingPreview;
                 ObservationReason reason = ObservationReason.Allowed;
-                if (!settings.DesktopObservationEnabled || !settings.GreetingEnabled || !settings.AiGreetingEnabled) reason = ObservationReason.Disabled;
+                if (!settings.DesktopObservationEnabled || !greetingPreview && (!settings.GreetingEnabled || !settings.AiGreetingEnabled)) reason = ObservationReason.Disabled;
                 else if (!context.Eligible) reason = ObservationReason.Ineligible;
                 else if (!current) reason = ObservationReason.Stale;
                 else if (context.Mode == DesktopObservationMode.Automatic && !context.Due) reason = ObservationReason.NotDue;
@@ -202,6 +203,7 @@ namespace Dafeiyu
                 if (reason != ObservationReason.Allowed) return new ObservationAdmission(reason, attempts.Count, failures);
                 if (context.Mode == DesktopObservationMode.ManualTest) return new ObservationAdmission(reason, attempts.Count, failures);
                 if(rejectedImages.ContainsKey(ImageIdentity(context.Route.Route==ImageRouteKind.Described?context.Route.DescriptionConnection:context.Route.ConversationConnection)))return new ObservationAdmission(ObservationReason.NoRoute,attempts.Count,failures);
+                if (greetingPreview) return new ObservationAdmission(reason, attempts.Count, failures);
                 if (cooldown.HasValue && now < cooldown.Value) return new ObservationAdmission(ObservationReason.Cooldown, attempts.Count, failures, cooldown);
                 if (attempts.Count >= 4) return new ObservationAdmission(ObservationReason.HourlyLimit, attempts.Count, failures, attempts.Min().AddHours(1));
                 if (lastAttempt.HasValue && now < lastAttempt.Value.AddMinutes(10)) return new ObservationAdmission(ObservationReason.MinimumInterval, attempts.Count, failures, lastAttempt.Value.AddMinutes(10));
@@ -213,6 +215,7 @@ namespace Dafeiyu
             lock (gate)
             {
                 if (context.Mode == DesktopObservationMode.ManualTest) { manualTests++; return; }
+                if (context.Mode == DesktopObservationMode.GreetingPreview) return;
                 now = now.ToUniversalTime(); attempts.Add(now); lastAttempt = now;
             }
         }

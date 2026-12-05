@@ -177,7 +177,32 @@ namespace Dafeiyu
             var jitterMinutes=LocalizedUi.InlineText(()=>TextResources.Get("settingsPage.settingsPage.text.alternativeQ"),12,Ui.Muted);jitterMinutes.Margin=new Thickness(8,0,0,0);jitterMinutes.VerticalAlignment=VerticalAlignment.Center;jitterGroup.Children.Add(jitterMinutes);interval.Children.Add(jitterGroup);hello.Children.Add(interval);
             greetingInterval.LostFocus+=delegate {SaveGreetingInterval();};greetingJitter.LostFocus+=delegate {SaveGreetingInterval();};
             var intervalHelp=LocalizedUi.Text(()=>TextResources.Get("settingsPage.greeting.intervalHelp"),11,Ui.Muted);intervalHelp.Margin=new Thickness(0,0,0,12);hello.Children.Add(intervalHelp);
-            var preview=LocalizedUi.Button(()=>(TextResources.Get("settingsPage.settingsPage.text.alternativeR")));preview.Name="PreviewGreeting";preview.HorizontalAlignment=HorizontalAlignment.Left;preview.Click+=delegate {pet.RestorePet();pet.PreviewGreeting();};hello.Children.Add(preview);
+            var greetingPreviews=new WrapPanel();
+            var preview=LocalizedUi.Button(()=>(TextResources.Get("settingsPage.settingsPage.text.alternativeR")));preview.Name="PreviewGreeting";preview.Click+=delegate {pet.RestorePet();pet.PreviewGreeting();};greetingPreviews.Children.Add(preview);
+            var previewResult=Ui.Text("",11,Ui.Muted);
+            previewResult.TextWrapping=TextWrapping.Wrap;
+            previewResult.Visibility=Visibility.Collapsed;
+            observationGreetingPreview=LocalizedUi.Button(()=>TextResources.Get("greeting.previewObservation"));
+            observationGreetingPreview.Name="PreviewObservationGreeting";
+            observationGreetingPreview.Margin=new Thickness(8,0,0,0);
+            observationGreetingPreview.Click+=async delegate{
+                if(!observationGreetingPreview.IsEnabled)return;
+                previewingObservationGreeting=true;
+                previewResult.Visibility=Visibility.Collapsed;
+                RefreshObservationGreetingPreview();
+                try{
+                    pet.RestorePet();
+                    var reason=await pet.PreviewObservationGreetingAsync(HostWindow);
+                    if(reason.HasValue){
+                        LocalizedUi.Set(previewResult,"Text",()=>DesktopObservationUiText.ReasonText(reason.Value));
+                        previewResult.Visibility=Visibility.Visible;
+                    }
+                }
+                finally{previewingObservationGreeting=false;RefreshObservationGreetingPreview();}
+            };
+            greetingPreviews.Children.Add(observationGreetingPreview);
+            hello.Children.Add(greetingPreviews);
+            hello.Children.Add(previewResult);
             hello.Children.Add(LocalizedUi.Text(()=>TextResources.Get("settingsPage.greetingPreviewHelp"),11,Ui.Muted));greetingPage.Children.Add(GlassSurface.Card(hello));var observationCard=GlassSurface.Card(CreateObservationSettingsGroup());observationCard.Margin=new Thickness(0,36,0,0);greetingPage.Children.Add(observationCard);
 
             notice=Ui.Text("",11,Ui.Muted); notice.Margin=new Thickness(0,12,0,0);
