@@ -4,7 +4,7 @@
 
 ## 1.0.13-dev.1 · Development preview
 
-- **DeepSeek Web switch.** The DeepSeek Web card in Settings → Authorization Center now has an Enable web version switch, on by default. Turning it off hides the top entry in the model menus for Chat and Quick Chat. Existing conversations, drafts, and sign-in state are kept.
+- **DeepSeek Web switch.** Settings → Authorization Center now offers Enable web version, on by default. Both switches in the card share the same right alignment. Turning off DeepSeek Web hides the top entry in the Chat and Quick Chat model menus. Existing conversations, drafts, and sign-in state are kept.
 - **Windows setup.** Aligned the visible heights and feet of all five companion previews while preserving their proportions.
 - **Read-aloud.** Regular and screen-aware greetings share the proactive greeting setting. The chat header speaker and Read replies setting stay in sync and control conversation speech independently. If the automatically selected legacy voice is unavailable, DeskPet tries the built-in offline Windows voices.
 - **Screen-aware greeting preview.** A new button beside the ordinary preview starts a one-off screen-aware greeting immediately. The button is disabled while screen awareness is off. Both previews follow the proactive read-aloud setting. The separate screen-awareness test displays Testing while it runs.
