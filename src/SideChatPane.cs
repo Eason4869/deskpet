@@ -76,6 +76,7 @@ namespace Dafeiyu
             detail.TextWrapping=TextWrapping.Wrap;detail.Margin=new Thickness(0,3,0,0);headerText.Children.Add(detail);
             heading.Children.Add(headerText);Children.Add(heading);
             scroll=Ui.Scroll(messages);scroll.Name="SideChatHistory";Grid.SetRow(scroll,1);Children.Add(scroll);
+            ChatUi.FollowGrowingHistory(scroll,()=>ChatUi.QueueHistoryFollow(scroll,()=>!disposed));
             var projectInk=String.IsNullOrWhiteSpace(projectName)?AgentUi.Muted:AgentUi.Ink;
             var projectLabel=Ui.InlineText(project,12,projectInk);projectLabel.Name="SideChatProjectName";
             projectLabel.TextTrimming=TextTrimming.CharacterEllipsis;projectLabel.ToolTip=snapshot.AgentWorkspace;
@@ -142,9 +143,10 @@ namespace Dafeiyu
         void MessageAdded(ChatMessage message)
         {
             if(disposed||Dispatcher.HasShutdownStarted)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(()=>MessageAdded(message)));return;}
-            bool follow=scroll.ScrollableHeight-scroll.VerticalOffset<32;MessageRow row;
+            bool follow=ChatUi.AtLatestMessage(scroll),sent=false;MessageRow row;
             if(!rendered.TryGetValue(message.Id,out row))
             {
+                sent=ChatUi.IsSentMessage(message);
                 bool user=message.Role=="user";
                 var line=new StackPanel{Margin=new Thickness(0,0,0,user?20:24),
                     HorizontalAlignment=user?HorizontalAlignment.Right:HorizontalAlignment.Stretch};
@@ -169,7 +171,7 @@ namespace Dafeiyu
                 if(firstQuestion.Length>40)firstQuestion=firstQuestion.Substring(0,40).Trim();
                 LocalizedUi.Set(title,"Text",TitleText);NotifySummaryChanged();
             }
-            if(follow)Dispatcher.BeginInvoke(new Action(delegate{if(!disposed)scroll.ScrollToEnd();}));
+            if(follow||sent)ChatUi.QueueHistoryFollow(scroll,()=>!disposed,sent);
         }
         void StateChanged()
         {if(disposed||Dispatcher.HasShutdownStarted)return;if(Dispatcher.CheckAccess())RefreshStateAndSummary();else Dispatcher.BeginInvoke(new Action(RefreshStateAndSummary));}

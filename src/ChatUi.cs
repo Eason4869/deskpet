@@ -2,12 +2,35 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace Dafeiyu
 {
     // A shared composer keeps the small bubble and full conversation consistent.
     internal static class ChatUi
     {
+        internal static bool AtLatestMessage(ScrollViewer scroll){return scroll.ScrollableHeight-scroll.VerticalOffset<32;}
+        internal static bool IsSentMessage(ChatMessage message){return message.Role=="user"&&!message.SyntheticInput;}
+        internal static void FollowGrowingHistory(ScrollViewer scroll,Action follow)
+        {
+            scroll.ScrollChanged+=delegate(object sender,ScrollChangedEventArgs change)
+            {
+                if(!ReferenceEquals(change.OriginalSource,scroll)||change.VerticalChange<0)return;
+                double growth=change.ExtentHeightChange-change.ViewportHeightChange;
+                double gap=change.ExtentHeight-change.ViewportHeight-change.VerticalOffset;
+                // Rich text can increase the extent after the message update returns.
+                if(growth>0&&gap>1&&gap-growth+change.VerticalChange<32)follow();
+            };
+        }
+        internal static void QueueHistoryFollow(ScrollViewer scroll,Func<bool> current,bool sent=false)
+        {
+            double offset=scroll.VerticalOffset;
+            scroll.Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate
+            {
+                if(current()&&(sent||Math.Abs(scroll.VerticalOffset-offset)<1||AtLatestMessage(scroll)))
+                    scroll.ScrollToEnd();
+            }));
+        }
         // The prediction ghost reuses the composer placeholder created below,
         // so it needs no extra layout and hides itself whenever the draft is
         // non-empty. Tests and the prediction controller resolve it here.

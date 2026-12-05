@@ -29,18 +29,23 @@ namespace Dafeiyu.Tests
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
         [STAThread] public static int Main(string[] args)
         {
-            bool nativeDrag=args.Length==1 && args[0]=="--native-drag",placeholderOnly=args.Length==1 && args[0]=="--placeholder-only";if(args.Length>0 && !nativeDrag && !placeholderOnly){Console.Error.WriteLine("Usage: ComposerSmoke.exe [--native-drag|--placeholder-only]");return 2;}
+            bool nativeDrag=args.Length==1 && args[0]=="--native-drag",placeholderOnly=args.Length==1 && args[0]=="--placeholder-only",
+                followOnly=args.Length==1 && args[0]=="--follow-reply";if(args.Length>0 && !nativeDrag && !placeholderOnly && !followOnly){Console.Error.WriteLine("Usage: ComposerSmoke.exe [--native-drag|--placeholder-only|--follow-reply]");return 2;}
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};PetWindow pet=null;
             try
             {
                 folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"composer-smoke-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
                 var cfg=new PetSettings{AgentEnabled=false,ReadReplies=false,AutoUpdate=false,FollowCursor=false,Wander=false,GreetingEnabled=false,HideOnFullscreen=false,Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="fixture"}};
+                if(followOnly){cfg.Text.StreamReplies=true;cfg.ShowPredictedMessages=false;}
                 cfg.EnsureTextProviders();string alias="深度思考";cfg.TextProviders[0].ModelDisplayNames["fixture"]=alias;string longModel="second-provider/very-long-model-name-with-thinking-and-multimodal-capabilities-2026-10";
                 cfg.TextProviders.Add(new TextProviderSettings{Id="second",Name="另一个服务商",Connection=new ConnectionSettings{BaseUrl="http://127.0.0.1:2/v1",ApiKey="fixture-secret",Model=longModel},Models=new List<string>{longModel,"short-model"},ModelDisplayNames=new Dictionary<string,string>{{longModel,alias}}});
                 pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(folder,"settings.json")),null);var api=new Api();var session=new ConversationSession(api,new Speech(),()=>null);session.SelectPersona(pet.Skin.Id);typeof(PetWindow).GetField("conversation",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,session);
+                if(followOnly)for(int index=0;index<9;index++)
+                    session.History.Commit("历史问题 "+index,String.Concat(Enumerable.Repeat("历史回复正文，用于构造足够长的可滚动区域。\n\n",8)));
                 cfg.Transcription=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="asr-fixture"};Recorder recorder=null;var dictation=new DictationSession(new Api(),()=>recorder=new Recorder(),()=>cfg);typeof(PetWindow).GetField("dictation",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,dictation);
                 pet.Show();var fixtureChat=new ChatWindow(pet);typeof(PetWindow).GetField("chat",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,fixtureChat);fixtureChat.Show();var sharedQuick=new QuickChatWindow(pet);typeof(PetWindow).GetField("quick",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,sharedQuick);sharedQuick.Closed+=delegate{typeof(PetWindow).GetField("quick",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,null);};sharedQuick.Show();Pump(.2);
                 var chat=app.Windows.OfType<ChatWindow>().Single();var quick=app.Windows.OfType<QuickChatWindow>().Single();
+                if(followOnly){CheckReplyFollowing(chat,api,session);CheckReplyFollowing(quick,api,session);Console.WriteLine("Reply following: "+passed+" passed");return 0;}
                 if(placeholderOnly){pet.HidePet();PlaceholderSmoke(chat,quick);Console.WriteLine("Placeholder smoke: "+passed+" passed; screenshots: "+folder);return 0;}
                 chat.Show();var initialInput=Find<MarkdownEditor>(chat,"MessageInput");initialInput.Text="before switch";Click(Find<Button>(chat,"SendMessage"));Until(()=>api.Requests.Count==1);
                 SelectModel(quick,pet,"second",longModel);initialInput.Text="queued after switch";Click(Find<Button>(chat,"SendMessage"));
@@ -248,12 +253,43 @@ namespace Dafeiyu.Tests
         }
         static void Check(bool c,string s){if(!c)throw new Exception(s);passed++;Console.WriteLine("PASS "+s);}
         static T Find<T>(DependencyObject n,string name)where T:FrameworkElement{var t=n as T;if(t!=null && t.Name==name)return t;for(int i=0;i<VisualTreeHelper.GetChildrenCount(n);i++){t=Find<T>(VisualTreeHelper.GetChild(n,i),name);if(t!=null)return t;}return null;}
+        static void CheckReplyFollowing(Window window,Api api,ConversationSession session)
+        {
+            bool quick=window is QuickChatWindow;
+            string label=quick?"quick chat":"main chat";
+            window.Show();window.UpdateLayout();
+            var scroll=Find<ScrollViewer>(window,quick?"QuickHistoryScroll":"ChatHistoryScroll");
+            var input=Find<MarkdownEditor>(window,quick?"QuickMessageInput":"MessageInput");
+            scroll.ScrollToTop();Pump(.15);
+            Check(scroll.ScrollableHeight-scroll.VerticalOffset>200,label+" opens the test at an older reading position");
+            int previous=api.Requests.Count;
+            string submitted=quick?"快速对话发送后查看最新回复":"主对话发送后查看最新回复";
+            input.Text=submitted;
+            Click(Find<Button>(window,quick?"SendQuickMessage":"SendMessage"));
+            Until(()=>api.Requests.Count>previous&&api.Texts.Last()==submitted);Pump(.20);
+            Check(scroll.ScrollableHeight-scroll.VerticalOffset<2,label+" goes to the bottom when the new message is sent"+
+                " (offset "+scroll.VerticalOffset+", bottom "+scroll.ScrollableHeight+", visible "+window.IsVisible+")");
+            var part=String.Concat(Enumerable.Repeat("生成中的回复会继续向下展开。\n\n",20));
+            var tail="生成结束的最后一段。";
+            api.Append(part);
+            Until(()=>session.History.Messages.Last().Content.EndsWith(part,StringComparison.Ordinal));Pump(.30);
+            Check(scroll.ScrollableHeight-scroll.VerticalOffset<2,label+" follows the streamed reply past the local message");
+            scroll.ScrollToVerticalOffset(Math.Max(0,scroll.ScrollableHeight-420));Pump(.15);
+            double offset=scroll.VerticalOffset;
+            Check(scroll.ScrollableHeight-offset>200,label+" can move up while the reply is streaming");
+            api.Append(tail);
+            Until(()=>session.History.Messages.Last().Content.EndsWith(tail,StringComparison.Ordinal));Pump(.25);
+            Check(Math.Abs(scroll.VerticalOffset-offset)<2,label+" preserves the reader's position for later chunks");
+            api.Complete(part+tail);
+            Until(()=>!session.IsBusy);Pump(.20);
+            Check(Math.Abs(scroll.VerticalOffset-offset)<2,label+" preserves the reader's position when the reply completes");
+        }
         static void Until(Func<bool> ready){var deadline=DateTime.UtcNow.AddSeconds(5);while(!ready() && DateTime.UtcNow<deadline)Pump(.05);if(!ready())throw new Exception("Timed out waiting for operation cleanup");}
         static void Pump(double seconds){var f=new DispatcherFrame();var t=new DispatcherTimer{Interval=TimeSpan.FromSeconds(seconds)};t.Tick+=delegate{t.Stop();f.Continue=false;};t.Start();Dispatcher.PushFrame(f);}
         static void SaveHint(Button button,string file){var hint=(ToolTip)button.ToolTip;hint.IsOpen=true;Pump(.1);Save(hint,file);hint.IsOpen=false;}
         static void Save(FrameworkElement w,string file){w.UpdateLayout();var b=new RenderTargetBitmap((int)Math.Ceiling(w.ActualWidth),(int)Math.Ceiling(w.ActualHeight),96,96,PixelFormats.Pbgra32);b.Render(w);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(b));using(var s=File.Create(Path.Combine(folder,file)))png.Save(s);}
-        sealed class Api:IConversationApi
-        {public readonly List<ConnectionSettings> Requests=new List<ConnectionSettings>();public readonly List<string> Texts=new List<string>();TaskCompletionSource<string> pending;public async Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken t){Requests.Add(s);Texts.Add(m.Last().Content);var current=new TaskCompletionSource<string>();pending=current;using(t.Register(()=>current.TrySetCanceled()))return await current.Task;}public void Complete(){pending.TrySetResult("done");}public Task<string> TranscribeAsync(ConnectionSettings s,byte[] b,CancellationToken t){return Task.FromResult("识别文字");}public Task<byte[]> SpeechAsync(ConnectionSettings s,string v,string x,CancellationToken t){throw new NotSupportedException();}public void Dispose(){}}
+        sealed class Api:IConversationApi,IStreamingConversationApi
+        {public readonly List<ConnectionSettings> Requests=new List<ConnectionSettings>();public readonly List<string> Texts=new List<string>();TaskCompletionSource<string> pending;Action<string> update;public async Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken t){Requests.Add(s);Texts.Add(m.Last().Content);var current=new TaskCompletionSource<string>();pending=current;using(t.Register(()=>current.TrySetCanceled()))return await current.Task;}public Task<string> ChatStreamAsync(ConnectionSettings s,IList<ChatMessage> m,Action<string> onDelta,CancellationToken t){update=onDelta;return ChatAsync(s,m,t);}public void Append(string text){update(text);}public void Complete(string text="done"){pending.TrySetResult(text);}public Task<string> TranscribeAsync(ConnectionSettings s,byte[] b,CancellationToken t){return Task.FromResult("识别文字");}public Task<byte[]> SpeechAsync(ConnectionSettings s,string v,string x,CancellationToken t){throw new NotSupportedException();}public void Dispose(){}}
         sealed class Recorder:IAudioRecorder,IPcmMicrophone
         {public bool Disposed;public bool IsRecording{get{return !Disposed;}}public event Action<byte[]> PcmAvailable;public event Action<string> Failed;public void Start(){if(PcmAvailable!=null){var data=new byte[3200];for(int i=0;i<data.Length;i+=2){short sample=(short)(Math.Sin(i*.04)*15000);data[i]=(byte)sample;data[i+1]=(byte)(sample>>8);}PcmAvailable(data);}}public void Fail(){if(Failed!=null)Failed("麦克风设备已断开，请检查输入设备。");}public Task<byte[]> FinishAsync(){return Task.FromResult(WaveData.EncodePcm(new byte[16000]));}public void Dispose(){Disposed=true;}}
         sealed class Speech:IReplySpeech{public Task SpeakAsync(string s,PetSettings p,CancellationToken t){return Task.FromResult(0);}public void Stop(){}public void SetVolume(int v){}public void Dispose(){}}
