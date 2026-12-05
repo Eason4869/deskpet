@@ -121,6 +121,7 @@ namespace Dafeiyu.Tests
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"proactive-speech-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);PetWindow pet=null;Window settingsHost=null;SettingsPage panel=null;
             try{
+                SpeechVolume(Path.Combine(root,"speech-gain"));
                 var settings=new PetSettings{SkinId="dafeiyu",GreetingEnabled=true,AiGreetingEnabled=false,ReadReplies=true,AutoUpdate=false,FollowCursor=false,Wander=false,AutoSleepEnabled=false,ClickThrough=true,HideOnFullscreen=false,SaveChatHistory=false,OnboardingState="completed",Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="fixture",ImageSupport=CapabilitySupport.Supported}};
                 foreach(var key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
                 pet=new PetWindow(null,settings,new SettingsStore(Path.Combine(root,"settings.json")),null);
@@ -172,6 +173,55 @@ namespace Dafeiyu.Tests
                 Check(creates==6,"manual observation test results are never automatically read aloud");
                 ReplyControls(pet,settingsHost,panel,autoRead);
             }finally{if(settingsHost!=null)settingsHost.Close();if(panel!=null)panel.Dispose();if(pet!=null){pet.Close();Pump();}app.Shutdown();}
+        }
+        static void SpeechVolume(string root)
+        {
+            var samples=new byte[32000*3];
+            new byte[]{0xe8,0x03,0x18,0xfc,0x30,0x75,0xd0,0x8a}.CopyTo(samples,32000);
+            var encoded=WaveData.EncodePcm(samples);
+            var wave=new byte[encoded.Length+10];
+            Buffer.BlockCopy(encoded,0,wave,0,36);
+            Buffer.BlockCopy(encoded,36,wave,46,encoded.Length-36);
+            Encoding.ASCII.GetBytes("JUNK").CopyTo(wave,36);wave[40]=1;wave[44]=42;
+            BitConverter.GetBytes(wave.Length-8).CopyTo(wave,4);
+            const int sampleOffset=32054;
+            var play=typeof(SpeechOutput).GetMethod("PlayWave",BindingFlags.NonPublic|BindingFlags.Instance);
+            var playerField=typeof(SpeechOutput).GetField("activePlayer",BindingFlags.NonPublic|BindingFlags.Instance);
+            using(var output=new SpeechOutput(null,root,Dispatcher.CurrentDispatcher))
+            {
+                foreach(int volume in new[]{50,100})
+                using(var cancel=new CancellationTokenSource())
+                {
+                    output.SetVolume(volume);
+                    var playing=(Task)play.Invoke(output,new object[]{wave.Clone(),volume,cancel.Token});
+                    try
+                    {
+                        PumpUntil(()=>playerField.GetValue(output)!=null||playing.IsCompleted,"preparing WAV playback");
+                        if(playing.IsCompleted)playing.GetAwaiter().GetResult();
+                        var file=Directory.GetFiles(root,"*.wav").Single();
+                        var saved=File.ReadAllBytes(file);
+                        var player=(MediaPlayer)playerField.GetValue(output);
+                        if(volume==50)
+                            Check(player.Volume==0.5&&saved.SequenceEqual(wave),"volume 50 keeps its previous media level and WAV samples");
+                        else
+                        {
+                            Check(player.Volume==1.0&&BitConverter.ToInt16(saved,sampleOffset)==2000&&BitConverter.ToInt16(saved,sampleOffset+2)==-2000,
+                                "volume 100 amplifies the actual PCM samples beyond the Windows player ceiling");
+                            Check(BitConverter.ToInt16(saved,sampleOffset+4)>0&&BitConverter.ToInt16(saved,sampleOffset+6)<0,"strong peaks stay in range without wrapping into the other polarity");
+                            Check(saved.Take(54).SequenceEqual(wave.Take(54)),"PCM amplification preserves the WAV header and padded metadata");
+                            output.SetVolume(50);
+                            Check(player.Volume==0.25,"changing volume within prepared headroom takes effect on active playback");
+                        }
+                        output.SetVolume(0);
+                        Check(player.Volume==0,"muting active speech applies immediately");
+                    }
+                    finally
+                    {
+                        cancel.Cancel();PumpUntil(()=>playing.IsCompleted,"stopping WAV playback");
+                    }
+                    Check(playing.IsCanceled&&Directory.GetFiles(root,"*.wav").Length==0,"cancelled playback cleans up the WAV file");
+                }
+            }
         }
         static void ReplyControls(PetWindow pet,Window host,SettingsPage greetingSettings,CheckBox autoRead)
         {

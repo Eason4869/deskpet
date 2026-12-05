@@ -56,11 +56,29 @@ namespace Dafeiyu.Tests
                 }
                 finally{Directory.Delete(root,true);}
                 Check(typeof(PetSettings).Assembly.GetType("Dafeiyu.NotificationSoundPlayer")!=null&&typeof(PetSettings).Assembly.GetType("Dafeiyu.NotificationCue")!=null,"shared notification sound service exists");
-                ThemePreferences();ThemePlayback();ThemeMotionProfiles();ThemeInterruption();DelayedDevice();DeferredTail();
+                VolumeHeadroom();ThemePreferences();ThemePlayback();ThemeMotionProfiles();ThemeInterruption();DelayedDevice();DeferredTail();
                 Resources();Policy(enabled);Lifecycle(enabled);QuietLifecycle();SerializedRestart();
                 Console.WriteLine("Notification sound tests: "+checks+" passed");return 0;
             }
             catch(Exception e){Console.WriteLine("FAIL notification sound: "+e);return 1;}
+        }
+        static void VolumeHeadroom()
+        {
+            var settings=new PetSettings();
+            Check(settings.Volume==50&&settings.ThemeTransitionSoundVolume==50&&settings.CompanionOperationSoundVolume==50,
+                "voice and effect sliders still default to 50");
+            Check(PlaybackGain.Linear(0)==0&&PlaybackGain.Linear(25)==.25&&
+                PlaybackGain.Linear(50)==.5&&PlaybackGain.Linear(100)==2,
+                "zero mutes, the original range through 50 is preserved, and 100 doubles the old peak");
+            byte[] pcm=new short[]{4321,1000,-16000,short.MaxValue,short.MinValue,1234}
+                .SelectMany(value=>BitConverter.GetBytes(value)).ToArray();
+            PlaybackGain.AmplifyPcm16(pcm,2,8,PlaybackGain.Maximum);
+            Check(BitConverter.ToInt16(pcm,0)==4321&&BitConverter.ToInt16(pcm,10)==1234,
+                "playback gain preserves bytes outside the PCM section");
+            Check(BitConverter.ToInt16(pcm,2)==2000&&BitConverter.ToInt16(pcm,4)<-16000&&
+                BitConverter.ToInt16(pcm,4)>short.MinValue&&BitConverter.ToInt16(pcm,6)==short.MaxValue&&
+                BitConverter.ToInt16(pcm,8)==short.MinValue,
+                "gain doubles quiet samples and limits loud samples without overflow");
         }
         static void ThemePreferences()
         {

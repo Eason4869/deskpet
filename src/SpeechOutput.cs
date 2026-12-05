@@ -19,6 +19,7 @@ namespace Dafeiyu
         private readonly Dispatcher dispatcher;
         private SpeechSynthesizer activeVoice;
         private MediaPlayer activePlayer;
+        private double activeWaveGain=1.0;
         private CancellationTokenSource active;
         private volatile int currentVolume=50;
         private bool disposed;
@@ -27,7 +28,8 @@ namespace Dafeiyu
         {
             currentVolume=Math.Max(0,Math.Min(100,volume));
             if(!dispatcher.CheckAccess()){if(!dispatcher.HasShutdownStarted)dispatcher.BeginInvoke(new Action(delegate{SetVolume(currentVolume);}));return;}
-            if(activeVoice!=null)activeVoice.Volume=currentVolume;if(activePlayer!=null)activePlayer.Volume=currentVolume/100.0;
+            if(activeVoice!=null)activeVoice.Volume=NativeVoiceVolume();
+            if(activePlayer!=null)activePlayer.Volume=MediaVolume(PlaybackGain.Linear(currentVolume),activeWaveGain);
         }
         public Task SpeakAsync(string reply,PetSettings settings,CancellationToken cancel)
         {
@@ -69,18 +71,32 @@ namespace Dafeiyu
         {
             token.ThrowIfCancellationRequested();
             bool automatic=String.IsNullOrWhiteSpace(requestedVoice),hasLanguageVoice;
-            using(var voice=OpenSystemVoice(language,requestedVoice,automatic,out hasLanguageVoice))
+            MemoryStream wave=null;
+            try
             {
-                if(automatic&&!hasLanguageVoice)
+                using(var voice=OpenSystemVoice(language,requestedVoice,automatic,out hasLanguageVoice))
                 {
-                    bool useDefault=voice==null;
-                    var wave=await Task.Run(()=>TrySynthesizeWindowsVoice(text,language.Code,useDefault,token),token);
-                    if(wave!=null){await PlayWave(wave,currentVolume,token);return;}
+                    if(automatic&&!hasLanguageVoice)
+                    {
+                        bool useDefault=voice==null;
+                        var fallback=await Task.Run(()=>TrySynthesizeWindowsVoice(text,language.Code,useDefault,token),token);
+                        if(fallback!=null){await PlayWave(fallback,currentVolume,token);return;}
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if(voice==null)throw SystemVoiceUnavailable(language);
+                    if(PlaybackGain.Linear(currentVolume)<=1.0)
+                    {
+                        await SpeakWithSystemVoice(voice,text,token,true);
+                        return;
+                    }
+                    wave=new MemoryStream();
+                    voice.SetOutputToWaveStream(wave);
+                    await SpeakWithSystemVoice(voice,text,token,false);
+                    voice.SetOutputToNull();
                 }
-                token.ThrowIfCancellationRequested();
-                if(voice==null)throw SystemVoiceUnavailable(language);
-                await SpeakWithSystemVoice(voice,text,token);
+                await PlayWave(wave.ToArray(),currentVolume,token);
             }
+            finally{if(wave!=null)wave.Dispose();}
         }
         private static SpeechSynthesizer OpenSystemVoice(LanguageSelection language,string requestedVoice,bool automatic,out bool hasLanguageVoice)
         {
@@ -137,7 +153,8 @@ namespace Dafeiyu
                             input.CopyTo(wave);
                             token.ThrowIfCancellationRequested();
                             var bytes=wave.ToArray();
-                            return HasWaveSamples(bytes)?bytes:null;
+                            int offset,length;bool pcm16;
+                            return TryGetWaveData(bytes,out offset,out length,out pcm16)?bytes:null;
                         }
                     }
                     finally {WindowsMediaRuntime.Dispose(audio);}
@@ -152,28 +169,55 @@ namespace Dafeiyu
                 return null;
             }
         }
-        private static bool HasWaveSamples(byte[] wave)
+        private static bool TryGetWaveData(byte[] wave,out int sampleOffset,out int sampleLength,out bool pcm16)
         {
+            sampleOffset=sampleLength=0;
+            pcm16=false;
             if(!WaveData.IsWave(wave))return false;
+            int pcmBlockSize=0;
             for(int offset=12;offset<=wave.Length-8;)
             {
                 int length=BitConverter.ToInt32(wave,offset+4);
                 if(length<0||length>wave.Length-offset-8)return false;
-                if(wave[offset]=='d'&&wave[offset+1]=='a'&&wave[offset+2]=='t'&&wave[offset+3]=='a')return length>0;
+                int contentOffset=offset+8;
+                if(wave[offset]=='f'&&wave[offset+1]=='m'&&wave[offset+2]=='t'&&wave[offset+3]==' '&&length>=16)
+                {
+                    int channels=BitConverter.ToUInt16(wave,contentOffset+2);
+                    int blockSize=BitConverter.ToUInt16(wave,contentOffset+12);
+                    pcmBlockSize=channels>0&&blockSize==channels*2&&BitConverter.ToUInt16(wave,contentOffset+14)==16
+                        &&IsPcmFormat(wave,contentOffset,length)?blockSize:0;
+                }
+                if(wave[offset]=='d'&&wave[offset+1]=='a'&&wave[offset+2]=='t'&&wave[offset+3]=='a')
+                {
+                    sampleOffset=contentOffset;sampleLength=length;
+                    pcm16=pcmBlockSize>0&&length%pcmBlockSize==0;
+                    return length>0;
+                }
                 long next=(long)offset+8+length+(length&1);
                 if(next>wave.Length)return false;
                 offset=(int)next;
             }
             return false;
         }
-        private async Task SpeakWithSystemVoice(SpeechSynthesizer voice,string text,CancellationToken token)
+        private static bool IsPcmFormat(byte[] wave,int offset,int length)
         {
-            activeVoice=voice;var completion=new TaskCompletionSource<bool>();
+            int format=BitConverter.ToUInt16(wave,offset);
+            if(format==1)return true;
+            if(format!=0xfffe||length<40||BitConverter.ToUInt16(wave,offset+16)<22||BitConverter.ToUInt16(wave,offset+18)!=16)return false;
+            var subFormat=new byte[16];Buffer.BlockCopy(wave,offset+24,subFormat,0,subFormat.Length);
+            return new Guid(subFormat)==new Guid("00000001-0000-0010-8000-00aa00389b71");
+        }
+        private int NativeVoiceVolume(){return (int)Math.Round(Math.Min(1.0,PlaybackGain.Linear(currentVolume))*100);}
+        private static double MediaVolume(double requestedGain,double bakedGain){return Math.Min(1.0,requestedGain/bakedGain);}
+        private async Task SpeakWithSystemVoice(SpeechSynthesizer voice,string text,CancellationToken token,bool directOutput)
+        {
+            if(directOutput)activeVoice=voice;
+            var completion=new TaskCompletionSource<bool>();
             EventHandler<SpeakCompletedEventArgs> done=delegate(object sender,SpeakCompletedEventArgs e){if(e.Cancelled)completion.TrySetCanceled();else if(e.Error!=null)completion.TrySetException(new InvalidOperationException(TextResources.Get("speechOutput.speakSystem.completionTrySetException")));else completion.TrySetResult(true);};
             voice.SpeakCompleted+=done;
             try
             {
-                voice.Volume=currentVolume;
+                voice.Volume=directOutput?NativeVoiceVolume():100;
                 using(token.Register(delegate {CancelOnUi(token,completion,delegate {if(Object.ReferenceEquals(activeVoice,voice))voice.SpeakAsyncCancelAll();});}))
                 {token.ThrowIfCancellationRequested();voice.SpeakAsync(text);await completion.Task;}
             }
@@ -182,8 +226,19 @@ namespace Dafeiyu
         }
         private async Task PlayWave(byte[] bytes,int volume,CancellationToken token)
         {
-            token.ThrowIfCancellationRequested();Directory.CreateDirectory(cacheDirectory);string file=Path.Combine(cacheDirectory,"reply-"+Guid.NewGuid().ToString("N")+".wav");File.WriteAllBytes(file,bytes);
-            var player=new MediaPlayer();activePlayer=player;player.Volume=Math.Max(0,Math.Min(100,volume))/100.0;var completion=new TaskCompletionSource<bool>();
+            token.ThrowIfCancellationRequested();
+            double gain=PlaybackGain.Linear(volume),waveGain=1.0;
+            int offset,length;bool pcm16;
+            if(gain>1.0&&TryGetWaveData(bytes,out offset,out length,out pcm16)&&pcm16)
+            {
+                await Task.Run(()=>PlaybackGain.AmplifyPcm16(bytes,offset,length,gain),token);
+                token.ThrowIfCancellationRequested();
+                waveGain=gain;
+            }
+            Directory.CreateDirectory(cacheDirectory);string file=Path.Combine(cacheDirectory,"reply-"+Guid.NewGuid().ToString("N")+".wav");File.WriteAllBytes(file,bytes);
+            var player=new MediaPlayer();activePlayer=player;activeWaveGain=waveGain;
+            player.Volume=MediaVolume(PlaybackGain.Linear(currentVolume),activeWaveGain);
+            var completion=new TaskCompletionSource<bool>();
             player.MediaOpened+=delegate {if(!token.IsCancellationRequested && Object.ReferenceEquals(activePlayer,player))player.Play();};
             player.MediaEnded+=delegate {completion.TrySetResult(true);};player.MediaFailed+=delegate {completion.TrySetException(new InvalidOperationException(TextResources.Get("speechOutput.playWave.completionTrySetException")));};
             try
@@ -192,7 +247,7 @@ namespace Dafeiyu
                 {token.ThrowIfCancellationRequested();player.Open(new Uri(file));await completion.Task;}
             }
             finally
-            {if(Object.ReferenceEquals(activePlayer,player))activePlayer=null;player.Close();try{File.Delete(file);}catch(IOException){}catch(UnauthorizedAccessException){}}
+            {if(Object.ReferenceEquals(activePlayer,player)){activePlayer=null;activeWaveGain=1.0;}player.Close();try{File.Delete(file);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
         public void Stop(){if(active!=null)try{active.Cancel();}catch(ObjectDisposedException){} }
         public void Dispose(){if(disposed)return;disposed=true;Stop();}

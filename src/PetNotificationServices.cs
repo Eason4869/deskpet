@@ -18,7 +18,7 @@ namespace Dafeiyu
         internal void StopNotificationSounds(){if(notificationSounds!=null)notificationSounds.Stop();}
         internal void RefreshCompanionSoundSettings(){RefreshNotificationSounds();}
         internal void RefreshNotificationSounds(){if(notificationSounds!=null)notificationSounds.Refresh();}
-        NotificationSoundPlayer SoundPlayer(){return notificationSounds??(notificationSounds=new NotificationSoundPlayer(()=>Settings,()=>new PcmOutput(),()=>ProactiveGreetingSpeechActive||LiveActive||DictationActive||ConversationSessions.Any(s=>s.Stage==ConversationStage.Speaking)));}
+        NotificationSoundPlayer SoundPlayer(){return notificationSounds??(notificationSounds=new NotificationSoundPlayer(()=>Settings,()=>new PcmOutput(boostEffects:true),()=>ProactiveGreetingSpeechActive||LiveActive||DictationActive||ConversationSessions.Any(s=>s.Stage==ConversationStage.Speaking)));}
         internal ILiquidThemeSound PlayThemeSound(bool dark,TimeSpan duration,bool shortFeedback,string motion)
         {
             if(closing||!notificationAudioReady||Dispatcher.HasShutdownStarted||!Settings.ThemeTransitionSoundEnabled)return null;
