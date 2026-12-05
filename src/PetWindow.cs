@@ -1459,13 +1459,19 @@ namespace Dafeiyu
         private void ConversationMemoryChanged()
         {if(closing)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(ConversationMemoryChanged));return;}DismissGreeting();}
         public void UpdateVoiceVolume(int volume){RefreshProactiveGreetingSpeech();RefreshNotificationSounds();foreach(var session in ConversationSessions)session.SetVolume(volume);if(live!=null)live.SetVolume(volume);}
-        public void StopReplySpeech(){StopProactiveGreetingSpeech();foreach(var session in ConversationSessions)session.StopSpeech();}
+        public void StopReplySpeech(){foreach(var session in ConversationSessions)session.StopSpeech();}
         public event Action ReplySpeechChanged;
+        internal void NotifyReplySpeechChanged()
+        {
+            if(!Settings.ReadReplies)StopReplySpeech();
+            if(ReplySpeechChanged!=null)ReplySpeechChanged();
+        }
         public void SetReplySpeech(bool enabled)
         {
             if(Settings.ReadReplies==enabled)return;
-            Settings.ReadReplies=enabled;if(!enabled)StopReplySpeech();SaveSettings();
-            if(ReplySpeechChanged!=null)ReplySpeechChanged();
+            Settings.ReadReplies=enabled;
+            SaveSettings();
+            NotifyReplySpeechChanged();
         }
         public void HidePet() { bool wasVisible=IsPetVisible;operationGestures.VisibilityGesture();operationLaunchObserved=true; if(ContextMenu!=null)ContextMenu.IsOpen=false;if(palette!=null)palette.Close();if(call!=null)call.Close();CancelInteraction();visibility.UserVisible=false;visibility.OverrideFullscreen=false;DismissGreeting();walking=false;Animation.Play("idle",0);SavePosition();if(quick!=null)quick.Hide();ApplyVisibility();if(wasVisible&&!IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Hide); }
         public void RestorePet(){RestorePet(true);}

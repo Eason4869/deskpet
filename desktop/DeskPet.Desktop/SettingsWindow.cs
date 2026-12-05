@@ -393,7 +393,6 @@ internal sealed class SettingsWindow : Window
             SettingsVisual.Text(()=>TextResources.Get("settingsLayout.greetingSaveHint"),12,true),
             SettingsVisual.CheckRow(()=>TextResources.Get("greeting.proactive"),s.GreetingEnabled,v=>{s.GreetingEnabled=v;owner.Save();owner.Pet.ConfigureGreetings();}),
             SettingsVisual.CheckRow(()=>TextResources.Get("greeting.autoRead"),s.GreetingAutoReadEnabled,v=>{s.GreetingAutoReadEnabled=v;owner.RefreshProactiveGreetingSpeech();owner.Save();}),
-            SettingsVisual.Text(()=>TextResources.Get("greeting.autoReadHelp"),12,true),
             SettingsVisual.CheckRow(()=>TextResources.Get("settingsWindow.behavior.check.alternativeK"),s.AiGreetingEnabled,v=>{s.AiGreetingEnabled=v;owner.Save();owner.Pet.ConfigureGreetings();}),
             LocalizedUi.Field(()=>TextResources.Get("settingsWindow.behavior.field.alternativeB"),min),LocalizedUi.Field(()=>TextResources.Get("settingsWindow.behavior.field.alternativeC"),max),
             LocalizedUi.Button(()=>TextResources.Get("settingsWindow.behavior.text.alternativeJ"),()=>{s.GreetingMinMinutes=(int)(min.Value??30);s.GreetingMaxMinutes=Math.Max(s.GreetingMinMinutes,(int)(max.Value??60));owner.Save();owner.Pet.ConfigureGreetings();})),observation);

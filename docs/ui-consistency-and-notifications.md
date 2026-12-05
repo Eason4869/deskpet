@@ -20,7 +20,7 @@ DND cancels active/pending notification audio and blocks new cues. Leaving DND d
 
 ## Proactive greeting speech
 
-Greeting settings are ordered `主动问候` → `自动朗读` → `AI 问候`. The independent auto-read preference defaults on, and only speaks when global read-aloud is on, volume is nonzero, DND is off and no other conversation/microphone/live audio owns output.
+Greeting settings are ordered `主动问候` → `自动朗读` → `AI 问候`. The greeting auto-read preference defaults on and works independently of chat reply read-aloud. Greeting speech requires nonzero volume, DND off and an idle conversation, microphone and live audio.
 
 Preset, AI and automatic screen-aware greetings speak their actual visible text without another model request or a chat-history entry. Manual screen diagnostics stay silent. Dismissal, replacement, companion changes, disabling reading, DND and shutdown cancel speech. Automatic bubble expiry waits for speech, bounded by a 45-second speech lifetime.
 

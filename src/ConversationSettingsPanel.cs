@@ -43,6 +43,8 @@ namespace Dafeiyu
             pages=new[]{SettingsSurface.Scroll(defaultContent,24),SettingsSurface.Scroll(inputContent,24),SettingsSurface.Scroll(displayContent,24)};var bodyHost=new Grid();for(int index=0;index<pages.Length;index++){pages[index].Name="ConversationSettingsScroll"+index;pages[index].Visibility=index==0?Visibility.Visible:Visibility.Collapsed;bodyHost.Children.Add(pages[index]);}shell.Children.Add(bodyHost);Content=shell;
             header.SelectionChanged+=index=>{for(int page=0;page<pages.Length;page++)pages[page].Visibility=page==index?Visibility.Visible:Visibility.Collapsed;if(SelectionChanged!=null)SelectionChanged();};
             AddHandler(ToggleButton.CheckedEvent,new RoutedEventHandler(delegate{DraftChanged();}));AddHandler(ToggleButton.UncheckedEvent,new RoutedEventHandler(delegate{DraftChanged();}));AddHandler(Selector.SelectionChangedEvent,new SelectionChangedEventHandler(delegate{DraftChanged();}));RefreshState();
+            Loaded+=delegate{pet.ReplySpeechChanged+=RefreshReplySpeech;RefreshReplySpeech();};
+            Unloaded+=delegate{pet.ReplySpeechChanged-=RefreshReplySpeech;};
         }
         static CheckBox Toggle(string name){var value=Ui.Toggle("",false,delegate{});value.Name=name;return value;}
         static ComboBox Options(string name,Func<string[]> labels){return LocalizedUi.Options(new ComboBox{Name=name,ItemsSource=labels(),MinHeight=36},labels);}
@@ -51,6 +53,16 @@ namespace Dafeiyu
             SettingsSurface.Section(parent,title,body);
         }
         void DraftChanged(){if(!refreshing)LocalizedUi.Set(notice,"Text",()=>(HasUnsavedChanges?TextResources.Get("settingsLayout.unsaved"):TextResources.Get("settingsLayout.saved")));}
+        void RefreshReplySpeech()
+        {
+            if(baseline==null)return;
+            bool hasDraft=readReplies.IsChecked!=baseline.ReadReplies;
+            baseline.ReadReplies=pet.Settings.ReadReplies;
+            refreshing=true;
+            try{if(!hasDraft)readReplies.IsChecked=baseline.ReadReplies;}
+            finally{refreshing=false;}
+            DraftChanged();
+        }
         public void RefreshState()
         {
             if(HasUnsavedChanges)return;refreshing=true;
@@ -70,6 +82,7 @@ namespace Dafeiyu
         async Task<bool> SaveCoreAsync(Func<Action<PetSettings>,Task<bool>> commit)
         {
             var original=baseline.Copy();var submitted=baseline.Copy();submitted.AgentEnabled=defaultMode.SelectedIndex==1;submitted.ShowPredictedMessages=predicted.IsChecked==true;submitted.PlainTextEditor=plainText.IsChecked==true;submitted.ShowContextUsage=showContext.IsChecked==true;submitted.ReadReplies=readReplies.IsChecked==true;submitted.AgentDetailedProcess=detailed.IsChecked==true;submitted.SendOnEnter=sendShortcut.SelectedIndex==0;submitted.FollowUpBehavior=followUp.SelectedIndex==1?"steer":"queue";
+            bool previousReadReplies=pet.Settings.ReadReplies;
             if(!await commit(target=>{
                 if(submitted.AgentEnabled!=original.AgentEnabled)target.AgentEnabled=submitted.AgentEnabled;
                 if(submitted.ShowPredictedMessages!=original.ShowPredictedMessages)target.ShowPredictedMessages=submitted.ShowPredictedMessages;
@@ -92,7 +105,8 @@ namespace Dafeiyu
                 if((followUp.SelectedIndex==1?"steer":"queue")==submitted.FollowUpBehavior)followUp.SelectedIndex=saved.FollowUpBehavior=="steer"?1:0;
                 baseline=saved;
             }finally{refreshing=false;}
-            if(submitted.ReadReplies!=original.ReadReplies&&!saved.ReadReplies)pet.StopReplySpeech();pet.RefreshChatAppearance();DraftChanged();return true;
+            if(submitted.ReadReplies!=original.ReadReplies&&saved.ReadReplies!=previousReadReplies)pet.NotifyReplySpeechChanged();
+            pet.RefreshChatAppearance();DraftChanged();return true;
         }
     }
 }

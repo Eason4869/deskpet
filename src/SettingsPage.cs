@@ -163,7 +163,6 @@ namespace Dafeiyu
             }));
             greetingVolume.LostKeyboardFocus+=async delegate{if(!draggingVolume)await pet.FlushPreferenceSavesAsync();};
             hello.Children.Add(Ui.SettingRow(()=>TextResources.Get("settingsWindow.voice.field"),null,greetingVolume,alignRight:true));
-            hello.Children.Add(LocalizedUi.Text(()=>TextResources.Get("greeting.autoReadHelp"),12,Ui.Muted));
             aiGreetings=SettingsSurface.Toggle(()=>(TextResources.Get("settingsPage.greeting.aiEnabled")),pet.Settings.AiGreetingEnabled,delegate(bool value){if(!refreshing){pet.Settings.AiGreetingEnabled=value;pet.ConfigureGreetings();}});aiGreetings.Name="AiGreetingEnabled";hello.Children.Add(aiGreetings);
             hello.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("settingsPage.greeting.aiHelp")),12,Ui.Muted));
             hello.Children.Add(LocalizedUi.Text(()=>(TextResources.Get("settingsPage.greeting.quietHelp")),12,Ui.Muted));

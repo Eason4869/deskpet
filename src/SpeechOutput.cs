@@ -1,6 +1,9 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Speech.Synthesis;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -45,7 +48,7 @@ namespace Dafeiyu
                 try
                 {
                     if(settings.UseCloudVoice){var wav=await api.SpeechAsync(settings.SpeechConnection(),settings.ModelVoice("speech"),text,reading.Token);await PlayWave(wav,currentVolume,reading.Token);}
-                    else await SpeakSystem(text,currentVolume,reading.Token,language,ConfiguredSystemVoice(settings));
+                    else await SpeakSystem(text,reading.Token,language,ConfiguredSystemVoice(settings));
                 }
                 finally {if(Object.ReferenceEquals(active,reading))active=null;}
             }
@@ -62,27 +65,120 @@ namespace Dafeiyu
             var provider=group.Providers.Find(p=>p.Id==group.ActiveProviderId);string name;
             return provider!=null && provider.ModelVoices.TryGetValue(settings.Speech.Model,out name)?name:"";
         }
-        private async Task SpeakSystem(string text,int volume,CancellationToken token,LanguageSelection language,string requestedVoice)
+        private async Task SpeakSystem(string text,CancellationToken token,LanguageSelection language,string requestedVoice)
         {
-            token.ThrowIfCancellationRequested();SpeechSynthesizer voice;
-            try{voice=new SpeechSynthesizer();}
-            catch(Exception e){if(!(e is InvalidOperationException || e is System.Runtime.InteropServices.COMException))throw;throw new InvalidOperationException(TextResources.Get("speechOutput.speakSystem.languageUnavailable"));}
+            token.ThrowIfCancellationRequested();
+            bool automatic=String.IsNullOrWhiteSpace(requestedVoice),hasLanguageVoice;
+            using(var voice=OpenSystemVoice(language,requestedVoice,automatic,out hasLanguageVoice))
+            {
+                if(automatic&&!hasLanguageVoice)
+                {
+                    bool useDefault=voice==null;
+                    var wave=await Task.Run(()=>TrySynthesizeWindowsVoice(text,language.Code,useDefault,token),token);
+                    if(wave!=null){await PlayWave(wave,currentVolume,token);return;}
+                }
+                token.ThrowIfCancellationRequested();
+                if(voice==null)throw SystemVoiceUnavailable(language);
+                await SpeakWithSystemVoice(voice,text,token);
+            }
+        }
+        private static SpeechSynthesizer OpenSystemVoice(LanguageSelection language,string requestedVoice,bool automatic,out bool hasLanguageVoice)
+        {
+            SpeechSynthesizer voice=null;
+            hasLanguageVoice=false;
+            try
+            {
+                voice=new SpeechSynthesizer();
+                var enabledVoices=voice.GetInstalledVoices().Where(v=>v.Enabled).ToArray();
+                string culture=SpeechLanguagePolicy.SelectCulture(language.Code,enabledVoices.Select(v=>v.VoiceInfo.Culture.Name));
+                var selectedVoice=enabledVoices.FirstOrDefault(v=>String.Equals(v.VoiceInfo.Culture.Name,culture,StringComparison.Ordinal));
+                if(!automatic)voice.SelectVoice(requestedVoice);
+                else if(selectedVoice!=null)voice.SelectVoice(selectedVoice.VoiceInfo.Name);
+                voice.SetOutputToDefaultAudioDevice();
+                hasLanguageVoice=selectedVoice!=null;
+                return voice;
+            }
+            catch(Exception error)
+            {
+                if(voice!=null)voice.Dispose();
+                // System.Speech can throw while looking up the default output token.
+                if(!(error is InvalidOperationException||error is COMException||error is NullReferenceException))throw;
+                if(!automatic)throw SystemVoiceUnavailable(language,error);
+                return null;
+            }
+        }
+        private static InvalidOperationException SystemVoiceUnavailable(LanguageSelection language,Exception error=null)
+        {
+            return new InvalidOperationException(TextResources.Get("speechOutput.speakSystem.languageUnavailable",language),error);
+        }
+        private static byte[] TrySynthesizeWindowsVoice(string text,string language,bool useDefault,CancellationToken token)
+        {
+            const string prefix="Windows.Media.SpeechSynthesis.";
+            try
+            {
+                var synthesizerType=WindowsMediaRuntime.WinRtType(prefix+"SpeechSynthesizer");
+                var voiceType=WindowsMediaRuntime.WinRtType(prefix+"VoiceInformation");
+                var voices=((IEnumerable)WindowsMediaRuntime.Property(synthesizerType,"AllVoices",null)).Cast<object>()
+                    .Select(voice=>new{Voice=voice,Language=(string)WindowsMediaRuntime.Property(voiceType,"Language",voice)}).ToArray();
+                var culture=SpeechLanguagePolicy.SelectCulture(language,voices.Select(voice=>voice.Language));
+                var matching=voices.FirstOrDefault(voice=>String.Equals(voice.Language,culture,StringComparison.Ordinal));
+                if(matching==null&&!useDefault)return null;
+                var runtime=new WindowsMediaRuntime(token);
+                var synthesizer=Activator.CreateInstance(synthesizerType);
+                try
+                {
+                    if(matching!=null)WindowsMediaRuntime.Invoke(synthesizerType.GetProperty("Voice").GetSetMethod(),synthesizer,matching.Voice);
+                    var audio=runtime.Await(synthesizerType,"SynthesizeTextToStreamAsync",synthesizer,text);
+                    try
+                    {
+                        using(var input=runtime.OpenForRead(audio))
+                        using(var wave=new MemoryStream())
+                        {
+                            input.CopyTo(wave);
+                            token.ThrowIfCancellationRequested();
+                            var bytes=wave.ToArray();
+                            return HasWaveSamples(bytes)?bytes:null;
+                        }
+                    }
+                    finally {WindowsMediaRuntime.Dispose(audio);}
+                }
+                finally {WindowsMediaRuntime.Dispose(synthesizer);}
+            }
+            catch(Exception error)
+            {
+                if(!(error is COMException||error is InvalidOperationException||error is TypeLoadException||error is MissingMemberException
+                    ||error is IOException||error is NotSupportedException||error is UnauthorizedAccessException||error is TargetInvocationException))throw;
+                token.ThrowIfCancellationRequested();
+                return null;
+            }
+        }
+        private static bool HasWaveSamples(byte[] wave)
+        {
+            if(!WaveData.IsWave(wave))return false;
+            for(int offset=12;offset<=wave.Length-8;)
+            {
+                int length=BitConverter.ToInt32(wave,offset+4);
+                if(length<0||length>wave.Length-offset-8)return false;
+                if(wave[offset]=='d'&&wave[offset+1]=='a'&&wave[offset+2]=='t'&&wave[offset+3]=='a')return length>0;
+                long next=(long)offset+8+length+(length&1);
+                if(next>wave.Length)return false;
+                offset=(int)next;
+            }
+            return false;
+        }
+        private async Task SpeakWithSystemVoice(SpeechSynthesizer voice,string text,CancellationToken token)
+        {
             activeVoice=voice;var completion=new TaskCompletionSource<bool>();
             EventHandler<SpeakCompletedEventArgs> done=delegate(object sender,SpeakCompletedEventArgs e){if(e.Cancelled)completion.TrySetCanceled();else if(e.Error!=null)completion.TrySetException(new InvalidOperationException(TextResources.Get("speechOutput.speakSystem.completionTrySetException")));else completion.TrySetResult(true);};
             voice.SpeakCompleted+=done;
             try
             {
-                var enabledVoices=voice.GetInstalledVoices().Where(v=>v.Enabled).ToArray();
-                string culture=SpeechLanguagePolicy.SelectCulture(language.Code,enabledVoices.Select(v=>v.VoiceInfo.Culture.Name));
-                var selectedVoice=enabledVoices.FirstOrDefault(v=>String.Equals(v.VoiceInfo.Culture.Name,culture,StringComparison.Ordinal));
-                if(!String.IsNullOrWhiteSpace(requestedVoice))voice.SelectVoice(requestedVoice);
-                else if(selectedVoice!=null)voice.SelectVoice(selectedVoice.VoiceInfo.Name);
-                voice.SetOutputToDefaultAudioDevice();voice.Volume=Math.Max(0,Math.Min(100,volume));
+                voice.Volume=currentVolume;
                 using(token.Register(delegate {CancelOnUi(token,completion,delegate {if(Object.ReferenceEquals(activeVoice,voice))voice.SpeakAsyncCancelAll();});}))
                 {token.ThrowIfCancellationRequested();voice.SpeakAsync(text);await completion.Task;}
             }
             finally
-            {if(Object.ReferenceEquals(activeVoice,voice))activeVoice=null;voice.SpeakCompleted-=done;voice.SpeakAsyncCancelAll();voice.Dispose();}
+            {if(Object.ReferenceEquals(activeVoice,voice))activeVoice=null;voice.SpeakCompleted-=done;voice.SpeakAsyncCancelAll();}
         }
         private async Task PlayWave(byte[] bytes,int volume,CancellationToken token)
         {
