@@ -13,13 +13,6 @@ namespace Dafeiyu.Maintenance
     internal sealed class CacheDirectoryPins:IDisposable
     {
         readonly Dictionary<string,SafeFileHandle> handles=new Dictionary<string,SafeFileHandle>(CachePaths.Comparer);
-        static bool Mac {get{
-#if PORTABLE
-            return RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
-#else
-            return Environment.OSVersion.Platform==PlatformID.MacOSX;
-#endif
-        }}
         [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetFileInformationByHandle(SafeFileHandle file,int information,ref byte disposition,uint size);
         [DllImport("libc",SetLastError=true)] static extern int open(string path,int flags);
         [DllImport("libc",SetLastError=true)] static extern int openat(int directory,string path,int flags);
@@ -33,6 +26,7 @@ namespace Dafeiyu.Maintenance
         {return Open(path,false);}
         static CacheDirectoryPins Open(string path,bool recursive)
         {
+            CachePaths.RequireSupportedFileSystem();
             var pins=new CacheDirectoryPins();
             try{
                 var parents=new Stack<string>();for(string parent=Path.GetDirectoryName(path);!String.IsNullOrEmpty(parent);parent=Path.GetDirectoryName(parent))parents.Push(parent);
@@ -43,7 +37,7 @@ namespace Dafeiyu.Maintenance
         {
             CachePaths.Check(path);SafeFileHandle handle;
             if(CachePaths.IsWindows)handle=CachePaths.OpenWindowsHandle(path,0,3,0x02200000);
-            else{int flags=Mac?0x1100100:0xB0000;string parent=Path.GetDirectoryName(path);int fd=String.IsNullOrEmpty(parent)?open(path,flags):openat(Descriptor(parent),Path.GetFileName(path),flags);if(fd<0)throw IoError();handle=new SafeFileHandle(new IntPtr(fd),true);}
+            else{const int flags=0xB0000;string parent=Path.GetDirectoryName(path);int fd=String.IsNullOrEmpty(parent)?open(path,flags):openat(Descriptor(parent),Path.GetFileName(path),flags);if(fd<0)throw IoError();handle=new SafeFileHandle(new IntPtr(fd),true);}
             if(handle.IsInvalid){handle.Dispose();throw IoError();}
             handles.Add(path,handle);CachePaths.Check(path);
         }
@@ -53,7 +47,7 @@ namespace Dafeiyu.Maintenance
         {
             CachePaths.Check(file.Path);SafeFileHandle handle;
             if(CachePaths.IsWindows){handle=CachePaths.OpenWindowsHandle(file.Path,0x80010000,0,0x00200000);if(handle.IsInvalid){handle.Dispose();throw IoError();}}
-            else{int fd=openat(Descriptor(Path.GetDirectoryName(file.Path)),Path.GetFileName(file.Path),Mac?0x1000100:0xA0000);if(fd<0)throw IoError();handle=new SafeFileHandle(new IntPtr(fd),true);if(flock(fd,6)!=0){handle.Dispose();throw IoError();}}
+            else{int fd=openat(Descriptor(Path.GetDirectoryName(file.Path)),Path.GetFileName(file.Path),0xA0000);if(fd<0)throw IoError();handle=new SafeFileHandle(new IntPtr(fd),true);if(flock(fd,6)!=0){handle.Dispose();throw IoError();}}
             using(handle)using(var stream=new FileStream(handle,FileAccess.Read))using(var hash=SHA256.Create()){
                 if(stream.Length!=file.Bytes||Convert.ToBase64String(hash.ComputeHash(stream))!=file.Hash)throw new IOException("Cache file changed before deletion.");
                 CachePaths.Check(file.Path);
@@ -66,7 +60,7 @@ namespace Dafeiyu.Maintenance
         {
             CachePaths.Check(path);Release(path);
             if(CachePaths.IsWindows)Directory.Delete(path,false);
-            else if(unlinkat(Descriptor(Path.GetDirectoryName(path)),Path.GetFileName(path),Mac?0x80:0x200)!=0)throw IoError();
+            else if(unlinkat(Descriptor(Path.GetDirectoryName(path)),Path.GetFileName(path),0x200)!=0)throw IoError();
         }
         static Exception IoError(){int code=Marshal.GetLastWin32Error();if(code==5||(!CachePaths.IsWindows&&(code==1||code==13)))return new UnauthorizedAccessException("Cache entry is not writable.");return new IOException("Cannot safely access cache entry.",new System.ComponentModel.Win32Exception(code));}
         internal void Release(string path){SafeFileHandle handle;if(handles.TryGetValue(path,out handle)){handles.Remove(path);handle.Dispose();}}

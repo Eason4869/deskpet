@@ -230,8 +230,7 @@
           "Avalonia.Desktop": "[12.1.4, )",
           "Avalonia.Fonts.Inter": "[12.1.4, )",
           "Avalonia.Themes.Fluent": "[12.1.4, )",
-          "DeskPet.Core": "[0.6.0, )",
-          "DeskPet.Platform.Mac": "[0.6.0, )"
+          "DeskPet.Core": "[1.0.13-dev.1, )"
         }
       },
       "deskpet.core": {
@@ -239,12 +238,6 @@
         "dependencies": {
           "Markdig": "[1.3.2, )",
           "System.Drawing.Common": "[10.0.0, )"
-        }
-      },
-      "deskpet.platform.mac": {
-        "type": "Project",
-        "dependencies": {
-          "DeskPet.Core": "[0.6.0, )"
         }
       }
     }

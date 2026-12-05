@@ -1,6 +1,6 @@
 # 聊天和工作会话使用 ChatGPT 订阅
 
-Windows 和 macOS 都可在「设置 → 授权中心」登录 ChatGPT。在「模型配置 → 对话模型 → 添加服务商」选择 **Codex**，绑定已登录的账号，再刷新模型列表和测试连接。在模型配置登录的账号也会出现在授权中心。订阅资格和用量以 ChatGPT 账号及工作区策略为准。 [订阅授权与用量](https://developers.openai.com/siwc/token-sharing-open-source)
+在「设置 → 授权中心」登录 ChatGPT。在「模型配置 → 对话模型 → 添加服务商」选择 **Codex**，绑定已登录的账号，再刷新模型列表和测试连接。在模型配置登录的账号也会出现在授权中心。订阅资格和用量以 ChatGPT 账号及工作区策略为准。 [订阅授权与用量](https://developers.openai.com/siwc/token-sharing-open-source)
 
 聊天和工作会话的模型选择器都会列出已授权的 Codex 模型，选中后显示「使用 ChatGPT 订阅」。聊天直接发送流式模型请求，可携带聊天上下文和已添加的附件。
 

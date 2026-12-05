@@ -102,7 +102,7 @@ internal sealed class DesktopObservationSettingsPanel : StackPanel,IDisposable
         {
             value=owner.Observation.Capture.GetStatus() switch{DesktopCaptureStatus.UnsupportedPlatform=>TextResources.Get("desktopObservation.unsupportedPlatform"),DesktopCaptureStatus.PermissionRequired=>TextResources.Get("desktopObservation.permissionRequired"),DesktopCaptureStatus.Ready=>DesktopObservationUiText.ReasonText(owner.ObservationReason==ObservationReason.Disabled?ObservationReason.Allowed:owner.ObservationReason),_=>TextResources.Get("desktopObservation.reason.captureUnavailable")};
         }
-        status.Text=value;permission.IsEnabled=OperatingSystem.IsMacOS();
+        status.Text=value;permission.IsEnabled=false;
         LocalizedUi.Set(pause,"Content",()=>owner.ObservationPaused?TextResources.Get("desktopObservation.resume"):TextResources.Get("desktopObservation.pause"));
         bool required=settings.DesktopObservationEnabled&&settings.GreetingEnabled&&settings.AiGreetingEnabled;
         pause.IsEnabled=!busy&&required&&!(pendingEnabled==false&&owner.Settings.DesktopObservationEnabled);

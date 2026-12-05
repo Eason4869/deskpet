@@ -30,9 +30,6 @@ namespace Dafeiyu
 
         internal static VerifiedCodexRuntime FindVerified()
         {
-#if PORTABLE
-            if (OperatingSystem.IsMacOS()) return FindMacRuntime();
-#endif
             if (Environment.OSVersion.Platform != PlatformID.Win32NT) return null;
             var packaged = new HashSet<string>(InstalledPackageRoots().Select(root =>
                 Path.Combine(root, "app", "resources", "codex.exe")), StringComparer.OrdinalIgnoreCase);
@@ -62,51 +59,6 @@ namespace Dafeiyu
             }
             return null;
         }
-
-#if PORTABLE
-        static VerifiedCodexRuntime FindMacRuntime()
-        {
-            var candidates = new List<string> {
-                "/Applications/Codex.app/Contents/Resources/codex",
-                "/Applications/Codex.app/Contents/Resources/CodexCLI.app/Contents/MacOS/codex",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Applications/Codex.app/Contents/Resources/codex")
-            };
-            foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-                if (Path.IsPathFullyQualified(directory)) candidates.Add(Path.Combine(directory,"codex"));
-            foreach (var candidate in candidates.Distinct(StringComparer.Ordinal))
-            {
-                FileStream image = null;
-                try
-                {
-                    var file=new FileInfo(candidate);
-                    if (!file.Exists) continue;
-                    var resolved=file.ResolveLinkTarget(true);
-                    string path=resolved==null?file.FullName:resolved.FullName;
-                    image=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
-                    var start=new ProcessStartInfo("/usr/bin/codesign") { UseShellExecute=false,
-                        RedirectStandardOutput=true,RedirectStandardError=true };
-                    foreach (string argument in new[] { "--verify","--strict","-R=anchor apple generic and certificate leaf[subject.OU] = \"2DC432GLL2\"",path })
-                        start.ArgumentList.Add(argument);
-                    using (var check=Process.Start(start))
-                    {
-                        if (check==null) continue;
-                        var stdout=check.StandardOutput.ReadToEndAsync();
-                        var stderr=check.StandardError.ReadToEndAsync();
-                        if (!check.WaitForExit(5000)) { check.Kill(); continue; }
-                        if (check.ExitCode!=0 || !HasCompatibleVersion(path)) continue;
-                    }
-                    var verified=new VerifiedCodexRuntime(image);
-                    image=null;
-                    return verified;
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-                catch (Win32Exception) { }
-                finally { if (image!=null) image.Dispose(); }
-            }
-            return null;
-        }
-#endif
 
         static IEnumerable<string> Candidates(IEnumerable<string> packaged)
         {

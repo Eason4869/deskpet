@@ -20,7 +20,7 @@ Cleanup never recursively deletes a data root or searches globally for `.tmp`, `
 
 Windows pins directory ancestors without delete sharing. Files are rehashed through exclusive read/delete handles and removed through handle disposition; sharing-denied files remain. POSIX uses no-follow directory descriptors, advisory file locks and descriptor-relative `unlinkat`, preventing a changed ancestor from redirecting deletion outside the pinned tree. These locks coordinate application/managed clients; they are not a boundary against a malicious process already able to rewrite the user's data.
 
-Filesystem identities use volume/file-index on Windows and device/inode on supported 64-bit POSIX platforms. Darwin x64 uses `fstat$INODE64`; Darwin arm64 uses `fstat`. This follows Apple's [`stat.h`](https://github.com/apple/darwin-xnu/blob/main/bsd/sys/stat.h) and [`cdefs.h`](https://github.com/apple/darwin-xnu/blob/main/bsd/sys/cdefs.h) ABI selection. Native macOS CI exercises both architectures; this remains distinct from manual validation on user hardware.
+Filesystem identities use the volume and file index on Windows. Shared tests can use device and inode on 64-bit Linux. Removal verifies the same file identity and checks the pinned directory before committing a deletion.
 
 Results count bytes only after a file removal succeeds, completed directories separately, and skipped/failed candidates explicitly. Partial deletion is reported as partial even when some bytes were released. Repeating an old scan never counts previously removed bytes again. Scanning reports protected resources and scan failures; an empty result does not mean all disk caches were deleted.
 
@@ -33,7 +33,7 @@ Shared C# 5 APIs in `src/Maintenance`:
 - `CacheUpdateRetirement.RecordCompleted(dataRoot, resource, targetVersion)` is called only after successful updater application and result persistence. Proof-write failure conservatively retains the cache and does not prevent application restart.
 - `CachePresentation` provides identical localized totals and results to WPF and Avalonia. The category, protection and result text is present in all thirteen locales and covered by resource/provenance checks.
 
-Focused runners are `Build.ps1 -Target CacheMaintenanceTests`, `Build.ps1 -Target CacheMaintenanceUiTests`, portable `--cache-maintenance-only`, and native `--cache-ui-only`. They use owned fixture directories, including real cross-process leases, junction replacements, copied-timestamp identity changes, content changes, active readers, partial I/O failures, update completion proof, actual UI cancellation and rescan. The existing update schedule and companion-download regressions additionally verify their production lease lifecycles. New checks are registered in Windows and macOS CI.
+Focused Windows runners are `Build.ps1 -Target CacheMaintenanceTests`, `Build.ps1 -Target CacheMaintenanceUiTests`, portable `--cache-maintenance-only`, and `--cache-ui-only` in the Avalonia regression host. They exercise cross-process leases, junction replacements, copied-timestamp identity changes, modified files, active readers, partial I/O failures, update completion proof, UI cancellation, and rescans.
 
 ## Automatic managed history maintenance
 

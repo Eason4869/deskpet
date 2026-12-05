@@ -102,7 +102,7 @@ python -m pip install Pillow
 .\Build.ps1 -Target App -OutputDirectory "$PWD\work\local-app"
 ~~~
 
-构建后打开 **work/local-app** 下的 **桌面伙伴.exe**。Windows 安装器使用 Inno Setup。Avalonia 和共享核心使用 **desktop/global.json** 指定的 .NET 10 SDK。
+构建后打开 **work/local-app** 下的 **桌面伙伴.exe**。Windows 安装器使用 Inno Setup。共享核心和保留的 Avalonia 界面回归使用 **desktop/global.json** 指定的 .NET 10 SDK。
 
 [开发主分支](https://github.com/Eason4869/deskpet/tree/main) · [历史开发日志](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.md)
 

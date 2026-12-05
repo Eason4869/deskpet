@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Dafeiyu;
-using DeskPet.Platform.Mac;
 
 namespace DeskPet.Desktop;
 
@@ -34,7 +33,7 @@ internal sealed class CompanionWindowReveal:IDisposable
     {
         this.window=window;this.host=host;this.content=content;this.eligible=eligible;this.selectedKey=selectedKey;
         this.setting=setting;this.avatar=avatar;this.interruptTheme=interruptTheme;
-        this.reducedMotion=reducedMotion??(()=>MacServices.PrefersReducedMotion);
+        this.reducedMotion=reducedMotion??(static ()=>false);
         var clock=Stopwatch.StartNew();
         this.now=now??(()=>clock.Elapsed);
         timeout=new DispatcherTimer{Interval=RefreshLimit};

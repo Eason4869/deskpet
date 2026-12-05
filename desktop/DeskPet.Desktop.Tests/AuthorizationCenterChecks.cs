@@ -8,7 +8,6 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Dafeiyu;
 using DeskPet.Desktop;
-using DeskPet.Platform.Mac;
 
 internal static class AuthorizationCenterChecks
 {
@@ -17,7 +16,7 @@ internal static class AuthorizationCenterChecks
 
     internal static void Run(string directory, string scenario)
     {
-        using var protector = new MacSecretProtector(() => new byte[32]);
+        var protector = new TestProtector();
         var runtime = new AuthorizationRuntime(directory, protector);
         var storage = Path.Combine(directory, "accounts");
         if (scenario == "--authorization-corrupt")

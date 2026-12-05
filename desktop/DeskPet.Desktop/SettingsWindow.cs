@@ -7,7 +7,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using Avalonia.Styling;
 using Dafeiyu;
-using DeskPet.Platform.Mac;
 
 namespace DeskPet.Desktop;
 
@@ -359,14 +358,12 @@ internal sealed class SettingsWindow : Window
         };
         var shortcuts=Ui.Column();
         foreach(var entry in new (string Id,Func<string> Title)[]{("chat",()=>TextResources.Get("settingsWindow.behavior.text.alternativeE")),("show",()=>TextResources.Get("settingsWindow.behavior.text.alternativeF")),("hide",()=>TextResources.Get("settingsWindow.behavior.text.alternativeG"))})
-            shortcuts.Children.Add(SettingsVisual.CheckRow(entry.Title,s.Hotkeys.GetValueOrDefault(entry.Id)=="enabled",v=>{s.Hotkeys[entry.Id]=v?"enabled":"disabled";owner.Save();owner.RegisterHotkeys();}));
+            shortcuts.Children.Add(SettingsVisual.CheckRow(entry.Title,s.Hotkeys.GetValueOrDefault(entry.Id)=="enabled",v=>{s.Hotkeys[entry.Id]=v?"enabled":"disabled";owner.Save();}));
         var data=LocalizedUi.Button(()=>TextResources.Get("dataManagement.title"),()=>SelectSection("storage"));data.Name="GeneralDataManagement";
         return SettingsVisual.Page(general,
             SettingsVisual.Group(()=>TextResources.Get("settingsLayout.behaviorGroup"),notificationSounds,operationHelp,SettingsVisual.SettingRow(operationVolumeLabel,operationVolume,12,true),operationPreviews),
             SettingsVisual.Group(()=>TextResources.Get("settingsWindow.settingsWindow.header.alternativeA"),imageMotion,SettingsVisual.SettingRow(concurrencyLabel,concurrency,12,true)),
-            SettingsVisual.Group(()=>TextResources.Get("settingsWindow.behavior.text.alternativeD"),shortcuts,
-                LocalizedUi.Button(()=>TextResources.Get("settingsWindow.behavior.text.alternativeH"),()=>{try{MacServices.SetLoginAtStartup(true);}catch(Exception e){owner.Error(e);}}),
-                LocalizedUi.Button(()=>TextResources.Get("settingsWindow.behavior.text.alternativeI"),()=>{try{MacServices.SetLoginAtStartup(false);}catch(Exception e){owner.Error(e);}})),
+            SettingsVisual.Group(()=>TextResources.Get("settingsWindow.behavior.text.alternativeD"),shortcuts),
             SettingsVisual.Group(()=>TextResources.Get("dataManagement.title"),data));
     }
     private Control CompanionBehavior()
