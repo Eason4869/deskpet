@@ -15,7 +15,7 @@ namespace Dafeiyu.Tests
         static int passed;
         static void Check(bool value,string message){if(!value)throw new Exception(message);Console.WriteLine("PASS "+message);passed++;}
         static byte[] Hash(string path){using(var stream=File.OpenRead(path))using(var sha=SHA256.Create())return sha.ComputeHash(stream);}
-        [STAThread] public static int Main()
+        [STAThread] public static int Main(string[] args)
         {
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"bundled-skin-tests-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
@@ -26,7 +26,7 @@ namespace Dafeiyu.Tests
                 AssertGaze(guga,true,"bundled Guga");
                 AssertInstalledGaze();
                 AssertGaze(skin,false,"bundled Xiaobei");
-                AssertOutfitGaze();
+                AssertOutfitGaze(args.FirstOrDefault());
                 Check(BundledSkinCache.IsCacheGeneration(guga.Source)&&!BundledSkinCache.IsCacheGeneration(guga.Source+"-extra"),
                     "cleanup recognizes exact generated bundle directories only");
                 Check(!BundledSkinCache.CanRetireGeneration(data,guga.Source,CancellationToken.None),
@@ -157,7 +157,7 @@ namespace Dafeiyu.Tests
                 AssertGaze(skin,true,"receipt-backed official Guga");
             }
         }
-        static void AssertOutfitGaze()
+        static void AssertOutfitGaze(string legacyHalloween)
         {
             string root=Path.Combine(Environment.CurrentDirectory,"assets","holidays");
             var catalog=new HolidayCatalog(path=>File.OpenRead(Path.Combine(root,path)),"guga-gaze-test",false);
@@ -166,13 +166,23 @@ namespace Dafeiyu.Tests
                 foreach(var item in new[]{new{Holiday="halloween",Corrected=true},new{Holiday="christmas",Corrected=false}}) {
                     var source=catalog.Outfits.Single(outfit=>outfit.CharacterId=="gugugaga"&&outfit.HolidayId==item.Holiday).Gaze;
                     var sheet=IllustratedPack.ReadImage(source.OpenResource(),1920,2080);
-                    var clip=visuals.Get(source);
-                    Func<int,int> sample=direction=>HolidayVisualAssets.ResolveGazeSample(clip,direction,"gugugaga");
-                    AssertGazeFrames(sheet,direction=>clip.Frame(sample(direction)),
-                        (direction,x,y)=>clip.AlphaAt(sample(direction),x,y),item.Corrected,"Guga "+item.Holiday+" outfit");
-                    Check(HolidayVisualAssets.ResolveGazeSample(clip,14,null)==14,"custom "+item.Holiday+" gaze keeps its original upper-left cell");
+                    AssertOutfitGazeFrames(visuals.Get(source),sheet,item.Corrected,item.Holiday);
                 }
             } finally {visuals.Clear();}
+            if(!String.IsNullOrEmpty(legacyHalloween)) {
+                var source=catalog.Outfits.Single(outfit=>outfit.CharacterId=="gugugaga"&&outfit.HolidayId=="halloween").Gaze;
+                var sheet=IllustratedPack.ReadImage(legacyHalloween,1920,2080);
+                var legacyVisuals=new HolidayVisualAssets(clip=>File.OpenRead(legacyHalloween));
+                try {AssertOutfitGazeFrames(legacyVisuals.Get(source),sheet,true,"legacy Halloween");}
+                finally {legacyVisuals.Clear();}
+            }
+        }
+        static void AssertOutfitGazeFrames(MotionClip clip,BitmapSource sheet,bool corrected,string outfit)
+        {
+            Func<int,int> sample=direction=>HolidayVisualAssets.ResolveGazeSample(clip,direction,"gugugaga");
+            AssertGazeFrames(sheet,direction=>clip.Frame(sample(direction)),
+                (direction,x,y)=>clip.AlphaAt(sample(direction),x,y),corrected,"Guga "+outfit+" outfit");
+            Check(HolidayVisualAssets.ResolveGazeSample(clip,14,null)==14,"custom "+outfit+" gaze keeps its original upper-left cell");
         }
         static void LegacyMigration(string root,SkinDefinition original,string package)
         {
