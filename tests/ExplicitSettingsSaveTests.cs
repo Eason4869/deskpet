@@ -23,6 +23,22 @@ namespace Dafeiyu.Tests
         {public Task SpeakAsync(string text,PetSettings settings,CancellationToken token){return Task.FromResult(0);}public void SetVolume(int value){}public void Stop(){}public void Dispose(){}}
         static void Invoke(object target,string method){target.GetType().GetMethod(method,Members).Invoke(target,null);}
         static Task<bool> Pending(PetWindow pet){return (Task<bool>)Field(pet,"explicitSettingsSave");}
+        static void ModalAutomationRegression()
+        {
+            var owner=new Window{Width=180,Height=100,ShowInTaskbar=false};
+            var dialog=new Window{Name="ModalAutomationFixture",Width=180,Height=100,ShowInTaskbar=false};
+            var unrelated=new Window{Width=180,Height=100,ShowInTaskbar=false};
+            var timeout=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+            timeout.Tick+=delegate{timeout.Stop();if(dialog.IsVisible)dialog.Close();};
+            try{
+                owner.Show();timeout.Start();
+                ProviderDraftModal.Open("ModalAutomationFixture",delegate{unrelated.Show();Pump();dialog.ShowDialog();},actual=>{
+                    if(!ReferenceEquals(actual,dialog))throw new Exception("Modal automation selected an existing window");
+                    actual.DialogResult=true;
+                });
+                Check(owner.IsVisible&&unrelated.IsVisible&&dialog.DialogResult==true,"modal automation waits through nested dispatch before targeting the new dialog");
+            }finally{timeout.Stop();dialog.Close();unrelated.Close();owner.Close();}
+        }
         static void Go(OnboardingWindow guide,string lesson)
         {int destination=Array.FindIndex(OnboardingLessons.All,l=>l.Id==lesson);if(destination<0)throw new InvalidOperationException("Missing onboarding fixture lesson: "+lesson);typeof(OnboardingWindow).GetField("index",Members).SetValue(guide,destination);Invoke(guide,"Navigate");Pump();}
         static void ReviewRegression(string mode,PetWindow pet,SettingsWindow window,PetSettings cfg,SettingsStore store,string root,ManualResetEventSlim entered,ManualResetEventSlim release)
@@ -60,6 +76,7 @@ namespace Dafeiyu.Tests
             var release=new ManualResetEventSlim();var entered=new ManualResetEventSlim();
             string root=Path.GetFullPath(Path.Combine("work","explicit-save-"+Guid.NewGuid().ToString("N")));Directory.CreateDirectory(root);string path=Path.Combine(root,"settings.json");
             try{
+                if(args.Length==0)ModalAutomationRegression();
                 Check(typeof(PetWindow).GetMethod("SaveSettingsAsync",Members)!=null,"explicit configuration exposes an awaited durable save");
                 var cfg=new PetSettings{UiLanguage="zh_CN",ThemeMode="dark",AutoUpdate=false,GreetingEnabled=false,Wander=false,FollowCursor=false,SaveChatHistory=false,OnboardingState="completed",Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="offline-model"}};
                 if(args.Contains("--image-picker")){cfg.EnsureTextProviders();var candidate=cfg.TextProviders[0];candidate.Models.Add("vision");candidate.ModelCapabilities["vision"]=new ModelCapabilitySetting{Images=CapabilitySupport.Supported};}
