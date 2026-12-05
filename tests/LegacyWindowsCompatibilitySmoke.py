@@ -1,5 +1,6 @@
 """Apply a staged Windows stable release to published clients on a disposable x64 runner."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
@@ -32,6 +34,25 @@ PUBLISHED = {
         (463198511, "68c743ce6e93db8e13ebe33d0d9f1ea1bc89857385b096e51b819452674a2f7f"),
     ),
 }
+
+
+@contextmanager
+def temporary_directory(*, prefix, dir, cleanup_timeout=30):
+    directory = tempfile.TemporaryDirectory(prefix=prefix, dir=dir)
+    try:
+        yield directory.name
+    finally:
+        # Inno's extracted uninstaller can retain its log briefly after the
+        # launcher exits and registration disappears. Only retry sharing locks.
+        deadline = time.monotonic() + cleanup_timeout
+        while True:
+            try:
+                directory.cleanup()
+                break
+            except PermissionError as error:
+                if getattr(error, 'winerror', None) not in (32, 33) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(.1)
 
 
 def staged_assets(options):
@@ -170,7 +191,7 @@ def main():
     if list(install_registrations()):
         parser.error("The installed-upgrade smoke requires a disposable runner without an existing DeskPet installation.")
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    with tempfile.TemporaryDirectory(prefix="deskpet-legacy-", dir=options.work_directory.resolve()) as work:
+    with temporary_directory(prefix="deskpet-legacy-", dir=options.work_directory.resolve()) as work:
         root = Path(work)
         target = root / "target"
         extract_target(assets[0], target)
@@ -181,7 +202,7 @@ def main():
             str(Path(__file__).with_suffix(".cs")),
         ], check=True, timeout=30)
         for version, pins in PUBLISHED.items():
-            with tempfile.TemporaryDirectory(prefix=f"{version}-", dir=root) as fixture:
+            with temporary_directory(prefix=f"{version}-", dir=root) as fixture:
                 exercise(Path(fixture), version, pins, runner, target, target_version, assets, options.archived_v1011)
 
 
