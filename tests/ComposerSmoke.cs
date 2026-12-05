@@ -43,7 +43,7 @@ namespace Dafeiyu.Tests
                 var chat=app.Windows.OfType<ChatWindow>().Single();var quick=app.Windows.OfType<QuickChatWindow>().Single();
                 if(placeholderOnly){pet.HidePet();PlaceholderSmoke(chat,quick);Console.WriteLine("Placeholder smoke: "+passed+" passed; screenshots: "+folder);return 0;}
                 chat.Show();var initialInput=Find<MarkdownEditor>(chat,"MessageInput");initialInput.Text="before switch";Click(Find<Button>(chat,"SendMessage"));Until(()=>api.Requests.Count==1);
-                SelectModel(quick,"second",longModel);initialInput.Text="queued after switch";Click(Find<Button>(chat,"SendMessage"));
+                SelectModel(quick,pet,"second",longModel);initialInput.Text="queued after switch";Click(Find<Button>(chat,"SendMessage"));
                 Check(api.Requests[0].Model=="fixture" && api.Requests[0].BaseUrl=="http://127.0.0.1:1/v1","switching providers leaves the running request snapshot unchanged");
                 Check(Find<TextBlock>(chat,"CurrentTextModel").Text==alias && Find<TextBlock>(quick,"CurrentTextModel").Text==alias,"both windows immediately show selected Chinese model display name");
                 api.Complete();Until(()=>api.Requests.Count==2);
@@ -237,7 +237,15 @@ namespace Dafeiyu.Tests
         }
         static void Click(Button b){if(b==null || !b.IsEnabled)throw new Exception("Button unavailable");b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
         static Rect Bounds(FrameworkElement element,Window window){return element.TransformToAncestor(window).TransformBounds(new Rect(element.RenderSize));}
-        static void SelectModel(Window window,string provider,string model){var picker=Find<Button>(window,"TextModelPicker");Click(picker);var item=picker.ContextMenu.Items.OfType<MenuItem>().Single(m=>(string)m.Tag==provider+"/"+model);item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));picker.ContextMenu.IsOpen=false;Pump(.05);}
+        static void SelectModel(Window window,PetWindow pet,string provider,string model)
+        {
+            var picker=Find<Button>(window,"TextModelPicker");
+            Click(picker);
+            var item=picker.ContextMenu.Items.OfType<MenuItem>().Single(m=>(string)m.Tag==provider+"/"+model);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            picker.ContextMenu.IsOpen=false;
+            Until(()=>picker.IsEnabled && pet.Settings.ActiveTextProviderId==provider && pet.Settings.Text.Model==model);
+        }
         static void Check(bool c,string s){if(!c)throw new Exception(s);passed++;Console.WriteLine("PASS "+s);}
         static T Find<T>(DependencyObject n,string name)where T:FrameworkElement{var t=n as T;if(t!=null && t.Name==name)return t;for(int i=0;i<VisualTreeHelper.GetChildrenCount(n);i++){t=Find<T>(VisualTreeHelper.GetChild(n,i),name);if(t!=null)return t;}return null;}
         static void Until(Func<bool> ready){var deadline=DateTime.UtcNow.AddSeconds(5);while(!ready() && DateTime.UtcNow<deadline)Pump(.05);if(!ready())throw new Exception("Timed out waiting for operation cleanup");}
