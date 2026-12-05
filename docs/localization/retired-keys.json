@@ -346,5 +346,6 @@
   "sayProcess.speakAsync.template": "The archived macOS adapter called the system speech executable.",
   "sayProcess.speakAsync.text": "The archived macOS adapter called the system speech executable.",
   "settingsWindow.behavior.text.alternativeH": "The archived macOS client configured launch at login.",
-  "settingsWindow.behavior.text.alternativeI": "The archived macOS client configured launch at login."
+  "settingsWindow.behavior.text.alternativeI": "The archived macOS client configured launch at login.",
+  "greeting.autoReadHelp": "Proactive greeting reading is independent of the chat speaker. Retained to preserve the original localization evidence."
 }
