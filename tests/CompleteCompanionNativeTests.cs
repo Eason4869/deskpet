@@ -69,6 +69,20 @@ namespace Dafeiyu.Tests
             Check(WpfPreparedCompanion.RetainedPixelBytes==0 && WpfPreparedCompanion.UnpinnedPixelBytes==0,"Clear removes every actual global decoded pixel entry");
             Check(WpfPreparedCompanion.PinnedResourceCount==0 && WpfPreparedCompanion.PinLeaseCount==0 && WpfPreparedCompanion.PinnedPixelBytes==0,"Clear leaves no decoded pin leases");
         }
+        static void CheckIndependentFramePixels()
+        {
+            byte[] firstPose={10,20,30,255,0,0,0,0};
+            byte[] secondPose={30,20,10,255,10,15,20,64};
+            var atlas=BitmapSource.Create(4,1,96,96,PixelFormats.Pbgra32,null,firstPose.Concat(secondPose).ToArray(),16);
+            var clip=new MotionClip(atlas,2,1,false,2,1,2);
+            var pixels=new byte[8];
+            clip.Frame(0).CopyPixels(pixels,8,0);
+            Check(clip.Frame(0).IsFrozen && pixels.SequenceEqual(firstPose) && clip.AlphaAt(0,1,0)==0,
+                "The first frozen frame and its alpha retain the first pose after decoding subsequent frames");
+            clip.Frame(1).CopyPixels(pixels,8,0);
+            Check(clip.Frame(1).IsFrozen && pixels.SequenceEqual(secondPose) && clip.AlphaAt(1,1,0)==64,
+                "The second frozen frame and its alpha retain the second pose");
+        }
         static void CollectReleasedImages()
         {
             for(int pass=0;pass<3;pass++){
@@ -93,6 +107,7 @@ namespace Dafeiyu.Tests
                 var assets=new HolidayVisualAssets(null);long peak=0,unpinnedPeak=0,pinnedPixelPeak=0;int clips=0,pinnedPeak=0,pinLeasePeak=0;
                 bool performanceOnly=args.Contains("--performance-only");
                 if(!performanceOnly){
+                CheckIndependentFramePixels();
                 foreach(var outfit in catalog.Outfits) {
                     foreach(var definition in outfit.Clips.Concat(new[]{outfit.Gaze,outfit.EasterEgg})) {
                         var clip=assets.Get(definition);clips++;
