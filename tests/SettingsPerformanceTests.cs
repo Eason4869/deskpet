@@ -72,7 +72,7 @@ namespace Dafeiyu.Tests
                 var modelList=(ListBox)Field(removal,"models");
                 var modelRow=(DockPanel)((ListBoxItem)modelList.Items[0]).Content;
                 var removeButton=modelRow.Children.OfType<Button>().Single(button=>button.Name=="RemoveConfiguredModel");
-                ProviderDraftModal.Open(()=>removeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>dialog.DialogResult=true);
+                ProviderDraftModal.Open("PermissionChangeDialog",()=>removeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>dialog.DialogResult=true);
                 Check(Field(removal,"modelForm")==null&&removal.ReadProviders().Single().Models.Count==0,"remove model works before model dialog is ever opened");
                 page=new SettingsPage(pet);host=new Window{Content=page,Width=1030,Height=760};host.Show();Render(host);
                 foreach(string field in new[]{"connections","aiConfiguration","work","quiet","about","conversationSettings","toolsSettings"})Check(Field(page,field)==null,"unvisited settings do not construct "+field);
@@ -84,7 +84,7 @@ namespace Dafeiyu.Tests
                 var validSettings=new PetSettings{Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:18999/v1",Model="offline-fixture"}};
                 var textEditor=new TextProviderEditor(validSettings);var connection=Field(textEditor,"connection");
                 Check(Field(connection,"address")==null,"collapsed valid connection allocates no detail fields");
-                ProviderDraftModal.Open(()=>textEditor.ExpandConnection(),dialog=>{Check(ProviderDraftModal.Find<TextBox>(dialog,"TextServiceUrl").IsVisible,"connection fields materialize in the visible editor");dialog.DialogResult=false;});
+                ProviderDraftModal.Open("TextServiceConnectionDialog",()=>textEditor.ExpandConnection(),dialog=>{Check(ProviderDraftModal.Find<TextBox>(dialog,"TextServiceUrl").IsVisible,"connection fields materialize in the visible editor");dialog.DialogResult=false;});
                 var emptySettings=new PetSettings();var emptyEditor=new TextProviderEditor(emptySettings);
                 var emptyDetail=(FrameworkElement)Field(emptyEditor,"providerDetail");
                 Check(emptyDetail!=null&&emptyDetail.Visibility==Visibility.Visible&&

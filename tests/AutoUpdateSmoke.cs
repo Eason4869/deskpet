@@ -173,7 +173,7 @@ namespace Dafeiyu.Tests
         {
             string previous=null;
             var edit=ProviderDraftModal.Find<Button>(settings,"EditTextProvider");
-            ProviderDraftModal.Open(()=>edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>{
+            ProviderDraftModal.Open("TextServiceConnectionDialog",()=>edit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),dialog=>{
                 var key=ProviderDraftModal.Find<PasswordBox>(dialog,"TextServiceKey");
                 previous=key.Password;key.Password=value;
                 ProviderDraftModal.Find<Button>(dialog,"TextServiceConfirmConnection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
