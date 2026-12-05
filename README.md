@@ -8,12 +8,13 @@ DeskPet 把一位会动、会回应的伙伴放在你的桌面上。你可以摸
 
 ## 下载与安装
 
-首次使用推荐从 **GitHub Releases → Assets** 下载正式版。想试用已公开的开发预览，可在发布列表里找标有 **Pre-release** 的版本。macOS 安装包目前均为平台预览，下载时请核对功能说明和芯片架构。
+Windows 用户可从 **GitHub Releases → Assets** 下载正式版，开发预览标记为 **Pre-release**。
 
 | 系统 | 下载哪个文件 | 怎么打开 |
 | --- | --- | --- |
 | Windows 10 / 11 x64，需 .NET Framework 4.8 或更高 | 安装版 **DeskPet-Windows-Setup-版本.exe**，便携版 **DeskPet-Windows-版本.zip** | 安装版运行向导即可，默认安装到当前用户目录。便携版完整解压后运行 **桌面伙伴.exe**。 |
-| macOS 14 或更高 | Apple Silicon 选 **arm64-preview**，Intel 选 **x86_64-preview**。提供 DMG 和 ZIP。 | 打开 DMG 或解压 ZIP，把 **DeskPet.app** 拖到「应用程序」。预览包使用临时签名，未经 Developer ID 签名及 Apple 公证。 |
+
+macOS 已停止维护。[1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) 仍提供 Apple Silicon（`arm64-preview`）和 Intel（`x86_64-preview`）的 DMG 与 ZIP。[Mac 源码归档](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac)保留构建说明。
 
 [安装、升级、备份与卸载](docs/installation.md) · [发布包命名和 SHA256 校验](docs/release-naming.md)
 
@@ -67,7 +68,7 @@ DeskPet 把一位会动、会回应的伙伴放在你的桌面上。你可以摸
 
 以下功能按当前开发分支说明。可直接下载的公开构建及功能范围以各自的 Release 为准。
 
-- **授权中心（Beta）。** Windows 和 macOS 可在 **设置 → 授权中心** 登录和管理 Codex、GitHub Copilot、Google Antigravity 或 Grok Build。回到模型配置即可复用已授权的账号。支持查看服务商提供的订阅额度或重置信息，也可重新授权或断开。API Key 仍在对应服务商的连接设置中填写。[订阅接入说明](docs/codex-subscription.md)
+- **授权中心（Beta）。** 在 **设置 → 授权中心** 登录和管理 Codex、GitHub Copilot、Google Antigravity 或 Grok Build。回到模型配置即可复用已授权的账号。支持查看服务商提供的订阅额度或重置信息，也可重新授权或断开。API Key 仍在对应服务商的连接设置中填写。[订阅接入说明](docs/codex-subscription.md)
 - **DeepSeek 网页版（仅 Windows）。** 在 **设置 → 授权中心 → DeepSeek 网页版** 登录后，从普通聊天或快速对话的模型菜单选择它。它只支持文字。消息会发送到 DeepSeek 官网，官网可能保存会话。**使用当前桌宠人格** 默认开启，首条消息或人格变更时，设定会随消息送出并显示在官网会话里。可在同一张卡片关闭。DeepSeek Harness 的订阅授权单独管理。[配置引导](docs/configuration-guide.md)
 - **默认人格与工作提示词。** 未编辑过的默认内容随界面语言切换，自己写过的内容会保留。
 
@@ -86,7 +87,7 @@ DeskPet 把一位会动、会回应的伙伴放在你的桌面上。你可以摸
 
 | 功能 | 从哪里开始 |
 | --- | --- |
-| **定时任务** | Windows 和 macOS 可从模板卡片开始，也可在聊天中描述时间和任务，或直接用表单创建。 |
+| **定时任务** | 可从模板卡片开始，也可在聊天中描述时间和任务，或直接用表单创建。 |
 | **主动问候与桌面感知** | 可配置主动问候、桌面识别和图片转述。[桌面感知说明](docs/proactive-desktop.md) |
 | **消息渠道** | QQ、微信、飞书、钉钉和企业微信可接入文字聊天。[渠道配置](docs/im-channels.md) |
 | **配置云同步** | 在 **设置 → 通用 → 数据管理 → 云同步** 连接 WebDAV 或 S3 兼容存储，测试通过后可手动或自动同步外观、伙伴和模型设置。聊天历史、文件、密钥和本机权限留在各设备上。[跨设备同步](docs/installation.md#跨设备同步配置) |
@@ -103,7 +104,7 @@ python -m pip install Pillow
 
 构建后打开 **work/local-app** 下的 **桌面伙伴.exe**。Windows 安装器使用 Inno Setup。Avalonia 和共享核心使用 **desktop/global.json** 指定的 .NET 10 SDK。
 
-[开发分支](https://github.com/Eason4869/deskpet/tree/dev) · [开发日志](docs/development-log.md) · [macOS 构建和打包](installer/macos/README.md)
+[开发主分支](https://github.com/Eason4869/deskpet/tree/main) · [历史开发日志](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.md)
 
 ## 作者与许可
 

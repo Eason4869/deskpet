@@ -1,8 +1,6 @@
 # Companion home, relationships and keepsakes
 
-[简体中文](user-guide.md) · [Feature entry matrix](feature-entry-matrix.md) · [Schemas and identity](schema-and-packs.md)
-
-This guide describes stable `0.11.1`. The [historical acceptance snapshot](acceptance.md) retains development evidence and platform limits; current binaries and checksums are on the stable Release. Mac packages remain unnotarized ad-hoc previews; CI validation is distinct from manual acceptance on user hardware.
+[简体中文](user-guide.md) · [Schemas and identity](schema-and-packs.md)
 
 ## Open home and find features
 

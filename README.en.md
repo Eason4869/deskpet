@@ -8,12 +8,13 @@ DeskPet puts an animated companion on your desktop. Pet it or pick a new outfit,
 
 ## Download and install
 
-For your first installation, download the stable version from **GitHub Releases → Assets**. Published development builds are marked **Pre-release** in the release list. macOS packages are currently platform previews. Check the release notes and choose the package for your Mac's chip.
+Windows users can download the stable version from **GitHub Releases → Assets**. Development builds are marked **Pre-release**.
 
 | System | What to download | How to open it |
 | --- | --- | --- |
 | Windows 10 / 11 x64 with .NET Framework 4.8 or later | **DeskPet-Windows-Setup-VERSION.exe**, or **DeskPet-Windows-VERSION.zip** for portable use | Run the installer for a per-user installation. For portable use, extract the full ZIP and start **桌面伙伴.exe**. |
-| macOS 14 or later | Choose **arm64-preview** for Apple Silicon or **x86_64-preview** for Intel. DMG and ZIP are available. | Open the DMG or extract the ZIP, then drag **DeskPet.app** into Applications. Preview builds use an ad-hoc signature and have no Developer ID signature or Apple notarization. |
+
+macOS maintenance has ended. [Version 1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) offers DMG and ZIP previews for Apple Silicon (`arm64-preview`) and Intel (`x86_64-preview`). Build instructions remain in the [Mac source archive](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac).
 
 [Installation, upgrades, backups, and removal](docs/installation.md) · [Release file names and SHA256 checksums](docs/release-naming.md)
 
@@ -67,7 +68,7 @@ In companion settings, choose an avatar ripple, zipper opening, random transitio
 
 These features describe the current development branch. Each public Release lists what is available in its downloadable builds.
 
-- **Authorization Center (Beta).** On Windows and macOS, open **Settings → Authorization Center** to sign in to and manage Codex, GitHub Copilot, Google Antigravity, or Grok Build. Reuse signed-in accounts from Model Settings, view usage or reset information when the service provides it, and reauthorize or disconnect accounts. Enter API keys in their provider connection settings. [Subscription setup](docs/codex-subscription.md)
+- **Authorization Center (Beta).** Open **Settings → Authorization Center** to sign in to and manage Codex, GitHub Copilot, Google Antigravity, or Grok Build. Reuse signed-in accounts from Model Settings, view usage or reset information when the service provides it, and reauthorize or disconnect accounts. Enter API keys in their provider connection settings. [Subscription setup](docs/codex-subscription.md)
 - **DeepSeek Web (Windows only).** Sign in under **Settings → Authorization Center → DeepSeek Web**, then select it from the model menu in personal chat or Quick Chat. It supports text only. Messages go to DeepSeek's website, which may store the conversation. **Use the current companion persona** is on by default. The persona is sent with the first message or when it changes, and appears in the web conversation. You can turn it off on the same card. DeepSeek Harness subscription authorization is managed separately. [Setup guide](docs/configuration-guide.md)
 - **Default personas and work instructions.** Default text follows the interface language until you edit it. Your custom text is preserved.
 
@@ -86,7 +87,7 @@ These features describe the current development branch. Each public Release list
 
 | Feature | Where to start |
 | --- | --- |
-| **Scheduled tasks** | On Windows and macOS, start from a template, describe a task and time in chat, or fill out a form. |
+| **Scheduled tasks** | Start from a template, describe a task and time in chat, or fill out a form. |
 | **Proactive greetings and desktop awareness** | Configure greetings, desktop observation, and image descriptions. [Desktop awareness guide](docs/proactive-desktop.md) |
 | **Messaging channels** | Connect text chat on QQ, WeChat, Feishu, DingTalk, or WeCom. [Channel setup](docs/im-channels.md) |
 | **Cloud settings sync** | Open **Settings → General → Data Management → Cloud Sync** and connect WebDAV or S3-compatible storage. After testing the connection, sync appearance, companion, and model settings manually or automatically. Chat history, files, credentials, and device permissions stay on each device. [Sync guide](docs/installation.md#跨设备同步配置) |
@@ -103,7 +104,7 @@ python -m pip install Pillow
 
 Run **桌面伙伴.exe** from **work/local-app**. The Windows installer uses Inno Setup. Avalonia and the shared core use the .NET 10 SDK pinned in **desktop/global.json**.
 
-[Development branch](https://github.com/Eason4869/deskpet/tree/dev) · [Development log](docs/development-log.en.md) · [macOS build and packaging](installer/macos/README.md)
+[Main development branch](https://github.com/Eason4869/deskpet/tree/main) · [Historical development log](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.en.md)
 
 ## Author and licenses
 

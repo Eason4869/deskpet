@@ -1,8 +1,6 @@
 # 伙伴主页、关系与纪念册
 
-[English](user-guide.en.md) · [入口与验收表](feature-entry-matrix.md) · [格式与身份约定](schema-and-packs.md)
-
-本文对应正式版 `0.11.1`。[历史验收快照](acceptance.md)保留开发阶段的验证与平台边界；当前二进制和校验文件以正式 Release 为准。macOS 包仍为未公证的 ad-hoc 平台预览，CI 验证不等同于用户设备上的人工验收。
+[English](user-guide.en.md) · [格式与身份约定](schema-and-packs.md)
 
 ## 打开主页与查找功能
 

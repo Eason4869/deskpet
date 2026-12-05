@@ -2,7 +2,9 @@
 
 Windows 10/11 x64，需 .NET Framework 4.8 或更新版本。下载来自 [GitHub Releases](https://github.com/Eason4869/deskpet/releases/latest)。
 
-版本及下载以发布页为准。Windows 安装包名为 **DeskPet-Windows-Setup-版本.exe**，免安装包名为 **DeskPet-Windows-版本.zip**。同一发布页提供 macOS Apple Silicon 与 Intel 预览包，未经 Developer ID 签名或公证；Mac 功能与 Windows 存在差异，下载时请核对架构及 preview 标记。
+版本及下载以发布页为准。Windows 安装包名为 **DeskPet-Windows-Setup-版本.exe**，免安装包名为 **DeskPet-Windows-版本.zip**。
+
+macOS 已停止维护。[1.0.12 发布页](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12)保留 Apple Silicon 与 Intel 预览包，未经 Developer ID 签名或公证。下载时请核对架构及 `preview` 标记。[Mac 源码归档](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac)
 
 ## 安装
 

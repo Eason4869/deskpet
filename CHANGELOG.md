@@ -390,4 +390,4 @@ DeskPet 进入 1.x 正式发布线。这个版本将桌宠互动、个人聊天�
 
 ---
 
-**历史开发记录**：[开发日志](docs/development-log.md) · [English development log](docs/development-log.en.md)。旧记录中的“正式版”“预览版”和源码标签按当时状态原样保留，不代表当前下载入口。
+历史开发记录见 1.0.12 源码快照中的[中文开发日志](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.md)。

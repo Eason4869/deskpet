@@ -390,4 +390,4 @@ Downloads and usage: [1.0.0 release](https://github.com/Eason4869/deskpet/releas
 
 ---
 
-**Earlier development records:** [English development log](docs/development-log.en.md) · [中文开发日志](docs/development-log.md). Older stable/preview labels and source tags retain their original historical meaning and are not the current download entry.
+See the [historical development log](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.en.md) in the 1.0.12 source snapshot.
