@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "已從 DeskPet 中斷連線。請在 Antigravity 中管理本機共用的 Google 登入。",
   "authorizationCenter.deepseekLocalDisconnect": "已清除本機憑證。無法確認 DeepSeek Harness 遠端撤銷。",
   "authorizationCenter.xaiApiBilling": "xAI API 用量另行計費。",
+  "deepSeekWeb.enable": "啟用網頁版",
+  "deepSeekWeb.disabled": "DeepSeek 網頁版已關閉，請在授權中心重新啟用。",
   "deepSeekWeb.name": "DeepSeek 網頁版",
   "deepSeekWeb.signIn": "登入 DeepSeek 網頁",
   "deepSeekWeb.privacy": "訊息會傳送至 DeepSeek 官網，官網可能儲存對話。",

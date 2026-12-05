@@ -207,7 +207,7 @@ namespace Dafeiyu
         public ProjectCatalogStore ProjectStore {get{if(projectCatalogStore==null){var ignored=Projects;}return projectCatalogStore;}}
         DeepSeekWebAccount deepSeekWeb;
         bool deepSeekWebSubmissionPending;
-        internal DeepSeekWebAccount DeepSeekWeb {get{return deepSeekWeb??(deepSeekWeb=new DeepSeekWebAccount(Store.DirectoryPath));}}
+        internal DeepSeekWebAccount DeepSeekWeb {get{return deepSeekWeb??(deepSeekWeb=new DeepSeekWebAccount(Store.DirectoryPath,()=>Settings.DeepSeekWebEnabled));}}
         public ConversationWorkspaceManager Workspaces
         {
             get
@@ -804,7 +804,7 @@ namespace Dafeiyu
         internal bool CanSelectDeepSeekWeb(ConversationSession session)
         {
             var workspace=ConversationModeWorkspace(session);
-            return workspace!=null&&workspace.Definition.Mode!="work"&&!IsProactiveTransient(session);
+            return Settings.DeepSeekWebEnabled&&workspace!=null&&workspace.Definition.Mode!="work"&&!IsProactiveTransient(session);
         }
         internal bool ConfirmDeepSeekWebSource(ConversationSession session,Window owner,bool useWeb)
         {
@@ -818,6 +818,7 @@ namespace Dafeiyu
         }
         internal ConversationSession SelectDeepSeekWebSource(ConversationSession session,Window owner,bool useWeb)
         {
+            if(useWeb)DeepSeekWeb.RequireEnabled();
             var workspace=ConversationModeWorkspace(session);
             if(workspace==null||workspace.Definition.Mode=="work"||closing||IsUpdating)
                 throw new ApiException(TextResources.Get("deepSeekWeb.unavailable"));
@@ -869,6 +870,7 @@ namespace Dafeiyu
         }
         internal async Task ResumeDeepSeekWebSubmissionAsync(Func<Task<bool>> signIn,Action submit)
         {
+            DeepSeekWeb.RequireEnabled();
             if(deepSeekWebSubmissionPending||DeepSeekWeb.Busy||Workspaces.OpenWorkspaces.Any(workspace=>{
                 if(!workspace.UsesDeepSeekWeb)return false;
                 var session=workspace.Session;
@@ -880,7 +882,10 @@ namespace Dafeiyu
             try
             {
                 if(await signIn())
-                    await Dispatcher.InvokeAsync(submit,System.Windows.Threading.DispatcherPriority.Background);
+                    await Dispatcher.InvokeAsync(()=>{
+                        DeepSeekWeb.RequireEnabled();
+                        submit();
+                    },System.Windows.Threading.DispatcherPriority.Background);
             }
             finally {deepSeekWebSubmissionPending=false;}
         }
@@ -1177,6 +1182,7 @@ namespace Dafeiyu
         public void NewChatConversation(string sectionId){BeginDraftConversation(null,false,sectionId);}
         bool UseDeepSeekWebForNewChat()
         {
+            if(!Settings.DeepSeekWebEnabled)return false;
             var current=Settings.Text;
             if(current==null || String.IsNullOrWhiteSpace(current.Model) || current.Protocol=="system-speech")return true;
             if(AuthorizationAccounts.Protocols.Contains(current.Protocol))
@@ -1312,7 +1318,8 @@ namespace Dafeiyu
             if(quick!=null&&!quick.IsVisible&&quickWorkspace!=null&&quickWorkspace.UsesDeepSeekWeb&&
                 chat!=null&&chat.ConversationId==quickWorkspace.Id)quick.Close();
             CancelInteraction();UpdateFrame();DismissGreeting();visibility.OverrideFullscreen=true;visibility.UserVisible=true;ApplyVisibility();
-            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat()));
+            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.DeepSeekWebEnabled&&
+                (Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat())));
             if(!quick.IsVisible)quick.Show();quick.FollowPet();quick.SetGuidePreview(preview);quick.Activate();if(!preview)quick.FocusInput();
         }
         ConversationWorkspace CreateQuickChatDraft(bool useWeb)

@@ -82,6 +82,20 @@ namespace Dafeiyu.Tests
             await WaitForPersonaSave(toggle);
             Check(toggle.IsChecked==true && new SettingsStore(path).Load().DeepSeekWebUsePersona,
                 "DeepSeek Web persona sharing can be turned on again");
+            var enabled=Named<CheckBox>(card,"DeepSeekWebEnabled");
+            Check(enabled.IsChecked==true&&new SettingsStore(legacyPath).Load().DeepSeekWebEnabled,
+                "DeepSeek Web defaults on for new and older settings");
+            enabled.IsChecked=false;
+            for(int attempt=0;!enabled.IsEnabled&&attempt<100;attempt++)await Task.Delay(20);
+            Check(enabled.IsEnabled&&enabled.IsChecked==false&&!new SettingsStore(path).Load().DeepSeekWebEnabled,
+                "turning off DeepSeek Web persists after reloading settings");
+            Check(!toggle.IsEnabled&&toggle.IsChecked==true,"turning off DeepSeek Web preserves its persona preference");
+            Check(await pet.SaveSettingsAsync()&&!new SettingsStore(path).Load().DeepSeekWebEnabled,
+                "the DeepSeek Web opt-out survives a later settings snapshot");
+            enabled.IsChecked=true;
+            for(int attempt=0;!enabled.IsEnabled&&attempt<100;attempt++)await Task.Delay(20);
+            Check(enabled.IsEnabled&&enabled.IsChecked==true&&toggle.IsEnabled&&new SettingsStore(path).Load().DeepSeekWebEnabled,
+                "DeepSeek Web can be turned on again");
         }
         static string CreateHost(string locale)
         {

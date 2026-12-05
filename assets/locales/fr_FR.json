@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "Compte déconnecté de DeskPet uniquement. Gérez la connexion Google partagée dans Antigravity.",
   "authorizationCenter.deepseekLocalDisconnect": "Les identifiants locaux ont été supprimés. La révocation chez DeepSeek Harness n’a pas pu être confirmée.",
   "authorizationCenter.xaiApiBilling": "L’utilisation de l’API xAI est facturée séparément.",
+  "deepSeekWeb.enable": "Activer la version Web",
+  "deepSeekWeb.disabled": "DeepSeek Web est désactivé. Activez-le dans le centre d’autorisation.",
   "deepSeekWeb.name": "DeepSeek Web",
   "deepSeekWeb.signIn": "Se connecter à DeepSeek Web",
   "deepSeekWeb.privacy": "Les messages sont envoyés au site DeepSeek, qui peut enregistrer vos conversations.",

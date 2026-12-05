@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "खाता केवल DeskPet से डिस्कनेक्ट किया गया है। साझा Google साइन-इन को Antigravity में प्रबंधित करें।",
   "authorizationCenter.deepseekLocalDisconnect": "स्थानीय क्रेडेंशियल हटा दिए गए। DeepSeek Harness पर उनका निरस्तीकरण सत्यापित नहीं हो सका।",
   "authorizationCenter.xaiApiBilling": "xAI API के इस्तेमाल का शुल्क अलग से लिया जाता है।",
+  "deepSeekWeb.enable": "वेब संस्करण चालू करें",
+  "deepSeekWeb.disabled": "DeepSeek वेब बंद है। इसे प्राधिकरण केंद्र में चालू करें।",
   "deepSeekWeb.name": "DeepSeek वेब",
   "deepSeekWeb.signIn": "DeepSeek वेब में साइन इन करें",
   "deepSeekWeb.privacy": "संदेश DeepSeek की वेबसाइट पर भेजे जाते हैं। वेबसाइट बातचीत सहेज सकती है।",

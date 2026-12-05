@@ -213,6 +213,7 @@ namespace Dafeiyu
         [DataMember] public string LastOnboardingSeries { get; set; }
         [DataMember] public bool SaveChatHistory { get; set; }
         [DataMember(EmitDefaultValue=false)] public bool QuickChatUsesDeepSeekWeb { get; set; }
+        [DataMember] public bool DeepSeekWebEnabled { get; set; }
         [DataMember] public bool DeepSeekWebUsePersona { get; set; }
         [DataMember(EmitDefaultValue=false)] public double ChatWindowWidth {get;set;}
         [DataMember(EmitDefaultValue=false)] public double ChatWindowHeight {get;set;}
@@ -356,6 +357,7 @@ namespace Dafeiyu
             UiLanguage=UiLanguages.Default;
             OnboardingLessonId="";OnboardingCompletedLessons=new List<string>();OnboardingSkippedLessons=new List<string>();OnboardingVerifiedLessons=new List<string>();AgentSystemPrompt=DefaultAgentSystemPrompt;OnboardingState="new";OnboardingStep=0;OnboardingVersion=1;LastOnboardingSeries="";
             SaveChatHistory=true; QuietMode=false; NotificationSoundsEnabled=true; CompanionOperationSoundVolume=50; HideOnFullscreen=true; ClickThrough=false; LockPosition=false;
+            DeepSeekWebEnabled=true;
             DeepSeekWebUsePersona=true;
             AgentFullAccess=true;AgentBackupFiles=true;AgentContextTokenLimit=32768;AgentDetailedProcess=false;ShowPredictedMessages=true;PlainTextEditor=false;ShowContextUsage=true;SendOnEnter=true;FollowUpBehavior="queue";
             // Full conversation defaults to work mode; quick chat is always
@@ -605,6 +607,7 @@ namespace Dafeiyu
                 ImageGenerationConcurrency=ImageGenerationConcurrency,ImageGenerationMotionEnabled=ImageGenerationMotionEnabled,ImageGalleryLayout=ImageGalleryLayout,ImageProviders=images,ActiveImageProviderId=ActiveImageProviderId,AutoSleepEnabled=AutoSleepEnabled,StumbleEnabled=StumbleEnabled,GreetingEnabled=GreetingEnabled,GreetingAutoReadEnabled=GreetingAutoReadEnabled,AiGreetingEnabled=AiGreetingEnabled,GreetingMinMinutes=GreetingMinMinutes,GreetingMaxMinutes=GreetingMaxMinutes,GreetingIntervalMinutes=GreetingIntervalMinutes,GreetingJitterMinutes=GreetingJitterMinutes,
                 ReadReplies=ReadReplies,UseCloudVoice=UseCloudVoice,VoiceUsesTextService=VoiceUsesTextService,VoiceName=VoiceName,SystemPrompt=SystemPrompt,
                 ChatArtworkOpacity=ChatArtworkOpacity,ChatWindowWidth=ChatWindowWidth,ChatWindowHeight=ChatWindowHeight,ChatWindowMaximized=ChatWindowMaximized,QuickChatUsesDeepSeekWeb=QuickChatUsesDeepSeekWeb,DeepSeekWebUsePersona=DeepSeekWebUsePersona,
+                DeepSeekWebEnabled=DeepSeekWebEnabled,
                 SpeechUsesTextService=SpeechUsesTextService,VoiceMode=VoiceMode,LiveVoice=LiveVoice,Live=Live.Copy(),PersonaProfileVersion=PersonaProfileVersion,VoiceProfileVersion=VoiceProfileVersion,VoiceProfiles=voiceProfiles,
                 PersonaOverrides=new Dictionary<string,string>(PersonaOverrides),RepositoryUrl=RepositoryUrl,UpdateUseProxy=UpdateUseProxy,UpdateProxyAddress=UpdateProxyAddress,UpdateUseMirror=UpdateUseMirror,UpdateMirrorAddress=UpdateMirrorAddress,UpdateChannel=UpdateChannel,AutoUpdate=AutoUpdate,LastUpdateCheckUtcTicks=LastUpdateCheckUtcTicks,Text=Text.Copy(),Transcription=Transcription.Copy(),Speech=Speech.Copy() };
         }
@@ -786,6 +789,7 @@ namespace Dafeiyu
             target.CompanionTransitionEffect=source.CompanionTransitionEffect;
             target.ClickThrough=source.ClickThrough;target.LockPosition=source.LockPosition;
             target.SaveChatHistory=source.SaveChatHistory;target.ShowPredictedMessages=source.ShowPredictedMessages;
+            target.DeepSeekWebEnabled=source.DeepSeekWebEnabled;
             target.DeepSeekWebUsePersona=source.DeepSeekWebUsePersona;
             target.PlainTextEditor=source.PlainTextEditor;target.ShowContextUsage=source.ShowContextUsage;
             target.SendOnEnter=source.SendOnEnter;target.FollowUpBehavior=source.FollowUpBehavior;

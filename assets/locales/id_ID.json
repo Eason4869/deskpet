@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "Akun hanya diputuskan dari DeskPet. Kelola login Google bersama di Antigravity.",
   "authorizationCenter.deepseekLocalDisconnect": "Kredensial lokal telah dihapus. Pencabutan di DeepSeek Harness belum dapat dikonfirmasi.",
   "authorizationCenter.xaiApiBilling": "Penggunaan API xAI ditagih secara terpisah.",
+  "deepSeekWeb.enable": "Aktifkan versi web",
+  "deepSeekWeb.disabled": "DeepSeek Web nonaktif. Aktifkan di Pusat Otorisasi.",
   "deepSeekWeb.name": "DeepSeek Web",
   "deepSeekWeb.signIn": "Masuk ke DeepSeek Web",
   "deepSeekWeb.privacy": "Pesan dikirim ke situs DeepSeek, yang dapat menyimpan percakapan Anda.",

@@ -4,6 +4,7 @@
 
 ## 1.0.13-dev.1 · Development preview
 
+- **DeepSeek Web switch.** The DeepSeek Web card in Settings → Authorization Center now has an Enable web version switch, on by default. Turning it off hides the top entry in the model menus for Chat and Quick Chat. Existing conversations, drafts, and sign-in state are kept.
 - **macOS maintenance has ended.** [Version 1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) retains the Apple Silicon and Intel previews. Build instructions remain in the [Mac source archive](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac). Future previews are Windows-only.
 - **Repository maintenance.** Removed completed development plans, old acceptance records, and outdated documentation. The 1.0.12 source snapshot retains the historical development log.
 

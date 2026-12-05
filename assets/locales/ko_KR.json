@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "DeskPet에서만 연결이 해제되었습니다. 공유 Google 로그인은 Antigravity에서 관리하세요.",
   "authorizationCenter.deepseekLocalDisconnect": "로컬 자격 증명을 지웠습니다. DeepSeek Harness에서의 권한 취소는 확인되지 않았습니다.",
   "authorizationCenter.xaiApiBilling": "xAI API 사용량은 별도로 청구됩니다.",
+  "deepSeekWeb.enable": "웹 버전 사용",
+  "deepSeekWeb.disabled": "DeepSeek 웹 버전이 꺼져 있습니다. 인증 센터에서 켜세요.",
   "deepSeekWeb.name": "DeepSeek 웹",
   "deepSeekWeb.signIn": "DeepSeek 웹에 로그인",
   "deepSeekWeb.privacy": "메시지는 DeepSeek 공식 웹사이트로 전송되며, 웹사이트에 대화가 저장될 수 있습니다.",

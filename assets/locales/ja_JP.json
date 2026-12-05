@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "DeskPet からのみ接続を解除しました。共有の Google ログインは Antigravity で管理してください。",
   "authorizationCenter.deepseekLocalDisconnect": "ローカルの認証情報を削除しました。DeepSeek Harness 側での取り消しは確認できませんでした。",
   "authorizationCenter.xaiApiBilling": "xAI API の利用料金は別途請求されます。",
+  "deepSeekWeb.enable": "ウェブ版を有効にする",
+  "deepSeekWeb.disabled": "DeepSeek ウェブ版は無効です。認証センターで有効にしてください。",
   "deepSeekWeb.name": "DeepSeek ウェブ版",
   "deepSeekWeb.signIn": "DeepSeek ウェブ版にログイン",
   "deepSeekWeb.privacy": "メッセージはDeepSeek公式サイトに送信されます。公式サイトに会話が保存される場合があります。",

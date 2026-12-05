@@ -5997,6 +5997,8 @@
   "authorizationCenter.antigravityLocalDisconnect": "La cuenta se desconectó solo de DeskPet. Administra el inicio de sesión compartido de Google en Antigravity.",
   "authorizationCenter.deepseekLocalDisconnect": "Se borraron las credenciales locales. No se pudo confirmar la revocación en DeepSeek Harness.",
   "authorizationCenter.xaiApiBilling": "El uso de la API de xAI se factura por separado.",
+  "deepSeekWeb.enable": "Activar versión web",
+  "deepSeekWeb.disabled": "DeepSeek Web está desactivado. Actívalo en el Centro de autorizaciones.",
   "deepSeekWeb.name": "DeepSeek Web",
   "deepSeekWeb.signIn": "Iniciar sesión en DeepSeek Web",
   "deepSeekWeb.privacy": "Los mensajes se envían al sitio web de DeepSeek, que puede guardar las conversaciones.",

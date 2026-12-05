@@ -164,6 +164,24 @@ namespace Dafeiyu
             var account=pet.DeepSeekWeb;
             var section=new StackPanel { Name="DeepSeekWebAuthorization" };
             var heading=new DockPanel();
+            CheckBox enabledToggle=null;
+            Button primaryAction=null;
+            enabledToggle=LocalizedUi.Toggle(()=>TextResources.Get("deepSeekWeb.enable"),pet.Settings.DeepSeekWebEnabled,async value=>{
+                if(value==pet.Settings.DeepSeekWebEnabled)return;
+                await pet.RunSettingsEditAsync(enabledToggle,
+                    ()=>pet.PersistSettingsAsync(settings=>settings.DeepSeekWebEnabled=value),"deepseek-web-enabled");
+                bool enabled=pet.Settings.DeepSeekWebEnabled;
+                enabledToggle.IsChecked=enabled;
+                deepSeekPersonaToggle.IsEnabled=enabled;
+                if(primaryAction!=null)primaryAction.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
+                notice.Text=pet.Notice??"";
+                notice.Visibility=String.IsNullOrWhiteSpace(notice.Text)?Visibility.Collapsed:Visibility.Visible;
+            });
+            enabledToggle.Name="DeepSeekWebEnabled";
+            enabledToggle.VerticalAlignment=VerticalAlignment.Center;
+            enabledToggle.Margin=new Thickness(12,0,0,0);
+            DockPanel.SetDock(enabledToggle,Dock.Right);
+            heading.Children.Add(enabledToggle);
             var logo=ProviderLogo.Create("https://chat.deepseek.com","DeepSeek",26,"deepseek");
             var logoBorder=logo as Border;
             var logoImage=logoBorder==null?logo:logoBorder.Child as FrameworkElement;
@@ -192,15 +210,18 @@ namespace Dafeiyu
                 }
             });
             deepSeekPersonaToggle.Name="DeepSeekWebUsePersona";
+            deepSeekPersonaToggle.IsEnabled=pet.Settings.DeepSeekWebEnabled;
             deepSeekPersonaToggle.Margin=new Thickness(0,6,0,0);
             LocalizedUi.HelpText(deepSeekPersonaToggle,personaHelp);
             section.Children.Add(deepSeekPersonaToggle);
             section.Children.Add(LocalizedUi.Text(personaHelp,12,Ui.Muted));
             var actions=new WrapPanel();
             if(account.Connected)
-                actions.Children.Add(Button(()=>TextResources.Get("projectSidebar.conversationMenu.header.alternativeB"),()=>{pet.ShowChat();return Task.CompletedTask;}));
-            else actions.Children.Add(Button(()=>TextResources.Get("deepSeekWeb.signIn"),()=>RunAsync(
-                token=>account.EnsureSignedInAsync(Window.GetWindow(this)),cancellable:false)));
+                primaryAction=Button(()=>TextResources.Get("projectSidebar.conversationMenu.header.alternativeB"),()=>{pet.ShowChat();return Task.CompletedTask;});
+            else primaryAction=Button(()=>TextResources.Get("deepSeekWeb.signIn"),()=>RunAsync(
+                token=>account.EnsureSignedInAsync(Window.GetWindow(this)),cancellable:false));
+            primaryAction.Visibility=pet.Settings.DeepSeekWebEnabled?Visibility.Visible:Visibility.Collapsed;
+            actions.Children.Add(primaryAction);
             actions.Children.Add(Button(()=>TextResources.Get("deepSeekWeb.openWebsite"),()=>RunAsync(token=>account.OpenWebsiteAsync(Window.GetWindow(this)),cancellable:false)));
             actions.Children.Add(Button(()=>TextResources.Get("deepSeekWeb.disconnect"),()=>RunAsync(token=>account.DisconnectAsync(),cancellable:false)));
             section.Children.Add(actions);

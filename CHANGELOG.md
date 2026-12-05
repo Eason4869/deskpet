@@ -4,6 +4,7 @@
 
 ## 1.0.13-dev.1 · 开发预览
 
+- **DeepSeek 网页版开关。** 「设置 → 授权中心 → DeepSeek 网页版」新增「启用网页版」，默认开启。关闭后，普通聊天和快速对话的模型选择菜单隐藏顶部的网页版入口。已有网页会话、草稿和登录状态仍保留。
 - **macOS 停止维护。** [1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) 保留 Apple Silicon 和 Intel 预览包。[Mac 源码归档](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac)保留构建资料。后续预览只发布 Windows 版本。
 - **仓库维护。** 清理已完成阶段的计划、旧验收记录和过时说明。历史开发日志可从 1.0.12 源码查阅。
 

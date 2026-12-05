@@ -343,6 +343,54 @@ namespace Dafeiyu.Tests
             workPicker.ContextMenu.IsOpen=false;
         }
 
+        static void VerifyDeepSeekWebDisabled(PetWindow pet)
+        {
+            Check(pet.Settings.DeepSeekWebEnabled,"DeepSeek Web defaults on");
+            var chat=Open(pet);
+            SelectFirstDeepSeekModel(chat);
+            var existing=(ConversationWorkspace)typeof(ChatWindow).GetField("workspace",hidden).GetValue(chat);
+            existing.Session.InputDraft="Keep this draft";
+            pet.Settings.QuickChatUsesDeepSeekWeb=true;
+            pet.Settings.DeepSeekWebEnabled=false;
+            Check(!pet.CreateDraftConversation(null,false,independent:true).UsesDeepSeekWeb,
+                "new ordinary drafts skip the disabled web route");
+            var quick=OpenQuick(pet);
+            try
+            {
+                var next=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
+                Check(!next.UsesDeepSeekWeb&&pet.Settings.QuickChatUsesDeepSeekWeb,
+                    "new quick drafts skip the disabled web route and preserve the saved preference");
+                foreach(var window in new Window[]{chat,quick})
+                {
+                    var picker=All<Button>(window).Single(b=>b.Name=="TextModelPicker");
+                    Click(picker);
+                    Check(!picker.ContextMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="SelectDeepSeekWebModel"),
+                        "the disabled web route is absent from both model menus");
+                    picker.ContextMenu.IsOpen=false;
+                }
+                Check(existing.UsesDeepSeekWeb&&existing.Session.InputDraft=="Keep this draft",
+                    "a disabled web conversation keeps its source and draft");
+                bool signedIn=false,submitted=false;
+                try
+                {
+                    pet.ResumeDeepSeekWebSubmissionAsync(()=>{signedIn=true;return Task.FromResult(false);},
+                        ()=>submitted=true).GetAwaiter().GetResult();
+                    throw new Exception("disabled web submission must be blocked");
+                }
+                catch(ApiException error){Check(error.Message==TextResources.Get("deepSeekWeb.disabled"),"disabled submissions explain how to re-enable Web");}
+                Check(!signedIn&&!submitted,"disabled web submission never starts login or sends");
+                try
+                {
+                    pet.DeepSeekWeb.SendAsync(null,null,"disabled message",null,CancellationToken.None).GetAwaiter().GetResult();
+                    throw new Exception("direct sends must respect the web setting");
+                }
+                catch(ApiException error){Check(error.Message==TextResources.Get("deepSeekWeb.disabled"),"direct sends respect the web setting");}
+            }
+            finally {quick.Close();Pump();}
+            pet.Settings.DeepSeekWebEnabled=true;
+            SelectFirstDeepSeekModel(chat);
+        }
+
         static void SelectFirstDeepSeekModel(Window window)
         {
             var picker=All<Button>(window).Single(b=>b.Name=="TextModelPicker");
@@ -427,6 +475,9 @@ namespace Dafeiyu.Tests
                 logins.Dequeue().SetResult(true);Pump();
                 Check(firstInput.Text=="canceled draft"&&sent.Count==1,"editing and restoring a draft cancels automatic submission");
 
+                Click(send);pet.Settings.DeepSeekWebEnabled=false;logins.Dequeue().SetResult(true);Pump();
+                Check(firstInput.Text=="canceled draft"&&sent.Count==1,"disabling Web during login cancels automatic submission");
+                pet.Settings.DeepSeekWebEnabled=true;
                 Click(send);host.Close();logins.Dequeue().SetResult(true);Pump();
                 Check(first.Session.InputDraft=="canceled draft"&&sent.Count==1,"closing the original composer cancels automatic submission");
             }
@@ -523,6 +574,7 @@ namespace Dafeiyu.Tests
             {
                 Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
                 Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
+                Run("DeepSeek Web opt-out hides the first model and protects web drafts",VerifyDeepSeekWebDisabled,false);
                 Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
                 Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
                 Run("DeepSeek Web can reconnect after disconnecting a locked profile",_=>CheckDeepSeekWebProfileRotation(false),false);
@@ -536,6 +588,7 @@ namespace Dafeiyu.Tests
             }
             Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
             Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
+            Run("DeepSeek Web opt-out hides the first model and protects web drafts",VerifyDeepSeekWebDisabled,false);
             Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
             Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
             Run("DeepSeek Web can reconnect after disconnecting a locked profile",_=>CheckDeepSeekWebProfileRotation(false),false);
