@@ -55,6 +55,7 @@ namespace Dafeiyu
         public Func<string> RelationshipCompanion {get;set;}
         public IAgentApprovalProvider ApprovalProvider {get;set;}
         public IAgentQuestionProvider QuestionProvider {get;set;}
+        internal Func<ConversationSession,bool> CanAutoReadReply {get;set;}
         internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
         public GeneratedImageStore ImageStore {get;set;}
         public ImageGenerationClient ImageClient {get;set;}
@@ -86,6 +87,7 @@ namespace Dafeiyu
                 workspace.Session.ConfigureRelationships(Relationships,RelationshipCompanion);
                 workspace.Session.ApprovalProvider=ApprovalProvider;
                 workspace.Session.QuestionProvider=QuestionProvider;
+                workspace.Session.CanAutoReadReply=CanAutoReadReply;
                 workspace.Session.GitHubConnectionRequest=GitHubConnectionRequest;
                 workspace.Session.ImageStore=ImageStore;
                 workspace.Session.ImageClient=ImageClient;

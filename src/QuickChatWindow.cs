@@ -49,6 +49,8 @@ namespace Dafeiyu
                 if(workspace!=null)pet.FinishConversationSubmission(workspace);
                 ChatUi.QueueHistoryFollow(scroll,()=>!closed,true);
             };
+            Activated+=delegate{if(!closed)pet.SelectReplySpeechSession(this,session);};
+            Closed+=delegate{pet.ReleaseReplySpeechWindow(this);};
             root.Children.Add(new Border{Child=panel,Padding=new Thickness(1)});Content=root;
             messagePump=new MessageUpdatePump(session,Message);session.MessageAdded+=Message;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;session.AgentTaskChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;pet.Live.PartialTranscript+=Partial;Loaded+=delegate {FollowPet();FocusInput();};IsVisibleChanged+=delegate {if(IsVisible)RefreshState();};Closed+=delegate {closed=true;questionSurface.Dispose();pet.CancelQuestionsWithoutHost(this);composer.Detach();messagePump.Dispose();session.MessageAdded-=Message;session.HistoryChanged-=HistoryChanged;session.StateChanged-=RefreshState;session.AgentTaskChanged-=RefreshState;pet.Live.StateChanged-=RefreshState;pet.Live.PartialTranscript-=Partial;};RefreshPersona();RefreshState();
         }

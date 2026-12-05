@@ -212,7 +212,7 @@ namespace Dafeiyu
         {
             get
             {
-                if(workspaces==null){workspaces=new ConversationWorkspaceManager(Store.DirectoryPath,Skin.Id,delegate{return new ApiClient();},delegate{return new SpeechOutput(new ApiClient(),Path.Combine(Store.DirectoryPath,"audio-cache"),Dispatcher);},delegate{return new AudioRecorder();},delegate{return Settings;},delegate{return Settings.SaveChatHistory;},DataMaintenance);workspaces.DeepSeekWebAccount=DeepSeekWeb;workspaces.Relationships=Relationships;workspaces.RelationshipCompanion=()=>RelationshipCompanionId;workspaces.JobServices=AgentJobs;workspaces.ApprovalProvider=new AgentApprovalController(this);workspaces.QuestionProvider=QuestionController;workspaces.GitHubConnectionRequest=(request,cancel)=>GitHubAppConnection.ConnectFromWorkAsync(this,request,cancel);workspaces.ImageStore=ImageStore;workspaces.ImageClient=ImageClient;workspaces.ImageTasks=ImageTasks;workspaces.ImageUsage=ImageUsage;workspaces.McpConnections=McpConnections;workspaces.StateChanged+=ConversationChanged;}
+                if(workspaces==null){workspaces=new ConversationWorkspaceManager(Store.DirectoryPath,Skin.Id,delegate{return new ApiClient();},delegate{return new SpeechOutput(new ApiClient(),Path.Combine(Store.DirectoryPath,"audio-cache"),Dispatcher);},delegate{return new AudioRecorder();},delegate{return Settings;},delegate{return Settings.SaveChatHistory;},DataMaintenance);workspaces.DeepSeekWebAccount=DeepSeekWeb;workspaces.Relationships=Relationships;workspaces.RelationshipCompanion=()=>RelationshipCompanionId;workspaces.JobServices=AgentJobs;workspaces.ApprovalProvider=new AgentApprovalController(this);workspaces.QuestionProvider=QuestionController;workspaces.CanAutoReadReply=CanAutoReadReply;workspaces.GitHubConnectionRequest=(request,cancel)=>GitHubAppConnection.ConnectFromWorkAsync(this,request,cancel);workspaces.ImageStore=ImageStore;workspaces.ImageClient=ImageClient;workspaces.ImageTasks=ImageTasks;workspaces.ImageUsage=ImageUsage;workspaces.McpConnections=McpConnections;workspaces.StateChanged+=ConversationChanged;}
                 return workspaces;
             }
         }
@@ -223,7 +223,7 @@ namespace Dafeiyu
                 if(conversation==null)
                 {
                     var api=new ApiClient();var voice=new SpeechOutput(api,Path.Combine(Store.DirectoryPath,"audio-cache"),Dispatcher);
-                    conversation=new ConversationSession(api,voice,delegate {return new AudioRecorder();},new HistoryStore(Path.Combine(Store.DirectoryPath,"history")),delegate {return Settings.SaveChatHistory;},maintenance:DataMaintenance);conversation.AttachmentDataRoot=Store.DirectoryPath;conversation.ConfigureRelationships(Relationships,()=>RelationshipCompanionId);conversation.ApprovalProvider=new AgentApprovalController(this);ConfigureImageServices(conversation);conversation.McpConnections=McpConnections;conversation.SelectPersona(Skin.Id);conversation.StateChanged+=ConversationChanged;conversation.HistoryChanged+=ConversationMemoryChanged;
+                    conversation=new ConversationSession(api,voice,delegate {return new AudioRecorder();},new HistoryStore(Path.Combine(Store.DirectoryPath,"history")),delegate {return Settings.SaveChatHistory;},maintenance:DataMaintenance);conversation.CanAutoReadReply=CanAutoReadReply;conversation.AttachmentDataRoot=Store.DirectoryPath;conversation.ConfigureRelationships(Relationships,()=>RelationshipCompanionId);conversation.ApprovalProvider=new AgentApprovalController(this);ConfigureImageServices(conversation);conversation.McpConnections=McpConnections;conversation.SelectPersona(Skin.Id);conversation.StateChanged+=ConversationChanged;conversation.HistoryChanged+=ConversationMemoryChanged;
                 }
                 return conversation;
             }
@@ -1208,6 +1208,8 @@ namespace Dafeiyu
         void BeginDraftConversation(ProjectDefinition project,bool? workEntry=null,string sectionId=null)
         {
             if(closing || IsUpdating || ReturnToGuide())return;
+            var reading=replySpeechSession;
+            if(reading!=null)reading.StopSpeech();
             ShowDraftConversation(CreateDraftConversation(project,workEntry??Settings.AgentEnabled,sectionId));
         }
         void ShowDraftConversation(ConversationWorkspace workspace)
@@ -1467,6 +1469,22 @@ namespace Dafeiyu
         {if(closing)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(ConversationMemoryChanged));return;}DismissGreeting();}
         public void UpdateVoiceVolume(int volume){RefreshProactiveGreetingSpeech();RefreshNotificationSounds();foreach(var session in ConversationSessions)session.SetVolume(volume);if(live!=null)live.SetVolume(volume);}
         public void StopReplySpeech(){foreach(var session in ConversationSessions)session.StopSpeech();}
+        private Window replySpeechWindow;
+        private volatile ConversationSession replySpeechSession;
+        private bool CanAutoReadReply(ConversationSession session){return ReferenceEquals(replySpeechSession,session);}
+        internal void SelectReplySpeechSession(Window window,ConversationSession session)
+        {
+            var previous=replySpeechSession;
+            if(ReferenceEquals(replySpeechWindow,window)&&ReferenceEquals(previous,session))return;
+            replySpeechWindow=window;
+            if(session!=null)session.CanAutoReadReply=CanAutoReadReply;
+            replySpeechSession=session;
+            if(previous!=null)previous.StopSpeech();
+        }
+        internal void ReleaseReplySpeechWindow(Window window)
+        {
+            if(ReferenceEquals(replySpeechWindow,window))SelectReplySpeechSession(null,null);
+        }
         public event Action ReplySpeechChanged;
         internal void NotifyReplySpeechChanged()
         {

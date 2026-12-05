@@ -76,6 +76,8 @@ namespace Dafeiyu
             MountWorkspace();pet.ObserveNotificationSession(session);InitializeAppShell();questionSurface=new AgentQuestionSurface(pet.QuestionController,r=>AgentQuestionSurface.Matches(session,r));composer.MountQuestionSurface(questionSurface);Closed+=delegate{questionSurface.Dispose();pet.CancelQuestionsWithoutHost(this);};
             ObserveQuestionVisibility();
             pet.Workspaces.StateChanged+=PruneConversationPreviews;
+            Activated+=delegate{if(!closed)pet.SelectReplySpeechSession(this,session);};
+            Closed+=delegate{pet.ReleaseReplySpeechWindow(this);};
             Closed+=delegate {closed=true;pet.Workspaces.StateChanged-=PruneConversationPreviews;CloseTransientSummary();CloseConversationPreviews();UnmountWorkspace(true);DetachEntryControls();};
             Loaded+=delegate {input.Focus();};
         }
@@ -127,7 +129,9 @@ namespace Dafeiyu
         public void SwitchWorkspace(ConversationWorkspace replacement)
         {
             if(closed)return;if(ReferenceEquals(workspace,replacement)){if(filePreview!=null&&filePreview.HasConversation)filePreview.SelectConversation();return;}CloseTransientSummary();RememberEntry();SuspendConversationPreview();UnmountWorkspace(false);
-            workspace=replacement;session=replacement==null?pet.Conversation:replacement.Session;queue=replacement==null?pet.InputQueue:replacement.Queue;RestoreConversationPreview();MountWorkspace();navigation.AnimateActiveConversation();pet.ObserveNotificationSession(session);if(shellReady){ShowHomePage(false);RecordPage("home");}
+            workspace=replacement;session=replacement==null?pet.Conversation:replacement.Session;queue=replacement==null?pet.InputQueue:replacement.Queue;
+            pet.SelectReplySpeechSession(this,session);
+            RestoreConversationPreview();MountWorkspace();navigation.AnimateActiveConversation();pet.ObserveNotificationSession(session);if(shellReady){ShowHomePage(false);RecordPage("home");}
         }
         void MountWorkspace()
         {

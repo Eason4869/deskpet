@@ -37,11 +37,12 @@ namespace Dafeiyu
         {
             var language=LanguageRequestScope.Capture();
             if(!dispatcher.CheckAccess() || !(SynchronizationContext.Current is DispatcherSynchronizationContext))
-                return dispatcher.InvokeAsync(new Func<Task>(delegate {return SpeakOnUiAsync(reply,settings,cancel,language);})).Task.Unwrap();
+                return dispatcher.InvokeAsync(new Func<Task>(delegate {return SpeakOnUiAsync(reply,settings,cancel,language);}),DispatcherPriority.Normal,cancel).Task.Unwrap();
             return SpeakOnUiAsync(reply,settings,cancel,language);
         }
         private async Task SpeakOnUiAsync(string reply,PetSettings settings,CancellationToken cancel,LanguageSelection language)
         {
+            cancel.ThrowIfCancellationRequested();
             if(disposed)throw new ObjectDisposedException("SpeechOutput");if(active!=null)throw new InvalidOperationException(TextResources.Get("speechOutput.speakOnUiAsync.text"));
             currentVolume=Math.Max(0,Math.Min(100,settings.Volume));
             string text=Regex.Replace(reply??"","```[\\s\\S]*?```",TextResources.Get("speech.codeOmitted",language));text=Regex.Replace(text,"[\\*#`]|https?://\\S+","").Trim();
@@ -332,7 +333,15 @@ namespace Dafeiyu
             finally
             {if(Object.ReferenceEquals(activePlayer,player)){activePlayer=null;activeWaveGain=1.0;}player.Close();try{File.Delete(file);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
-        public void Stop(){if(active!=null)try{active.Cancel();}catch(ObjectDisposedException){} }
+        public void Stop()
+        {
+            var reading=active;
+            if(reading==null)return;
+            try{reading.Cancel();}catch(ObjectDisposedException){return;}
+            if(!dispatcher.CheckAccess()||!ReferenceEquals(active,reading))return;
+            if(activePlayer!=null)activePlayer.Stop();
+            if(activeVoice!=null)activeVoice.SpeakAsyncCancelAll();
+        }
         public void Dispose(){if(disposed)return;disposed=true;Stop();}
     }
 }
