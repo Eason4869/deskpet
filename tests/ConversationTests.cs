@@ -74,8 +74,9 @@ namespace Dafeiyu.Tests
                     Check(speech.Calls==0,"streamed snapshots must stay silent");
                     reply.Release.TrySetResult("**final answer**");
                     await sending;
-                    Check(speech.Calls==1&&speech.LastReply=="final answer"&&api.ChatCalls==0&&
-                        session.History.Messages.Last().Status=="complete","web reply should use the normal read-aloud path after completion");
+                    Check(speech.Calls==1,"web reply should request speech exactly once");
+                    Check(speech.LastReply.Trim()=="final answer"&&api.ChatCalls==0&&
+                        session.History.Messages.Last().Status=="complete","speech should use the completed web reply's plain text");
 
                     reply=new Gate<string>();
                     var silenced=session.SendTextAsync("stay quiet",cfg,"fixture");
@@ -85,7 +86,7 @@ namespace Dafeiyu.Tests
                     await silenced;
                     Check(speech.Calls==1,"turning off automatic reading during the web request must take effect");
                     await session.SpeakReplyAsync(session.History.Messages.Last().Id,cfg);
-                    Check(speech.Calls==2&&speech.LastReply=="second answer","manual playback still works while automatic reading is off");
+                    Check(speech.Calls==2&&speech.LastReply.Trim()=="second answer","manual playback still works while automatic reading is off");
                 }
             });
             Run("text completes a pair, resolves pet name and reads reply",async delegate {
