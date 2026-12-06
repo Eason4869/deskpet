@@ -44,20 +44,22 @@ class LegacyFixtureCleanupTests(unittest.TestCase):
                     handle.close()
 
 class WindowsReleaseTests(unittest.TestCase):
-    def test_upgrade_smoke_accepts_all_assets_for_the_same_preview_version(self):
-        with tempfile.TemporaryDirectory(dir=PROJECT/'work') as temp:
-            root = Path(temp)
-            version = '1.0.13-dev.1'
-            portable = root/f'DeskPet-Windows-{version}.zip'
-            setup = root/f'DeskPet-Setup-{version}.exe'
-            full_setup = root/f'DeskPet-Windows-Setup-{version}.exe'
-            portable.write_bytes(b'zip')
-            setup.write_bytes(b'setup')
-            full_setup.write_bytes(bytes(301))
-            with patch.object(legacy, 'MIB', 1):
-                self.assertEqual(legacy.staged_assets(SimpleNamespace(
-                    portable=portable, setup=setup, full_setup=full_setup)),
-                    (version, (portable, setup, full_setup)))
+    def test_upgrade_smoke_accepts_matching_preview_and_stable_assets(self):
+        cases = (('1.0.13-dev.1', 301, False), ('1.0.13', 300, True))
+        for version, primary_size, light_primary in cases:
+            with self.subTest(version=version), tempfile.TemporaryDirectory(dir=PROJECT/'work') as temp:
+                root = Path(temp)
+                portable = root/f'DeskPet-Windows-{version}.zip'
+                setup = root/f'DeskPet-Setup-{version}.exe'
+                full_setup = root/f'DeskPet-Windows-Setup-{version}.exe'
+                portable.write_bytes(b'zip')
+                setup.write_bytes(b'setup')
+                full_setup.write_bytes(bytes(primary_size))
+                with patch.object(legacy, 'MIB', 1):
+                    self.assertEqual(legacy.staged_assets(SimpleNamespace(
+                        portable=portable, setup=setup, full_setup=full_setup,
+                        light_primary_setup=light_primary)),
+                        (version, (portable, setup, full_setup)))
 
     def test_tag_branch_cleanliness_and_latest_guards(self):
         with tempfile.TemporaryDirectory(dir=PROJECT/'work') as temp:

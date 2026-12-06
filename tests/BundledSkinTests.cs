@@ -26,7 +26,7 @@ namespace Dafeiyu.Tests
                 AssertGaze(guga,true,"bundled Guga");
                 AssertInstalledGaze();
                 AssertGaze(skin,false,"bundled Xiaobei");
-                AssertOutfitGaze(args.FirstOrDefault());
+                AssertOutfitGaze(args);
                 Check(BundledSkinCache.IsCacheGeneration(guga.Source)&&!BundledSkinCache.IsCacheGeneration(guga.Source+"-extra"),
                     "cleanup recognizes exact generated bundle directories only");
                 Check(!BundledSkinCache.CanRetireGeneration(data,guga.Source,CancellationToken.None),
@@ -143,37 +143,47 @@ namespace Dafeiyu.Tests
             AssertGazeFrames(sheet,direction=>atlas.GetFrame(9+direction/8,direction%8),
                 (direction,x,y)=>atlas.AlphaAt(9+direction/8,direction%8,x,y),corrected,label);
         }
+        static void AssertCorrectedUpperLeft(BitmapSource sheet,string label)
+        {
+            var upperLeft=new CroppedBitmap(sheet,new Int32Rect(2*480,3*520,480,520));
+            var adjacent=new CroppedBitmap(sheet,new Int32Rect(480,3*520,480,520));
+            var upperRight=new CroppedBitmap(sheet,new Int32Rect(2*480,0,480,520));
+            Check(Pixels(upperLeft).SequenceEqual(Pixels(adjacent))&&!Pixels(upperLeft).SequenceEqual(Pixels(upperRight)),
+                label+" contains the left-facing artwork in its upper-left cell");
+        }
         static void AssertInstalledGaze()
         {
             string root=Path.Combine(Environment.CurrentDirectory,"assets","complete-defaults","gugugaga");
             const string gaze="gaze.png";
             var path=Path.Combine(root,gaze);
             var files=new Dictionary<string,OfficialCompanionFile>{{gaze,new OfficialCompanionFile(new FileInfo(path).Length,OfficialCompanionSnapshot.Digest(File.ReadAllBytes(path)))}};
-            var asset=new OfficialCompanionAsset("gugugaga","Guga","0.11.0-dev.3","0.11.0-dev.3","companions-v0.11.0-dev.3","DeskPet-Companion-gugugaga-0.11.0-dev.3.zip",1,new string('a',64),new OfficialCompanionOutfit[0]);
+            var asset=new OfficialCompanionAsset("gugugaga","Guga","1.0.13","0.11.0-dev.3","v1.0.13","DeskPet-Companion-gugugaga-1.0.13.zip",1,new string('a',64),new OfficialCompanionOutfit[0]);
             using(var snapshot=new OfficialCompanionSnapshot(new OfficialCompanionInstallation(asset,root),files,"guga-gaze-test",root,null)) {
                 SkinManifest manifest;
                 using(var input=File.OpenRead(snapshot.Installation.PetManifestPath))manifest=SkinCatalog.ReadManifest(input);
                 var skin=new SkinDefinition("gugugaga",root,manifest){BuiltinCharacterId="gugugaga",Snapshot=snapshot};
-                AssertGaze(skin,true,"receipt-backed official Guga");
+                AssertCorrectedUpperLeft(skin.ReadImage(gaze,1920,2080),"Complete Guga default outfit");
+                AssertGaze(skin,false,"receipt-backed official Guga");
             }
         }
-        static void AssertOutfitGaze(string legacyHalloween)
+        static void AssertOutfitGaze(string[] legacyHalloweenAtlases)
         {
             string root=Path.Combine(Environment.CurrentDirectory,"assets","holidays");
             var catalog=new HolidayCatalog(path=>File.OpenRead(Path.Combine(root,path)),"guga-gaze-test",false);
             var visuals=new HolidayVisualAssets(null);
             try {
-                foreach(var item in new[]{new{Holiday="halloween",Corrected=true},new{Holiday="christmas",Corrected=false}}) {
-                    var source=catalog.Outfits.Single(outfit=>outfit.CharacterId=="gugugaga"&&outfit.HolidayId==item.Holiday).Gaze;
+                foreach(string holiday in new[]{"halloween","christmas"}) {
+                    var source=catalog.Outfits.Single(outfit=>outfit.CharacterId=="gugugaga"&&outfit.HolidayId==holiday).Gaze;
                     var sheet=IllustratedPack.ReadImage(source.OpenResource(),1920,2080);
-                    AssertOutfitGazeFrames(visuals.Get(source),sheet,item.Corrected,item.Holiday);
+                    if(holiday=="halloween")AssertCorrectedUpperLeft(sheet,"Complete Guga Halloween outfit");
+                    AssertOutfitGazeFrames(visuals.Get(source),sheet,false,holiday);
                 }
             } finally {visuals.Clear();}
-            if(!String.IsNullOrEmpty(legacyHalloween)) {
+            foreach(string legacyHalloween in legacyHalloweenAtlases) {
                 var source=catalog.Outfits.Single(outfit=>outfit.CharacterId=="gugugaga"&&outfit.HolidayId=="halloween").Gaze;
                 var sheet=IllustratedPack.ReadImage(legacyHalloween,1920,2080);
                 var legacyVisuals=new HolidayVisualAssets(clip=>File.OpenRead(legacyHalloween));
-                try {AssertOutfitGazeFrames(legacyVisuals.Get(source),sheet,true,"legacy Halloween");}
+                try {AssertOutfitGazeFrames(legacyVisuals.Get(source),sheet,true,Path.GetFileNameWithoutExtension(legacyHalloween));}
                 finally {legacyVisuals.Clear();}
             }
         }

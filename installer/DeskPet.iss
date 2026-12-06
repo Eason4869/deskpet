@@ -94,6 +94,7 @@ var
 #include "RetireRuntime.iss"
 #include "UninstallUi.iss"
 #include "RunningApp.iss"
+#include "InstallerDownloads.iss"
 
 procedure InitializeWizard;
 begin
@@ -133,6 +134,7 @@ begin
       RemoveLegacyShortcut(AddBackslash(ExpandConstant('{userprograms}')) + AddBackslash(PreviousIconGroup) + '卸载大肥鱼桌面伙伴.lnk', ExpandConstant('{app}\unins000.exe'));
     end;
     RetiredSuccess := True;
+    InstallSelectedDownloads;
   end;
 end;
 

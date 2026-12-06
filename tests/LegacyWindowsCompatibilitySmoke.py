@@ -72,7 +72,11 @@ def staged_assets(options):
     for asset in assets[:2]:
         if not 0 < asset.stat().st_size <= 300 * MIB:
             raise ValueError(f"{asset.name} exceeds the published clients' 300 MiB download limit or is empty.")
-    if assets[2].stat().st_size <= 300 * MIB:
+    primary_size = assets[2].stat().st_size
+    if options.light_primary_setup:
+        if not 0 < primary_size <= 300 * MIB:
+            raise ValueError(f"{assets[2].name} must fit the 300 MiB limit to verify selection by name.")
+    elif primary_size <= 300 * MIB:
         raise ValueError(f"{assets[2].name} must exceed 300 MiB to test selection of the compatible installer.")
     return version, assets
 
@@ -187,6 +191,8 @@ def main():
     parser.add_argument("--portable", required=True, type=Path, help="Staged compatible portable ZIP.")
     parser.add_argument("--setup", required=True, type=Path, help="Staged legacy-compatible setup EXE.")
     parser.add_argument("--full-setup", required=True, type=Path, help="Staged full setup EXE, also present in release metadata.")
+    parser.add_argument("--light-primary-setup", action="store_true",
+                        help="Expect the primary setup to fit the legacy size cap as well.")
     parser.add_argument("--work-directory", required=True, type=Path, help="Short writable path on a disposable Windows runner.")
     parser.add_argument("--archived-v1011", type=Path, help="Original Windows CI artifact contents for the retired v1.0.11 release.")
     parser.add_argument("--source-version", action="append", choices=PUBLISHED,

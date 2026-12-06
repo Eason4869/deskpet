@@ -30,6 +30,7 @@ parser.add_argument('--finish-regressions-only',action='store_true',help='Run th
 parser.add_argument('--progress-animation-only',action='store_true',help='Check the progress ring and portrait animation during native extraction.')
 parser.add_argument('--uninstall-ui-only',action='store_true',help='Check native uninstall progress, completion and optional data removal.')
 parser.add_argument('--running-app-only',action='store_true',help='Check the installer prompt for an existing running DeskPet instance.')
+parser.add_argument('--downloads-only',action='store_true',help='Check the installer download choices and progress page with an owned fixture.')
 args=parser.parse_args()
 PROJECT=Path(__file__).resolve().parents[1]
 ROOT=PROJECT/'work'/('installer-ui-'+uuid.uuid4().hex)
@@ -656,6 +657,61 @@ def finish_page(w):
     action=find(w,'完成并启动');later=find(w,'完成，稍后启动')
     return action if action and later and user.IsWindowEnabled(action) and user.IsWindowEnabled(later) else None
 
+def download_options():
+    from PIL import Image
+
+    choices = ROOT/'download-choices'
+    mode = ROOT/'download-mode'
+    p = setup()
+    w = path_page()
+    companions = find(w, '下载全量角色包')
+    copilot = find(w, '安装运行依赖')
+    check(all(box and user.SendMessageW(box, 0xF0, 0, 0) == 1 for box in (companions, copilot)),
+          'native installer shows both download options checked by default')
+    snapshot(w, 'download-options')
+    mode.write_text('skip', encoding='ascii')
+    click(find(w, '开始安装'))
+    button = wait(lambda: find(w, '跳过剩余下载'), 'download assistant on the installing page')
+    wait(choices.is_file, 'owned helper receives the selected options')
+    check(choices.read_text(encoding='ascii') == '1 1', 'both selections reach the helper')
+    spinners, checkmarks = [], []
+    for name in ('download-assistant', 'download-status-1', 'download-status-2'):
+        snapshot(w, name)
+        with Image.open(ROOT/(name+'.png')) as image:
+            sx, sy = image.width/1000, image.height/636
+            for top, frames in ((264, spinners), (334, checkmarks)):
+                frames.append(image.crop((round(400*sx), round(top*sy),
+                                          round(419*sx), round((top+19)*sy))))
+    check(any(button_difference(spinners[0], frame) > 1 for frame in spinners[1:]),
+          'the optional pack row shows an animated installation spinner')
+    check(any(red < 130 and green > red + 35 and green > blue + 10
+              for _, (red, green, blue) in checkmarks[0].getcolors(4096)) and
+          all(button_difference(checkmarks[0], frame) == 0 for frame in checkmarks[1:]),
+          'the installed Copilot row reuses the static green installation checkmark')
+    click(button)
+    wait((ROOT/'download-skip-received').is_file, 'helper sees the skip signal')
+    wait(lambda: finish_page(w), 'skip remaining downloads returns to completion')
+    snapshot(w, 'download-skipped')
+    click(find(w, '完成，稍后启动'))
+    check(p.wait(timeout=20) == 0, 'skipping optional downloads leaves the main install successful')
+    mode.unlink()
+    for companions_selected, copilot_selected in ((True, False), (False, True), (False, False)):
+        choices.unlink(missing_ok=True)
+        p = setup()
+        w = path_page()
+        for selected, caption in ((companions_selected,'下载全量角色包'), (copilot_selected,'安装运行依赖')):
+            if not selected:
+                click(find(w, caption))
+        complete_install(w)
+        expected = f'{int(companions_selected)} {int(copilot_selected)}'
+        check(choices.read_text(encoding='ascii') == expected if companions_selected or copilot_selected else not choices.exists(),
+              f'installer executes exactly the selected downloads ({expected})')
+        click(find(w, '完成，稍后启动'))
+        check(p.wait(timeout=20) == 0, 'finishes after processing the selected optional downloads')
+    choices.unlink(missing_ok=True)
+    p = setup('/VERYSILENT','/SUPPRESSMSGBOXES')
+    check(p.wait(timeout=60) == 0 and not choices.exists(), 'silent update skips the download assistant')
+
 def completion_state(w,name):
     rows=[dict(hwnd=int(c),control_id=user.GetDlgCtrlID(c),kind=classname(c),caption=text(c),enabled=bool(user.IsWindowEnabled(c)),checked=int(user.SendMessageW(c,0xF0,0,0))) for c in controls(w)] if w else []
     data=dict(root=str(ROOT),app_id=IDENTITY,options_loaded=FINISH_READY.exists(),shortcut_exists=SHORTCUT.exists(),startup=run_value(),controls=rows)
@@ -841,7 +897,7 @@ def compile_fixture():
             prefix=str(ROOT.resolve()).replace("'","''")+'\\'
             guard="  if CompareText(Copy(AddBackslash(ExpandFileName(WizardDirValue)), 1, Length('"+prefix+"')), '"+prefix+"') <> 0 then begin Result := 'Fixture refuses installation outside its owned root.'; Exit; end;\n"
             content=content.replace(needle,guard+needle)
-        if file.name=='FinishOptions.iss' and not args.progress_animation_only:
+        if file.name=='FinishOptions.iss' and not (args.progress_animation_only or args.downloads_only):
             # This message loop and its acknowledgements exist only in the
             # already isolated, uniquely identified fixture source copy.
             used=str(ROOT/'finish-gate-used').replace("'","''")
@@ -867,7 +923,7 @@ def compile_fixture():
         file.write_text(content,encoding='utf-8-sig')
     source=ROOT/'Fixture.cs'
     version,assembly='1.0.4-dev.1','1.0.4.0'
-    if args.uninstall_ui_only:
+    if args.uninstall_ui_only or args.downloads_only:
         release=(PROJECT/'src/ReleaseInfo.cs').read_text(encoding='utf-8-sig')
         version=re.search(r'DisplayVersion="([^"]+)"',release)[1]
         assembly=re.search(r'AssemblyVersion="([^"]+)"',release)[1]
@@ -889,6 +945,23 @@ class Fixture {
     [System.STAThread]
     static void Main(string[] args) {
         string root=System.AppDomain.CurrentDomain.BaseDirectory;
+        if(args.Length==4 && args[0]=="--install-addons") {
+            string testRoot=System.IO.Directory.GetParent(root.TrimEnd('\\')).FullName;
+            System.IO.File.WriteAllText(System.IO.Path.Combine(testRoot,"download-choices"),args[2]+" "+args[3]);
+            bool waitToSkip=System.IO.File.Exists(System.IO.Path.Combine(testRoot,"download-mode"));
+            if(args[2]=="1")System.IO.File.WriteAllText(System.IO.Path.Combine(args[1],"companions"),waitToSkip?"28":"100");
+            if(args[3]=="1")System.IO.File.WriteAllText(System.IO.Path.Combine(args[1],"copilot"),"100");
+            if(waitToSkip) {
+                string skip=System.IO.Path.Combine(args[1],"skip");
+                var until=System.DateTime.UtcNow.AddSeconds(12);
+                while(System.DateTime.UtcNow<until && !System.IO.File.Exists(skip))
+                    System.Threading.Thread.Sleep(50);
+                if(System.IO.File.Exists(skip))
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(testRoot,"download-skip-received"),"1");
+                System.Environment.ExitCode=1;
+            }
+            return;
+        }
         if(args.Length==1 && args[0]=="--hold-for-upgrade") {
             using(var mutex=new System.Threading.Mutex(false,@"Local\DeskPet.InstallerUi.{{IDENTITY}}"))
             using(var window=new RunningWindow {ShowInTaskbar=false}) {
@@ -1030,6 +1103,11 @@ def finish_regressions():
 fixture_job=FixtureJob()
 try:
     compile_fixture()
+    if args.downloads_only:
+        download_options()
+        (ROOT/'result.json').write_text(json.dumps({'passed':passed,'root':str(ROOT)},indent=2),encoding='utf-8')
+        print('Installer download assistant: '+str(passed)+' passed; evidence '+str(ROOT),flush=True)
+        raise SystemExit(0)
     if args.uninstall_ui_only:
         uninstall_ui()
         (ROOT/'result.json').write_text(json.dumps({'passed':passed,'root':str(ROOT)},ensure_ascii=False,indent=2),encoding='utf-8')

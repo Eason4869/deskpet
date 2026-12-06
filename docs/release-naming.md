@@ -6,7 +6,7 @@
 
 | 用途 | 当前命名 |
 | --- | --- |
-| Windows 完整安装 | `DeskPet-Windows-Setup-<版本>.exe` |
+| Windows 安装向导 | `DeskPet-Windows-Setup-<版本>.exe` |
 | Windows 兼容安装更新 | `DeskPet-Setup-<版本>.exe` |
 | Windows 轻量便携及便携更新 | `DeskPet-Windows-<版本>.zip` |
 | Windows 完整离线便携 | `DeskPet-Windows-Full-<版本>.zip` |
@@ -18,7 +18,7 @@
 | 创作模板 | `DeskPet-Skin-Template-v2-<版本>.zip` |
 | 校验 | `SHA256.txt`，覆盖所有实际分发文件 |
 
-开发预览在附件名称中保留完整的 `-dev.N` 后缀，并标记为 GitHub Pre-release。首次使用可选择完整安装包或完整便携 ZIP。
+开发预览在附件名称中保留完整的 `-dev.N` 后缀，并标记为 GitHub Pre-release。首次使用可选择安装向导或便携 ZIP。自 1.0.13 起，交互安装向导可联网补齐完整角色包与 Copilot 运行组件，完整便携 ZIP 已内置 Copilot 运行组件。
 
 0.5.6 的安装包沿用旧名，程序和更新助手则已接受规范的新旧 Windows 安装名，并绑定目标版本及本机安装模式。0.6.0 起安装器、Python 打包脚本、更新筛选与执行器使用同一规则；不靠附件上传顺序判断平台。
 

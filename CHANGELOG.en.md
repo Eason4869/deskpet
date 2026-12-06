@@ -2,20 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
-## 1.0.13-dev.1 · Development preview
+## 1.0.13
 
-- **DeepSeek Web switch.** Settings → Authorization Center now offers Enable web version, on by default. Both switches in the card share the same right alignment. Turning off DeepSeek Web hides the top entry in the Chat and Quick Chat model menus. Existing conversations, drafts, and sign-in state are kept.
-- **Windows setup.** Aligned the visible heights and feet of all five companion previews while preserving their proportions.
-- **Read-aloud.** Regular and screen-aware greetings share the proactive greeting setting. The chat header speaker and Read replies setting stay in sync and control conversation speech independently. Completed DeepSeek Web replies also follow the conversation setting. If the automatically selected legacy voice is unavailable, DeskPet tries the built-in offline Windows voices.
-- **Long replies.** Read-aloud splits long replies at sentence boundaries where possible. Buffered voices play the first segment as soon as it is ready and prepare the next one during playback.
-- **Switching chats.** Opening another conversation or starting a new one stops read-aloud in the previous conversation. Its pending replies can still finish silently.
-- **Conversation scrolling.** Sending a message jumps to the latest turn and follows the growing reply. Scrolling up to read earlier messages preserves the reading position.
-- **Screen-aware greeting preview.** A new button beside the ordinary preview starts a one-off screen-aware greeting immediately. The button is disabled while screen awareness is off. Automatic wandering and similar interruptions pause while the greeting is prepared and displayed. Both previews follow the proactive read-aloud setting. The separate screen-awareness test displays Testing while it runs.
-- **Volume.** Theme transitions, task notifications, and companion show, switch, and hide cues play louder at the same setting. Read-aloud and effects have more headroom at higher settings. The default volume remains 50.
-- **Window outlines.** Fixed the circular Follow System outline and aligned the main window outline with its rounded corners. Its border color updates after the theme animation finishes.
-- **Companion animation.** Corrected Gugugaga's upper-left gaze in the default and Halloween outfits and reduced peak bitmap memory during repeated wardrobe changes.
-- **macOS maintenance has ended.** [Version 1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) retains the Apple Silicon and Intel previews. Build instructions remain in the [Mac source archive](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac). Future previews are Windows-only.
-- **Repository maintenance.** Removed completed development plans, old acceptance records, and outdated documentation. The 1.0.12 source snapshot retains the historical development log.
+- **Windows setup.** The wizard’s download assistant installs the complete packs for all five companions and the GitHub Copilot runtime by default. Either option can be deselected.
+- **Companions.** Fixed Guga’s upper-left gaze in the default and Halloween outfits and reduced memory use when changing outfits repeatedly.
+- **Chat and speech.** Chat follows the latest reply after you send a message. Proactive greetings and replies have separate speech settings. Long replies start playing sooner, and switching chats stops speech from the previous chat.
+- **Settings.** Turn DeepSeek Web on or off in Authorization Center, and preview screen-aware greetings directly from proactive greeting settings.
+- **Platforms.** 1.0.13 ships for Windows. macOS maintenance has ended, and Apple Silicon and Intel previews remain available from 1.0.12. [1.0.12 release](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12)
 
 ## 1.0.12
 

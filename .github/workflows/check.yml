@@ -520,6 +520,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Installer UI checks failed' }
           python -X utf8 tests/InstallerUiSmoke.py --compiler $compiler --progress-animation-only
           if ($LASTEXITCODE) { throw 'Native installer acceptance failed' }
+          python -X utf8 tests/InstallerUiSmoke.py --compiler $compiler --downloads-only
+          if ($LASTEXITCODE) { throw 'Installer download assistant acceptance failed' }
           python -X utf8 tests/InstallerUiSmoke.py --compiler $compiler --uninstall-ui-only
           if ($LASTEXITCODE) { throw 'Native uninstaller UI checks failed' }
       - name: Preserve native installer UI evidence
