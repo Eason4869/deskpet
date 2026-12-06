@@ -11,6 +11,9 @@ public static class QuietKeepsakeChecks
         var currentCatalog=new HolidayCatalog(Path.GetFullPath("assets/holidays"));
         foreach(var role in new[]{"e-bao","dafeiyu","marfu","xiaobei","gugugaga"}){
             string directory=Path.Combine(root,role),companion="official:"+role;
+            var currentOutfit=currentCatalog.Find(role,"halloween-2026");
+            check(currentOutfit!=null&&currentOutfit.Version!="1.0.0","current catalog contains a newer Halloween revision "+role);
+            string currentVersion=currentOutfit.Version;
             var provider=new RelationshipSceneProvider(a=>File.OpenRead(Path.Combine("assets",a.RelativePath)));
             var runtime=new HolidayKeepsakeRuntime(directory,new DataMaintenanceGate(),new HolidayCalendar(),HolidayKeepsakeRegistry.BuiltIn,provider,validator);
             var oldCatalog=new HolidayCatalog(new[]{new OutfitDefinition(role,"halloween-2026","halloween","reviewed old fixture","1.0.0",true,false,new OutfitClipDefinition[0],null,null,null,null)});
@@ -23,12 +26,12 @@ public static class QuietKeepsakeChecks
             check(again.Status==HolidayKeepsakeStatus.AlreadyOwned&&again.Record.OutfitVersion=="1.0.0","same year upgrade never rewrites old receipt "+role);
             var next=new HolidayKeepsakeEncounter(companion,role,"Next "+role,new RelationshipTime(new DateTime(2027,10,31,12,0,0,DateTimeKind.Utc),TimeSpan.Zero));
             var revised=runtime.ObserveAsync(next,currentCatalog).GetAwaiter().GetResult().Results.Single();
-            check(revised.Status==HolidayKeepsakeStatus.Saved&&revised.Record.OutfitVersion=="1.0.4","actual current catalog acquisition records1.0.4 "+role);
+            check(revised.Status==HolidayKeepsakeStatus.Saved&&revised.Record.OutfitVersion==currentVersion,"actual current catalog acquisition records "+currentVersion+" "+role);
             runtime.ShutdownAsync().GetAwaiter().GetResult();
             var unavailable=new RelationshipSceneProvider(a=>{throw new IOException("Removed source fixture");});
             var reopened=new HolidayKeepsakeRuntime(directory,new DataMaintenanceGate(),new HolidayCalendar(),new HolidayKeepsakeRegistry(new HolidayKeepsakeDefinition[0]),unavailable,validator);
             var records=reopened.LoadAsync(companion).GetAwaiter().GetResult().Records;
-            check(records.Count==2&&records.Any(r=>r.OutfitVersion=="1.0.0")&&records.Any(r=>r.OutfitVersion=="1.0.4"),"both historic revisions survive registry/source removal "+role);
+            check(records.Count==2&&records.Any(r=>r.OutfitVersion=="1.0.0")&&records.Any(r=>r.OutfitVersion==currentVersion),"both acquired revisions survive registry/source removal "+role);
             check(reopened.ReadSceneAsync(companion,"halloween","halloween:20261031").GetAwaiter().GetResult().CopyPngBytes().SequenceEqual(saved),"old scene export bytes remain exact "+role);
             check(reopened.ReadSceneAsync(companion,"halloween","halloween:20271031").GetAwaiter().GetResult().CopyPngBytes().SequenceEqual(saved),"new costume binds same original scene "+role);
             reopened.ShutdownAsync().GetAwaiter().GetResult();
