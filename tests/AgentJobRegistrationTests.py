@@ -44,19 +44,16 @@ class RegistrationTests(unittest.TestCase):
         runner=source('desktop/DeskPet.Desktop.Tests/Program.cs')
         self.assertIn('assertions+=AgentJobUiChecks.Run',runner)
         self.assertIn('--agent-job-ui=',runner)
-        for ci in (source('.github/workflows/check.yml'),source('.github/workflows/macos.yml')):
-            self.assertIn('--agent-job-ui=',ci)
         windows=source('.github/workflows/check.yml')
+        self.assertIn('--agent-job-ui=',windows)
         self.assertIn('--agent-job-native-ui-only',windows)
         self.assertIn('--agent-job-exit-ui-only',windows)
-        self.assertNotIn('--agent-job-native-ui-only',source('.github/workflows/macos.yml'))
         self.assertLess(runner.index('AgentJobExitUiChecks.RunNativeHost'),runner.index('SetupWithoutStarting'))
 
     def test_first_run_preparation_has_default_and_language_routes(self):
         runner=source('desktop/DeskPet.Desktop.Tests/Program.cs')
         self.assertIn('assertions+=OnboardingPreparationUiChecks.Run',runner)
-        for ci in (source('.github/workflows/check.yml'),source('.github/workflows/macos.yml')):
-            self.assertIn('--onboarding-preparation-ui=',ci)
+        self.assertIn('--onboarding-preparation-ui=',self.windows_ci)
         self.assertIn('GuideBookendTests',source('.github/workflows/check.yml'))
 
     def test_wpf_lifecycle_route_keeps_independent_host_fixtures(self):
@@ -80,7 +77,6 @@ class RegistrationTests(unittest.TestCase):
         self.assertIn("'AgentJobUiTests'",self.windows_ci)
         self.assertIn("-Target AgentJobUiTests -TestArguments '--native-preview'",self.windows_ci)
         self.assertNotIn('AgentJobUiTests.cs',source('desktop/DeskPet.Tests/DeskPet.Tests.csproj'))
-        self.assertNotIn('--native-preview',self.mac_ci)
 
     def assertRegex(self, text, pattern, msg=None):
         # Keep a registration failure readable instead of dumping whole workflows.
@@ -90,7 +86,6 @@ class RegistrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.runner = source('desktop/DeskPet.Tests/PortableTests.cs')
         cls.windows_ci = source('.github/workflows/check.yml')
-        cls.mac_ci = source('.github/workflows/macos.yml')
 
     def test_framework_targets_and_shared_compile_inputs_include_every_suite(self):
         targets = set(re.findall(r"'([^']+)'", source('Build.ps1').split('[string]$Target', 1)[0]))
@@ -149,20 +144,14 @@ class RegistrationTests(unittest.TestCase):
         self.assertNotRegex(self.windows_ci, r'DeskPet.Tests.dll --agent-job-session-only\b')
         self.assertNotRegex(self.windows_ci, r'DeskPet.Tests.dll --agent-job-tools-only\b')
 
-    def test_both_ci_platforms_execute_registration_and_preserve_job_evidence(self):
-        for ci in (self.windows_ci, self.mac_ci):
-            self.assertRegex(ci, r'python3? tests/AgentJobRegistrationTests.py')
+    def test_windows_ci_executes_registration_and_preserves_job_evidence(self):
+        self.assertRegex(self.windows_ci, r'python tests/AgentJobRegistrationTests.py')
         self.assertRegex(self.windows_ci, r'(?s)if: always\(\).*?uses: actions/upload-artifact@v6.*?work/agent-jobs-validation/ci/')
         self.assertIn('Start-Transcript -Path work/agent-jobs-validation/ci/framework.log', self.windows_ci)
         self.assertIn('Start-Transcript -Path work/agent-jobs-validation/ci/shared.log', self.windows_ci)
         self.assertIn('finally { Stop-Transcript }', self.windows_ci)
-        self.assertRegex(self.mac_ci, r'DeskPet.Tests.dll --agent-jobs-only.*?tee "\$REPORT_ROOT/agent-jobs-logic.log"')
-        self.assertRegex(self.mac_ci, r'(?s)if: always\(\).*?uses: actions/upload-artifact@v6.*?work/macos-reports-\$\{\{ matrix.arch \}\}/')
 
-    def test_macos_ci_does_not_claim_windows_process_acceptance(self):
-        for flag in ('--agent-jobs-native-only', '--agent-job-integration-only',
-                     '--agent-job-session-only', '--agent-jobs-resources-only'):
-            self.assertNotIn(flag, self.mac_ci)
+    def test_unsupported_platform_never_exposes_job_tools(self):
         self.assertIn('UnsupportedPlatformNeverExposesJobTools', source('tests/AgentJobToolTests.cs'))
 
 

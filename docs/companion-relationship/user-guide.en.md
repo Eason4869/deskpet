@@ -1,8 +1,6 @@
 # Companion home, relationships and keepsakes
 
-[简体中文](user-guide.md) · [Feature entry matrix](feature-entry-matrix.md) · [Schemas and identity](schema-and-packs.md)
-
-This guide describes stable `0.11.1`. The [historical acceptance snapshot](acceptance.md) retains development evidence and platform limits; current binaries and checksums are on the stable Release. Mac packages remain unnotarized ad-hoc previews; CI validation is distinct from manual acceptance on user hardware.
+[简体中文](user-guide.md) · [Schemas and identity](schema-and-packs.md)
 
 ## Open home and find features
 
@@ -35,7 +33,7 @@ Disabling growth preserves the relationship and stops new growth; enabling it la
 
 Saved stages remain available at home. A readable gradient sits behind the right-side text, with a restrained stage/holiday ornament below the title and the complete character artwork in the composition. Preview and save use the same frozen image. Export produces the full **800×480 PNG** with the companion name, stage, actual earned date, stage message and valid days-since-meeting at that milestone. Missing or inverted dates do not invent a day count.
 
-Choose a save location after pressing Save. Cancellation writes nothing; failure is reported and can be retried. Exported PNGs are user data and are not registered as disposable cache. Native save-dialog interaction and macOS device behavior require their separate platform checks.
+Choose a location after pressing Save. Canceling preserves existing files, and errors can be retried. Exported PNGs are retained as user data.
 
 ## Holiday keepsakes
 

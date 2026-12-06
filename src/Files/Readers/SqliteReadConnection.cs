@@ -153,26 +153,14 @@ namespace Dafeiyu
         static IntPtr LoadVerifiedLibrary()
         {
 #if NET10_0
-            string relative = "e_sqlite3.dll";
-            string rid = "win-x64";
-            string expected = WindowsHash;
+            string relative, rid, expected;
             string root = AppDomain.CurrentDomain.BaseDirectory;
             Architecture arch = RuntimeInformation.ProcessArchitecture;
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && arch == Architecture.X64)
-                rid = "win-x64";
-            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) && (arch == Architecture.Arm64 || arch == Architecture.X64))
             {
-                relative = "libe_sqlite3.dylib";
-                rid = arch == Architecture.Arm64 ? "osx-arm64" : "osx-x64";
-                expected = arch == Architecture.Arm64
-                    ? "2b27f45233818ae11d97016ca2a16dffcf63a53c46f60bcd52b342fc187b0c83"
-                    : "20143ee08a1af0a510368e14109f512d7c7870481ba16937ae5733a415d0a201";
-                // The macOS packaging step verifies vendored inputs and then signs
-                // all native payloads. macOS validates the signed library on load.
-                var payload = new DirectoryInfo(root);
-                if (payload.Name == "MacOS" && payload.Parent != null && payload.Parent.Name == "Contents" &&
-                    payload.Parent.Parent != null && payload.Parent.Parent.Name.EndsWith(".app", StringComparison.Ordinal))
-                    expected = null;
+                relative = "e_sqlite3.dll";
+                rid = "win-x64";
+                expected = WindowsHash;
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && arch == Architecture.X64)
             {
@@ -186,7 +174,7 @@ namespace Dafeiyu
             {
                 using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    if (expected != null) VerifyHash(file, expected);
+                    VerifyHash(file, expected);
                     return NativeLibrary.Load(path);
                 }
             }

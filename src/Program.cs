@@ -44,6 +44,12 @@ namespace Dafeiyu
 
         [STAThread] public static void Main(string[] startupArgs)
         {
+            if (startupArgs.Length > 0 && startupArgs[0] == "--install-addons")
+            {
+                Environment.ExitCode = InstallerDownloads.Run(startupArgs);
+                return;
+            }
+
             string suffix = WindowsIdentity.GetCurrent().User.Value;
             string instancePrefix="Local\\Dafeiyu.DeskPet.";
             string installationName=ReleaseInfo.InstallationMutex;

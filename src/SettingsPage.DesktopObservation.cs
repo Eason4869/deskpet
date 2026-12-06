@@ -17,7 +17,8 @@ namespace Dafeiyu
         CheckBox observationToggle;
         StackPanel observationGroup;
         TextBlock observationStatus, observationDestination, observationTextDestination, observationRoute, observationModel;Button observationConfirm,observationPause,observationTest;
-        bool observationDraftEnabled,refreshingObservationEnabled;
+        Button observationGreetingPreview;
+        bool observationDraftEnabled,refreshingObservationEnabled,previewingObservationGreeting,testingObservation;
         List<string> observationExcludedDraft;ListBox observationExcludedList;bool resumeAfterExclusionSave;
         ComboBox observationScope;StackPanel observationExclusions;TextBlock observationExcludedEmpty;bool refreshingObservationScope;
         FrameworkElement CreateObservationSettingsGroup()
@@ -25,7 +26,12 @@ namespace Dafeiyu
             observationDraftEnabled=pet.Settings.DesktopObservationEnabled;observationExcludedDraft=new List<string>(pet.Settings.DesktopObservationExcludedApps);
             observationGroup=new StackPanel { Name="DesktopObservationGroup" };
             observationGroup.Children.Add(Heading(()=>TextResources.Get("desktopObservation.settings.title")));
-            observationToggle=SettingsSurface.Toggle(()=>TextResources.Get("desktopObservation.settings.enabled"),observationDraftEnabled,async value=>{if(refreshingObservationEnabled)return;observationDraftEnabled=value;await SaveObservationEnabledAsync(value);});
+            observationToggle=SettingsSurface.Toggle(()=>TextResources.Get("desktopObservation.settings.enabled"),observationDraftEnabled,async value=>{
+                if(refreshingObservationEnabled)return;
+                observationDraftEnabled=value;
+                RefreshObservationGreetingPreview();
+                await SaveObservationEnabledAsync(value);
+            });
             observationToggle.Name="DesktopObservationEnabled";observationGroup.Children.Add(observationToggle);
             observationGroup.Children.Add(LocalizedUi.Text(()=>TextResources.Get("desktopObservation.settings.help"),12,Ui.Muted));
             observationScope=new ComboBox{Name="DesktopObservationScope",MinHeight=36,HorizontalContentAlignment=HorizontalAlignment.Stretch};
@@ -56,7 +62,11 @@ namespace Dafeiyu
             observationTextDestination=LocalizedUi.With(Ui.InlineText(ObservationDestinationLine(1),12,Ui.Muted),"Text",()=>ObservationDestinationLine(1));observationTextDestination.Name="DesktopObservationTextDestination";LocalizedUi.Set(observationTextDestination,"ToolTip",()=>ObservationDestinationLine(1));details.Children.Add(observationTextDestination);
             var actions=new WrapPanel { Margin=new Thickness(0,8,0,0) };
             var preview=LocalizedUi.Button(()=>TextResources.Get("desktopObservation.preview.action"));preview.Name="DesktopObservationPreview";preview.Click+=async delegate{await pet.PreviewObservationAsync();};actions.Children.Add(preview);
-            var test=LocalizedUi.Button(()=>TextResources.Get("desktopObservation.test.action"));observationTest=test;test.Name="DesktopObservationUploadTest";test.Click+=async delegate{await pet.TestObservationAsync();};actions.Children.Add(test);
+            var test=LocalizedUi.Button(()=>TextResources.Get("desktopObservation.test.action"));
+            observationTest=test;
+            test.Name="DesktopObservationUploadTest";
+            test.Click+=async delegate{if(test.IsEnabled)await RunObservationTestAsync(pet.TestObservationAsync);};
+            actions.Children.Add(test);
             var pause=LocalizedUi.Button(()=>pet.ObservationPaused?TextResources.Get("desktopObservation.resume"):TextResources.Get("desktopObservation.pause"));observationPause=pause;pause.Name="DesktopObservationPause";pause.Click+=delegate{if(!pet.ObservationPaused)pet.SetObservationPaused(true);else if(observationDraftEnabled && pet.Settings.DesktopObservationEnabled && !ActiveExclusionsDirty())pet.SetObservationPaused(false);RefreshObservation();};actions.Children.Add(pause);
             var confirm=LocalizedUi.Button(()=>TextResources.Get("desktopObservation.confirm"));observationConfirm=confirm;confirm.Name="DesktopObservationConfirm";confirm.IsEnabled=pet.Settings.DesktopObservationEnabled;confirm.Click+=async delegate{if(pet.Settings.DesktopObservationEnabled)await SaveObservationEnabledAsync(true);};actions.Children.Add(confirm);
             details.Children.Add(actions);
@@ -107,6 +117,7 @@ namespace Dafeiyu
         string ObservationStatus()
         {
             if(observationStatus!=null)observationStatus.Foreground=Ui.Muted;
+            if(testingObservation)return TextResources.Get("desktopObservation.test.running");
             var settings=pet.ObservationSettingsSnapshot();if(settings.GreetingEnabled && settings.AiGreetingEnabled && !settings.DesktopObservationEnabled)return TextResources.Get("desktopObservation.disabled");
             if(pet.ObservationPaused)return TextResources.Get("desktopObservation.paused");var context=new DesktopObservationContext(settings,pet.Skin.Id,pet.Skin.Name,null,null,DateTime.Now,true,true,()=>true);
             var reason=pet.ObservationAdmission(context).Reason;if(reason==ObservationReason.Allowed && pet.ObservationBusy)reason=ObservationReason.Busy;if(reason==ObservationReason.Allowed){var last=pet.LastObservationReason;if(last.HasValue)reason=last.Value;}
@@ -133,7 +144,38 @@ namespace Dafeiyu
             if(summary.Length==0)return index==0?TextResources.Get("desktopObservation.settings.noDestination"):"";
             var lines=summary.Split('\n');return index<lines.Length?lines[index]:"";
         }
-        internal void RefreshObservation(){if(observationToggle!=null){refreshingObservationEnabled=true;observationToggle.IsChecked=observationDraftEnabled;refreshingObservationEnabled=false;}RefreshObservationScope();if(observationTest!=null){var testSettings=pet.ObservationSettingsSnapshot();observationTest.IsEnabled=testSettings.DesktopObservationEnabled && testSettings.GreetingEnabled && testSettings.AiGreetingEnabled && !pet.ObservationPaused && !pet.ObservationBusy && DesktopObservationConsent.IsConfirmed(testSettings) && ImageModelResolver.Resolve(testSettings,null).Route!=ImageRouteKind.Unavailable;}if(observationPause!=null){observationPause.IsEnabled=pet.Settings.DesktopObservationEnabled && observationDraftEnabled && !ActiveExclusionsDirty();observationPause.Content=pet.ObservationPaused?TextResources.Get("desktopObservation.resume"):TextResources.Get("desktopObservation.pause");}if(observationConfirm!=null){var global=pet.ObservationSettingsSnapshot();observationConfirm.Visibility=global.DesktopObservationEnabled && !DesktopObservationConsent.IsConfirmed(global)?Visibility.Visible:Visibility.Collapsed;observationConfirm.IsEnabled=global.DesktopObservationEnabled && DesktopObservationUiText.ReceivingSummary(global).Length>0;}if(observationModel!=null)observationModel.Text=ObservationModel();if(observationRoute!=null)observationRoute.Text=ObservationRoute();if(observationStatus!=null)observationStatus.Text=ObservationStatus();if(observationDestination!=null)observationDestination.Text=ObservationDestinationLine(0);if(observationTextDestination!=null){observationTextDestination.Text=ObservationDestinationLine(1);observationTextDestination.Visibility=observationTextDestination.Text.Length==0?Visibility.Collapsed:Visibility.Visible;}}
+        void RefreshObservationGreetingPreview()
+        {
+            if(observationGreetingPreview!=null)
+                observationGreetingPreview.IsEnabled=observationDraftEnabled&&pet.Settings.DesktopObservationEnabled&&!previewingObservationGreeting;
+        }
+        internal async Task RunObservationTestAsync(Func<Task> run)
+        {
+            if(testingObservation)return;
+            testingObservation=true;
+            try{RefreshObservation();await run();}
+            finally{testingObservation=false;RefreshObservation();}
+        }
+        internal void RefreshObservation()
+        {
+            RefreshObservationGreetingPreview();
+            if(observationToggle!=null){refreshingObservationEnabled=true;observationToggle.IsChecked=observationDraftEnabled;refreshingObservationEnabled=false;}
+            RefreshObservationScope();
+            if(observationTest!=null)
+            {
+                var testSettings=pet.ObservationSettingsSnapshot();
+                observationTest.IsEnabled=!testingObservation && testSettings.DesktopObservationEnabled && testSettings.GreetingEnabled &&
+                    testSettings.AiGreetingEnabled && !pet.ObservationPaused && !pet.ObservationBusy &&
+                    DesktopObservationConsent.IsConfirmed(testSettings) && ImageModelResolver.Resolve(testSettings,null).Route!=ImageRouteKind.Unavailable;
+            }
+            if(observationPause!=null){observationPause.IsEnabled=pet.Settings.DesktopObservationEnabled && observationDraftEnabled && !ActiveExclusionsDirty();observationPause.Content=pet.ObservationPaused?TextResources.Get("desktopObservation.resume"):TextResources.Get("desktopObservation.pause");}
+            if(observationConfirm!=null){var global=pet.ObservationSettingsSnapshot();observationConfirm.Visibility=global.DesktopObservationEnabled && !DesktopObservationConsent.IsConfirmed(global)?Visibility.Visible:Visibility.Collapsed;observationConfirm.IsEnabled=global.DesktopObservationEnabled && DesktopObservationUiText.ReceivingSummary(global).Length>0;}
+            if(observationModel!=null)observationModel.Text=ObservationModel();
+            if(observationRoute!=null)observationRoute.Text=ObservationRoute();
+            if(observationStatus!=null)observationStatus.Text=ObservationStatus();
+            if(observationDestination!=null)observationDestination.Text=ObservationDestinationLine(0);
+            if(observationTextDestination!=null){observationTextDestination.Text=ObservationDestinationLine(1);observationTextDestination.Visibility=observationTextDestination.Text.Length==0?Visibility.Collapsed:Visibility.Visible;}
+        }
         async Task SaveObservationDraftAsync()
         {
             if(observationDraftEnabled!=pet.Settings.DesktopObservationEnabled){await SaveObservationEnabledAsync(observationDraftEnabled);if(observationDraftEnabled!=pet.Settings.DesktopObservationEnabled)return;}

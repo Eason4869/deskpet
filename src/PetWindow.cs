@@ -207,12 +207,12 @@ namespace Dafeiyu
         public ProjectCatalogStore ProjectStore {get{if(projectCatalogStore==null){var ignored=Projects;}return projectCatalogStore;}}
         DeepSeekWebAccount deepSeekWeb;
         bool deepSeekWebSubmissionPending;
-        internal DeepSeekWebAccount DeepSeekWeb {get{return deepSeekWeb??(deepSeekWeb=new DeepSeekWebAccount(Store.DirectoryPath));}}
+        internal DeepSeekWebAccount DeepSeekWeb {get{return deepSeekWeb??(deepSeekWeb=new DeepSeekWebAccount(Store.DirectoryPath,()=>Settings.DeepSeekWebEnabled));}}
         public ConversationWorkspaceManager Workspaces
         {
             get
             {
-                if(workspaces==null){workspaces=new ConversationWorkspaceManager(Store.DirectoryPath,Skin.Id,delegate{return new ApiClient();},delegate{return new SpeechOutput(new ApiClient(),Path.Combine(Store.DirectoryPath,"audio-cache"),Dispatcher);},delegate{return new AudioRecorder();},delegate{return Settings;},delegate{return Settings.SaveChatHistory;},DataMaintenance);workspaces.DeepSeekWebAccount=DeepSeekWeb;workspaces.Relationships=Relationships;workspaces.RelationshipCompanion=()=>RelationshipCompanionId;workspaces.JobServices=AgentJobs;workspaces.ApprovalProvider=new AgentApprovalController(this);workspaces.QuestionProvider=QuestionController;workspaces.GitHubConnectionRequest=(request,cancel)=>GitHubAppConnection.ConnectFromWorkAsync(this,request,cancel);workspaces.ImageStore=ImageStore;workspaces.ImageClient=ImageClient;workspaces.ImageTasks=ImageTasks;workspaces.ImageUsage=ImageUsage;workspaces.McpConnections=McpConnections;workspaces.StateChanged+=ConversationChanged;}
+                if(workspaces==null){workspaces=new ConversationWorkspaceManager(Store.DirectoryPath,Skin.Id,delegate{return new ApiClient();},delegate{return new SpeechOutput(new ApiClient(),Path.Combine(Store.DirectoryPath,"audio-cache"),Dispatcher);},delegate{return new AudioRecorder();},delegate{return Settings;},delegate{return Settings.SaveChatHistory;},DataMaintenance);workspaces.DeepSeekWebAccount=DeepSeekWeb;workspaces.Relationships=Relationships;workspaces.RelationshipCompanion=()=>RelationshipCompanionId;workspaces.JobServices=AgentJobs;workspaces.ApprovalProvider=new AgentApprovalController(this);workspaces.QuestionProvider=QuestionController;workspaces.CanAutoReadReply=CanAutoReadReply;workspaces.GitHubConnectionRequest=(request,cancel)=>GitHubAppConnection.ConnectFromWorkAsync(this,request,cancel);workspaces.ImageStore=ImageStore;workspaces.ImageClient=ImageClient;workspaces.ImageTasks=ImageTasks;workspaces.ImageUsage=ImageUsage;workspaces.McpConnections=McpConnections;workspaces.StateChanged+=ConversationChanged;}
                 return workspaces;
             }
         }
@@ -223,7 +223,7 @@ namespace Dafeiyu
                 if(conversation==null)
                 {
                     var api=new ApiClient();var voice=new SpeechOutput(api,Path.Combine(Store.DirectoryPath,"audio-cache"),Dispatcher);
-                    conversation=new ConversationSession(api,voice,delegate {return new AudioRecorder();},new HistoryStore(Path.Combine(Store.DirectoryPath,"history")),delegate {return Settings.SaveChatHistory;},maintenance:DataMaintenance);conversation.AttachmentDataRoot=Store.DirectoryPath;conversation.ConfigureRelationships(Relationships,()=>RelationshipCompanionId);conversation.ApprovalProvider=new AgentApprovalController(this);ConfigureImageServices(conversation);conversation.McpConnections=McpConnections;conversation.SelectPersona(Skin.Id);conversation.StateChanged+=ConversationChanged;conversation.HistoryChanged+=ConversationMemoryChanged;
+                    conversation=new ConversationSession(api,voice,delegate {return new AudioRecorder();},new HistoryStore(Path.Combine(Store.DirectoryPath,"history")),delegate {return Settings.SaveChatHistory;},maintenance:DataMaintenance);conversation.CanAutoReadReply=CanAutoReadReply;conversation.AttachmentDataRoot=Store.DirectoryPath;conversation.ConfigureRelationships(Relationships,()=>RelationshipCompanionId);conversation.ApprovalProvider=new AgentApprovalController(this);ConfigureImageServices(conversation);conversation.McpConnections=McpConnections;conversation.SelectPersona(Skin.Id);conversation.StateChanged+=ConversationChanged;conversation.HistoryChanged+=ConversationMemoryChanged;
                 }
                 return conversation;
             }
@@ -419,8 +419,10 @@ namespace Dafeiyu
         private void ProbeGreetings(DateTime now,bool fullscreen)
         {
             bool allowed=GreetingAllowed(fullscreen,false);
+            bool wasObservationPreview=ObservationGreetingPreviewActive;
             if(greetingRequest!=null && !GreetingAllowed(fullscreen,greetingPreview))CancelPendingGreeting();
             if(fullscreen && greeting!=null && greeting.IsVisible)greeting.Hide();
+            if(wasObservationPreview)return;
             if(greetingSchedule.TryTake(now,allowed && greetingRequest==null))ShowGreeting();
         }
         private void RecordPetInteraction(){InvalidateObservation();if(idleSleep!=null)idleSleep.Touch(watch.Elapsed.TotalSeconds);}
@@ -481,7 +483,7 @@ namespace Dafeiyu
                 int x=(int)Math.Floor((cursor.X-bounds.Left)/bounds.Width*width-shownOffset.X*width/480),y=(int)Math.Floor((cursor.Y-bounds.Top)/bounds.Height*height-shownOffset.Y*height/520);if(shownMirrored)x=width-1-x;
                 solid=(shownMotion!=null?shownMotion.AlphaAt(shownSample,x,y):shownSupplemental?interactionAtlas.AlphaAt(shownRow,shownCol,x,y):atlas.AlphaAt(shownRow,shownCol,x,y))>=24;
             }
-            bool allowed=!Paused && !dragging && !walking && !interaction.Active && !HolidayPlaying && !holidayTransition.Active && !IsUpdating && !GuideActive && !Settings.ClickThrough && !clickTimer.IsEnabled && (Animation.State=="idle" || DialogueBusy) && (ContextMenu==null || !ContextMenu.IsOpen) && (palette==null || !palette.IsVisible);
+            bool allowed=!Paused && !dragging && !walking && !interaction.Active && !ObservationGreetingPreviewOwnsMotion && !HolidayPlaying && !holidayTransition.Active && !IsUpdating && !GuideActive && !Settings.ClickThrough && !clickTimer.IsEnabled && (Animation.State=="idle" || DialogueBusy) && (ContextMenu==null || !ContextMenu.IsOpen) && (palette==null || !palette.IsVisible);
             if(hover.Update(solid && DesktopInterop.IsWindowAtPoint(handle,cursor),inside,allowed))
             {
                 if(TryHolidayHover()){nextWalk=WanderSchedule.Next(watch.Elapsed.TotalSeconds,random.NextDouble());return;}
@@ -491,7 +493,7 @@ namespace Dafeiyu
         }
         private void Wander(double delta,double now,Point cursor)
         {
-            if(interaction.Active)return;
+            if(interaction.Active || ObservationGreetingPreviewOwnsMotion)return;
             if(Settings.QuietMode || Settings.LockPosition){if(walking){walking=false;Animation.Play("idle",0);SavePosition();}return;}
             if(DialogueBusy || (quick!=null && quick.IsVisible)) return;
             if(!Settings.Wander && walking) { walking=false; Animation.Play("idle",0); SavePosition(); }
@@ -804,7 +806,7 @@ namespace Dafeiyu
         internal bool CanSelectDeepSeekWeb(ConversationSession session)
         {
             var workspace=ConversationModeWorkspace(session);
-            return workspace!=null&&workspace.Definition.Mode!="work"&&!IsProactiveTransient(session);
+            return Settings.DeepSeekWebEnabled&&workspace!=null&&workspace.Definition.Mode!="work"&&!IsProactiveTransient(session);
         }
         internal bool ConfirmDeepSeekWebSource(ConversationSession session,Window owner,bool useWeb)
         {
@@ -818,6 +820,7 @@ namespace Dafeiyu
         }
         internal ConversationSession SelectDeepSeekWebSource(ConversationSession session,Window owner,bool useWeb)
         {
+            if(useWeb)DeepSeekWeb.RequireEnabled();
             var workspace=ConversationModeWorkspace(session);
             if(workspace==null||workspace.Definition.Mode=="work"||closing||IsUpdating)
                 throw new ApiException(TextResources.Get("deepSeekWeb.unavailable"));
@@ -869,6 +872,7 @@ namespace Dafeiyu
         }
         internal async Task ResumeDeepSeekWebSubmissionAsync(Func<Task<bool>> signIn,Action submit)
         {
+            DeepSeekWeb.RequireEnabled();
             if(deepSeekWebSubmissionPending||DeepSeekWeb.Busy||Workspaces.OpenWorkspaces.Any(workspace=>{
                 if(!workspace.UsesDeepSeekWeb)return false;
                 var session=workspace.Session;
@@ -880,7 +884,10 @@ namespace Dafeiyu
             try
             {
                 if(await signIn())
-                    await Dispatcher.InvokeAsync(submit,System.Windows.Threading.DispatcherPriority.Background);
+                    await Dispatcher.InvokeAsync(()=>{
+                        DeepSeekWeb.RequireEnabled();
+                        submit();
+                    },System.Windows.Threading.DispatcherPriority.Background);
             }
             finally {deepSeekWebSubmissionPending=false;}
         }
@@ -1177,6 +1184,7 @@ namespace Dafeiyu
         public void NewChatConversation(string sectionId){BeginDraftConversation(null,false,sectionId);}
         bool UseDeepSeekWebForNewChat()
         {
+            if(!Settings.DeepSeekWebEnabled)return false;
             var current=Settings.Text;
             if(current==null || String.IsNullOrWhiteSpace(current.Model) || current.Protocol=="system-speech")return true;
             if(AuthorizationAccounts.Protocols.Contains(current.Protocol))
@@ -1200,6 +1208,8 @@ namespace Dafeiyu
         void BeginDraftConversation(ProjectDefinition project,bool? workEntry=null,string sectionId=null)
         {
             if(closing || IsUpdating || ReturnToGuide())return;
+            var reading=replySpeechSession;
+            if(reading!=null)reading.StopSpeech();
             ShowDraftConversation(CreateDraftConversation(project,workEntry??Settings.AgentEnabled,sectionId));
         }
         void ShowDraftConversation(ConversationWorkspace workspace)
@@ -1312,7 +1322,8 @@ namespace Dafeiyu
             if(quick!=null&&!quick.IsVisible&&quickWorkspace!=null&&quickWorkspace.UsesDeepSeekWeb&&
                 chat!=null&&chat.ConversationId==quickWorkspace.Id)quick.Close();
             CancelInteraction();UpdateFrame();DismissGreeting();visibility.OverrideFullscreen=true;visibility.UserVisible=true;ApplyVisibility();
-            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat()));
+            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.DeepSeekWebEnabled&&
+                (Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat())));
             if(!quick.IsVisible)quick.Show();quick.FollowPet();quick.SetGuidePreview(preview);quick.Activate();if(!preview)quick.FocusInput();
         }
         ConversationWorkspace CreateQuickChatDraft(bool useWeb)
@@ -1355,6 +1366,13 @@ namespace Dafeiyu
         {InvalidateObservation();greetingGeneration++;relationshipContentEpoch++;var pending=greetingRequest;greetingRequest=null;if(pending!=null){pending.Cancel();if(retry && !greetingPreview && !greetingObservation && !closing && greetingSchedule!=null)greetingSchedule.Defer(DateTime.UtcNow);}}
         private void DismissGreeting(bool restartTimer=false){StopProactiveGreetingSpeech();if(restartTimer)InvalidateObservation(true);CancelPendingGreeting(!restartTimer);if(greeting!=null)greeting.Hide();if(restartTimer)ResetGreetingSchedule();}
         public void PreviewGreeting(){if(!closing && IsPetVisible)RunGreeting(true);}
+        bool ShowGreetingBubble(string line,string eventId)
+        {
+            if(greeting==null)greeting=new GreetingBubbleWindow(this);
+            greeting.ShowGreeting(line,eventId);
+            if(!greeting.IsVisible)return false;
+            SpeakProactiveGreeting(line);return true;
+        }
         private void ShowGreeting(){RunGreeting(false);}
         private async void RunGreeting(bool preview)
         {
@@ -1387,12 +1405,10 @@ namespace Dafeiyu
                 if(snapshot.GreetingEnabled!=Settings.GreetingEnabled || snapshot.AiGreetingEnabled!=Settings.AiGreetingEnabled || snapshot.SystemPrompt!=Settings.SystemPrompt || !SameGreetingConnection(snapshot.Text,Settings.Text) || !GreetingAllowed(DesktopInterop.ForegroundIsFullScreen(handle),preview)){CancelPendingGreeting();return;}
                 greetingRequest=null;
 
-                if(greeting==null)greeting=new GreetingBubbleWindow(this);
                 string eventId=null;
                 if(!preview) eventId=decision!=null && decision.CandidateEvent!=null ? decision.CandidateEvent.Id : Guid.NewGuid().ToString("N");
-                if(decision!=null && (System.Threading.Interlocked.Read(ref observationResultEpoch)!=System.Threading.Interlocked.Read(ref observationEpoch) || !ObservationInputCurrent() || observationPaused || !Settings.DesktopObservationEnabled || !DesktopObservationConsent.IsConfirmed(ObservationSettingsSnapshot()) || !ObservationTargetCurrent(decision) || System.Threading.Interlocked.Read(ref observationResultEpoch)!=System.Threading.Interlocked.Read(ref observationEpoch) || !ObservationInputCurrent()))return;
-                greeting.ShowGreeting(line,eventId);
-                if(greeting.IsVisible){SpeakProactiveGreeting(line);recent.Add(line);while(recent.Count>8)recent.RemoveAt(0);}
+                if(decision!=null && !ObservationGreetingCurrent(decision))return;
+                if(ShowGreetingBubble(line,eventId)){recent.Add(line);while(recent.Count>8)recent.RemoveAt(0);}
                 if(!preview&&greeting.IsVisible){
                     var shown=decision!=null && decision.CandidateEvent!=null?decision.CandidateEvent:new ProactiveEvent(eventId,skinId,line,null,DateTime.UtcNow,null,null);
                     observationEvents.Register(shown);RememberProactiveEvent(eventId,snapshot);RememberRelationshipWelcome(stage,line);if(Holidays!=null)Holidays.MarkGreetingShown(holiday);
@@ -1452,13 +1468,35 @@ namespace Dafeiyu
         private void ConversationMemoryChanged()
         {if(closing)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(ConversationMemoryChanged));return;}DismissGreeting();}
         public void UpdateVoiceVolume(int volume){RefreshProactiveGreetingSpeech();RefreshNotificationSounds();foreach(var session in ConversationSessions)session.SetVolume(volume);if(live!=null)live.SetVolume(volume);}
-        public void StopReplySpeech(){StopProactiveGreetingSpeech();foreach(var session in ConversationSessions)session.StopSpeech();}
+        public void StopReplySpeech(){foreach(var session in ConversationSessions)session.StopSpeech();}
+        private Window replySpeechWindow;
+        private volatile ConversationSession replySpeechSession;
+        private bool CanAutoReadReply(ConversationSession session){return ReferenceEquals(replySpeechSession,session);}
+        internal void SelectReplySpeechSession(Window window,ConversationSession session)
+        {
+            var previous=replySpeechSession;
+            if(ReferenceEquals(replySpeechWindow,window)&&ReferenceEquals(previous,session))return;
+            replySpeechWindow=window;
+            if(session!=null)session.CanAutoReadReply=CanAutoReadReply;
+            replySpeechSession=session;
+            if(previous!=null)previous.StopSpeech();
+        }
+        internal void ReleaseReplySpeechWindow(Window window)
+        {
+            if(ReferenceEquals(replySpeechWindow,window))SelectReplySpeechSession(null,null);
+        }
         public event Action ReplySpeechChanged;
+        internal void NotifyReplySpeechChanged()
+        {
+            if(!Settings.ReadReplies)StopReplySpeech();
+            if(ReplySpeechChanged!=null)ReplySpeechChanged();
+        }
         public void SetReplySpeech(bool enabled)
         {
             if(Settings.ReadReplies==enabled)return;
-            Settings.ReadReplies=enabled;if(!enabled)StopReplySpeech();SaveSettings();
-            if(ReplySpeechChanged!=null)ReplySpeechChanged();
+            Settings.ReadReplies=enabled;
+            SaveSettings();
+            NotifyReplySpeechChanged();
         }
         public void HidePet() { bool wasVisible=IsPetVisible;operationGestures.VisibilityGesture();operationLaunchObserved=true; if(ContextMenu!=null)ContextMenu.IsOpen=false;if(palette!=null)palette.Close();if(call!=null)call.Close();CancelInteraction();visibility.UserVisible=false;visibility.OverrideFullscreen=false;DismissGreeting();walking=false;Animation.Play("idle",0);SavePosition();if(quick!=null)quick.Hide();ApplyVisibility();if(wasVisible&&!IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Hide); }
         public void RestorePet(){RestorePet(true);}

@@ -242,16 +242,17 @@ namespace Dafeiyu.Tests
             public string ExtraHeader = "";
             public int DelayMilliseconds;
             public int DelayBodyMilliseconds;
+            internal Func<string,Task> BeforeResponse;
             private readonly TaskCompletionSource<bool> headersSent=new TaskCompletionSource<bool>();
             public Task HeadersSent { get {return headersSent.Task;} }
             public Task Done;
             public Fixture(string json, int statusCode = 200, IPAddress bindAddress=null) : this(Encoding.UTF8.GetBytes(json), "application/json", statusCode,bindAddress) { }
-            public Fixture(byte[] bytes, string mime, int statusCode = 200, IPAddress bindAddress=null)
+            public Fixture(byte[] bytes, string mime, int statusCode = 200, IPAddress bindAddress=null, int requests=1)
             {
                 reply = bytes; replyType = mime; status = statusCode;
                 listener = new TcpListener(bindAddress??IPAddress.Loopback, 0); listener.Start();
                 Url = "http://"+(bindAddress??IPAddress.Loopback).ToString()+":" + ((IPEndPoint)listener.LocalEndpoint).Port;
-                Done = Task.Run((Func<Task>)Serve);
+                Done = Task.Run(async delegate { for(int index=0;index<requests;index++)await Serve(); });
             }
             private async Task Serve()
             {
@@ -283,6 +284,7 @@ namespace Dafeiyu.Tests
                         byte[] body = new byte[length]; int read = 0;
                         while (read < length) { int count = await stream.ReadAsync(body, read, length - read); if (count == 0) break; read += count; }
                         Body = Encoding.UTF8.GetString(body);
+                        if(BeforeResponse!=null)await BeforeResponse(Body);
                         if (DelayMilliseconds > 0) await Task.Delay(DelayMilliseconds);
                         byte[] response = Encoding.ASCII.GetBytes("HTTP/1.1 " + status + " Test\r\nContent-Type: " + replyType + "\r\nContent-Length: " + reply.Length + "\r\nConnection: close\r\n" + ExtraHeader + "\r\n");
                         await stream.WriteAsync(response, 0, response.Length); headersSent.TrySetResult(true);

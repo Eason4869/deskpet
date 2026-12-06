@@ -47,10 +47,12 @@ namespace Dafeiyu
         private string profileId, mappingId, uncertainId, uncertainTopic;
         private volatile bool connected, busy;
         private bool disposed, disconnecting, identityLost, identityWriteFailed;
+        private readonly Func<bool> enabled;
 
-        internal DeepSeekWebAccount(string dataRoot)
+        internal DeepSeekWebAccount(string dataRoot,Func<bool> enabled=null)
         {
             dispatcher=Dispatcher.CurrentDispatcher;
+            this.enabled=enabled;
             string local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             if(String.IsNullOrEmpty(local))throw new InvalidOperationException();
             // The selected data directory namespaces the profile, but the profile is outside DeskPet data exports.
@@ -61,6 +63,10 @@ namespace Dafeiyu
         internal bool Connected {get{return connected;}}
         internal bool Busy {get{return busy;}}
         internal event Action Changed;
+        internal void RequireEnabled()
+        {
+            if(enabled!=null&&!enabled())throw new ApiException(TextResources.Get("deepSeekWeb.disabled"));
+        }
 
         internal Task<bool> EnsureSignedInAsync(Window owner)
         { return Dispatch(()=>EnsureCoreAsync(owner)); }
@@ -126,6 +132,7 @@ namespace Dafeiyu
 
         private Task<bool> EnsureCoreAsync(Window owner)
         {
+            RequireEnabled();
             CheckProfileAvailable();
             if(busy)throw Notice("busy");
             ScheduleRetiredProfileCleanup();
@@ -294,6 +301,7 @@ namespace Dafeiyu
         private Task<DeepSeekWebReply> BeginSendAsync(string requestedProfile,string topic,string prompt,Action<string> snapshot,
             CancellationToken token,Action<string,string> bind)
         {
+            RequireEnabled();
             CheckProfileAvailable();
             if(generation!=null && !generation.IsCompleted)throw Notice("busy");
             generation=RunSendAsync(requestedProfile,topic,prompt,snapshot,token,bind);
@@ -344,6 +352,7 @@ namespace Dafeiyu
                         throw Notice(fresh?"unavailable":"unconfirmed");
 
                     token.ThrowIfCancellationRequested();
+                    RequireEnabled();
                     dispatched=true;
                     string result=json.Deserialize<string>(await ScriptAsync(page,"start("+json.Serialize(id)+","+
                         json.Serialize(fresh?"":topic)+","+json.Serialize(prompt)+")",token));

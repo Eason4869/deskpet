@@ -95,10 +95,12 @@ namespace Dafeiyu
         internal static RelationshipStageArtAsset Holiday(string companionId,string verifiedCharacterId,string holidayId,string outfitId,string outfitVersion)
         {
             if(companionId!="official:"+verifiedCharacterId)return null;
-            // Both reviewed costume revisions share the original scene. Bind the
-            // actual selected revision without changing old receipts or art inventory.
+            // Reviewed costume revisions share their original scene. Preserve the selected revision in the receipt.
             if(holidayId!="halloween")return all.FirstOrDefault(item=>item.CompanionId==companionId&&item.HolidayId==holidayId&&item.OutfitId==outfitId&&item.OutfitVersion==outfitVersion);
-            if(outfitId!="halloween-2026" || outfitVersion!="1.0.0"&&outfitVersion!="1.0.3"&&outfitVersion!="1.0.4")return null;
+            if(outfitId!="halloween-2026")return null;
+            bool reviewedRevision=outfitVersion=="1.0.0"||outfitVersion=="1.0.3"||outfitVersion=="1.0.4"
+                ||(verifiedCharacterId=="gugugaga"&&outfitVersion=="1.0.5");
+            if(!reviewedRevision)return null;
             foreach(var item in all)if(item.CompanionId==companionId&&item.HolidayId==holidayId&&item.OutfitId==outfitId&&item.HolidayId!=null){
                 if(item.OutfitVersion==outfitVersion)return item;
                 return new RelationshipStageArtAsset(item.CompanionId,item.HolidayId,item.OutfitId,outfitVersion,item.SceneId,item.SceneVersion,item.RelativePath,item.PixelWidth,item.PixelHeight,item.ByteLength,item.Sha256,item.StageId);

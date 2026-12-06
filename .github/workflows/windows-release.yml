@@ -15,7 +15,7 @@ on:
         default: false
         type: boolean
       draft_only:
-        description: Retain verified draft for macOS asset promotion before publication
+        description: Retain the verified Windows draft for manual review
         default: false
         type: boolean
 permissions:
@@ -174,7 +174,7 @@ jobs:
           }
           python Package.py --output-directory $artifacts --compat-app-directory $compatApp --copilot-runtime-archive $env:DESKPET_COPILOT_ARCHIVE
           if ($LASTEXITCODE) { throw 'Packaging failed' }
-          & ./BuildInstaller.ps1 @installer
+          & ./BuildInstaller.ps1 @installer -AppDirectory $compatApp
           if ($LASTEXITCODE) { throw 'Installer build failed' }
           & ./BuildInstaller.ps1 @installer -Compatibility -AppDirectory $compatApp
           if ($LASTEXITCODE) { throw 'Compatible installer build failed' }
@@ -207,6 +207,20 @@ jobs:
           $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
           python tests/LegacyWindowsCompatibilitySmoke.py --portable (Join-Path $artifacts 'DeskPet-Windows-1.0.12.zip') --setup (Join-Path $artifacts 'DeskPet-Setup-1.0.12.exe') --full-setup (Join-Path $artifacts 'DeskPet-Windows-Setup-1.0.12.exe') --work-directory $env:RUNNER_TEMP --archived-v1011 (Join-Path $env:RUNNER_TEMP 'deskpet-legacy-v1011')
           if ($LASTEXITCODE) { throw 'Genuine legacy Windows upgrade acceptance failed' }
+      - name: Upgrade genuine v1.0.12
+        if: ${{ inputs.tag == 'v1.0.13' }}
+        shell: pwsh
+        run: |
+          $version = (Get-Content work/release-metadata.json -Raw | ConvertFrom-Json).version
+          $artifacts = Join-Path $env:RUNNER_TEMP 'DeskPetArtifacts'
+          python -X utf8 tests/LegacyWindowsCompatibilitySmoke.py `
+            --source-version '1.0.12' `
+            --light-primary-setup `
+            --portable (Join-Path $artifacts "DeskPet-Windows-$version.zip") `
+            --setup (Join-Path $artifacts "DeskPet-Setup-$version.exe") `
+            --full-setup (Join-Path $artifacts "DeskPet-Windows-Setup-$version.exe") `
+            --work-directory $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { throw 'Windows upgrade acceptance failed' }
       - uses: actions/upload-artifact@v6
         with:
           name: verified-windows-release
@@ -282,7 +296,14 @@ jobs:
               Assert-DeskPetPublisherSignature (Join-Path "$PWD/work/artifacts" $name) $publisher
             }
           }
-          $flags = @('--draft','--verify-tag','--title',("DeskPet " + $expected.version),'--notes-file','CHANGELOG.md')
+          $changelog = Get-Content -LiteralPath CHANGELOG.md -Raw -Encoding utf8
+          $releaseVersion = [regex]::Escape($expected.version)
+          $section = [regex]::Match($changelog,
+            "(?ms)^## (?:\[$releaseVersion\]\([^\r\n]+?\)|$releaseVersion)(?=[ \r\n]|$)[^\r\n]*\r?\n(?<notes>.*?)(?=^## |\z)")
+          if (!$section.Success -or !$section.Groups['notes'].Value.Trim()) { throw 'Missing release notes for the tagged version' }
+          $notesPath = Join-Path $env:RUNNER_TEMP 'deskpet-release-notes.md'
+          Set-Content -LiteralPath $notesPath -Value $section.Groups['notes'].Value.Trim() -Encoding utf8
+          $flags = @('--draft','--verify-tag','--title',("DeskPet " + $expected.version),'--notes-file',$notesPath)
           if ($expected.prerelease) { $flags += '--prerelease' }
           gh release create $env:RELEASE_TAG @flags
           if ($LASTEXITCODE) { throw 'Draft creation failed (existing releases are never overwritten)' }
@@ -301,7 +322,7 @@ jobs:
           python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/checked-final.json @latestArguments
           if ($LASTEXITCODE) { throw 'Latest changed; draft retained' }
           if ($env:RELEASE_DRAFT_ONLY -eq 'true') {
-            Write-Output 'Verified draft retained for platform asset promotion.'
+            Write-Output 'Verified Windows draft retained for manual review.'
             exit 0
           }
           gh release edit $env:RELEASE_TAG --draft=false "--latest=$($expected.make_latest)"

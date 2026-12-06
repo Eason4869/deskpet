@@ -9,6 +9,7 @@ namespace Dafeiyu
         internal const int SampleRate = 48000;
         const int FramesPerMillisecond = SampleRate / 1000;
         const int PullMilliseconds = 174, ContactMilliseconds = 160, FinishMilliseconds = 190, ShortMilliseconds = 152;
+        const double ThemeSampleGain = 2.25;
         const double Tau = 2 * Math.PI;
         const double G3 = 196.00, C4 = 261.63, D4 = 293.66, E4 = 329.63, G4 = 392.00, A4 = 440.00, C5 = 523.25;
         static readonly double[] WaterDrops = { D4, G4, E4, C4, E4, A4, G4, D4 };
@@ -34,7 +35,16 @@ namespace Dafeiyu
                 case LiquidThemeCue.Short: frames = ShortMilliseconds * FramesPerMillisecond; break;
                 default: throw new ArgumentOutOfRangeException("cue");
             }
-            if (motion == ThemeTransitionMotion.Zipper) return RenderZipper(cue, dark, frames);
+            var pcm = motion == ThemeTransitionMotion.Zipper
+                ? RenderZipper(cue, dark, frames)
+                : RenderTones(cue, dark, frames, motion);
+            // Raise the source level for every theme cue while retaining the live device volume.
+            PlaybackGain.AmplifyPcm16(pcm, 0, pcm.Length, ThemeSampleGain);
+            return pcm;
+        }
+
+        static byte[] RenderTones(LiquidThemeCue cue, bool dark, int frames, string motion)
+        {
             var mix = new double[frames];
             double pitch = dark ? .75 : 1;
             switch (motion)

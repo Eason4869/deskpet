@@ -150,13 +150,15 @@ namespace Dafeiyu
         // An optional owner transaction, after image validation and before the first
         // real user turn enters history. Failure admits neither history nor model work.
         public Func<Task> BeforeUserTurnAcceptedAsync {get;set;}
+        internal Func<ConversationSession,bool> CanAutoReadReply {get;set;}
         public event Action<ChatMessage> MessageUpdated;
         public event Action HistoryChanged;
         private sealed class Operation
         {
             public readonly CancellationTokenSource Cancel=new CancellationTokenSource();
+            public readonly CancellationTokenSource SpeechCancel=new CancellationTokenSource();
             public readonly TaskCompletionSource<bool> Complete=new TaskCompletionSource<bool>();
-            public LanguageSelection Language;public IDisposable Maintenance;public PetSettings Snapshot,Live; public IAudioRecorder Recorder; public bool Finishing,SuppressSpeech; public int Ended;public string Outcome="";
+            public LanguageSelection Language;public IDisposable Maintenance;public PetSettings Snapshot,Live; public IAudioRecorder Recorder; public bool Finishing; public int Ended;public string Outcome="";
             public Action<string> RecordingFailure;public Action AgentStarted;public Action<bool> ImagePreprocessing;public bool DeferredKernel,KernelStarted;public string KernelInputId;
             public ConversationLog History;public string PersonaId,ReplyId,GuidanceId,Source="text";public IList<ChatMessage> SteeringContext;
             public readonly StringBuilder Partial=new StringBuilder();public readonly Stopwatch Checkpoint=Stopwatch.StartNew();
@@ -640,10 +642,12 @@ namespace Dafeiyu
                 UpdateReply(op,op.Partial.ToString(),token.IsCancellationRequested || e is OperationCanceledException?"cancelled":interrupted?"interrupted":"error",true);
                 if(apiError!=null)throw new ApiException(TextResources.Format("conversationSession.requestReply.template",e.Message),apiError.Code);throw;
             }
-            if(op.WebReply==null && !op.SuppressSpeech && op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
+            var canRead=CanAutoReadReply;
+            if(!op.SpeechCancel.IsCancellationRequested && (canRead==null||canRead(this)) &&
+                op.Live.ReadReplies && op.Live.Volume>0 && !op.Live.QuietMode)
             {
                 SetStage(ConversationStage.Speaking);
-                try { await speech.SpeakAsync(MarkdownContent.PlainText(answer),op.Live.Copy(),token).ConfigureAwait(false); }
+                try { await SpeakAudioAsync(op,MarkdownContent.PlainText(answer),op.Live.Copy()).ConfigureAwait(false); }
                 catch(OperationCanceledException) { if(token.IsCancellationRequested) throw; SetLocalizedNotice(TextResources.Message("conversationSession.requestReply.lastNotice")); }
                 catch(Exception e)
                 { if(!(e is ApiException || e is InvalidOperationException || e is System.IO.IOException || e is UnauthorizedAccessException)) throw; SetLocalizedNotice(LocalizedMessage.Concat(TextResources.Message("conversationSession.requestReply.lastNotice.alternativeA"),(e is ApiException || e is InvalidOperationException ? (object)e.Message : TextResources.Message("conversationSession.requestReply.lastNotice.alternativeB")))); }
@@ -899,7 +903,9 @@ namespace Dafeiyu
             ChatMessage reply;lock(gate)reply=History.Messages.FirstOrDefault(m=>m.Id==id && m.Role=="assistant");
             if(reply==null || String.IsNullOrWhiteSpace(reply.Content))throw new InvalidOperationException(TextResources.Get("conversationSession.speakReplyAsync.text"));
             Operation op=Begin(settings,ConversationStage.Speaking);
-            try{await speech.SpeakAsync(MarkdownContent.PlainText(reply.Content),op.Snapshot,op.Cancel.Token).ConfigureAwait(false);}finally{End(op);}
+            try{await SpeakAudioAsync(op,MarkdownContent.PlainText(reply.Content),op.Snapshot).ConfigureAwait(false);}
+            catch(OperationCanceledException){if(!op.SpeechCancel.IsCancellationRequested)throw;}
+            finally{End(op);}
         }
         public async Task RegenerateAsync(string id,PetSettings settings,string petName)
         {
@@ -916,11 +922,32 @@ namespace Dafeiyu
         public async Task<bool> PreviewSpeechAsync(PetSettings settings,string name)
         {
             Operation op=Begin(settings,ConversationStage.Speaking);
-            try { var voices=settings.ActiveVoiceRecommendations;await speech.SpeakAsync(voices!=null && !String.IsNullOrWhiteSpace(voices.SampleText)?voices.SampleText:TextResources.Format("conversationSession.previewSpeechAsync.speechSpeakAsync",name),op.Snapshot,op.Cancel.Token).ConfigureAwait(false); SetLocalizedNotice(TextResources.Message("conversationSession.previewSpeechAsync.lastNotice")); return true; }
+            try
+            {
+                var voices=settings.ActiveVoiceRecommendations;
+                var sample=voices!=null && !String.IsNullOrWhiteSpace(voices.SampleText)?voices.SampleText:TextResources.Format("conversationSession.previewSpeechAsync.speechSpeakAsync",name);
+                await SpeakAudioAsync(op,sample,op.Snapshot).ConfigureAwait(false);
+                SetLocalizedNotice(TextResources.Message("conversationSession.previewSpeechAsync.lastNotice"));return true;
+            }
+            catch(OperationCanceledException){if(op.SpeechCancel.IsCancellationRequested)return false;throw;}
             finally { FinishOperation(op); }
         }
+        private async Task SpeakAudioAsync(Operation operation,string text,PetSettings settings)
+        {
+            using(var cancellation=CancellationTokenSource.CreateLinkedTokenSource(operation.Cancel.Token,operation.SpeechCancel.Token))
+            {
+                cancellation.Token.ThrowIfCancellationRequested();
+                await speech.SpeakAsync(text,settings,cancellation.Token).ConfigureAwait(false);
+            }
+        }
         public void SetVolume(int volume) { lock(gate)if(active!=null)active.Live.Volume=Math.Max(0,Math.Min(100,volume));speech.SetVolume(volume); }
-        public void StopSpeech() { lock(gate)if(active!=null)active.SuppressSpeech=true;speech.Stop(); }
+        public void StopSpeech()
+        {
+            CancellationTokenSource reading;
+            lock(gate)reading=active==null?null:active.SpeechCancel;
+            if(reading!=null)try{reading.Cancel();}catch(ObjectDisposedException){}
+            speech.Stop();
+        }
         public Task StopAsync(){return StopAsync(false);}
         internal Task StopGoalAsync(){return StopAsync(true);}
 
@@ -954,7 +981,7 @@ namespace Dafeiyu
                 CloseAgentTurnRecording(op);
                 if(Object.ReferenceEquals(active,op)){active=null;RuntimeAction=op.Outcome=="complete"?"review":op.Outcome=="error"?"failed":"idle";TerminalRevision++;}
             }
-            if(op.Workspace!=null){op.Workspace.Dispose();op.Workspace=null;}op.Cancel.Dispose();try{SetStage(ConversationStage.Idle);}finally{op.Complete.TrySetResult(true);if(op.Maintenance!=null)op.Maintenance.Dispose();}
+            if(op.Workspace!=null){op.Workspace.Dispose();op.Workspace=null;}op.Cancel.Dispose();op.SpeechCancel.Dispose();try{SetStage(ConversationStage.Idle);}finally{op.Complete.TrySetResult(true);if(op.Maintenance!=null)op.Maintenance.Dispose();}
         }
         static string ImageInputFailure(string code)
         {

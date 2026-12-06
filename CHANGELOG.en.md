@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.13
+
+- **Windows setup.** The wizard’s download assistant installs the complete packs for all five companions and the GitHub Copilot runtime by default. Either option can be deselected.
+- **Companions.** Fixed Guga’s upper-left gaze in the default and Halloween outfits and reduced memory use when changing outfits repeatedly.
+- **Chat and speech.** Chat follows the latest reply after you send a message. Proactive greetings and replies have separate speech settings. Long replies start playing sooner, and switching chats stops speech from the previous chat.
+- **Settings.** Turn DeepSeek Web on or off in Authorization Center, and preview screen-aware greetings directly from proactive greeting settings.
+- **Platforms.** 1.0.13 ships for Windows. macOS maintenance has ended, and Apple Silicon and Intel previews remain available from 1.0.12. [1.0.12 release](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12)
+
 ## 1.0.12
 
 - **Windows automatic updates.** DeskPet uses lightweight packages for in-app updates, including updates from older versions. Full offline installers and portable packages remain available for manual download. The updated updater supports downloads up to 1 GiB and portable archives up to 2 GiB when extracted.
@@ -390,4 +398,4 @@ Downloads and usage: [1.0.0 release](https://github.com/Eason4869/deskpet/releas
 
 ---
 
-**Earlier development records:** [English development log](docs/development-log.en.md) · [中文开发日志](docs/development-log.md). Older stable/preview labels and source tags retain their original historical meaning and are not the current download entry.
+See the [historical development log](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.en.md) in the 1.0.12 source snapshot.

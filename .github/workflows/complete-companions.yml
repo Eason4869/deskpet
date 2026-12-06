@@ -7,11 +7,7 @@ permissions:
   contents: read
 jobs:
   policy:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
@@ -29,15 +25,12 @@ jobs:
       - name: Existing source binding
         run: dotnet run --project desktop/DeskPet.Tests/DeskPet.Tests.csproj -- --holiday-source-only
       - name: Native Windows package policy
-        if: runner.os == 'Windows'
         shell: powershell
         run: ./Build.ps1 -Target CompleteCompanionTests
       - name: All fifty native outfits and bounded repeated wardrobe cache
-        if: runner.os == 'Windows'
         shell: powershell
         run: ./Build.ps1 -Target CompleteCompanionNativeTests
       - name: Holiday action clocks preserve all poses
-        if: runner.os == 'Windows'
         shell: powershell
         run: ./Build.ps1 -Target CompleteCompanionClockTests
       - name: Encrypted drafts and ten reviewed keepsake sets
@@ -49,7 +42,6 @@ jobs:
       - name: Native quick/full and mode draft isolation
         run: dotnet run --project desktop/DeskPet.Desktop.Tests/DeskPet.Desktop.Tests.csproj --no-build -- --composer-drafts-only
       - name: Native Windows card exports, draft restart and key capture
-        if: runner.os == 'Windows'
         shell: powershell
         run: |
           ./Build.ps1 -Target SeasonalKeepsakeUiTests
@@ -61,7 +53,7 @@ jobs:
           ./Build.ps1 -Target LocalImportUiTests
           if ($LASTEXITCODE) { throw 'Import cancellation failed' }
       - uses: actions/upload-artifact@v6
-        if: always() && runner.os == 'Windows'
+        if: always()
         with:
           name: dev3-native-cards
           path: work/festive-scenes/native-cards

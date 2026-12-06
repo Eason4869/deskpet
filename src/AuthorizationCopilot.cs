@@ -364,6 +364,11 @@ namespace Dafeiyu
         const string WindowsBridge="DeskPet.CopilotBridge.exe";
         static string verifiedRuntime;
 
+        internal static async Task<bool> PrepareRuntimeAsync(ConnectionSettings settings, CancellationToken token)
+        {
+            return File.Exists(await FindRuntimeAsync(settings, token).ConfigureAwait(false));
+        }
+
         static async Task<string> FindRuntimeAsync(ConnectionSettings settings,CancellationToken token)
         {
             bool windows=WindowsCommandRunner.IsWindowsHost;

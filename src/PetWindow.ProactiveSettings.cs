@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace Dafeiyu
 {
@@ -64,6 +65,72 @@ namespace Dafeiyu
             }catch(Exception){if(!closing && !sessionLocked)ShowObservationMessage(TextResources.Get("desktopObservation.preview.empty"),TextResources.Get("desktopObservation.settings.title"));}
         }
         internal bool TryBeginManualObservation(DateTime now){if(now-lastObservationTest<TimeSpan.FromSeconds(10))return false;lastObservationTest=now;return true;}
+        bool ObservationGreetingPreviewActive {get{return greetingRequest!=null && greetingPreview && greetingObservation;}}
+        bool ObservationGreetingPreviewOwnsMotion
+        {
+            get { return ObservationGreetingPreviewActive || (greetingPreview && greetingObservation && greeting!=null && greeting.IsVisible); }
+        }
+        bool ObservationGreetingPreviewAllowed()
+        {
+            return Settings.DesktopObservationEnabled && !observationPaused && !LiveActive &&
+                !DataMaintenance.IsMaintenanceActive && GreetingAllowed(DesktopInterop.ForegroundIsFullScreen(handle),true);
+        }
+        internal async Task<ObservationReason?> PreviewObservationGreetingAsync(Window settingsHost=null)
+        {
+            if(!Settings.DesktopObservationEnabled)return ObservationReason.Disabled;
+            if(greetingRequest!=null || Volatile.Read(ref manualObservationCancel)!=null || ObservationBusy)return ObservationReason.Busy;
+            if(!ObservationGreetingPreviewAllowed())return ObservationReason.Ineligible;
+            var snapshot=ObservationSettingsSnapshot();
+            var skin=Skin;
+            var context=new DesktopObservationContext(snapshot,skin.Id,skin.Name,null,null,DateTime.Now,true,true,()=>true,DesktopObservationMode.GreetingPreview);
+            var admission=ObservationAdmission(context);
+            if(!admission.Allowed)return admission.Reason;
+
+            var cancellation=new CancellationTokenSource();
+            if(Interlocked.CompareExchange(ref manualObservationCancel,cancellation,null)!=null){cancellation.Dispose();return ObservationReason.Busy;}
+            greetingRequest=cancellation;greetingPreview=true;greetingObservation=true;
+            long epoch=Interlocked.Read(ref observationEpoch);
+            settingsHost=settingsHost??(preferences==null?null:preferences.HostWindow);
+            bool yieldForeground=settingsHost!=null && settingsHost.IsVisible && settingsHost.WindowState!=WindowState.Minimized;
+            bool settingsClosed=false;
+            EventHandler onSettingsClosed=delegate {settingsClosed=true;cancellation.Cancel();};
+            DependencyPropertyChangedEventHandler onSettingsVisibility=delegate(object sender,DependencyPropertyChangedEventArgs args)
+            {if((bool)args.NewValue)cancellation.Cancel();};
+            try {
+                if(yieldForeground) {
+                    // Let Windows choose the new foreground. The normal capture path verifies it.
+                    settingsHost.Closed+=onSettingsClosed;settingsHost.IsVisibleChanged+=onSettingsVisibility;
+                    settingsHost.Hide();
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                }
+                if(cancellation.IsCancellationRequested)return ObservationReason.Cancelled;
+                if(!ReferenceEquals(skin,Skin) || !ObservationGreetingPreviewAllowed())return ObservationReason.Ineligible;
+                var decision=await GenerateObservationAsync(snapshot,skin.Id,skin.Name,null,null,cancellation.Token,DesktopObservationMode.GreetingPreview,epoch);
+                if(decision==null)return cancellation.IsCancellationRequested?ObservationReason.Cancelled:ObservationReason.Stale;
+                try {
+                    if(cancellation.IsCancellationRequested || epoch!=Interlocked.Read(ref observationEpoch) ||
+                        !ReferenceEquals(skin,Skin))return ObservationReason.Stale;
+                    if(!ObservationGreetingPreviewAllowed())return ObservationReason.Ineligible;
+                    if(decision.Kind!=ProactiveDecisionKind.Speak)return decision.Reason;
+                    if(!ObservationGreetingCurrent(decision))return ObservationReason.Stale;
+                    if(!ShowGreetingBubble(decision.Message,null))return ObservationReason.Ineligible;
+                    PlayAction("waving",1.2);
+                    return null;
+                } finally {ReleaseObservationTarget(decision);decision.Dispose();}
+            } catch(OperationCanceledException) {return ObservationReason.Cancelled;}
+            finally {
+                if(ReferenceEquals(greetingRequest,cancellation))greetingRequest=null;
+                Interlocked.CompareExchange(ref manualObservationCancel,null,cancellation);cancellation.Dispose();
+                if(yieldForeground) {
+                    settingsHost.Closed-=onSettingsClosed;settingsHost.IsVisibleChanged-=onSettingsVisibility;
+                    if(!closing && !settingsClosed && !settingsHost.IsVisible && !Dispatcher.HasShutdownStarted) {
+                        bool showActivated=settingsHost.ShowActivated;
+                        try {settingsHost.ShowActivated=false;settingsHost.Show();}
+                        finally {settingsHost.ShowActivated=showActivated;}
+                    }
+                }
+            }
+        }
         internal async Task TestObservationAsync()
         {
             if(!TryBeginManualObservation(DateTime.UtcNow))return;

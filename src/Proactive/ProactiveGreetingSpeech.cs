@@ -19,7 +19,7 @@ namespace Dafeiyu
         {this.settings=settings;this.createSpeech=createSpeech;this.busy=busy;}
         public bool IsSpeaking {get{return active!=null;}}
         bool Allowed(PetSettings current)
-        {return !disposed&&current!=null&&current.ReadReplies&&current.GreetingAutoReadEnabled&&!current.QuietMode&&current.Volume>0&&(busy==null||!busy());}
+        {return !disposed&&current!=null&&current.GreetingAutoReadEnabled&&!current.QuietMode&&current.Volume>0&&(busy==null||!busy());}
 
         public async Task SpeakAsync(string text)
         {

@@ -50,8 +50,6 @@ void Complete(Task task) { Until(() => task.IsCompleted); task.GetAwaiter().GetR
 void CloseController(DesktopController owner){owner.Pet.Close();owner.Dispose();Complete(owner.ImageServicesShutdown);}
 T Result<T>(Task<T> task) { Complete(task); return task.GetAwaiter().GetResult(); }
 void Reject(Action action, string name) { try { action(); } catch (Exception e) when (e is InvalidDataException or ArgumentException or IOException or JsonException) { assertions++; return; } throw new Exception("FAIL: accepted " + name); }
-object Asset(string name, string? url = null) => new { name, browser_download_url = url ?? "https://github.com/Eason4869/deskpet/releases/download/v0.6.0/" + Uri.EscapeDataString(name), size = 1024L };
-JsonDocument Release(params object[] assets) => JsonDocument.Parse(JsonSerializer.Serialize(new { tag_name = "v0.6.0", assets }));
 var directory = Path.Combine(AppContext.BaseDirectory, "DeskPet-UI-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(directory);
 try
@@ -106,7 +104,7 @@ try
             var slide = (TranslateTransform)thumb.RenderTransform!;
             double lightPosition = slide.X;
             Switch(titleDark);
-            bool reducedMotion = DeskPet.Platform.Mac.MacServices.PrefersReducedMotion;
+            const bool reducedMotion = false;
             if (!reducedMotion)
             {
                 Check(Overlay() && store.Load().ThemeMode == "light", "Desktop retains the stored mode while the snapshot is active");
@@ -581,41 +579,6 @@ try
     File.Copy(Path.Combine(source, "spritesheet.png"), Path.Combine(abandoned, "spritesheet.png"));
     File.WriteAllText(Path.Combine(abandoned, "pet.json"), "{\"version\":1,\"name\":\"interrupted\",\"atlas\":\"spritesheet.png\"}");
     Check(SpriteAssets.LoadSkins(directory).Count == beforeIndependentImport + 1, "interrupted staging import never appears as a companion");
-    Check(AboutWindow.MatchesArchitecture("DeskPet-macOS-0.6.0-x86_64-preview.zip", "x64"), "Intel release packaging name matches current architecture");
-    Check(!AboutWindow.MatchesArchitecture("DeskPet-macOS-0.6.0-arm64-preview.zip", "x64"), "Intel query excludes arm64 archive");
-    Check(!AboutWindow.MatchesArchitecture("DeskPet-Windows-macos-notes-x64-template.zip", "x64"), "platform words inside an unrelated filename are not a Mac package");
-    Check(!AboutWindow.MatchesArchitecture("DeskPet-macOS-0.6.0-universal-x64.zip", "x64"), "universal or unknown CPU package is not an Intel package");
-    const string intelDmg = "DeskPet-macOS-0.6.0-x86_64-preview.dmg", intelZip = "DeskPet-macOS-0.6.0-x86_64-preview.zip", armDmg = "DeskPet-macOS-0.6.0-arm64-preview.dmg";
-    using (var mixed = Release(Asset("DeskPet-Setup-0.6.0-x64.exe"), Asset("DeskPet-Windows-0.6.0-x64.zip"), Asset("DeskPet-Windows-macos-notes-x64-template.zip"), Asset("DeskPet-macOS-0.6.0-universal.zip"), Asset("DeskPet-macOS-0.6.0-x64.zip"), Asset(armDmg), Asset(intelZip), Asset(intelDmg)))
-    {
-        var intel = AboutWindow.SelectMacAsset(mixed.RootElement, "Eason4869/deskpet", "X64");
-        Check(intel?.Name == intelDmg && intel.Preview, "mixed platform and CPU release chooses Intel DMG before ZIP");
-        Check(intel?.DownloadUrl.AbsoluteUri == "https://github.com/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg, "download target is the exact official compatible attachment");
-        Check(AboutWindow.SelectMacAsset(mixed.RootElement, "Eason4869/deskpet", "Arm64")?.Name == armDmg, "Apple Silicon excludes Intel and Windows assets");
-        Check(AboutWindow.SelectMacAsset(mixed.RootElement, "Eason4869/deskpet", "X86") == null, "unsupported CPU never falls back to another architecture");
-    }
-    foreach (var invalidUrl in new[]
-    {
-        "http://github.com/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg,
-        "https://github.com/other/deskpet/releases/download/v0.6.0/" + intelDmg,
-        "https://github.com/Eason4869/other/releases/download/v0.6.0/" + intelDmg,
-        "https://github.com/Eason4869/deskpet/releases/download/v0.5.6/" + intelDmg,
-        "https://github.com/Eason4869/deskpet/releases/download/v0.6.0/" + armDmg,
-        "https://github.com.evil.test/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg,
-        "https://github.com/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg + "?redirect=other",
-        "https://github.com/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg + "#fragment",
-        "https://account@github.com/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg,
-        "https://github.com:444/Eason4869/deskpet/releases/download/v0.6.0/" + intelDmg
-    })
-    {
-        using var bad = Release(Asset(intelDmg, invalidUrl));
-        Check(AboutWindow.SelectMacAsset(bad.RootElement, "Eason4869/deskpet", "x64") == null, "reject unrelated or modified official download URL: " + invalidUrl);
-    }
-    using (var wrongVersion = Release(Asset("DeskPet-macOS-0.5.6-x86_64-preview.dmg"))) Check(AboutWindow.SelectMacAsset(wrongVersion.RootElement, "Eason4869/deskpet", "x64") == null, "package version must match release tag");
-    using (var onlyWindows = Release(Asset("DeskPet-Setup-0.6.0-x64.exe"), Asset(armDmg))) Check(AboutWindow.SelectMacAsset(onlyWindows.RootElement, "Eason4869/deskpet", "x64") == null, "no suitable Mac CPU package leaves update download unavailable");
-    using (var signed = Release(Asset(intelDmg), Asset("DeskPet-macOS-0.6.0-x86_64.dmg"))) Check(AboutWindow.SelectMacAsset(signed.RootElement, "Eason4869/deskpet", "x64") is { Preview: false }, "prefer signed release over preview of the same format");
-    using (var zipFallback = Release(Asset(intelZip))) Check(AboutWindow.SelectMacAsset(zipFallback.RootElement, "Eason4869/deskpet", "x86_64")?.Name == intelZip, "ZIP remains valid when no compatible DMG exists");
-
     var runningVersion = ReleaseVersion.Parse(ReleaseInfo.DisplayVersion).AssemblyBase;
     var runningSeries = runningVersion.Major + "." + runningVersion.Minor;
     var followingSeries = runningVersion.Major + "." + (runningVersion.Minor + 1);
@@ -973,7 +936,6 @@ try
         Check(Result(clipboard.TryGetTextAsync()) == "测试", "Chinese select-all and copy retain native text semantics");
         Complete(clipboard.SetFilesAsync(new[] { StorageFile(uploadTextPath) })); uploadDraft.Text = "不应被文件粘贴覆盖";
         // Headless has its own platform configuration, regardless of its host OS.
-        // Native macOS Command+V is covered separately by the real UI smoke run.
         var pasteGesture = uploadWindow.GetPlatformSettings()!.HotkeyConfiguration.Paste.First();
         var pasteKey = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = pasteGesture.Key, KeyModifiers = pasteGesture.KeyModifiers }; uploadDraft.RaiseEvent(pasteKey); Until(() => UploadCards() == 1);
         Check(uploadDraft.Text == "不应被文件粘贴覆盖", "native paste shortcut imports clipboard files without inserting their paths as text");

@@ -8,6 +8,12 @@ accessible captions and the original event handlers. A visible focus outline
 follows the native focused control. The progress fill is a rounded native HWND
 whose width comes only from `CurInstallProgressChanged`.
 
+`InstallerDownloads.iss` shows the optional-content step after the app files are
+installed. It runs the installed application's download command, which uses the
+existing official companion and Copilot installers. Skipping or failing an
+optional download still lets the app installation finish. Silent updates skip
+the optional-content step.
+
 `FinishOptions.iss` applies interactive desktop/startup choices only on Finish.
 The startup command exactly matches `src/StartupRegistration.cs`; settings JSON
 is never edited. Foreign or modified links and Run entries remain untouched.

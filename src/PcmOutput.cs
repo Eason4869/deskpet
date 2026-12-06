@@ -11,14 +11,17 @@ namespace Dafeiyu
         readonly object gate=new object(); readonly Queue<Buffer> buffers=new Queue<Buffer>();
         readonly AutoResetEvent ready=new AutoResetEvent(false); readonly Thread worker;
         readonly Stopwatch progress=new Stopwatch();
+        readonly bool boostEffects;
         // Live can generate faster than real-time playback. Bound memory separately
         // from the time the output device has actually stopped making progress.
         const int MaximumBufferedSeconds=120,StallSeconds=10;
         IntPtr device; int rate,volume=50,queued; bool disposed; volatile bool stopping;
         string failure;
         public event Action<string> Failed;
-        public PcmOutput(){worker=new Thread(Drain){IsBackground=true,Name="DeskPet Live playback"};worker.Start();}
-        public double AudioLevel {get{lock(gate){return disposed || buffers.Count==0?0:buffers.Peek().Level*volume/100.0;}}}
+        public PcmOutput():this(false){}
+        internal PcmOutput(bool boostEffects){this.boostEffects=boostEffects;worker=new Thread(Drain){IsBackground=true,Name="DeskPet Live playback"};worker.Start();}
+        double DeviceGain {get{return boostEffects?PlaybackGain.Linear(volume)/PlaybackGain.Maximum:volume/100.0;}}
+        public double AudioLevel {get{lock(gate){return disposed || buffers.Count==0?0:buffers.Peek().Level*DeviceGain;}}}
         public bool HasPendingAudio {get{lock(gate){if(disposed)return false;Collect();return buffers.Count!=0;}}}
         public void Enqueue(byte[] bytes,int sampleRate)
         { TryEnqueue(bytes,sampleRate,null); }
@@ -38,6 +41,12 @@ namespace Dafeiyu
                     uint result=waveOutOpen(out device,UInt32.MaxValue,ref format,ready.SafeWaitHandle.DangerousGetHandle(),IntPtr.Zero,0x50000);
                     if(result!=0){device=IntPtr.Zero;throw new InvalidOperationException(TextResources.Get("pcmOutput.enqueue.text.alternativeC"));}rate=sampleRate;ApplyVolume();
                 }
+                if(boostEffects)
+                {
+                    // Give WinMM headroom for louder effects while keeping its live volume control.
+                    bytes=(byte[])bytes.Clone();
+                    PlaybackGain.AmplifyPcm16(bytes,0,bytes.Length,PlaybackGain.Maximum);
+                }
                 if(buffers.Count==0)progress.Restart();
                 // Short headers let completion measure real playback progress even
                 // when the service sends a whole long reply in a single message.
@@ -54,7 +63,7 @@ namespace Dafeiyu
             }
         }
         public void SetVolume(int value){lock(gate){volume=Math.Max(0,Math.Min(100,value));if(device!=IntPtr.Zero)ApplyVolume();}}
-        void ApplyVolume(){uint channel=(uint)Math.Round(volume*65535.0/100);waveOutSetVolume(device,channel|(channel<<16));}
+        void ApplyVolume(){uint channel=(uint)Math.Round(DeviceGain*65535);waveOutSetVolume(device,channel|(channel<<16));}
         void Drain()
         {
             while(!stopping)

@@ -337,7 +337,9 @@ def check_references(source,catalog):
 
 
 def production_files():
-    return sorted(list((ROOT / "src").rglob("*.cs")) + [p for folder in ["desktop/DeskPet.Desktop", "desktop/DeskPet.Platform.Mac"] for p in (ROOT / folder).rglob("*.cs") if not {"obj", "bin", "Tests"}.intersection(p.parts)])
+    desktop_sources = (ROOT / "desktop/DeskPet.Desktop").rglob("*.cs")
+    return sorted(list((ROOT / "src").rglob("*.cs")) +
+                  [p for p in desktop_sources if not {"obj", "bin", "Tests"}.intersection(p.parts)])
 
 
 def inventory_at(baseline):

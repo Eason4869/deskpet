@@ -1,5 +1,12 @@
 { Native Inno pages retain their directory validation, disk-space checking,
   browse dialog, progress/status and cancellation. Artwork is presentation only. }
+type
+  TDownloadRow = record
+    Status: TLabel;
+    Icon: TBitmapImage;
+    State: Integer;
+  end;
+
 var
   HeroPanel, HeaderPanel: TPanel;
   HeroImage, HeaderLogo, SuccessImage: TBitmapImage;
@@ -19,14 +26,20 @@ var
   HeroFadeElapsed: Cardinal;
   HeroTargetRole: Integer;
   CurrentRole: Integer;
-  ProgressSpinner: TBitmapImage;
+  ProgressSpinner, CompletedStageIcon: TBitmapImage;
   SpinnerFrames: array[0..11] of TPngImage;
   SpinnerFrame: Integer;
   CarouselTimer: LongWord;
   UiClosing: Boolean;
   NativeSized: Boolean;
   CarouselElapsed: Integer;
-  StepLabels: array[0..2] of TLabel;
+  StepLabels: array[0..3] of TLabel;
+  DownloadCompanions, DownloadCopilot: TNewCheckBox;
+  DownloadPanel: TPanel;
+  CompanionRow, CopilotRow: TDownloadRow;
+  SkipDownloads: TNewButton;
+  DownloadDirectory: String;
+  DownloadsActive, DownloadsSkipped, DownloadsIncomplete: Boolean;
   MinimizeButton, CloseButton: TNewButton;
   FinishCheckboxCallback: LongWord;
   FinishCheckboxWindows: array[0..1] of HWND;
@@ -206,13 +219,60 @@ begin
   if HeroFadeTimer = 0 then FinishHeroFade;
 end;
 
+procedure UpdateDownloadRow(var Row: TDownloadRow; Selected: Boolean; FileName: String);
+var Data: AnsiString; State, Value: Integer;
+begin
+  if not Selected then begin
+    Row.Status.Caption := '未选择';
+    Row.Icon.Visible := False;
+    Exit;
+  end;
+
+  State := Row.State;
+  if LoadStringFromLockedFile(AddBackslash(DownloadDirectory) + FileName, Data) then begin
+    Value := StrToIntDef(String(Data), State);
+    if (Value >= -4) and (Value <= 100) then State := Value;
+  end;
+  case State of
+    -4: Row.Status.Caption := '已跳过';
+    -3: Row.Status.Caption := '未完成，可稍后重试';
+    -2: Row.Status.Caption := '正在获取并安装…';
+    -1: Row.Status.Caption := '正在准备…';
+    0..99: Row.Status.Caption := '正在下载并安装… ' + IntToStr(State) + '%';
+    100: Row.Status.Caption := '已安装';
+  end;
+
+  if State = 100 then begin
+    if Row.State <> 100 then Row.Icon.PngImage.Assign(CompletedStageIcon.PngImage);
+  end else if State >= -2 then
+    Row.Icon.PngImage.Assign(SpinnerFrames[SpinnerFrame]);
+  Row.Icon.Visible := State >= -2;
+  Row.State := State;
+end;
+
+procedure UpdateDownloadStatus;
+begin
+  UpdateDownloadRow(CompanionRow, DownloadCompanions.Checked, 'companions');
+  UpdateDownloadRow(CopilotRow, DownloadCopilot.Checked, 'copilot');
+end;
+
+procedure SkipDownloadsClick(Sender: TObject);
+begin
+  if not DownloadsActive or DownloadsSkipped then Exit;
+  if not SaveStringToFile(AddBackslash(DownloadDirectory) + 'skip', '1', False) then Exit;
+  DownloadsSkipped := True;
+  SkipDownloads.Enabled := False;
+  SkipDownloads.Caption := '正在跳过…';
+  RefreshStyledButtons;
+end;
+
 procedure CarouselTick(Window: HWND; Msg: Cardinal; Id: LongWord; Time: Cardinal);
 begin
   if UiClosing or (CarouselTimer = 0) then Exit;
   { Do not animate through modal path / cancellation / error dialogs. }
   RefreshStyledButtons;
   if WizardForm.Enabled then begin
-    if (WizardForm.CurPageID = wpInstalling) and (ProgressSpinner <> nil) then begin
+    if (WizardForm.CurPageID = wpInstalling) and not DownloadsActive and (ProgressSpinner <> nil) then begin
       SpinnerFrame := (SpinnerFrame + 1) mod 12;
       ProgressSpinner.PngImage.Assign(SpinnerFrames[SpinnerFrame]);
     end;
@@ -250,7 +310,8 @@ end;
 
 procedure CloseClick(Sender: TObject);
 begin
-  if WizardForm.CurPageID = wpFinished then FinishLaterClick(Sender)
+  if DownloadsActive then SkipDownloadsClick(Sender)
+  else if WizardForm.CurPageID = wpFinished then FinishLaterClick(Sender)
   else WizardForm.CancelButton.OnClick(WizardForm.CancelButton);
 end;
 
@@ -263,6 +324,33 @@ procedure ResetDirectoryClick(Sender: TObject);
 begin
   WizardForm.DirEdit.Text := ExpandConstant('{localappdata}\Programs\EbaoDeskPet');
   WizardForm.ActiveControl := WizardForm.DirEdit;
+end;
+
+procedure HighlightInstallerStep(ActiveStep: Integer);
+var I: Integer;
+begin
+  for I := 0 to 3 do begin
+    StepLabels[I].Font.Color := $00A8968C; StepLabels[I].Font.Style := [];
+    if I = ActiveStep then begin StepLabels[I].Font.Color := $00ED6845; StepLabels[I].Font.Style := [fsBold]; end;
+    if I < ActiveStep then StepLabels[I].Font.Color := $00748242;
+  end;
+end;
+
+procedure CreateDownloadRow(var Row: TDownloadRow; Caption: String; Top: Integer);
+var Title: TLabel;
+begin
+  Row.State := -1;
+  Row.Icon := TBitmapImage.Create(WizardForm);
+  Row.Icon.Parent := DownloadPanel;
+  Row.Icon.SetBounds(0, ScaleY(Top+5), ScaleX(19), ScaleY(19));
+  Row.Icon.Stretch := True;
+  Row.Icon.BackColor := clWhite;
+  Row.Icon.Visible := False;
+  Title := UiLabel(DownloadPanel, Caption, 26, Top, 224, 30, 11);
+  Title.Font.Style := [fsBold];
+  Row.Status := UiLabel(DownloadPanel, '', 250, Top+1, 310, 28, 10);
+  Row.Status.Alignment := taRightJustify;
+  Row.Status.Font.Color := $0090786C;
 end;
 
 procedure InitializeInstallerUi;
@@ -340,11 +428,13 @@ begin
   PublishHeroFrame(RoleBitmaps[0]);
   UpdateRoleCaption(0);
 
-  StepLabels[0] := UiLabel(WizardForm, '选择位置', 400, 88, 70, 23, 9);
+  StepLabels[0] := UiLabel(WizardForm, '安装准备', 400, 88, 70, 23, 9);
   LabelControl := UiLabel(WizardForm, '────', 459, 88, 35, 23, 9); LabelControl.Font.Color := $00EFE3DC;
   StepLabels[1] := UiLabel(WizardForm, '安装', 504, 88, 30, 23, 9);
   LabelControl := UiLabel(WizardForm, '────', 538, 88, 35, 23, 9); LabelControl.Font.Color := $00EFE3DC;
-  StepLabels[2] := UiLabel(WizardForm, '完成', 583, 88, 40, 23, 9);
+  StepLabels[2] := UiLabel(WizardForm, '可选内容', 583, 88, 72, 23, 9);
+  LabelControl := UiLabel(WizardForm, '────', 642, 88, 35, 23, 9); LabelControl.Font.Color := $00EFE3DC;
+  StepLabels[3] := UiLabel(WizardForm, '完成', 687, 88, 40, 23, 9);
   UiTitle := UiLabel(WizardForm, '', 400, 130, 560, 40, 20); UiTitle.Font.Style := [fsBold];
   UiLead := UiLabel(WizardForm, '', 400, 177, 560, 28, 10); UiLead.Font.Color := $0090786C;
   WizardForm.SelectDirLabel.Visible := False; WizardForm.SelectDirBrowseLabel.Visible := False;
@@ -362,8 +452,18 @@ begin
   LabelControl := UiLabel(WizardForm.SelectDirPage, '可直接输入或粘贴路径，也可以浏览文件夹选择。', 0, 90, 560, 30, 8); LabelControl.Font.Color := $00A89081;
   ExtractTemporaryFile('info-box.png');
   InfoBox := TBitmapImage.Create(WizardForm); InfoBox.Parent := WizardForm.SelectDirPage;
-  InfoBox.SetBounds(0, ScaleY(132), ScaleX(560), ScaleY(45)); InfoBox.Stretch := True; InfoBox.PngImage.LoadFromFile(ExpandConstant('{tmp}\info-box.png'));
-  LabelControl := UiLabel(WizardForm.SelectDirPage, '更新会保留你的设置、聊天记录和已选择的伙伴。', 44, 146, 500, 30, 9); LabelControl.Font.Color := $009C8070;
+  InfoBox.SetBounds(0, ScaleY(245), ScaleX(560), ScaleY(45)); InfoBox.Stretch := True; InfoBox.PngImage.LoadFromFile(ExpandConstant('{tmp}\info-box.png'));
+  LabelControl := UiLabel(WizardForm.SelectDirPage, '更新会保留你的设置、聊天记录和已选择的伙伴。', 44, 259, 500, 24, 9); LabelControl.Font.Color := $009C8070;
+  DownloadCompanions := TNewCheckBox.Create(WizardForm); DownloadCompanions.Parent := WizardForm.SelectDirPage;
+  DownloadCompanions.SetBounds(0, ScaleY(126), ScaleX(480), ScaleY(25));
+  DownloadCompanions.Caption := '  下载全量角色包'; DownloadCompanions.Checked := True;
+  DownloadCompanions.Font.Height := -ScaleY(14); DownloadCompanions.Font.Color := $00492D20;
+  LabelControl := UiLabel(WizardForm.SelectDirPage, '包含五位伙伴的完整动作和节日衣装，下载约 1.5 GB。', 25, 154, 530, 22, 8); LabelControl.Font.Color := $0090786C;
+  DownloadCopilot := TNewCheckBox.Create(WizardForm); DownloadCopilot.Parent := WizardForm.SelectDirPage;
+  DownloadCopilot.SetBounds(0, ScaleY(178), ScaleX(480), ScaleY(25));
+  DownloadCopilot.Caption := '  安装运行依赖'; DownloadCopilot.Checked := True;
+  DownloadCopilot.Font.Height := -ScaleY(14); DownloadCopilot.Font.Color := $00492D20;
+  LabelControl := UiLabel(WizardForm.SelectDirPage, '安装 GitHub Copilot 运行组件，使用 GitHub Copilot 时需要。', 25, 206, 530, 22, 8); LabelControl.Font.Color := $0090786C;
   WizardForm.DiskSpaceLabel.Parent := WizardForm;
   WizardForm.DiskSpaceLabel.SetBounds(ScaleX(400), ScaleY(578), ScaleX(410), ScaleY(20)); WizardForm.DiskSpaceLabel.Font.Size := 8; WizardForm.DiskSpaceLabel.Font.Color := $00AA968B;
   WizardForm.StatusLabel.SetBounds(0, ScaleY(14), ScaleX(430), ScaleY(36)); WizardForm.StatusLabel.Font.Size := 10; WizardForm.StatusLabel.Font.Color := $00492D20;
@@ -390,6 +490,7 @@ begin
     StageIcon := TBitmapImage.Create(WizardForm); StageIcon.Parent := WizardForm.InstallingPage;
     StageIcon.SetBounds(0, ScaleY(130+I*39), ScaleX(19), ScaleY(19)); StageIcon.Stretch := True;
     StageIcon.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png'); StageIcon.BackColor := clWhite;
+    if I = 0 then CompletedStageIcon := StageIcon;
     if I = 1 then ProgressSpinner := StageIcon;
   end;
   for I := 0 to 11 do begin
@@ -398,6 +499,15 @@ begin
     SpinnerFrames[I].LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png');
   end;
   UiHint := UiLabel(WizardForm.InstallingPage, '更新后将继续使用你上次选择的伙伴。', 0, 264, 548, 36, 9); UiHint.Font.Color := $00A48C7C;
+
+  DownloadPanel := TPanel.Create(WizardForm); DownloadPanel.Parent := WizardForm.InstallingPage;
+  DownloadPanel.SetBounds(0, 0, ScaleX(560), ScaleY(312));
+  DownloadPanel.Color := clWhite; DownloadPanel.ParentBackground := False; DownloadPanel.BevelOuter := bvNone;
+  DownloadPanel.Visible := False;
+  CreateDownloadRow(CompanionRow, '全量角色包', 35);
+  CreateDownloadRow(CopilotRow, 'GitHub Copilot 运行组件', 105);
+  LabelControl := UiLabel(DownloadPanel, '下载需要网络连接。已安装的内容可以继续使用。', 0, 181, 560, 27, 9);
+  LabelControl.Font.Color := $0090786C;
 
   WizardForm.FinishedHeadingLabel.Visible := False; WizardForm.FinishedLabel.Visible := False;
   WizardForm.WizardBitmapImage2.Visible := False; WizardForm.RunList.Visible := False;
@@ -426,6 +536,10 @@ begin
   FinishLater.SetBounds(ScaleX(400), ScaleY(562), ScaleX(124), ScaleY(46)); FinishLater.Caption := '完成，稍后启动'; FinishLater.OnClick := @FinishLaterClick; FinishLater.Visible := False; StyleButton(FinishLater, 3);
   WizardForm.NextButton.SetBounds(ScaleX(849), ScaleY(562), ScaleX(110), ScaleY(46)); StyleButton(WizardForm.NextButton, 1);
   WizardForm.CancelButton.SetBounds(ScaleX(849), ScaleY(562), ScaleX(110), ScaleY(46)); WizardForm.CancelButton.Caption := '取消安装'; StyleButton(WizardForm.CancelButton, 0);
+  SkipDownloads := TNewButton.Create(WizardForm); SkipDownloads.Parent := WizardForm;
+  SkipDownloads.SetBounds(ScaleX(799), ScaleY(562), ScaleX(160), ScaleY(46));
+  SkipDownloads.Caption := '跳过剩余下载'; SkipDownloads.OnClick := @SkipDownloadsClick;
+  SkipDownloads.Visible := False; StyleButton(SkipDownloads, 3);
   WizardForm.BackButton.Visible := False;
   HeroFadeCallback := CreateCallback(@HeroFadeTick);
   CarouselTimer := SetCarouselTimer(0, 0, 100, CreateCallback(@CarouselTick));
@@ -434,7 +548,7 @@ begin
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
-var I, ActiveStep: Integer;
+var ActiveStep: Integer;
 begin
   if WizardSilent then Exit;
   { Ownership reads can pump COM messages. Do not publish editable choices or
@@ -460,23 +574,20 @@ begin
   WizardForm.DiskSpaceLabel.Visible := CurPageID = wpSelectDir;
   ActiveStep := 1;
   if CurPageID = wpSelectDir then ActiveStep := 0;
-  if CurPageID = wpFinished then ActiveStep := 2;
-  for I := 0 to 2 do begin
-    StepLabels[I].Font.Color := $00A8968C; StepLabels[I].Font.Style := [];
-    if I = ActiveStep then begin StepLabels[I].Font.Color := $00ED6845; StepLabels[I].Font.Style := [fsBold]; end;
-    if I < ActiveStep then StepLabels[I].Font.Color := $00748242;
-  end;
+  if CurPageID = wpFinished then ActiveStep := 3;
+  HighlightInstallerStep(ActiveStep);
   SuccessImage.Visible := CurPageID = wpFinished;
   UiTitle.Top := ScaleY(130); UiLead.Top := ScaleY(177); WizardForm.OuterNotebook.Top := ScaleY(224);
   WizardForm.OuterNotebook.Height := ScaleY(312); WizardForm.InnerNotebook.Height := ScaleY(312);
   if CurPageID = wpSelectDir then begin
-    UiTitle.Caption := '为伙伴选个位置'; UiLead.Caption := '选择安装文件夹，准备好后就可以开始了。';
+    UiTitle.Caption := '安装准备'; UiLead.Caption := '选择安装位置和需要的内容。';
     WizardForm.NextButton.Caption := '开始安装';
   end else if CurPageID = wpFinished then begin
     UiTitle.Top := ScaleY(203); UiLead.Top := ScaleY(250); WizardForm.OuterNotebook.Top := ScaleY(324);
     WizardForm.OuterNotebook.Height := ScaleY(138); WizardForm.InnerNotebook.Height := ScaleY(138);
     WizardForm.NextButton.SetBounds(ScaleX(835), ScaleY(562), ScaleX(124), ScaleY(46));
     UiTitle.Caption := '安装完成，欢迎回家'; UiLead.Caption := '桌面伙伴已准备就绪，现在可以开始陪伴了。';
+    if DownloadsIncomplete then CompletionQuiet.Caption := '部分可选内容未安装，可在应用里按需下载。';
     WizardForm.NextButton.Caption := '完成并启动'; LimitFinishCheckboxClicks; LoadFinishOptions;
     if OptionsLoaded and not OptionsLoading then begin
       WizardForm.NextButton.Enabled := True; FinishLater.Enabled := True;

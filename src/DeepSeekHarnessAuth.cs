@@ -400,8 +400,8 @@ namespace Dafeiyu
         static string DevicePlatform()
         {
 #if PORTABLE
-            if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX)) return "darwin";
             if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Linux)) return "linux";
+            if (!OperatingSystem.IsWindows()) throw new PlatformFailure();
 #endif
             return "win32";
         }

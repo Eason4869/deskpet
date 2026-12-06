@@ -1,6 +1,6 @@
 # 中文文案资源维护
 
-`0.10.5-dev.1` 已将 WPF、Avalonia、macOS 平台层和共享业务提示集中到中文规范目录 `assets/locales/zh_CN.json`，该版本只做中文资源重构。`0.10.5-dev.2` 增量提供 13 个内嵌语言目录和语言选择弹窗，详见 [多语言设计](multilingual-design.md)。`0.11.0-dev.2` 在此基础上增加语言热切换；开发验收见 [热切换验收](live-language-acceptance.md)。不提供外置语言包加载。
+Windows 界面和共享业务提示以 `assets/locales/zh_CN.json` 为中文规范目录。应用内置 13 个语言目录，可在设置中即时切换。
 
 新设置、没有语言字段的旧设置和未知代码默认保存 `system`，启动时按系统界面语言解析一次；手动保存的语言保持不变。保存语言后原位刷新现有界面，无需重启；引导页使用“应用并继续”。现有任务和连接保留启动时的语言快照，新请求使用新语言；历史及用户自定义内容保持原文。语言名称使用本名，“跟随系统”使用当前界面语言；葡语匹配巴西葡语，西语区分西班牙和拉美，未适配的系统语言使用 English。
 
@@ -28,11 +28,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Build.ps1 -Target Langua
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Build.ps1 -Target ReplyLanguagePolicyTests
 ```
 
-共享默认测试包含 LocalizationTests；Avalonia 默认和 `--localization-ui-only` 包含专用 UI 检查。Windows/macOS CI 均运行完整性门禁；Windows 验证 WPF 主程序、更新器及实际安装成品，macOS 验证应用包内实际 Core 的资源字节及读取。产物检查只接收预期 SHA256 和程序集路径，不依赖外部 JSON。
+共享默认测试包含 `LocalizationTests`。Avalonia 的 `--localization-ui-only` 可运行专用 UI 检查。Windows CI 验证 WPF 主程序、更新器及实际安装成品。产物检查使用预期 SHA256 和程序集路径。
 
 语言启动、人格请求、选择弹窗和完整界面矩阵每种语言使用独立进程；完整矩阵生成应用控件 PNG、文字清单和排除项，不是桌面截图。结构与格式检查不代表母语人工审校。独立更新器只能包含逐包字节/哈希一致的内嵌 JSON；这些资源扣除后，代码、PE 元数据和其他未解释字节仍须小于 1 MiB，不用总文件大小猜测是否混入角色素材。
-
-原始资料见 [语言计划](planning/2026-10-23-zh-CN-json-refactor-plan.md) 与 [统一计划](planning/2026-10-23-localization-and-agent-background-jobs-plan.md)。dev.1 的 S0–S7 已完成；dev.2 按用户后续授权执行 S12a 多语言和 Agent 后续任务。历史计划的范围限制不覆盖用户追加要求；完整版本验收仍须按统一计划收口。
 
 ## 0.11 新功能文案的独立来源
 

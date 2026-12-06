@@ -65,6 +65,10 @@ namespace Dafeiyu.Tests
             Check(p.TryBegin(Context(eligible:false),now).Reason==ObservationReason.Ineligible,"privacy or active-chat gate denies");
             Check(p.TryBegin(Context(current:()=>false),now).Reason==ObservationReason.Stale,"old epoch denies");
             foreach(int flag in new[]{0,1,2}){var s=Settings();if(flag==0)s.DesktopObservationEnabled=false;if(flag==1)s.GreetingEnabled=false;if(flag==2)s.AiGreetingEnabled=false;Check(p.TryBegin(Context(s),now).Reason==ObservationReason.Disabled,"all three switches required");}
+            var previewSettings=Settings();previewSettings.GreetingEnabled=false;previewSettings.AiGreetingEnabled=false;
+            var preview=new DesktopObservationContext(previewSettings,"dafeiyu","大肥鱼",null,null,now,true,true,()=>true,DesktopObservationMode.GreetingPreview);
+            Check(p.TryBegin(preview,now).Allowed,"explicit screen greeting preview does not require automatic greetings or their AI setting");
+            Check(p.TryBegin(Context(previewSettings,manual:true),now).Reason==ObservationReason.Disabled,"upload diagnostic still requires both scheduled greeting settings");
             var settings=Settings();settings.DesktopObservationConsentVersion=0;
             Check(p.TryBegin(Context(settings),now).Reason==ObservationReason.ConsentRequired,"explicit consent required before capture");
             settings=Settings();settings.Text.BaseUrl="http://127.0.0.1:2/v1";

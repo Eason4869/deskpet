@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Dafeiyu;
-using DeskPet.Platform.Mac;
 
 namespace DeskPet.Desktop;
 
@@ -39,13 +38,13 @@ internal sealed class CompanionHomeEntrance : IDisposable
     internal void Ring(Control ring) { HomeVisual.ScheduleRing(motion,ring,RelationshipHomeMotion.RelationReady); }
     internal void Start()
     {
-        if(MacServices.PrefersReducedMotion||TopLevel.GetTopLevel(owner) is not TopLevel top){Dispose();return;}
+        if(TopLevel.GetTopLevel(owner) is not TopLevel top){Dispose();return;}
         clock.Restart();top.RequestAnimationFrame(Frame);
     }
     void Frame(TimeSpan timestamp)
     {
         if(disposed)return;
-        if(!owner.IsEffectivelyVisible||MacServices.PrefersReducedMotion||!motion.Advance(clock.Elapsed.TotalSeconds)) { Dispose();return; }
+        if(!owner.IsEffectivelyVisible||!motion.Advance(clock.Elapsed.TotalSeconds)) { Dispose();return; }
         if(TopLevel.GetTopLevel(owner) is TopLevel top)top.RequestAnimationFrame(Frame);
         else Dispose();
     }

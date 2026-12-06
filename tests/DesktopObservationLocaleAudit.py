@@ -50,6 +50,8 @@ new_keys |= {'personaProfiles.screenAccess'} | {'personaProfiles.legacyScreenAcc
 new_keys |= {'sidebar.deleteSection.title','sidebar.deleteSection.description','sidebar.deleteSection.default'}
 new_keys |= set(renamed_keys.values())
 new_keys |= {'fileActionsMenu.chooseApplication', 'sideChatPane.contextHint'}
+later_observation_keys = {'desktopObservation.test.running'}
+new_keys |= later_observation_keys
 formatted = {'desktopObservation.'+key for key in ['countdown', 'consentBody', 'imageDestination', 'textDestination', 'lastObserved']}
 formatted |= {renamed_keys[key] for key in formatted if key in renamed_keys}
 sentinels = re.compile(r'PLACE(?:HOLDER|WAY)ZERO|PLATZHALTERZERO|प्लेसहोल्डरशून्य|プレースホルダーゼロ', re.I)
@@ -69,7 +71,7 @@ for path in Path('assets/locales').glob('*.json'):
             assert hashlib.sha256(current[key].encode('utf-8')).hexdigest() == cache_summary_hashes[path.stem], (path, key)
             continue
         assert current.get(key) == corrections.get((path.stem, key), value), (path, key)
-    assert len(added) == 76 + sum(key.startswith('desktopObservation.') for key in renamed_keys.values()), path
+    assert len(set(added) - later_observation_keys) == 76 + sum(key.startswith('desktopObservation.') for key in renamed_keys.values()), path
     # Other features may add resources; the complete localization audit owns their contracts.
     # The complete audit also pins approved historical translations to their source commit.
     assert new_keys <= set(current) - set(old), path

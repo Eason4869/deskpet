@@ -8,19 +8,24 @@ DeskPet puts an animated companion on your desktop. Pet it or pick a new outfit,
 
 ## Download and install
 
-For your first installation, download the stable version from **GitHub Releases → Assets**. Published development builds are marked **Pre-release** in the release list. macOS packages are currently platform previews. Check the release notes and choose the package for your Mac's chip.
+Stable version 1.0.13 runs on Windows 10 / 11 x64 with .NET Framework 4.8 or later. Choose a file from the release’s **Assets** list. Development builds are marked **Pre-release**.
 
-| System | What to download | How to open it |
+| Edition | File | How to open it |
 | --- | --- | --- |
-| Windows 10 / 11 x64 with .NET Framework 4.8 or later | **DeskPet-Windows-Setup-VERSION.exe**, or **DeskPet-Windows-VERSION.zip** for portable use | Run the installer for a per-user installation. For portable use, extract the full ZIP and start **桌面伙伴.exe**. |
-| macOS 14 or later | Choose **arm64-preview** for Apple Silicon or **x86_64-preview** for Intel. DMG and ZIP are available. | Open the DMG or extract the ZIP, then drag **DeskPet.app** into Applications. Preview builds use an ad-hoc signature and have no Developer ID signature or Apple notarization. |
+| Installer | `DeskPet-Windows-Setup-1.0.13.exe` | Run the wizard to install for your Windows account. |
+| Lightweight portable | `DeskPet-Windows-1.0.13.zip` | Extract the ZIP and run **桌面伙伴.exe**. The Copilot runtime downloads on first use. |
+| Full portable | `DeskPet-Windows-Full-1.0.13.zip` | Extract the ZIP and run **桌面伙伴.exe**. The Copilot runtime is included. |
+
+The wizard’s first page selects **Download complete companion packs** and **Install runtime dependencies** by default. When you click Install, the download assistant fetches full packs for all five companions and the GitHub Copilot runtime. You can deselect either option and download it later from the app.
+
+macOS maintenance has ended. [Version 1.0.12](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12) offers DMG and ZIP previews for Apple Silicon (`arm64-preview`) and Intel (`x86_64-preview`). Build instructions remain in the [Mac source archive](https://github.com/Eason4869/deskpet/tree/codex/release-1.0.12-mac).
 
 [Installation, upgrades, backups, and removal](docs/installation.md) · [Release file names and SHA256 checksums](docs/release-naming.md)
 
 ## Quick start
 
 1. **Meet your companion.** Drag it to move it, click its head to pet it, or middle-click to open the action wheel. Everyday desktop interactions work offline.
-2. **Pick a favorite.** DeskPet starts with E Bao. Other official companions download when you first select them, then work offline. Use the avatar menu in the main window to switch companions and the wardrobe to browse seasonal outfits.
+2. **Pick a favorite.** DeskPet starts with E Bao. Use the avatar menu to switch companions and the wardrobe to browse seasonal outfits. Packs that are still missing download when you select the companion, then work offline.
 3. **Connect a model and send a message.** Open **Settings → Setup Guide**. For an API service on Windows, go to **Model Settings → Chat → Add Provider**, enter the address, protocol, and API key, add a model from the list or by ID, then set it as current and save. Double-click the companion for Quick Chat, or use its right-click menu to open the main window. The [setup guide](docs/configuration-guide.md) covers subscription sign-ins and other protocols.
 4. **Try Work mode.** On Windows, open **Work**, choose or create a project, add a local folder, and select a model with tool calling. Start in Plan mode if you want to outline the task, then check the selected folders and permissions before execution. [Workflows and permissions](docs/agent-workflows.md)
 
@@ -58,17 +63,15 @@ In companion settings, choose an avatar ripple, zipper opening, random transitio
 ## Chat, models, and voice
 
 - **Conversations.** Search, pin, archive, or move personal chats between projects. The composer supports Markdown and image or file attachments. By default, **Enter** sends and **Shift + Enter** adds a line.
-- **Model settings.** Choose separate models for chat, speech recognition, text-to-speech, Live voice, and image generation. Chat supports OpenAI Chat Completions, Responses, Anthropic-compatible endpoints, and native Gemini. On the Windows 1.0.11 development branch you can also edit context limits, capabilities, voices, and image defaults per model. Available capabilities depend on the service and your account.
-- **Voice and images.** Set up dictation, spoken replies, and Live voice separately. Browse, favorite, and filter generated images in the gallery. The Windows 1.0.11 development branch includes model defaults for size, quality, and reference image limits.
+- **Model settings.** Choose separate models for chat, speech recognition, text-to-speech, Live voice, and image generation. Chat supports OpenAI Chat Completions, Responses, Anthropic-compatible endpoints, and native Gemini. Set context limits and capabilities such as tool use per model.
+- **Voice and images.** Set up dictation, text-to-speech, and Live voice separately. Switch reply and proactive greeting speech on or off independently. Set default size, quality, and reference limits per image model, and browse, favorite, or filter results in the gallery.
 
 [Model and voice setup](docs/dialogue-setup.md) · [Image generation and gallery](docs/image-generation.md)
 
-### On the 1.0.11 development branch
+### Subscription accounts and web chat
 
-These features describe the current development branch. Each public Release lists what is available in its downloadable builds.
-
-- **Authorization Center (Beta).** On Windows and macOS, open **Settings → Authorization Center** to sign in to and manage Codex, GitHub Copilot, Google Antigravity, or Grok Build. Reuse signed-in accounts from Model Settings, view usage or reset information when the service provides it, and reauthorize or disconnect accounts. Enter API keys in their provider connection settings. [Subscription setup](docs/codex-subscription.md)
-- **DeepSeek Web (Windows only).** Sign in under **Settings → Authorization Center → DeepSeek Web**, then select it from the model menu in personal chat or Quick Chat. It supports text only. Messages go to DeepSeek's website, which may store the conversation. **Use the current companion persona** is on by default. The persona is sent with the first message or when it changes, and appears in the web conversation. You can turn it off on the same card. DeepSeek Harness subscription authorization is managed separately. [Setup guide](docs/configuration-guide.md)
+- **Authorization Center (Beta).** Open **Settings → Authorization Center** to sign in to and manage Codex, GitHub Copilot, Google Antigravity, Grok Build, or DeepSeek Harness. Reuse signed-in accounts from Model Settings, view usage or reset information when the service provides it, and reauthorize or disconnect accounts. Enter API keys in their provider connection settings. [Subscription setup](docs/codex-subscription.md)
+- **DeepSeek Web.** Sign in under **Settings → Authorization Center → DeepSeek Web**, then select it from the model menu in personal chat or Quick Chat. It sends text messages to DeepSeek’s website. **Enable web version** and **Use the current companion persona** are on by default and can be turned off on the same card. With the persona option on, the persona is sent to the web conversation with the first message or when it changes. [Setup guide](docs/configuration-guide.md)
 - **Default personas and work instructions.** Default text follows the interface language until you edit it. Your custom text is preserved.
 
 ## Windows project workspace
@@ -86,8 +89,8 @@ These features describe the current development branch. Each public Release list
 
 | Feature | Where to start |
 | --- | --- |
-| **Scheduled tasks** | On Windows and macOS, start from a template, describe a task and time in chat, or fill out a form. |
-| **Proactive greetings and desktop awareness** | Configure greetings, desktop observation, and image descriptions. [Desktop awareness guide](docs/proactive-desktop.md) |
+| **Scheduled tasks** | Start from a template, describe a task and time in chat, or fill out a form. |
+| **Proactive greetings and desktop awareness** | Configure greetings, desktop observation, and image descriptions, and preview screen-aware greetings from Settings. [Desktop awareness guide](docs/proactive-desktop.md) |
 | **Messaging channels** | Connect text chat on QQ, WeChat, Feishu, DingTalk, or WeCom. [Channel setup](docs/im-channels.md) |
 | **Cloud settings sync** | Open **Settings → General → Data Management → Cloud Sync** and connect WebDAV or S3-compatible storage. After testing the connection, sync appearance, companion, and model settings manually or automatically. Chat history, files, credentials, and device permissions stay on each device. [Sync guide](docs/installation.md#跨设备同步配置) |
 | **Interface language** | Choose from 13 interface languages in the avatar menu or under **Settings → General → Appearance**. |
@@ -101,9 +104,9 @@ python -m pip install Pillow
 .\Build.ps1 -Target App -OutputDirectory "$PWD\work\local-app"
 ~~~
 
-Run **桌面伙伴.exe** from **work/local-app**. The Windows installer uses Inno Setup. Avalonia and the shared core use the .NET 10 SDK pinned in **desktop/global.json**.
+Run **桌面伙伴.exe** from **work/local-app**. The Windows installer uses Inno Setup. The shared core and Avalonia regression tests use the .NET 10 SDK pinned in **desktop/global.json**.
 
-[Development branch](https://github.com/Eason4869/deskpet/tree/dev) · [Development log](docs/development-log.en.md) · [macOS build and packaging](installer/macos/README.md)
+[Stable source](https://github.com/Eason4869/deskpet/tree/main) · [Development branch](https://github.com/Eason4869/deskpet/tree/dev) · [Historical development log](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.en.md)
 
 ## Author and licenses
 

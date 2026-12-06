@@ -26,8 +26,13 @@ def panel(name):
     overlay=Image.new('RGBA',size)
     ImageDraw.Draw(overlay).ellipse((120*S,150*S,370*S,400*S),fill=(255,255,255,105))
     bg=Image.alpha_composite(bg,overlay)
-    portrait=Image.open(ROOT/(name+'.png')).convert('RGBA').resize((339*S,367*S),Image.Resampling.LANCZOS)
-    bg.alpha_composite(portrait,(10*S,85*S))
+    portrait=Image.open(ROOT/(name+'.png')).convert('RGBA')
+    left,top,right,bottom=portrait.getchannel('A').point(lambda alpha: 255 if alpha>=128 else 0).getbbox()
+    scale=282*S/(bottom-top)
+    portrait_size=(round(portrait.width*scale),round(portrait.height*scale))
+    # Center the visible figure and align its feet across all five panels.
+    origin=(round((size[0]-(left+right)*scale)/2),438*S-round(bottom*scale))
+    bg.alpha_composite(portrait.resize(portrait_size,Image.Resampling.LANCZOS),origin)
     bg.resize((720,1164),Image.Resampling.LANCZOS).save(ROOT/(name+'-panel.png'))
 
 def surface(name,w,h,fill,outline):

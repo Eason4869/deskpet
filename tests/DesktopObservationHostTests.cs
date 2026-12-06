@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -72,10 +73,126 @@ namespace Dafeiyu.Tests
     Check(lifetimePolicy.TryBegin(admissionContext,DateTime.UtcNow.AddHours(2)).Reason==ObservationReason.NoRoute,"ordinary WPF settings save does not re-enable rejected receiver");
     typeof(PetWindow).GetField("lastObservationReason",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(pet,(int)ObservationReason.NoRoute);finalEpoch=(long)epochField.GetValue(pet);pet.RefreshObservationModels(receiver);
     Check(lifetimePolicy.TryBegin(admissionContext,DateTime.UtcNow.AddHours(2)).Allowed && (long)epochField.GetValue(pet)>finalEpoch && pet.LastObservationReason==null,"explicit WPF model refresh clears matching latch and invalidates old attempts");
+    ScreenGreetingPreview(pet,settings,capture,api,lifetimePolicy,stored);
+    ScreenGreetingFromMainSettings(pet,settings,api);
     Console.WriteLine("DesktopObservationHostTests: "+checks+" assertions passed");return 0;
    }catch(Exception error){Console.WriteLine("FAIL "+error);return 1;}finally{if(pet!=null){pet.Close();Pump();}app.Shutdown();}
   }
-  static T Wait<T>(Task<T> task){PumpUntil(()=>task.IsCompleted);return task.GetAwaiter().GetResult();}
+  static void ScreenGreetingFromMainSettings(PetWindow pet,PetSettings settings,Api api)
+  {
+   const System.Reflection.BindingFlags instance=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+   var type=typeof(PetWindow);
+   var nextWalk=type.GetField("nextWalk",instance);
+   var walking=type.GetField("walking",instance);
+   var motionUntil=type.GetField("manualActionUntil",instance);
+   var speech=new PreviewSpeech{Completion=new TaskCompletionSource<int>()};
+   type.GetField("proactiveGreetingSpeech",instance).SetValue(pet,new ProactiveGreetingSpeech(()=>settings,()=>speech,()=>false));
+   settings.Wander=true;settings.GreetingAutoReadEnabled=true;
+   var area=SystemParameters.WorkArea;pet.Left=area.Left+area.Width*.4;pet.Top=area.Top+area.Height*.4;
+   pet.ShowSettings();Pump();
+   var page=(SettingsPage)type.GetField("preferences",instance).GetValue(pet);
+   page.SelectCompanionSection(2);Pump();
+   var shell=page.HostWindow;
+   var preview=(Button)page.FindControl("PreviewObservationGreeting");
+   Check(shell is ChatWindow && shell.IsVisible && preview.IsEnabled,"the real main Settings shell exposes the screen-aware preview");
+   pet.PlayAction("idle",0);
+   nextWalk.SetValue(pet,0d);
+   int calls=api.Calls;
+   api.Answer=new TaskCompletionSource<string>();
+   preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+   PumpUntil(()=>api.Calls>calls || preview.IsEnabled);
+   Pump();Pump();
+   Check(api.Calls==calls+1 && !preview.IsEnabled && !(bool)walking.GetValue(pet),"an overdue wander cannot cancel the main Settings preview during foreground handoff");
+
+   api.Answer.SetResult("{\"speak\":true,\"message\":\"The main Settings preview reached my bubble.\"}");
+   PumpUntil(()=>preview.IsEnabled);
+   var bubble=(GreetingBubbleWindow)type.GetField("greeting",instance).GetValue(pet);
+   Check(shell.IsVisible && bubble.IsVisible && speech.Calls==1 && !speech.Token.IsCancellationRequested,
+       "main Settings restores after showing and reading the real preview bubble");
+   shell.Hide();
+   pet.Animation.Play("idle",0);motionUntil.SetValue(pet,0d);nextWalk.SetValue(pet,0d);
+   Pump();Pump();Pump();
+   Check(!(bool)walking.GetValue(pet) && bubble.IsVisible && !speech.Token.IsCancellationRequested,
+       "overdue passive motion cannot dismiss a visible observation preview or interrupt its read-aloud");
+   bubble.Hide();
+   PumpUntil(()=>(bool)walking.GetValue(pet));
+   Check(speech.Token.IsCancellationRequested,"dismissing the preview stops its speech and lets deferred wandering resume");
+   speech.Completion.TrySetResult(0);
+   settings.Wander=false;pet.PlayAction("idle",0);shell.Close();
+  }
+  static void ScreenGreetingPreview(PetWindow pet,PetSettings settings,Capture capture,Api api,DesktopObservationPolicy policy,System.Collections.IDictionary events)
+  {
+   const System.Reflection.BindingFlags instance=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+   var type=typeof(PetWindow);
+   Func<bool> noPreviewPopups=()=>!Application.Current.Windows.OfType<DesktopObservationPopup>().Any(w=>w.IsVisible);
+   Func<Task<ObservationReason?>> preview=()=>pet.PreviewObservationGreetingAsync();
+   var speech=new PreviewSpeech();type.GetField("proactiveGreetingSpeech",instance).SetValue(pet,new ProactiveGreetingSpeech(()=>settings,()=>speech,()=>false));
+   type.GetField("observationService",instance).SetValue(pet,null);
+   var schedule=(GreetingSchedule)type.GetField("greetingSchedule",instance).GetValue(pet);
+   string consent=settings.DesktopObservationConsentDestination;int calls=api.Calls,captures=capture.Calls,eventCount=events.Count;
+   Func<int> autoAttempts=()=>policy.TryBegin(new DesktopObservationContext(settings,pet.Skin.Id,pet.Skin.Name,null,null,DateTime.Now,true,true,()=>true),DateTime.UtcNow).AutomaticCallsLastHour;
+   long manual=policy.ManualTestCount;var lastAutomatic=pet.LastAutomaticObservationUtc;int attempts=autoAttempts();
+   settings.GreetingAutoReadEnabled=false;settings.DesktopObservationEnabled=false;
+   Check(Wait(preview())==ObservationReason.Disabled && api.Calls==calls && capture.Calls==captures,"disabled observation preview never captures or calls the model");
+   settings.DesktopObservationEnabled=true;settings.DesktopObservationConsentDestination="";
+   Check(Wait(preview())==ObservationReason.ConsentRequired && api.Calls==calls && capture.Calls==captures && speech.Calls==0,"screen-aware preview needs stored consent before capture or speech");
+   settings.DesktopObservationConsentDestination=consent;settings.DesktopObservationCaptureScope=DesktopObservationCaptureScope.FullScreen;
+   Check(Wait(preview())==ObservationReason.ConsentRequired && api.Calls==calls && capture.Calls==captures,"foreground app consent cannot authorize a full-screen greeting preview");
+   settings.DesktopObservationCaptureScope=DesktopObservationCaptureScope.Application;settings.Text.ImageSupport=CapabilitySupport.Unsupported;
+   Check(Wait(preview())==ObservationReason.NoRoute && api.Calls==calls && capture.Calls==captures && noPreviewPopups(),"unavailable image route returns an inline reason without popup, capture or request");
+   settings.Text.ImageSupport=CapabilitySupport.Supported;
+   settings.DesktopObservationConsentDestination=consent;
+   settings.GreetingEnabled=false;settings.AiGreetingEnabled=false;
+   capture.Current=true;capture.LastCheck=null;api.Answer=new TaskCompletionSource<string>();pet.PlayAction("idle",0);
+   var settingsHost=new Window{Title="Screen greeting settings fixture",Width=500,Height=300};
+   settingsHost.Show();Pump();
+   var pending=pet.PreviewObservationGreetingAsync(settingsHost);
+   Check(!settingsHost.IsVisible && noPreviewPopups() && api.Calls==calls && capture.Calls==captures,"screen-aware preview yields settings to the native foreground without a popup");
+   var next=schedule.NextAt;var due=DateTime.UtcNow.AddSeconds(-1);
+   var nextProperty=typeof(GreetingSchedule).GetProperty("NextAt");nextProperty.SetValue(schedule,due,null);
+   type.GetMethod("ProbeGreetings",instance).Invoke(pet,new object[]{DateTime.UtcNow,false});
+   Check(schedule.NextAt==due,"a due automatic schedule is untouched while a screen-aware preview is pending");
+   nextProperty.SetValue(schedule,next,null);
+   Check(Wait(preview())==ObservationReason.Busy && api.Calls==calls && capture.Calls==captures,"duplicate preview click does not admit another request");
+   PumpUntil(()=>api.Calls==calls+1);
+   Check(!settingsHost.IsVisible && noPreviewPopups(),"settings stay out of the observed desktop through capture");
+   api.Answer.SetResult("{\"speak\":true,\"message\":\"A preview from the captured screen.\"}");
+   Check(Wait(pending)==null && settingsHost.IsVisible && noPreviewPopups(),"successful preview restores settings without a test popup");
+   PumpUntil(()=>!pet.ObservationBusy);
+   var bubble=(GreetingBubbleWindow)type.GetField("greeting",instance).GetValue(pet);
+   var message=(TextBlock)typeof(GreetingBubbleWindow).GetField("message",instance).GetValue(bubble);
+   Check(bubble.IsVisible && message.Text=="A preview from the captured screen." && api.ImageRequests>0 && speech.Calls==0,"real preview shows its grounded result with scheduled greetings, scheduled AI and auto-read all off");
+   Check(api.PreviewRequests==1,"the fake transport receives the explicit preview cue and safe-skip instruction");
+   Check(typeof(GreetingBubbleWindow).GetField("eventId",instance).GetValue(bubble)==null && events.Count==eventCount && capture.Last.IsDisposed,"screen-aware preview leaves no reply event or captured pixels");
+   bubble.Hide();
+   settings.GreetingAutoReadEnabled=true;settings.Volume=100;pet.PlayAction("idle",0);
+   api.Answer=new TaskCompletionSource<string>();pending=preview();PumpUntil(()=>api.Calls==calls+2);
+   api.Answer.SetResult("{\"speak\":true,\"message\":\"A spoken preview from the captured screen.\"}");
+   Wait(pending);PumpUntil(()=>!pet.ObservationBusy);
+   Check(bubble.IsVisible && speech.Calls==1 && speech.Text==message.Text,"enabled auto-read speaks the same grounded text shown in the greeting bubble");
+   bubble.Hide();pet.PlayAction("idle",0);
+   api.Answer=new TaskCompletionSource<string>();capture.LastCheck=new ManualResetEventSlim(false);capture.CurrentChecks=0;
+   pending=preview();PumpUntil(()=>api.Calls==calls+3);
+   Task.Run(()=>api.Answer.SetResult("{\"speak\":true,\"message\":\"A stale screen result.\"}"));
+   if(!capture.LastCheck.Wait(TimeSpan.FromSeconds(10)))throw new Exception("preview currentness check timed out");
+   capture.Current=false;var stale=Wait(pending);PumpUntil(()=>!pet.ObservationBusy);
+   Check(stale==ObservationReason.Stale && !bubble.IsVisible && speech.Calls==1 && capture.Last.IsDisposed,"foreground changing after model completion suppresses the screen-aware bubble and speech");
+   capture.LastCheck.Dispose();capture.LastCheck=null;capture.Current=true;
+   settings.DesktopObservationExcludedApps.Add("app");int capturedBeforeExclusion=capture.Calls;
+   var excluded=Wait(preview());PumpUntil(()=>!pet.ObservationBusy);
+   Check(excluded==ObservationReason.Excluded && noPreviewPopups() && !bubble.IsVisible && speech.Calls==1 && api.Calls==calls+3 && capture.Calls==capturedBeforeExclusion+1 && capture.Last.IsDisposed,"excluded foreground is discarded without model, popup or speech");
+   settings.DesktopObservationExcludedApps.Clear();
+   int capturesBeforeSettingsChange=capture.Calls;
+   pending=pet.PreviewObservationGreetingAsync(settingsHost);settings.Text.Model="changed-before-capture";
+   Check(Wait(pending)==ObservationReason.Stale && settingsHost.IsVisible && !bubble.IsVisible && api.Calls==calls+3 && capture.Calls==capturesBeforeSettingsChange,"changed model during foreground handoff invalidates the settings before any capture or upload");
+   settings.Text.Model="test";
+   pending=pet.PreviewObservationGreetingAsync(settingsHost);settingsHost.Show();
+   Check(Wait(pending)==ObservationReason.Cancelled && capture.Calls==capturesBeforeSettingsChange && noPreviewPopups(),"showing settings again during handoff cancels capture immediately");
+   settingsHost.Close();
+   Check(Object.ReferenceEquals(schedule,type.GetField("greetingSchedule",instance).GetValue(pet)) && schedule.NextAt==next && pet.LastAutomaticObservationUtc==lastAutomatic && autoAttempts()==attempts && policy.ManualTestCount==manual && events.Count==eventCount,"screen-aware previews leave automatic cadence, quota, upload-test count and observation events untouched");
+  }
+  static T Wait<T>(Task<T> task){Wait((Task)task);return task.GetAwaiter().GetResult();}
+  static void Wait(Task task){PumpUntil(()=>task.IsCompleted);task.GetAwaiter().GetResult();}
   static void PumpUntil(Func<bool> done){var until=DateTime.UtcNow.AddSeconds(12);while(!done() && DateTime.UtcNow<until)Pump();if(!done())throw new Exception("fixture timed out");}
   static void Pump(){var frame=new DispatcherFrame();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(30)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);}
   static void InvokeGreeting(PetWindow pet){typeof(PetWindow).GetMethod("ShowGreeting",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(pet,null);}
@@ -93,8 +210,20 @@ namespace Dafeiyu.Tests
   }
   sealed class Api:IConversationApi
   {
-   public int Calls;public TaskCompletionSource<string> Answer=new TaskCompletionSource<string>();public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken cancel){Interlocked.Increment(ref Calls);return Answer.Task;}
+   public int Calls,ImageRequests,PreviewRequests;public TaskCompletionSource<string> Answer=new TaskCompletionSource<string>();
+   public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken cancel)
+   {
+    if(messages.Any(m=>m.Attachments!=null&&m.Attachments.Count>0))Interlocked.Increment(ref ImageRequests);
+    if(messages.Any(m=>m.Role=="system"&&m.Content.Contains("The user explicitly requested a preview.")&&m.Content.Contains("cannot be discussed safely.")))Interlocked.Increment(ref PreviewRequests);
+    Interlocked.Increment(ref Calls);return Answer.Task;
+   }
    public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] bytes,CancellationToken cancel){throw new NotSupportedException();}public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string text,CancellationToken cancel){throw new NotSupportedException();}public void Dispose(){}
+  }
+  sealed class PreviewSpeech:IReplySpeech
+  {
+   public int Calls;public string Text;public CancellationToken Token;public TaskCompletionSource<int> Completion;
+   public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel){Calls++;Text=text;Token=cancel;return Completion==null?Task.FromResult(0):Completion.Task;}
+   public void SetVolume(int volume){}public void Stop(){}public void Dispose(){}
   }
  }
 }

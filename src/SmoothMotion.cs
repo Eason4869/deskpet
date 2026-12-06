@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -75,6 +76,8 @@ namespace Dafeiyu
     }
     public sealed class MotionClip
     {
+        const int MaxCachedPixelBytes=480*520*4;
+        static byte[] cachedPixels;
         readonly BitmapSource[] frames;
         readonly byte[][] masks;
         public int Count{get{return frames.Length;}}
@@ -88,12 +91,27 @@ namespace Dafeiyu
         {
             Duration=duration;Loop=loop;Width=w;Height=h;frames=new BitmapSource[count];masks=new byte[count][];
             if(image.PixelWidth!=w*columns || image.PixelHeight!=h*((count+columns-1)/columns))throw new InvalidDataException("Invalid motion atlas dimensions.");
-            for(int i=0;i<count;i++) {
-                var crop=new CroppedBitmap(image,new Int32Rect(i%columns*w,i/columns*h,w,h));
-                var converted=new FormatConvertedBitmap(crop,PixelFormats.Pbgra32,null,0);
-                byte[] pixels=new byte[w*h*4];converted.CopyPixels(pixels,w*4,0);
-                frames[i]=BitmapSource.Create(w,h,96,96,PixelFormats.Pbgra32,null,pixels,w*4);frames[i].Freeze();
-                var mask=new byte[w*h];for(int p=0;p<mask.Length;p++)mask[p]=pixels[p*4+3];masks[i]=mask;
+            int stride=w*4;
+            int pixelBytes=stride*h;
+            byte[] pixels=pixelBytes<=MaxCachedPixelBytes?Interlocked.Exchange(ref cachedPixels,null):null;
+            if(pixels==null || pixels.Length<pixelBytes)pixels=new byte[pixelBytes];
+            try {
+                BitmapSource converted=image;
+                if(image.Format!=PixelFormats.Pbgra32)
+                    converted=new FormatConvertedBitmap(image,PixelFormats.Pbgra32,null,0);
+                var frameBounds=new Int32Rect(0,0,w,h);
+                for(int i=0;i<count;i++) {
+                    var sourceBounds=new Int32Rect(i%columns*w,i/columns*h,w,h);
+                    converted.CopyPixels(sourceBounds,pixels,stride,0);
+                    // Freezing keeps the copied pixels and releases WPF's double-buffered surface.
+                    var frame=new WriteableBitmap(w,h,96,96,PixelFormats.Pbgra32,null);
+                    frame.WritePixels(frameBounds,pixels,stride,0);
+                    frame.Freeze();
+                    frames[i]=frame;
+                    var mask=new byte[w*h];for(int p=0;p<mask.Length;p++)mask[p]=pixels[p*4+3];masks[i]=mask;
+                }
+            } finally {
+                if(pixels.Length<=MaxCachedPixelBytes)Interlocked.CompareExchange(ref cachedPixels,pixels,null);
             }
         }
         public int Sample(double seconds)

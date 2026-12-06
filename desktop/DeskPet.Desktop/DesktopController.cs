@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Dafeiyu;
-using DeskPet.Platform.Mac;
 
 namespace DeskPet.Desktop;
 
@@ -13,7 +12,6 @@ internal sealed partial class DesktopController : IDisposable
     private readonly SettingsStore store;
     private readonly DesktopRuntime runtime;
     private readonly TrayIcon? tray;
-    private readonly List<IDisposable> hotkeys = new();
     private readonly HashSet<ChatWindow> chatHosts = new();
     private ChatWindow? quickChat, fullChat;
     private SettingsWindow? settingsWindow;
@@ -69,10 +67,9 @@ internal sealed partial class DesktopController : IDisposable
     public bool HasOpenPanel => ObservationBlockingPanel(false);
     internal bool ObservationBlockingPanel(bool manual)=>GuideLocked||chatHosts.Any(host=>host.IsVisible)||proactiveHistory?.IsVisible==true||(!manual&&settingsWindow?.IsVisible==true)||liveWindow?.IsVisible==true;
     public event Action? Changed;
-    public DesktopController(IClassicDesktopStyleApplicationLifetime desktop, DesktopRuntime? runtime = null, Func<GeneratedImageStore, ImageGenerationClient>? imageClientFactory = null, HolidayController? holidays = null, Func<SpriteAssets>? spriteAssetsFactory = null, Func<Func<OfficialCompanionInstallation, CancellationToken, Task>, IOfficialCompanionSource>? officialSourceFactory = null,Func<string,AgentJobApplicationService>? jobsFactory=null,AuthorizationAccounts? authorization=null)
+    public DesktopController(IClassicDesktopStyleApplicationLifetime desktop, DesktopRuntime runtime, Func<GeneratedImageStore, ImageGenerationClient>? imageClientFactory = null, HolidayController? holidays = null, Func<SpriteAssets>? spriteAssetsFactory = null, Func<Func<OfficialCompanionInstallation, CancellationToken, Task>, IOfficialCompanionSource>? officialSourceFactory = null,Func<string,AgentJobApplicationService>? jobsFactory=null,AuthorizationAccounts? authorization=null)
     {
         lifetime = desktop;
-        runtime ??= new MacRuntime();
         this.runtime = runtime;
         Authorization = authorization ?? AuthorizationAccounts.Default;
         DataDirectory = runtime.DataDirectory;
@@ -88,7 +85,7 @@ internal sealed partial class DesktopController : IDisposable
         try { startupReleaseNotes = ReleaseNotes.ForStartup(DataDirectory, ReleaseInfo.DisplayVersion, !firstLaunch); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.TraceWarning(error.GetType().Name); }
         DesktopTheme.Apply(Settings.ThemeMode);
-        // The Avalonia client starts in chat; Mac has no local file Agent.
+        // The Avalonia regression host starts in chat.
         // Shared settings also serve the WPF client, whose default is work.
         if (firstLaunch || !OperatingSystem.IsWindows()) Settings.AgentEnabled = false;
         var onboarding = OnboardingUpgrade.Prepare(Settings, ReleaseInfo.DisplayVersion);
@@ -164,7 +161,6 @@ internal sealed partial class DesktopController : IDisposable
     }
     public void Start()
     {
-        RegisterHotkeys();
         StartScheduledTasks();
         StartCloudSync();
         if (startupReleaseNotes != null || showAutomaticGuide) Dispatcher.UIThread.Post(() => Run(ShowStartupWindowsAsync));
@@ -324,7 +320,7 @@ internal sealed partial class DesktopController : IDisposable
     }
     internal void ApplyRestoredPreferences()
     {
-        DesktopTheme.Apply(Settings.ThemeMode);RegisterHotkeys();ImageTasks.Concurrency=Settings.ImageGenerationConcurrency;
+        DesktopTheme.Apply(Settings.ThemeMode);ImageTasks.Concurrency=Settings.ImageGenerationConcurrency;
         foreach(var session in new[]{Session}.Concat(WorkBindings.Manager.OpenWorkspaces.Select(w=>w.Session)).Concat(ProactiveBindingsSnapshot().Select(b=>b.Session)).Distinct())session.SetVolume(Settings.Volume);
         Live.SetVolume(Settings.Volume);Pet.ApplySettings();Pet.ConfigureGreetings();Notify();
     }
@@ -406,18 +402,6 @@ internal sealed partial class DesktopController : IDisposable
         });
     }
     public void ShowAbout() => new AboutWindow(this).Show();
-    public void RegisterHotkeys()
-    {
-        foreach (var binding in hotkeys) binding.Dispose(); hotkeys.Clear();
-        if (!OperatingSystem.IsMacOS()) return;
-        // Carbon key codes: Space, D, H. Defaults remain explicit in Settings UI.
-        foreach (var binding in new (string Id, uint Key, Action Action)[] { ("chat", 49, () => ShowChat(true)), ("show", 2, ShowPet), ("hide", 4, HidePet) })
-        {
-            if (!Settings.Hotkeys.TryGetValue(binding.Id, out var value) || value != "enabled") continue;
-            try { hotkeys.Add(MacServices.RegisterHotKey(binding.Key, MacHotKeyModifiers.Command | MacHotKeyModifiers.Shift, () => Dispatcher.UIThread.Post(binding.Action))); }
-            catch (Exception e) { Error(new InvalidOperationException(TextResources.Format("desktopController.registerHotkeys.error",binding.Id,e.Message))); }
-        }
-    }
     public void Run(Func<Task> action) => _ = RunSafe(action);
     public Task<bool> RequestMicrophoneAccessAsync() => runtime.RequestMicrophoneAccessAsync();
     public async Task StopAsync() { await Dictation.CancelAsync(); await Queue.PauseAsync(); await Live.StopAsync(); }
@@ -486,7 +470,6 @@ internal sealed partial class DesktopController : IDisposable
         Session.AgentTaskChanged -= Notify;
         Holidays.RetrySave();
         tray?.Dispose();
-        foreach(var binding in hotkeys)binding.Dispose();
         var independent=Task.Run(async()=>
         {
             await scheduled;

@@ -35,10 +35,9 @@ class RegistrationTests(unittest.TestCase):
     def test_avalonia_full_and_separate_native_quit_processes(self):
         program = (ROOT / 'desktop/DeskPet.Desktop.Tests/Program.cs').read_text(encoding='utf-8-sig')
         self.assertIn('assertions += ImageTaskCenterUiChecks.Run(', program)
-        for name in ('macos.yml', 'check.yml'):
-            ci = (ROOT / '.github/workflows' / name).read_text(encoding='utf-8-sig')
-            for flag in ('--image-writer-exit-ui-only', '--image-held-exit-ui-only', '--image-exit-ui-only'):
-                self.assertIn(flag, ci, name + ': ' + flag)
+        ci = (ROOT / '.github/workflows/check.yml').read_text(encoding='utf-8-sig')
+        for flag in ('--image-writer-exit-ui-only', '--image-held-exit-ui-only', '--image-exit-ui-only'):
+            self.assertIn(flag, ci)
 
 
 if __name__ == '__main__':

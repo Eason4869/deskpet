@@ -9,7 +9,6 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Dafeiyu;
-using DeskPet.Platform.Mac;
 
 namespace DeskPet.Desktop;
 
@@ -51,7 +50,7 @@ internal sealed class LiquidThemeReveal : IDisposable
         this.commit = commit;
         this.duration = duration;
         this.motion = motion;
-        this.reducedMotion = reducedMotion ?? (() => MacServices.PrefersReducedMotion);
+        this.reducedMotion = reducedMotion ?? (static () => false);
         sound = new LiquidThemeSoundBinding(beginSound);
         if (themeSwitch != null)
         {

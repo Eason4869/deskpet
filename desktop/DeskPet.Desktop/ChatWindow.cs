@@ -436,7 +436,6 @@ internal sealed partial class ChatWindow : Window
     {
         var context = UploadTarget();
         if (OperatingSystem.IsWindows()) { var paths = AttachmentPicker.Show(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero); if (Current(context)) await LoadAttachmentPathsAsync(paths, context); return; }
-        if (OperatingSystem.IsMacOS()) { var paths = NativeAttachmentPicker.ShowMac(); if (Current(context)) await LoadAttachmentPathsAsync(paths, context); return; }
         var picked = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = TextResources.Get("chatWindow.pickAttachmentsAsync.title"),

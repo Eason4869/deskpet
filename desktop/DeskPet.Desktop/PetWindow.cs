@@ -5,7 +5,6 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Dafeiyu;
-using DeskPet.Platform.Mac;
 
 namespace DeskPet.Desktop;
 
@@ -20,29 +19,19 @@ internal sealed partial class PetWindow : Window
     private readonly DropMotion drop = new();
     private readonly DropReaction reaction;
     private readonly IdleSleepSchedule sleep;
-    private readonly GazeController gaze = new();
     private readonly InteractionPlayback playback;
     private string action => playback.Action;
     private bool original => playback.Original;
-    private bool dragging, moved, nativeIgnored, fullscreenHidden;
-    private bool feedbackQuiet,feedbackFullscreen,feedbackInteractive=true,feedbackSessionObserved;
-    private ulong feedbackSessionRevision;
+    private bool dragging, moved, fullscreenHidden;
+    private bool feedbackQuiet;
     private void ObserveFeedbackQuiet()
     {if(feedbackQuiet!=owner.Settings.QuietMode){feedbackQuiet=owner.Settings.QuietMode;owner.Relationships.InvalidateFeedback();}}
-    private void ObserveFeedbackSession()
-    {
-        if(NativeWindowHandle==IntPtr.Zero)return;
-        bool interactive=MacServices.IsSessionInteractive;ulong revision=MacServices.SessionLifecycleRevision;
-        bool fullscreen=MacServices.IsFrontApplicationFullscreen();
-        if(feedbackSessionObserved&&(interactive!=feedbackInteractive||revision!=feedbackSessionRevision||fullscreen!=feedbackFullscreen))owner.Relationships.InvalidateFeedback();
-        feedbackInteractive=interactive;feedbackSessionRevision=revision;feedbackFullscreen=fullscreen;feedbackSessionObserved=true;
-    }
-    internal bool RelationshipFeedbackAllowed{get{ObserveFeedbackSession();return IsPetVisible&&sessionInteractive&&feedbackInteractive&&owner.Relationships.FeedbackEnabled;}}
+    internal bool RelationshipFeedbackAllowed => IsPetVisible && sessionInteractive && owner.Relationships.FeedbackEnabled;
     internal void CelebrateRelationship(string name){if(!RelationshipFeedbackAllowed||owner.Settings.QuietMode||owner.HolidayBusinessBusy||owner.WorkBindings.Manager.Busy||owner.WorkBindings.Jobs.Manager?.HasActiveJobs==true||owner.GuideLocked||Paused||dragging||drop.Active||holidayPlayback.Active||holidayTransition.Active||action!="idle")return;Interact(name);}
     public bool IsPetVisible=>IsVisible && !fullscreenHidden && Opacity>0;
     private Point press;
     private PixelPoint start;
-    private double lastTime, wanderAt, runUntil, policyAt,keepsakeFrameAt;
+    private double lastTime, wanderAt, runUntil, keepsakeFrameAt;
     private double? walkTarget;
     private double motionX;
     private int direction = 1;
@@ -76,7 +65,7 @@ internal sealed partial class PetWindow : Window
         Screens.Changed += ScreensChanged;
         DoubleTapped += (_, _) => owner.ShowChat(true);
         ContextMenu = BuildMenu();
-        Opened += (_, _) => { ObserveFeedbackSession();owner.Relationships.EnqueueVisit(owner.RelationshipCompanionId,IsPetVisible);ApplySettings(); Clamp(); ConfigureNative(false); };
+        Opened += (_, _) => { owner.Relationships.EnqueueVisit(owner.RelationshipCompanionId,IsPetVisible);ApplySettings();Clamp(); };
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, (_, _) => Tick());
         Closed += async (_, _) => { owner.Relationships.InvalidateFeedback();timer.Stop(); Screens.Changed -= ScreensChanged; await owner.HolidayKeepsakes.FlushAsync();DisposeHoliday(); DismissGreeting(); assets.Dispose(); };
         wanderAt = WanderSchedule.Next(0, random.NextDouble());
@@ -96,7 +85,7 @@ internal sealed partial class PetWindow : Window
         Topmost = owner.Settings.Topmost;
         if (!owner.Settings.Wander && !owner.Settings.FollowCursor) { runUntil = 0; walkTarget = null; if (action is "running-left" or "running-right") Play("idle", false); }
         if (owner.Settings.X is double x && owner.Settings.Y is double y && !IsVisible) Position = new PixelPoint((int)x, (int)y);
-        Clamp(); ConfigureNative(false);
+        Clamp();
         RefreshHoliday(true);
     }
     private void ApplyDesktopSize()
@@ -118,16 +107,6 @@ internal sealed partial class PetWindow : Window
         ApplyDesktopSize(); Clamp();
         if(previousCompanion!=owner.RelationshipCompanionId)owner.Relationships.EnqueueVisit(owner.RelationshipCompanionId,IsPetVisible);
         RefreshHoliday(true);
-    }
-    // Headless windows can expose an IPlatformHandle with a zero Handle even on
-    // macOS. Only an attached native window can use desktop input and policies.
-    private IntPtr NativeWindowHandle => OperatingSystem.IsMacOS() ? TryGetPlatformHandle()?.Handle ?? IntPtr.Zero : IntPtr.Zero;
-    private void ConfigureNative(bool ignored)
-    {
-        if (!IsVisible) return;
-        var handle = NativeWindowHandle;
-        if (handle == IntPtr.Zero) return;
-        MacServices.ConfigureWindow(handle, owner.Settings.Topmost, ignored, true); nativeIgnored = ignored;
     }
     private ContextMenu BuildMenu()
     {
@@ -234,46 +213,18 @@ internal sealed partial class PetWindow : Window
         if(owner.Settings.DesktopObservationEnabled&&owner.Observation.Service.IsBusy)owner.ObserveObservationInput();
         var now = clock.Elapsed.TotalSeconds; var gap = now - lastTime; var dt = Math.Clamp(gap, 0, .125); lastTime = now;
         if(IsPetVisible&&now>=keepsakeFrameAt){keepsakeFrameAt=now+1;sprite.InvalidateVisual();}
-        var nativeWindow = NativeWindowHandle;
-        var hasNativeWindow = nativeWindow != IntPtr.Zero;
-        var wasInteractive = sessionInteractive;
-        bool lifecycleChanged = false;
-        if (hasNativeWindow)
-        {
-            sessionInteractive = MacServices.IsSessionInteractive;
-            var latestLifecycle = MacServices.SessionLifecycleRevision;
-            lifecycleChanged = latestLifecycle != lifecycleRevision; lifecycleRevision = latestLifecycle;
-            ObserveFeedbackSession();
-        }
-        if (gap > 1 || !sessionInteractive || lifecycleChanged) { owner.Observation.Invalidate();CancelHoliday(); DismissGreeting(); }
-        RefreshHoliday(gap > 1 || lifecycleChanged || wasInteractive != sessionInteractive);
-        if (hasNativeWindow && IsVisible && now >= policyAt)
-        {
-            policyAt = now + 1;
-            ApplyFullscreenVisibility(owner.Settings.HideOnFullscreen && MacServices.IsFrontApplicationFullscreen());
-        }
+        if (gap > 1 || !sessionInteractive) { owner.Observation.Invalidate();CancelHoliday(); DismissGreeting(); }
+        RefreshHoliday(gap > 1);
         if (now >= greetingProbeAt) { greetingProbeAt = now + 1; ProbeGreeting(); }
-        if (fullscreenHidden || !sessionInteractive) { if (!nativeIgnored) ConfigureNative(true); return; }
-        if (!IsVisible) return;
-        if (Paused)
-        {
-            if (hasNativeWindow) { var ignored = owner.Settings.ClickThrough || !sprite.Hits(LocalPointer(nativeWindow)); if (ignored != nativeIgnored) ConfigureNative(ignored); }
-            return;
-        }
+        if (fullscreenHidden || !sessionInteractive || !IsVisible || Paused) return;
         ApplyHolidayBusinessAction();
         if (drop.Active) { drop.Advance(dt); Position = new PixelPoint(Position.X, (int)Math.Round(drop.Position)); if (!drop.Active) SavePosition(); }
         if (!dragging)
         {
-            var idle = hasNativeWindow ? MacServices.GetIdleTime().TotalSeconds : 0;
-            if (sleep.TrySleep(now, idle, !owner.Session.IsBusy && !owner.Live.IsActive && !owner.Dictation.IsBusy && action == "idle" && !owner.HasOpenPanel, owner.Settings.AutoSleepEnabled)) Interact("sleeping");
+            if (sleep.TrySleep(now, 0, !owner.Session.IsBusy && !owner.Live.IsActive && !owner.Dictation.IsBusy && action == "idle" && !owner.HasOpenPanel, owner.Settings.AutoSleepEnabled)) Interact("sleeping");
         }
         if (!dragging && !drop.Active && action is "idle" or "running-right" or "running-left" && !owner.Session.IsBusy && !owner.Live.IsActive && !owner.Dictation.IsBusy && !owner.HasOpenPanel && !owner.Settings.LockPosition && !owner.Settings.QuietMode)
         {
-            if (owner.Settings.FollowCursor && hasNativeWindow)
-            {
-                var pointer = LocalPointer(nativeWindow); var dx = pointer.X - Width / 2;
-                if (Math.Abs(dx) > Width) { direction = Math.Sign(dx); runUntil = now + .2; walkTarget = null; }
-            }
             if (owner.Settings.Wander && now >= wanderAt && now >= runUntil)
             {
                 direction = random.Next(2) == 0 ? -1 : 1;
@@ -300,24 +251,7 @@ internal sealed partial class PetWindow : Window
         PublishHolidayFrame(playback.Clip, visibleFrame, OriginalMirror());
         AdvanceHoliday(dt);
         owner.ApplyPendingCompanionAppearance();
-        if (hasNativeWindow)
-        {
-            var local = LocalPointer(nativeWindow);
-            if (!holidayPlayback.Active && action == "idle" && !owner.Settings.Wander && !owner.Settings.FollowCursor)
-            {
-                gaze.Advance(local.X - Width / 2, local.Y - Height / 2, dt);
-                PublishHolidayGaze(gaze.Frame(1));
-            }
-            else if (action == "idle" && sprite.Clip?.Frames == 16) Play("idle", false);
-            var ignored = !dragging && (owner.Settings.ClickThrough || !sprite.Hits(local));
-            if (ignored != nativeIgnored) ConfigureNative(ignored);
-        }
         sprite.InvalidateVisual();
-    }
-    private static Point LocalPointer(IntPtr handle)
-    {
-        var point = MacServices.GetPointerRelativeToWindow(handle);
-        return new Point(point.X, point.Y);
     }
     private double greetingProbeAt;
     private void ApplyFullscreenVisibility(bool hidden)

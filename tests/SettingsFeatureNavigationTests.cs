@@ -43,6 +43,18 @@ namespace Dafeiyu.Tests
             var descriptionBottom=description.TranslatePoint(new Point(0,description.ActualHeight),center).Y;
             Check(firstCard.TranslatePoint(new Point(),center).Y-descriptionBottom<=28,
                 "idle status and device-code rows leave no blank space above the first card");
+            var enabled=Named<CheckBox>(firstCard,"DeepSeekWebEnabled");
+            var persona=Named<CheckBox>(firstCard,"DeepSeekWebUsePersona");
+            var enabledTrack=(Border)enabled.Template.FindName("track",enabled);
+            var personaTrack=(Border)persona.Template.FindName("track",persona);
+            var enabledPosition=enabledTrack.TranslatePoint(new Point(enabledTrack.ActualWidth,0),firstCard);
+            var personaPosition=personaTrack.TranslatePoint(new Point(personaTrack.ActualWidth,0),firstCard);
+            Check(Math.Abs(enabledPosition.X-personaPosition.X)<=.5&&
+                Math.Abs(firstCard.ActualWidth-personaPosition.X)<=.5&&enabledPosition.Y<personaPosition.Y,
+                "DeepSeek Web switch tracks share the card's right alignment");
+            Check(AutomationProperties.GetName(enabled)==TextResources.Get("deepSeekWeb.enable")&&
+                AutomationProperties.GetName(persona)==TextResources.Get("deepSeekWeb.usePersona"),
+                "the two right-aligned switches keep their localized accessible names");
         }
         static async Task WaitForPersonaSave(CheckBox toggle)
         {
@@ -82,6 +94,24 @@ namespace Dafeiyu.Tests
             await WaitForPersonaSave(toggle);
             Check(toggle.IsChecked==true && new SettingsStore(path).Load().DeepSeekWebUsePersona,
                 "DeepSeek Web persona sharing can be turned on again");
+            var enabled=Named<CheckBox>(card,"DeepSeekWebEnabled");
+            Check(enabled.IsChecked==true&&new SettingsStore(legacyPath).Load().DeepSeekWebEnabled,
+                "DeepSeek Web defaults on for new and older settings");
+            enabled.IsChecked=false;
+            for(int attempt=0;!enabled.IsEnabled&&attempt<100;attempt++)await Task.Delay(20);
+            Check(enabled.IsEnabled&&enabled.IsChecked==false&&!new SettingsStore(path).Load().DeepSeekWebEnabled,
+                "turning off DeepSeek Web persists after reloading settings");
+            Check(!toggle.IsEnabled&&toggle.IsChecked==true,"turning off DeepSeek Web preserves its persona preference");
+            Check(await pet.SaveSettingsAsync()&&!new SettingsStore(path).Load().DeepSeekWebEnabled,
+                "the DeepSeek Web opt-out survives a later settings snapshot");
+            enabled.IsChecked=true;
+            for(int attempt=0;!enabled.IsEnabled&&attempt<100;attempt++)await Task.Delay(20);
+            Check(enabled.IsEnabled&&enabled.IsChecked==true&&toggle.IsEnabled&&new SettingsStore(path).Load().DeepSeekWebEnabled,
+                "DeepSeek Web can be turned on again");
+            page.HostWindow.Width=1100;
+            await Task.Delay(40);
+            card=Named<FrameworkElement>(page,"DeepSeekWebAuthorization");
+            Capture((FrameworkElement)VisualTreeHelper.GetParent(card),Path.Combine(root,"authorization-deepseek-card.png"));
         }
         static string CreateHost(string locale)
         {

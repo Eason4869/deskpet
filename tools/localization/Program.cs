@@ -8,7 +8,6 @@ string root = Path.GetFullPath(args[0]);
 var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
     .Concat(Directory.EnumerateFiles(Path.Combine(root, "desktop/DeskPet.Desktop"), "*.cs", SearchOption.AllDirectories))
-    .Concat(Directory.EnumerateFiles(Path.Combine(root, "desktop/DeskPet.Platform.Mac"), "*.cs", SearchOption.AllDirectories))
     .Where(f => !f.Replace('\\','/').Contains("/Tests/") && !f.Replace('\\','/').Contains("/obj/") && !f.Replace('\\','/').Contains("/bin/")).OrderBy(f => f))
 {
     string source = File.ReadAllText(file);

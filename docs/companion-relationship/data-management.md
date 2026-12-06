@@ -22,6 +22,6 @@ The explicit reset whitelist is:
 | Chat presentation/input | `ShowPredictedMessages`, `PlainTextEditor`, `ShowContextUsage`, `SendOnEnter`, `FollowUpBehavior` |
 | Shortcuts | `Hotkeys`, `LocalShortcuts` |
 
-Everything outside that whitelist is retained. This includes language, window coordinates, current companion, all model endpoints/providers/encrypted credential strings, persona and voice profiles, workspaces/projects/agent safety and execution configuration, update channel and routing settings, onboarding completion, and the separate relationship data/settings. Preference reset does not delete chat or image files. Native hotkey registration continues to use the app's existing platform-specific behavior; real macOS hotkey and OS folder-launch acceptance requires a macOS device.
+Everything outside that whitelist is retained. This includes language, window coordinates, current companion, model endpoints and credentials, persona and voice profiles, workspaces and Agent permissions, update settings, onboarding completion, chat and image files, and relationship data.
 
 Focused verification is registered as Framework `DataManagementTests` and `DataManagementUiTests`, portable `--data-management-only`, and native headless `--data-management-ui-only`. Destructive verification uses only GUID fixture directories. Final full-suite, translation provenance, packages and real-device acceptance belong to the later integration stage.

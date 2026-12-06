@@ -158,7 +158,7 @@ Name="CompanionHomePage";
             AddSetting(settings,"RelationshipGrowthEnabled",()=> (TextResources.Get("relationship.home.growth")),current!=null&&current.GrowthEnabled,0);AddSetting(settings,"RelationshipFeedbackEnabled",()=> (TextResources.Get("relationship.home.feedback")),current!=null&&current.FeedbackEnabled,1);AddSetting(settings,"RelationshipAiContextEnabled",()=> (TextResources.Get("relationship.home.aiContext")),current!=null&&current.AiContextEnabled,2);settings.IsEnabled=current!=null&&!View.ReadFailed&&!saving;
             var settingsExp=new Expander{HorizontalContentAlignment=HorizontalAlignment.Stretch,Name="CompanionRelationshipSettings",Header=HomeVisual.Header("settings",()=> (TextResources.Get("relationship.home.settings"))),Foreground=DesktopTheme.Brush("#282A2F"),IsExpanded=settingsOpen,Content=settings};settingsExp.PropertyChanged+=(_,e)=>{if(e.Property==Expander.IsExpandedProperty)settingsOpen=settingsExp.IsExpanded;};
             HomeVisual.Disclosure(rules);HomeVisual.Disclosure(settingsExp);var groups=new StackPanel();groups.Children.Add(rules);groups.Children.Add(new Border{Height=1,Background=DesktopTheme.Brush("#E9EAED"),Margin=new Thickness(0,10,0,10)});groups.Children.Add(settingsExp);var settingsBox=HomeVisual.Box(groups,false);body.Children.Add(settingsBox);
-            if(entrancePending&&!DeskPet.Platform.Mac.MacServices.PrefersReducedMotion)
+            if(entrancePending)
             {
                 entrance=new CompanionHomeEntrance(this);
                 entrance.Float(profileBox,0);entrance.Float(relationBox,RelationshipHomeMotion.CardStagger);

@@ -3,10 +3,12 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 namespace Dafeiyu.Tests
@@ -18,6 +20,100 @@ namespace Dafeiyu.Tests
         static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject {if(root==null)yield break;if(root is T)yield return (T)root;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var item in All<T>(VisualTreeHelper.GetChild(root,i)))yield return item;}
         static Button Button(DependencyObject root,string name){return All<Button>(root).Single(b=>b.Name==name);}
         static void Click(Button b){b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));}
+        [DllImport("gdi32.dll")]
+        static extern IntPtr CreateRectRgn(int left,int top,int right,int bottom);
+        [DllImport("user32.dll")]
+        static extern int GetWindowRgn(IntPtr hwnd,IntPtr region);
+        [DllImport("gdi32.dll")]
+        static extern bool PtInRegion(IntPtr region,int x,int y);
+        [DllImport("gdi32.dll")]
+        static extern bool DeleteObject(IntPtr obj);
+
+        static async Task CheckWindowOutline()
+        {
+            var settings=new PetSettings{ThemeMode="light",ThemeTransitionEffect=ThemeTransitionMotion.Flow,
+                AutoUpdate=false,GreetingEnabled=false,OnboardingState="completed"};
+            foreach(var shortcut in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[shortcut]="";
+            string data=Path.Combine(Path.GetTempPath(),"deskpet-window-outline-"+Guid.NewGuid().ToString("N"));
+            pet=new PetWindow(null,settings,new SettingsStore(Path.Combine(data,"settings.json")),null);
+            pet.ShowChat();
+            await Task.Delay(280);
+            var chat=app.Windows.OfType<ChatWindow>().Single(window=>window.IsVisible);
+            chat.Width=900;chat.Height=700;chat.UpdateLayout();
+            var hwnd=new WindowInteropHelper(chat).Handle;
+            var outline=All<Border>(chat).Single(element=>element.Name=="AppWindowOutline");
+            var dpi=VisualTreeHelper.GetDpi(chat);
+            var lightBounds=DesktopInterop.Bounds(hwnd);
+            var lightThickness=outline.BorderThickness;
+            var lightRadius=outline.CornerRadius;
+            var lightCorners=SampleWindowCorners(hwnd,outline,dpi);
+            ThemeManager.Apply("dark");
+            var darkCorners=SampleWindowCorners(hwnd,outline,dpi);
+            Check(lightBounds==DesktopInterop.Bounds(hwnd) && lightCorners.Item1.SequenceEqual(darkCorners.Item1) &&
+                lightThickness==outline.BorderThickness && lightRadius==outline.CornerRadius &&
+                lightCorners.Item2.SequenceEqual(darkCorners.Item2),
+                "light and dark have identical window bounds, corner masks and outline coverage at "+dpi.PixelsPerInchX+" DPI");
+            Check(Math.Abs(lightThickness.Left*dpi.DpiScaleX-1)<.001 &&
+                Math.Abs(lightThickness.Bottom*dpi.DpiScaleY-1)<.001,"both themes have a one-device-pixel outline");
+            Check(lightCorners.Item2.All(alpha=>alpha>=32),"the outline reaches the OS-clipped outer edge at all four corners");
+
+            var darkColor=((SolidColorBrush)outline.BorderBrush).Color;
+            chat.ThemeReveal.ChangeTheme("light",All<Button>(chat).Single(button=>button.Name=="AppThemeLight"));
+            if(SystemParameters.ClientAreaAnimation)
+            {
+                Check(All<FrameworkElement>(chat).Any(element=>element.Name=="LiquidThemeOverlay"),"dark-to-light reveal is active");
+                await Task.Delay(180);
+                Check(((SolidColorBrush)outline.BorderBrush).Color==darkColor,"the bottom outline stays dark while the dark snapshot is still visible");
+                var waiting=System.Diagnostics.Stopwatch.StartNew();
+                while(chat.ThemeReveal.HasSnapshot&&waiting.ElapsedMilliseconds<7500)
+                    await Task.Delay(65);
+                Check(!chat.ThemeReveal.HasSnapshot,"dark-to-light reveal reached its actual completion");
+            }
+            var lightColor=((SolidColorBrush)outline.BorderBrush).Color;
+            Check(lightColor==Color.FromRgb(158,171,186),"the outline adopts light color when the reveal ends");
+            chat.WindowState=WindowState.Maximized;
+            await Task.Delay(80);
+            Check(outline.Visibility==Visibility.Collapsed,"maximized window has no rounded overlay");
+            chat.WindowState=WindowState.Normal;
+            await Task.Delay(80);
+            Check(outline.Visibility==Visibility.Visible && outline.BorderThickness==lightThickness,
+                "restoring the window restores the matching outline");
+        }
+        static Tuple<bool[],byte[]> SampleWindowCorners(IntPtr hwnd,Border outline,DpiScale dpi)
+        {
+            int width=(int)Math.Round(outline.ActualWidth*dpi.DpiScaleX);
+            int height=(int)Math.Round(outline.ActualHeight*dpi.DpiScaleY);
+            var bitmap=new RenderTargetBitmap(width,height,dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
+            bitmap.Render(outline);
+            var region=CreateRectRgn(0,0,0,0);
+            var mask=new List<bool>();
+            var edge=new List<byte>();
+            try
+            {
+                if(GetWindowRgn(hwnd,region)==0)throw new InvalidOperationException("The test window has no native corner region.");
+                foreach(bool bottom in new[]{false,true})
+                foreach(bool right in new[]{false,true})
+                {
+                    int start=0;
+                    int y=bottom?height-1:0;
+                    var pixels=new byte[16*16*4];
+                    bitmap.CopyPixels(new Int32Rect(right?width-16:0,bottom?height-16:0,16,16),pixels,16*4,0);
+                    for(int dy=0;dy<12;dy++)
+                    for(int dx=0;dx<12;dx++)
+                        mask.Add(PtInRegion(region,right?width-1-dx:dx,bottom?height-1-dy:dy));
+                    while(start<12&&!PtInRegion(region,right?width-1-start:start,y))start++;
+                    for(int inset=0;inset<3;inset++)
+                    {
+                        int sample=start+inset;
+                        int offset=((bottom?15:0)*16+(right?15-sample:sample))*4+3;
+                        edge.Add(pixels[offset]);
+                    }
+                }
+            }
+            finally{DeleteObject(region);}
+            Console.WriteLine("Outline alpha at first visible corner pixels: "+String.Join(",",edge));
+            return Tuple.Create(mask.ToArray(),edge.ToArray());
+        }
         static void CheckQuestionPlacement(ChatWindow chat)
         {
             var prompts=All<AgentQuestionSurface>(chat).Single();
@@ -327,6 +423,6 @@ namespace Dafeiyu.Tests
             await CheckScheduledTasksWithoutShell(chat);
             Console.WriteLine("App shell tests: "+checks+" passed");
         }
-        [STAThread]public static int Main(string[] args){if(args.Length!=0&&(args.Length!=2||args[0]!="--language-ui"||!UiLanguages.Choices.Any(choice=>choice.Code==args[1])))return 2;app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};int code=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{if(args.Length==2)await RunLanguageFixture(args[1]);else await Run();code=0;}catch(Exception e){Console.Error.WriteLine(e);}finally{foreach(var w in app.Windows.OfType<Window>().ToArray())w.Close();if(pet!=null)pet.Close();app.Shutdown();}}));app.Run();return code;}
+        [STAThread]public static int Main(string[] args){bool windowOutline=args.SequenceEqual(new[]{"--window-outline"});if(!windowOutline&&args.Length!=0&&(args.Length!=2||args[0]!="--language-ui"||!UiLanguages.Choices.Any(choice=>choice.Code==args[1])))return 2;app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};int code=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{if(windowOutline)await CheckWindowOutline();else if(args.Length==2)await RunLanguageFixture(args[1]);else await Run();code=0;}catch(Exception e){Console.Error.WriteLine(e);}finally{foreach(var w in app.Windows.OfType<Window>().ToArray())w.Close();if(pet!=null)pet.Close();app.Shutdown();}}));app.Run();return code;}
     }
 }

@@ -30,7 +30,6 @@ internal sealed partial class PetWindow
     private bool refreshingHoliday, disposedHoliday, rejectingHoliday;
     private bool sessionInteractive = true;
     internal bool KeepsakeInteractive=>sessionInteractive&&!owner.IsExiting;
-    private ulong lifecycleRevision;
     private int observedTerminalRevision;
     internal Func<DateTime> HolidayLocalNow { get; set; } = () => HolidayLocalClock.Now;
     internal Func<double>? HolidayMonotonicNow { get; set; }
@@ -174,7 +173,7 @@ internal sealed partial class PetWindow
             RejectHolidayOutfit(outfit); return assets.Resolve(owner.Skin, name, useOriginal);
         }
     }
-    private void PublishHolidayFrame(ClipSpec clip, int frame, bool mirror, bool gazeFrame = false)
+    private void PublishHolidayFrame(ClipSpec clip, int frame, bool mirror)
     {
         var outfit = committedOutfit;
         var ready=assets.Ready(owner.Skin,clip);if(!ReferenceEquals(ready,clip)){clip=ready;frame=0;}
@@ -183,9 +182,9 @@ internal sealed partial class PetWindow
         {
             RejectHolidayOutfit(outfit);
             playback.RefreshAppearance();
-            clip = gazeFrame ? assets.Gaze(owner.Skin) : playback.Clip;
-            frame = gazeFrame ? Math.Min(frame, clip.Frames - 1) : playback.Frame;
-            mirror = gazeFrame ? false : OriginalMirror();
+            clip = playback.Clip;
+            frame = playback.Frame;
+            mirror = OriginalMirror();
             assets.PrepareFrame(owner.Skin, clip, frame);
         }
         // Single UI-thread commit after decode and alpha validation succeed.
@@ -220,7 +219,6 @@ internal sealed partial class PetWindow
         if (!holidayPlayback.Active || holidayPlayback.FirstFrameRendered || sprite.Frame != 0 || committedOutfit == null || sprite.Clip?.File != SpriteAssets.OutfitClip(committedOutfit, holidayPlayback.Ticket.Clip).File) return;
         holidayPlayback.MarkFirstFrameRendered(); owner.Holidays.MarkHoverFirstFrame(holidayPlayback.Ticket);
     }
-    private void PublishHolidayGaze(int frame) => PublishHolidayFrame(assets.Gaze(owner.Skin, committedOutfit), frame, false, true);
     private void AdvanceHoliday(double dt)
     {
         if (holidayTransition.Active)

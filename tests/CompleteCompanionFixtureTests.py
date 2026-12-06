@@ -21,6 +21,10 @@ def digest(path):
 def verify(artifacts=None):
     outfits = read(ROOT / 'assets/holidays/catalog.json')['outfits']
     assert len(outfits) == 50
+    embedded = read(ROOT / 'assets/official/halloween-catalog.json')['outfits']
+    halloween = sorted((item for item in outfits if item['holiday_id'] == 'halloween'),
+                       key=lambda item: item['character_id'])
+    assert sorted(embedded, key=lambda item: item['character_id']) == halloween, 'Embedded Halloween catalog differs from the reviewed outfits'
     for role in IDS:
         entries = [x for x in outfits if x['character_id'] == role]
         assert len(entries) == 10 and {x['holiday_id'] for x in entries} == HOLIDAYS

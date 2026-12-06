@@ -282,6 +282,15 @@ namespace Dafeiyu.Tests
                 Click(titleSystem);
                 ThemeManager.SetSystemTheme(!ThemeManager.IsDark);
                 Check(!HasOverlay(main)&&store.Load().ThemeMode=="system","Off also suppresses automatic system animation");
+                foreach(bool darkSystem in new[]{false,true})
+                {
+                    ThemeManager.SetSystemTheme(darkSystem);
+                    main.UpdateLayout();
+                    var ring=titleSystem.Template.FindName("face",titleSystem) as System.Windows.Shapes.Ellipse;
+                    Check(ring!=null && ring.ActualWidth==ring.ActualHeight && ring.StrokeThickness==1 &&
+                        ring.Margin==new Thickness(1) && ring.Stroke!=null && ring.Stroke!=Brushes.Transparent,
+                        "Follow System draws a visible circular outline inset from its bounds ("+(darkSystem?"dark":"light")+")");
+                }
                 foreach(string effect in ThemeTransitionMotion.AnimatedEffects)
                 {
                     motion.SelectedValue=effect;

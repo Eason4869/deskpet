@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.13
+
+- **Windows 安装。** 安装向导新增「可选内容」步骤，默认下载五位伙伴的完整角色包并安装 GitHub Copilot 运行组件，两项均可单独取消。
+- **伙伴。** 修复咕嘎默认装和万圣节装看向左上方时的视线，降低反复切换衣装时的内存占用。
+- **聊天与朗读。** 发送消息后自动跟随最新回复。主动问候和对话回复可分别控制朗读，长回复更早开始播放，切换会话会停止上一段朗读。
+- **设置。** 可以在授权中心开关 DeepSeek 网页版，并在主动问候设置中直接预览识屏问候。
+- **平台。** 1.0.13 发布 Windows 版。macOS 已停止维护，Apple Silicon 和 Intel 预览包仍可从 1.0.12 下载。[1.0.12 发布页](https://github.com/Eason4869/deskpet/releases/tag/v1.0.12)
+
 ## 1.0.12
 
 - **Windows 自动更新。** 应用内使用轻量更新包，兼容旧版更新器。完整离线安装包和便携包仍可手动下载。新版更新器支持最大 1 GiB 的下载包和 2 GiB 的便携包解压内容。
@@ -390,4 +398,4 @@ DeskPet 进入 1.x 正式发布线。这个版本将桌宠互动、个人聊天�
 
 ---
 
-**历史开发记录**：[开发日志](docs/development-log.md) · [English development log](docs/development-log.en.md)。旧记录中的“正式版”“预览版”和源码标签按当时状态原样保留，不代表当前下载入口。
+历史开发记录见 1.0.12 源码快照中的[中文开发日志](https://github.com/Eason4869/deskpet/blob/v1.0.12/docs/development-log.md)。
