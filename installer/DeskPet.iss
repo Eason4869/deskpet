@@ -62,12 +62,11 @@ Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
 
 [Files]
-#include RuntimeFiles
-; InitializeWizard extracts these before the window is shown. Keep their
-; storage separate from the large runtime payload preceding them. PNG is already
-; compressed: store these small UI assets directly for immediate random access.
-Source: "assets\*.png"; Flags: dontcopy solidbreak nocompression
+; Put wizard artwork before the application archive so first-page reads
+; reach it directly. PNG files are already compressed.
 Source: "..\assets\deskpet-logo.png"; Flags: dontcopy solidbreak nocompression
+Source: "assets\*.png"; Flags: dontcopy solidbreak nocompression
+#include RuntimeFiles
 ; The uninstaller reads these before Inno removes the installed files.
 Source: "assets\e-bao-panel.png"; DestDir: "{app}\uninstall-ui"; Flags: ignoreversion solidbreak nocompression
 Source: "..\assets\deskpet-logo.png"; DestDir: "{app}\uninstall-ui"; Flags: ignoreversion nocompression
