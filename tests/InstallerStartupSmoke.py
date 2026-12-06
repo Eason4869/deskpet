@@ -31,6 +31,19 @@ class ProcessInfo(ctypes.Structure):
                 ('pid', W.DWORD), ('tid', W.DWORD)]
 
 
+def verify_preparation_artwork(log_path):
+    marker = 'Extracting temporary file: '
+    extracted = {
+        line.split(marker, 1)[1].rsplit('\\', 1)[-1]
+        for line in log_path.read_text(encoding='utf-8-sig').splitlines()
+        if marker in line
+    }
+    assert {'deskpet-logo.png', 'e-bao-panel.png'} <= extracted, 'missing preparation artwork in setup log'
+    later_pages = sorted(name for name in extracted
+                         if name.startswith('stage-') or name in ('progress-track.png', 'success.png'))
+    assert not later_pages, f'preparation loaded artwork for later pages: {later_pages}'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--before', type=Path, help='Optional baseline for a controlled comparison.')
@@ -41,6 +54,8 @@ def main():
     parser.add_argument('--max-ready-seconds', type=float, default=2)
     parser.add_argument('--ready-timeout-seconds', type=float, default=600)
     parser.add_argument('--capture-carousel', action='store_true')
+    parser.add_argument('--check-preparation-artwork', action='store_true',
+                        help='Verify the candidate opens and cancels without loading later pages.')
     parser.add_argument('--reference-images', type=Path, help='Compare against previously captured before-role-N.png files.')
     parser.add_argument('--allow-disk-space-change', action='store_true', help='Exclude only the native disk-space value when payload contents change.')
     args = parser.parse_args()
@@ -226,13 +241,15 @@ def main():
                 executable = getattr(args, name).resolve()
                 si = StartupInfo(); si.cb = ctypes.sizeof(si); si.desktop = desktop_name
                 info = ProcessInfo()
+                log_path = (args.output / f'{name}-{round_index}.log').resolve()
                 command = ctypes.create_unicode_buffer(subprocess.list2cmdline([
                     str(executable), '/SP-', '/NORESTART',
                     '/DIR=' + str(((args.reference_images or args.output) / 'never-installed').resolve()),
-                    '/LOG=' + str((args.output / f'{name}-{round_index}.log').resolve())]))
+                    '/LOG=' + str(log_path)]))
                 started = time.perf_counter()
                 assert kernel.CreateProcessW(None, command, None, None, False, 0, None,
                                              str(args.output.resolve()), ctypes.byref(si), ctypes.byref(info))
+                created_seconds = time.perf_counter() - started
                 kernel.CloseHandle(info.thread)
                 hwnd = None
                 try:
@@ -244,6 +261,7 @@ def main():
                     assert hwnd, f'installer never displayed a ready directory page within {args.ready_timeout_seconds}s'
                     elapsed = time.perf_counter() - started
                     results.append({'variant': name, 'round': round_index + 1,
+                                    'create_process_seconds': created_seconds,
                                     'ready_seconds': elapsed})
                     print(json.dumps(results[-1]), flush=True)
                     if args.capture_carousel and round_index == 0:
@@ -265,6 +283,8 @@ def main():
                             return True
                         user.EnumDesktopWindows(desktop, confirm, 0)
                     assert kernel.WaitForSingleObject(info.process, 1000) == 0, 'installer did not exit after cancel'
+                    if name == 'after' and args.check_preparation_artwork:
+                        verify_preparation_artwork(log_path)
                 finally:
                     if kernel.WaitForSingleObject(info.process, 0) != 0:
                         # All windows on this private desktop belong to this test.

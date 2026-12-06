@@ -165,6 +165,31 @@ begin
     Source.Canvas.Handle, 0, 0, $CC0020);
 end;
 
+procedure LoadRoleBitmap(Index: Integer);
+var Name: String; Portrait: TPngImage;
+begin
+  if RoleBitmaps[Index] <> nil then Exit;
+  case Index of
+    0: Name := 'e-bao';
+    1: Name := 'dafeiyu';
+    2: Name := 'marfu';
+    3: Name := 'xiaobei';
+    4: Name := 'gugugaga';
+  end;
+  ExtractTemporaryFile(Name + '-panel.png');
+  Portrait := TPngImage.Create;
+  try
+    Portrait.LoadFromFile(ExpandConstant('{tmp}\') + Name + '-panel.png');
+    RoleBitmaps[Index] := TBitmap.Create;
+    RoleBitmaps[Index].Width := Portrait.Width;
+    RoleBitmaps[Index].Height := Portrait.Height;
+    CopyHero(RoleBitmaps[Index].Canvas.Handle, 0, 0, Portrait.Width, Portrait.Height,
+      Portrait.Canvas.Handle, 0, 0, $CC0020);
+  finally
+    Portrait.Free;
+  end;
+end;
+
 procedure PublishHeroFrame(Frame: TBitmap);
 begin
   HeroImage.Bitmap.Assign(Frame);
@@ -205,6 +230,7 @@ procedure SelectRole(Index: Integer);
 var Enabled: LongWord;
 begin
   if Index = HeroTargetRole then Exit;
+  LoadRoleBitmap(Index);
   HeroTargetRole := Index;
   Enabled := 1;
   if HeroAnimationsEnabled($1042, 0, Enabled, 0) and (Enabled = 0) then begin
@@ -353,8 +379,91 @@ begin
   Row.Status.Font.Color := $0090786C;
 end;
 
+procedure InitializeInstallPage;
+var I: Integer; Name: String; LabelControl: TLabel; StageIcon: TBitmapImage;
+begin
+  if ProgressFill <> nil then Exit;
+  { Finish reading the carousel artwork before the application archive is
+    opened for installation. }
+  for I := 1 to 4 do LoadRoleBitmap(I);
+  ExtractTemporaryFile('success.png');
+  SuccessImage.PngImage.LoadFromFile(ExpandConstant('{tmp}\success.png'));
+  WizardForm.StatusLabel.SetBounds(0, ScaleY(14), ScaleX(430), ScaleY(36)); WizardForm.StatusLabel.Font.Size := 10; WizardForm.StatusLabel.Font.Color := $00492D20;
+  WizardForm.FilenameLabel.Visible := False;
+  LabelControl := UiLabel(WizardForm.InstallingPage, '正在解压并写入文件…', 0, 87, 560, 28, 9); LabelControl.Font.Color := $00A89081;
+  WizardForm.ProgressGauge.Visible := False;
+  ExtractTemporaryFile('progress-track.png');
+  ProgressTrack := TBitmapImage.Create(WizardForm); ProgressTrack.Parent := WizardForm.InstallingPage;
+  ProgressTrack.SetBounds(0, ScaleY(63), ScaleX(560), ScaleY(9)); ProgressTrack.Stretch := True;
+  ProgressTrack.PngImage.LoadFromFile(ExpandConstant('{tmp}\progress-track.png')); ProgressTrack.BackColor := clWhite;
+  ProgressFill := TPanel.Create(WizardForm); ProgressFill.Parent := WizardForm.InstallingPage;
+  ProgressFill.SetBounds(0, ScaleY(63), 1, ScaleY(9)); ProgressFill.ParentBackground := False;
+  ProgressFill.BevelOuter := bvNone; ProgressFill.Color := $00ED6845; ProgressFill.Visible := False;
+  UiPercent := TNewStaticText.Create(WizardForm); UiPercent.Parent := WizardForm.InstallingPage;
+  UiPercent.AutoSize := True; UiPercent.SetBounds(ScaleX(454), 0, ScaleX(86), ScaleY(52)); UiPercent.Caption := '0'; UiPercent.Font.Height := -ScaleY(35); UiPercent.Font.Color := $00ED6845; UiPercent.Color := clWhite;
+  UiPercentSign := UiLabel(WizardForm.InstallingPage, '%', 542, 19, 18, 30, 13); UiPercentSign.Font.Color := $00ED6845;
+  LabelControl := UiLabel(WizardForm.InstallingPage, '检查安装环境', 26, 130, 534, 28, 10); LabelControl.Font.Color := $00918070;
+  StageStatus := UiLabel(WizardForm.InstallingPage, '已完成', 440, 130, 120, 28, 8); StageStatus.Alignment := taRightJustify; StageStatus.Font.Color := $00B29B8D;
+  LabelControl := UiLabel(WizardForm.InstallingPage, '安装程序与角色资源', 26, 169, 534, 28, 10); LabelControl.Font.Color := $00704931;
+  StageStatus := UiLabel(WizardForm.InstallingPage, '进行中', 440, 169, 120, 28, 8); StageStatus.Alignment := taRightJustify; StageStatus.Font.Color := $00B29B8D;
+  LabelControl := UiLabel(WizardForm.InstallingPage, '完成安装校验', 26, 208, 534, 28, 10); LabelControl.Font.Color := $00B5A49A;
+  for I := 0 to 2 do begin
+    Name := 'stage-' + IntToStr(I); ExtractTemporaryFile(Name + '.png');
+    StageIcon := TBitmapImage.Create(WizardForm); StageIcon.Parent := WizardForm.InstallingPage;
+    StageIcon.SetBounds(0, ScaleY(130+I*39), ScaleX(19), ScaleY(19)); StageIcon.Stretch := True;
+    StageIcon.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png'); StageIcon.BackColor := clWhite;
+    if I = 0 then CompletedStageIcon := StageIcon;
+    if I = 1 then ProgressSpinner := StageIcon;
+  end;
+  for I := 0 to 11 do begin
+    Name := 'stage-spinner-' + IntToStr(I); ExtractTemporaryFile(Name + '.png');
+    SpinnerFrames[I] := TPngImage.Create;
+    SpinnerFrames[I].LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png');
+  end;
+  UiHint := UiLabel(WizardForm.InstallingPage, '更新后将继续使用你上次选择的伙伴。', 0, 264, 548, 36, 9); UiHint.Font.Color := $00A48C7C;
+
+  DownloadPanel := TPanel.Create(WizardForm); DownloadPanel.Parent := WizardForm.InstallingPage;
+  DownloadPanel.SetBounds(0, 0, ScaleX(560), ScaleY(312));
+  DownloadPanel.Color := clWhite; DownloadPanel.ParentBackground := False; DownloadPanel.BevelOuter := bvNone;
+  DownloadPanel.Visible := False;
+  CreateDownloadRow(CompanionRow, '全量角色包', 35);
+  CreateDownloadRow(CopilotRow, 'GitHub Copilot 运行组件', 105);
+  LabelControl := UiLabel(DownloadPanel, '下载需要网络连接。已安装的内容可以继续使用。', 0, 181, 560, 27, 9);
+  LabelControl.Font.Color := $0090786C;
+
+  InstallTarget := UiLabel(WizardForm, '', 400, 578, 400, 25, 8); InstallTarget.Font.Color := $00AA968B; InstallTarget.Visible := False;
+  InstallTarget.WordWrap := False; InstallTarget.ShowHint := True;
+end;
+
+procedure InitializeCompletionPage;
+var LabelControl: TLabel;
+begin
+  WizardForm.FinishedHeadingLabel.Visible := False; WizardForm.FinishedLabel.Visible := False;
+  WizardForm.WizardBitmapImage2.Visible := False; WizardForm.RunList.Visible := False;
+  SuccessImage := TBitmapImage.Create(WizardForm); SuccessImage.Parent := WizardForm;
+  SuccessImage.SetBounds(ScaleX(400), ScaleY(130), ScaleX(56), ScaleY(56)); SuccessImage.Stretch := True; SuccessImage.Visible := False;
+  SuccessImage.BackColor := clWhite;
+  LabelControl := UiLabel(WizardForm.FinishedPage, '按你的习惯，做两个小设置', 0, 0, 548, 24, 9); LabelControl.Font.Color := $0090786C;
+  FinishDesktop := TNewCheckBox.Create(WizardForm); FinishDesktop.Parent := WizardForm.FinishedPage;
+  FinishDesktop.SetBounds(0, ScaleY(35), ScaleX(548), ScaleY(24)); FinishDesktop.Caption := '  创建桌面快捷方式';
+  FinishDesktop.Font.Size := 10; FinishDesktop.Font.Color := $00492D20;
+  FinishDesktop.Font.Height := -ScaleY(13);
+  FinishStartup := TNewCheckBox.Create(WizardForm); FinishStartup.Parent := WizardForm.FinishedPage;
+  FinishStartup.SetBounds(0, ScaleY(72), ScaleX(548), ScaleY(24)); FinishStartup.Caption := '  开机时启动桌面伙伴';
+  FinishStartup.Font.Size := 10; FinishStartup.Font.Color := $00492D20;
+  FinishStartup.Font.Height := -ScaleY(13);
+  FinishNotice := UiLabel(WizardForm.FinishedPage, '', 0, 108, 548, 28, 8); FinishNotice.Font.Color := $00A89081;
+  CompletionQuiet := UiLabel(WizardForm, '更新后，将继续使用你上次选择的伙伴。', 400, 479, 558, 25, 9); CompletionQuiet.Font.Color := $00A48C7C; CompletionQuiet.Visible := False;
+  CompletionDivider := TBitmapImage.Create(WizardForm); CompletionDivider.Parent := WizardForm;
+  CompletionDivider.SetBounds(ScaleX(400), ScaleY(301), ScaleX(558), ScaleY(1)); CompletionDivider.Stretch := True;
+  CompletionDivider.PngImage.LoadFromFile(ExpandConstant('{tmp}\divider.png')); CompletionDivider.Visible := False;
+  FinishLater := TNewButton.Create(WizardForm); FinishLater.Parent := WizardForm;
+  FinishLater.SetBounds(ScaleX(400), ScaleY(562), ScaleX(124), ScaleY(46)); FinishLater.Caption := '完成，稍后启动'; FinishLater.OnClick := @FinishLaterClick;
+  FinishLater.Visible := False; StyleButton(FinishLater, 3);
+end;
+
 procedure InitializeInstallerUi;
-var I: Integer; Name: String; LabelControl: TLabel; PathBorder, InfoBox, StageIcon: TBitmapImage; Portrait: TPngImage;
+var I: Integer; LabelControl: TLabel; PathBorder, InfoBox, Divider: TBitmapImage;
 begin
   if WizardSilent then Exit;
   LaunchOnFinish := True;
@@ -382,9 +491,9 @@ begin
   LabelControl := UiLabel(HeaderPanel, '桌面伙伴 · 安装向导', 63, 17, 205, 24, 10);
   LabelControl.Font.Style := [fsBold];
   LabelControl := UiLabel(HeaderPanel, '{#ProductVersion}', 198, 19, 260, 24, 8); LabelControl.Font.Color := $00A59085;
-  StageIcon := TBitmapImage.Create(WizardForm); StageIcon.Parent := WizardForm;
-  StageIcon.SetBounds(0, ScaleY(54), WizardForm.ClientWidth, ScaleY(1)); StageIcon.Stretch := True;
-  ExtractTemporaryFile('divider.png'); StageIcon.PngImage.LoadFromFile(ExpandConstant('{tmp}\divider.png'));
+  Divider := TBitmapImage.Create(WizardForm); Divider.Parent := WizardForm;
+  Divider.SetBounds(0, ScaleY(54), WizardForm.ClientWidth, ScaleY(1)); Divider.Stretch := True;
+  ExtractTemporaryFile('divider.png'); Divider.PngImage.LoadFromFile(ExpandConstant('{tmp}\divider.png'));
   MinimizeButton := TNewButton.Create(WizardForm); MinimizeButton.Parent := HeaderPanel;
   MinimizeButton.SetBounds(ScaleX(908), ScaleY(8), ScaleX(38), ScaleY(38)); MinimizeButton.Caption := '−'; MinimizeButton.OnClick := @MinimizeClick; StyleButton(MinimizeButton, 4);
   CloseButton := TNewButton.Create(WizardForm); CloseButton.Parent := HeaderPanel;
@@ -401,20 +510,7 @@ begin
   HeroImage.Align := alClient;
   HeroImage.Stretch := True; HeroImage.BackColor := HeroPanel.Color;
   HeroImage.SendToBack;
-  Portrait := TPngImage.Create;
-  try
-    for I := 0 to 4 do begin
-      case I of 0: Name := 'e-bao'; 1: Name := 'dafeiyu'; 2: Name := 'marfu'; 3: Name := 'xiaobei'; 4: Name := 'gugugaga'; end;
-      ExtractTemporaryFile(Name + '-panel.png');
-      Portrait.LoadFromFile(ExpandConstant('{tmp}\') + Name + '-panel.png');
-      RoleBitmaps[I] := TBitmap.Create;
-      RoleBitmaps[I].Width := Portrait.Width; RoleBitmaps[I].Height := Portrait.Height;
-      CopyHero(RoleBitmaps[I].Canvas.Handle, 0, 0, Portrait.Width, Portrait.Height,
-        Portrait.Canvas.Handle, 0, 0, $CC0020);
-    end;
-  finally
-    Portrait.Free;
-  end;
+  LoadRoleBitmap(0);
   HeroFadeFrom := TBitmap.Create;
   HeroFadeFrame := TBitmap.Create;
   HeroFadeFrame.Width := RoleBitmaps[0].Width; HeroFadeFrame.Height := RoleBitmaps[0].Height;
@@ -466,74 +562,7 @@ begin
   LabelControl := UiLabel(WizardForm.SelectDirPage, '安装 GitHub Copilot 运行组件，使用 GitHub Copilot 时需要。', 25, 206, 530, 22, 8); LabelControl.Font.Color := $0090786C;
   WizardForm.DiskSpaceLabel.Parent := WizardForm;
   WizardForm.DiskSpaceLabel.SetBounds(ScaleX(400), ScaleY(578), ScaleX(410), ScaleY(20)); WizardForm.DiskSpaceLabel.Font.Size := 8; WizardForm.DiskSpaceLabel.Font.Color := $00AA968B;
-  WizardForm.StatusLabel.SetBounds(0, ScaleY(14), ScaleX(430), ScaleY(36)); WizardForm.StatusLabel.Font.Size := 10; WizardForm.StatusLabel.Font.Color := $00492D20;
-  WizardForm.FilenameLabel.Visible := False;
-  LabelControl := UiLabel(WizardForm.InstallingPage, '正在解压并写入文件…', 0, 87, 560, 28, 9); LabelControl.Font.Color := $00A89081;
-  WizardForm.ProgressGauge.Visible := False;
-  ExtractTemporaryFile('progress-track.png');
-  ProgressTrack := TBitmapImage.Create(WizardForm); ProgressTrack.Parent := WizardForm.InstallingPage;
-  ProgressTrack.SetBounds(0, ScaleY(63), ScaleX(560), ScaleY(9)); ProgressTrack.Stretch := True;
-  ProgressTrack.PngImage.LoadFromFile(ExpandConstant('{tmp}\progress-track.png')); ProgressTrack.BackColor := clWhite;
-  ProgressFill := TPanel.Create(WizardForm); ProgressFill.Parent := WizardForm.InstallingPage;
-  ProgressFill.SetBounds(0, ScaleY(63), 1, ScaleY(9)); ProgressFill.ParentBackground := False;
-  ProgressFill.BevelOuter := bvNone; ProgressFill.Color := $00ED6845; ProgressFill.Visible := False;
-  UiPercent := TNewStaticText.Create(WizardForm); UiPercent.Parent := WizardForm.InstallingPage;
-  UiPercent.AutoSize := True; UiPercent.SetBounds(ScaleX(454), 0, ScaleX(86), ScaleY(52)); UiPercent.Caption := '0'; UiPercent.Font.Height := -ScaleY(35); UiPercent.Font.Color := $00ED6845; UiPercent.Color := clWhite;
-  UiPercentSign := UiLabel(WizardForm.InstallingPage, '%', 542, 19, 18, 30, 13); UiPercentSign.Font.Color := $00ED6845;
-  LabelControl := UiLabel(WizardForm.InstallingPage, '检查安装环境', 26, 130, 534, 28, 10); LabelControl.Font.Color := $00918070;
-  StageStatus := UiLabel(WizardForm.InstallingPage, '已完成', 440, 130, 120, 28, 8); StageStatus.Alignment := taRightJustify; StageStatus.Font.Color := $00B29B8D;
-  LabelControl := UiLabel(WizardForm.InstallingPage, '安装程序与角色资源', 26, 169, 534, 28, 10); LabelControl.Font.Color := $00704931;
-  StageStatus := UiLabel(WizardForm.InstallingPage, '进行中', 440, 169, 120, 28, 8); StageStatus.Alignment := taRightJustify; StageStatus.Font.Color := $00B29B8D;
-  LabelControl := UiLabel(WizardForm.InstallingPage, '完成安装校验', 26, 208, 534, 28, 10); LabelControl.Font.Color := $00B5A49A;
-  for I := 0 to 2 do begin
-    Name := 'stage-' + IntToStr(I); ExtractTemporaryFile(Name + '.png');
-    StageIcon := TBitmapImage.Create(WizardForm); StageIcon.Parent := WizardForm.InstallingPage;
-    StageIcon.SetBounds(0, ScaleY(130+I*39), ScaleX(19), ScaleY(19)); StageIcon.Stretch := True;
-    StageIcon.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png'); StageIcon.BackColor := clWhite;
-    if I = 0 then CompletedStageIcon := StageIcon;
-    if I = 1 then ProgressSpinner := StageIcon;
-  end;
-  for I := 0 to 11 do begin
-    Name := 'stage-spinner-' + IntToStr(I); ExtractTemporaryFile(Name + '.png');
-    SpinnerFrames[I] := TPngImage.Create;
-    SpinnerFrames[I].LoadFromFile(ExpandConstant('{tmp}\') + Name + '.png');
-  end;
-  UiHint := UiLabel(WizardForm.InstallingPage, '更新后将继续使用你上次选择的伙伴。', 0, 264, 548, 36, 9); UiHint.Font.Color := $00A48C7C;
-
-  DownloadPanel := TPanel.Create(WizardForm); DownloadPanel.Parent := WizardForm.InstallingPage;
-  DownloadPanel.SetBounds(0, 0, ScaleX(560), ScaleY(312));
-  DownloadPanel.Color := clWhite; DownloadPanel.ParentBackground := False; DownloadPanel.BevelOuter := bvNone;
-  DownloadPanel.Visible := False;
-  CreateDownloadRow(CompanionRow, '全量角色包', 35);
-  CreateDownloadRow(CopilotRow, 'GitHub Copilot 运行组件', 105);
-  LabelControl := UiLabel(DownloadPanel, '下载需要网络连接。已安装的内容可以继续使用。', 0, 181, 560, 27, 9);
-  LabelControl.Font.Color := $0090786C;
-
-  WizardForm.FinishedHeadingLabel.Visible := False; WizardForm.FinishedLabel.Visible := False;
-  WizardForm.WizardBitmapImage2.Visible := False; WizardForm.RunList.Visible := False;
-  ExtractTemporaryFile('success.png');
-  SuccessImage := TBitmapImage.Create(WizardForm); SuccessImage.Parent := WizardForm;
-  SuccessImage.SetBounds(ScaleX(400), ScaleY(130), ScaleX(56), ScaleY(56)); SuccessImage.Stretch := True; SuccessImage.Visible := False;
-  SuccessImage.PngImage.LoadFromFile(ExpandConstant('{tmp}\success.png'));
-  SuccessImage.BackColor := clWhite;
-  LabelControl := UiLabel(WizardForm.FinishedPage, '按你的习惯，做两个小设置', 0, 0, 548, 24, 9); LabelControl.Font.Color := $0090786C;
-  FinishDesktop := TNewCheckBox.Create(WizardForm); FinishDesktop.Parent := WizardForm.FinishedPage;
-  FinishDesktop.SetBounds(0, ScaleY(35), ScaleX(548), ScaleY(24)); FinishDesktop.Caption := '  创建桌面快捷方式';
-  FinishDesktop.Font.Size := 10; FinishDesktop.Font.Color := $00492D20;
-  FinishDesktop.Font.Height := -ScaleY(13);
-  FinishStartup := TNewCheckBox.Create(WizardForm); FinishStartup.Parent := WizardForm.FinishedPage;
-  FinishStartup.SetBounds(0, ScaleY(72), ScaleX(548), ScaleY(24)); FinishStartup.Caption := '  开机时启动桌面伙伴';
-  FinishStartup.Font.Size := 10; FinishStartup.Font.Color := $00492D20;
-  FinishStartup.Font.Height := -ScaleY(13);
-  FinishNotice := UiLabel(WizardForm.FinishedPage, '', 0, 108, 548, 28, 8); FinishNotice.Font.Color := $00A89081;
-  CompletionQuiet := UiLabel(WizardForm, '更新后，将继续使用你上次选择的伙伴。', 400, 479, 558, 25, 9); CompletionQuiet.Font.Color := $00A48C7C; CompletionQuiet.Visible := False;
-  InstallTarget := UiLabel(WizardForm, '', 400, 578, 400, 25, 8); InstallTarget.Font.Color := $00AA968B; InstallTarget.Visible := False;
-  InstallTarget.WordWrap := False; InstallTarget.ShowHint := True;
-  CompletionDivider := TBitmapImage.Create(WizardForm); CompletionDivider.Parent := WizardForm;
-  CompletionDivider.SetBounds(ScaleX(400), ScaleY(301), ScaleX(558), ScaleY(1)); CompletionDivider.Stretch := True;
-  ExtractTemporaryFile('divider.png'); CompletionDivider.PngImage.LoadFromFile(ExpandConstant('{tmp}\divider.png')); CompletionDivider.Visible := False;
-  FinishLater := TNewButton.Create(WizardForm); FinishLater.Parent := WizardForm;
-  FinishLater.SetBounds(ScaleX(400), ScaleY(562), ScaleX(124), ScaleY(46)); FinishLater.Caption := '完成，稍后启动'; FinishLater.OnClick := @FinishLaterClick; FinishLater.Visible := False; StyleButton(FinishLater, 3);
+  InitializeCompletionPage;
   WizardForm.NextButton.SetBounds(ScaleX(849), ScaleY(562), ScaleX(110), ScaleY(46)); StyleButton(WizardForm.NextButton, 1);
   WizardForm.CancelButton.SetBounds(ScaleX(849), ScaleY(562), ScaleX(110), ScaleY(46)); WizardForm.CancelButton.Caption := '取消安装'; StyleButton(WizardForm.CancelButton, 0);
   SkipDownloads := TNewButton.Create(WizardForm); SkipDownloads.Parent := WizardForm;
@@ -551,23 +580,27 @@ procedure CurPageChanged(CurPageID: Integer);
 var ActiveStep: Integer;
 begin
   if WizardSilent then Exit;
-  { Ownership reads can pump COM messages. Do not publish editable choices or
-    completion actions until every initial option has been loaded. }
-  if (CurPageID = wpFinished) and not OptionsLoaded then begin
-    WizardForm.NextButton.Enabled := False; FinishLater.Enabled := False;
-    FinishDesktop.Enabled := False; FinishStartup.Enabled := False;
-  end;
   { Inno performs its own final wizard sizing after InitializeWizard. }
   if not NativeSized then begin
     WizardForm.ClientWidth := ScaleX(1000); WizardForm.ClientHeight := ScaleY(636);
     NativeSized := True;
   end;
+  if CurPageID = wpInstalling then InitializeInstallPage;
+  { Ownership reads can pump COM messages. Disable the controls until
+    the initial choices have been loaded. }
+  if (CurPageID = wpFinished) and not OptionsLoaded then begin
+    WizardForm.NextButton.Enabled := False; FinishLater.Enabled := False;
+    FinishDesktop.Enabled := False; FinishStartup.Enabled := False;
+  end;
   WizardForm.BackButton.Visible := False;
   FinishLater.Visible := CurPageID = wpFinished;
   CompletionQuiet.Visible := CurPageID = wpFinished; CompletionDivider.Visible := CurPageID = wpFinished;
-  InstallTarget.Visible := CurPageID = wpInstalling;
-  InstallTarget.Caption := '安装至 ' + MinimizePathName(WizardDirValue, InstallTarget.Font, ScaleX(350));
-  InstallTarget.Hint := WizardDirValue;
+  SuccessImage.Visible := CurPageID = wpFinished;
+  if InstallTarget <> nil then begin
+    InstallTarget.Visible := CurPageID = wpInstalling;
+    InstallTarget.Caption := '安装至 ' + MinimizePathName(WizardDirValue, InstallTarget.Font, ScaleX(350));
+    InstallTarget.Hint := WizardDirValue;
+  end;
   WizardForm.CancelButton.Visible := CurPageID <> wpFinished;
   if CurPageID = wpInstalling then WizardForm.CancelButton.Left := ScaleX(849)
   else WizardForm.CancelButton.Left := -ScaleX(500);
@@ -576,7 +609,6 @@ begin
   if CurPageID = wpSelectDir then ActiveStep := 0;
   if CurPageID = wpFinished then ActiveStep := 3;
   HighlightInstallerStep(ActiveStep);
-  SuccessImage.Visible := CurPageID = wpFinished;
   UiTitle.Top := ScaleY(130); UiLead.Top := ScaleY(177); WizardForm.OuterNotebook.Top := ScaleY(224);
   WizardForm.OuterNotebook.Height := ScaleY(312); WizardForm.InnerNotebook.Height := ScaleY(312);
   if CurPageID = wpSelectDir then begin
@@ -601,7 +633,7 @@ end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 begin
-  if WizardSilent or (MaxProgress <= 0) then Exit;
+  if WizardSilent or (ProgressFill = nil) or (MaxProgress <= 0) then Exit;
   WizardForm.ProgressGauge.Visible := False;
   ProgressFill.Width := ScaleX(Round((CurProgress * 560.0) / MaxProgress));
   ProgressFill.Visible := ProgressFill.Width > 0;
