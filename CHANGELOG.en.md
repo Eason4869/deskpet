@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.14-dev.1 · Windows preview
+
+- **Reply retries.** Recoverable interruptions and incomplete replies retry up to five times, with reconnection progress shown in the original reply. Stopping the reply cancels further retries.
+- **Work questions.** Submitted questions and answers appear together in a user message bubble. Long entries fade at the cutoff and can be expanded to show the full text.
+- **Text inputs.** Aligned the empty caret with the placeholder in the free-form answer and project name fields.
+- **GitHub repository linking.** The Work Summary offers repository linking even when a project has no local Git repository or existing link.
+
 ## 1.0.13
 
 - **Windows setup.** The wizard’s download assistant installs the complete packs for all five companions and the GitHub Copilot runtime by default. Either option can be deselected.
