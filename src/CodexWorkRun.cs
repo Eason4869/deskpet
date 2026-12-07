@@ -189,7 +189,7 @@ namespace Dafeiyu
                     var tick = Task.Delay(600);
                     var next = await Task.WhenAny(completion.Task, peer.Closed, canceled.Task, tick).ConfigureAwait(false);
                     if (next == completion.Task) break;
-                    if (next == peer.Closed) throw ProtocolError();
+                    if (next == peer.Closed) throw CodexRpcPeer.ReplyConnectionClosed();
                     if (next == canceled.Task)
                     {
                         using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
@@ -213,20 +213,27 @@ namespace Dafeiyu
             string outcome = CodexRpcPeer.String(final, "status");
             workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, true, outcome != "completed");
             if (workspace.HasCodexPending(taskId)) throw new ApiException(TextResources.Get("workTaskStatus.reconciliation"));
-            if (outcome == "interrupted" || cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+            cancel.ThrowIfCancellationRequested();
+            if(outcome=="interrupted")
+            {
+                var continuation=await workspace.WorkContinuationAsync(cancel,
+                    "The provider interrupted the turn. Reuse verified progress and continue the same task.").ConfigureAwait(false);
+                if(continuation!=null)return continuation;
+                throw new ApiException(TextResources.Get("codexWork.turnFailed"),AgentWorkCompletion.InterruptedCode);
+            }
             if (outcome != "completed" || unresolvedBuildFailure)
             {
                 var error = CodexRpcPeer.Object(final, "error");
                 string kind = CodexRpcPeer.String(error, "codexErrorInfo");
                 if (kind == "unauthorized") { setIssue("reauthorize"); throw new ApiException(TextResources.Get("codexWork.connect")); }
                 if (kind == "usageLimitExceeded") { setIssue("limit"); throw new ApiException(TextResources.Get("codexWork.limit")); }
-                var continuation=workspace.WorkContinuation(unresolvedBuildFailure?
+                var continuation=await workspace.WorkContinuationAsync(cancel,unresolvedBuildFailure?
                     "The build tool last reported a failure. Inspect the error, fix it and build again when feasible.":
-                    "The provider turn failed before delivery. Reuse verified progress and try a different approach.");
+                    "The provider turn failed before delivery. Reuse verified progress and try a different approach.").ConfigureAwait(false);
                 if(continuation!=null)return continuation;
                 throw new ApiException(TextResources.Get("codexWork.turnFailed"));
             }
-            return workspace.WorkContinuation();
+            return await workspace.WorkContinuationAsync(cancel).ConfigureAwait(false);
         }
 
         internal static async Task InitializeAsync(CodexRpcPeer peer, CancellationToken cancel)
@@ -440,6 +447,7 @@ namespace Dafeiyu
                         Question = Redact(CodexRpcPeer.String(question, "question"), 2048), Options = labels,
                         OptionDescriptions=choices.Select(option=>Redact(CodexRpcPeer.String(option,"description"),500)).ToArray(),
                         RecommendedOptionIndex=recommended<0?(int?)null:recommended,
+                        IsSecret = Equals(CodexRpcPeer.Value(question, "isSecret"), true),
                         AllowFreeInput = Equals(CodexRpcPeer.Value(question, "isOther"), true) || choices.Length == 0
                     }, cancel).ConfigureAwait(false);
                     if(answer.Skipped)

@@ -1,4 +1,7 @@
 {
+  "chat.replyReconnecting": "다시 연결 중...{0}/{1}",
+  "chat.questionAnswerExpand": "질문과 답변 펼치기",
+  "chat.questionAnswerCollapse": "질문과 답변 접기",
   "codexWork.enableScope": "Codex uses the Windows sandbox. It can read files allowed by this Windows account and write work files within the current project. Manage your subscription usage in ChatGPT.",
   "codexWork.enableTitle": "Enable Codex in this work conversation",
   "codexWork.retryAsNewTurn": "Send a new message to continue this Codex conversation.",

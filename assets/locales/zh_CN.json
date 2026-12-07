@@ -1,4 +1,7 @@
 {
+  "chat.replyReconnecting": "正在重新连接...{0}/{1}",
+  "chat.questionAnswerExpand": "展开问答",
+  "chat.questionAnswerCollapse": "收起问答",
   "codexWork.enableScope": "Codex 使用 Windows 沙箱。它可按此 Windows 账户的权限读取文件，工作文件的写入限定在当前项目。你可以在用量设置管理订阅使用。",
   "codexWork.enableTitle": "允许 Codex 在工作会话中运行",
   "codexWork.retryAsNewTurn": "请在此 Codex 会话中发送一条新消息来继续。",

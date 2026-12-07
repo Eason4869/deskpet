@@ -320,6 +320,7 @@ namespace Dafeiyu.Tests
                         if(controller.Submit(question.SessionId,question.TaskId,question.CallId,new AgentQuestionAnswer{Skipped=true}))
                             Interlocked.Increment(ref skipped);
                 };
+                var retries=new List<int>();workspace.ReplyRetrying=retries.Add;
                 var run=new CodexWorkRun(workspace,model,new CodexAccessLease(),null,controller,new PetSettings(),_=>{},_=>{},null);
                 var inputs=new object[]{new{type="text",text=task.Goal}};
                 string text;
@@ -334,7 +335,8 @@ namespace Dafeiyu.Tests
                     throw new InvalidOperationException(File.Exists(trace)?File.ReadAllText(trace):"Continuation fixture produced no trace.",error);
                 }
                 if(!text.Trim().EndsWith("DONE",StringComparison.Ordinal)||skipped!=1||
-                    workspace.TaskState.Id!=task.Id||workspace.TaskState.ModelRequests!=3||workspace.TaskState.WorkResultStatus!="complete")
+                    workspace.TaskState.Id!=task.Id||workspace.TaskState.ModelRequests!=3||workspace.TaskState.WorkResultStatus!="complete"||
+                    String.Join(",",retries)!="1,2")
                     throw new Exception("Codex should continue twice in the original task and complete after a skipped native question.");
             }
             Console.WriteLine("PASS Codex continued twice and returned a skipped question to the original work turn");
@@ -386,7 +388,7 @@ namespace Dafeiyu.Tests
                 }
                 output.WriteLine(codec.Serialize(new {method="item/agentMessage/delta",@params=new{threadId=thread,turnId=turn,
                     itemId="answer-"+index,delta=index==3?"DONE":"checking"}}));
-                output.WriteLine(codec.Serialize(new {method="turn/completed",@params=new{threadId=thread,turn=new{id=turn,status="completed"}}}));
+                output.WriteLine(codec.Serialize(new {method="turn/completed",@params=new{threadId=thread,turn=new{id=turn,status=index==1?"interrupted":"completed"}}}));
                 File.AppendAllText(trace,"Completed fixture turn "+index+"\n");
             }
             return 0;

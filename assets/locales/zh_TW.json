@@ -1,4 +1,7 @@
 {
+  "chat.replyReconnecting": "正在重新連線...{0}/{1}",
+  "chat.questionAnswerExpand": "展開問答",
+  "chat.questionAnswerCollapse": "收合問答",
   "codexWork.enableScope": "Codex uses the Windows sandbox. It can read files allowed by this Windows account and write work files within the current project. Manage your subscription usage in ChatGPT.",
   "codexWork.enableTitle": "Enable Codex in this work conversation",
   "codexWork.retryAsNewTurn": "Send a new message to continue this Codex conversation.",

@@ -93,7 +93,7 @@ namespace Dafeiyu
             };
             if(workspace!=null)workspace.GuidanceFits=guides=>AgentContextBudget.FitsWireBytes(requestBody(history.Concat(guides.Select(g=>(object)new{role="user",content=ChatAttachment.Content(g,anthropic)})).ToList()));
             long tokens=0;
-            int searchRounds=0,transientRetries=0,stalledCalls=0;bool emittedText=false,roundText=false;
+            int searchRounds=0,stalledCalls=0;bool emittedText=false,roundText=false;
             Action<string> text=delegate(string delta){if(String.IsNullOrEmpty(delta))return;if(onDelta!=null){if(emittedText&&!roundText)onDelta("\n\n");onDelta(delta);}emittedText=true;roundText=true;};
             Action<string> reasoning=delegate(string delta){if(delta==null)return;if(onReasoning!=null)onReasoning(delta);};
             using(var overall=CancellationTokenSource.CreateLinkedTokenSource(cancel))
@@ -127,6 +127,7 @@ namespace Dafeiyu
                             long size=Encoding.UTF8.GetByteCount(await content.ReadAsStringAsync().ConfigureAwait(false));
                             if(size>8*1024*1024)throw new ApiException(TextResources.Get("nativeAgentClient.chatAgentAsync.text.alternativeB"));
                             AgentReply reply=null;
+                            ApiException failedReply=null;
                             try
                             {
                                 using(var usage=UsageTracking.BeginRequest(settings,overall.Token))
@@ -167,13 +168,13 @@ namespace Dafeiyu
                             }
                             catch(ApiException error)
                             {
-                                if(workspace==null||!workspace.HasWorkCompletion||roundText||transientRetries!=0||
-                                    error.Code!="transient"&&error.Code!="timeout")throw;
-                                ++transientRetries;
+                                if(workspace==null||!workspace.HasWorkCompletion||!AgentWorkCompletion.IsReplyInterruption(error))throw;
+                                failedReply=error;
                             }
-                            if(reply==null)
+                            if(failedReply!=null)
                             {
-                                await Task.Delay(400,overall.Token).ConfigureAwait(false);
+                                if(!await workspace.RetryWorkReplyAsync(overall.Token).ConfigureAwait(false))
+                                    throw new ApiException(failedReply.Message,AgentWorkCompletion.InterruptedCode);
                                 continue;
                             }
                             overall.Token.ThrowIfCancellationRequested();tokens=reply.Tokens;
@@ -183,13 +184,18 @@ namespace Dafeiyu
                             {
                                 bool remembered=false;
                                 if(workspace!=null && workspace.TakeGuidanceAsync!=null){history.Add(reply.Message);remembered=true;var guides=await workspace.TakeGuidanceAsync(overall.Token).ConfigureAwait(false);if(guides.Count>0){workspace.AddScopeAttachments(guides);foreach(var guide in guides)history.Add(new{role="user",content=ChatAttachment.Content(guide,anthropic)});continue;}}
-                                string continuation=workspace==null?null:workspace.WorkContinuation();
+                                string continuation=workspace==null?null:await workspace.WorkContinuationAsync(overall.Token).ConfigureAwait(false);
                                 if(continuation!=null){
                                     if(!remembered)history.Add(reply.Message);
                                     history.Add(new{role="user",content=continuation});
                                     continue;
                                 }
-                                if(String.IsNullOrWhiteSpace(reply.Text))throw AgentInvalid();
+                                if(String.IsNullOrWhiteSpace(reply.Text))
+                                {
+                                    if(workspace!=null && workspace.HasWorkCompletion && await workspace.RetryWorkReplyAsync(overall.Token).ConfigureAwait(false))continue;
+                                    throw new ApiException(TextResources.Get("nativeAgentClient.agentInvalid.text"),
+                                        workspace!=null && workspace.HasWorkCompletion?AgentWorkCompletion.InterruptedCode:"reply_incomplete");
+                                }
                                 string answer=reply.Text.Trim();string footer=search==null?"":search.SourceFooter(answer);if(footer.Length>0&&onDelta!=null)onDelta(footer);return answer+footer;
                             }
                             if(workspace==null&&search==null)throw new ApiException(TextResources.Get("nativeAgentClient.chatAgentAsync.text.alternativeD"));
@@ -453,7 +459,7 @@ namespace Dafeiyu
                     if(onReasoning!=null && reply.Reasoning.Length>0)onReasoning(reply.Reasoning);
                     if(onDelta!=null && reply.Text.Length>0)onDelta(reply.Text);token.ThrowIfCancellationRequested();return reply;
                 }
-                throw new ApiException(TextResources.Get("nativeAgentClient.readAsync.text.alternativeA"));
+                throw new ApiException(TextResources.Get("nativeAgentClient.readAsync.text.alternativeA"),"reply_incomplete");
             }
             private void Character(char c)
             {

@@ -62,7 +62,13 @@ namespace Dafeiyu
                 panel.Children.Add(files);
             }
             Body=new MarkdownView{Text=message.Content,FitContentWidth=user};
-            if(user){var bubble=ChatUi.UserBubble(Body,personal);bubble.Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible;panel.Children.Add(bubble);}
+            if(user)
+            {
+                var content=message.QuestionPrompt==null?(FrameworkElement)Body:ChatQuestionAnswerBubble.Create(message);
+                var bubble=ChatUi.UserBubble(content,personal);
+                bubble.Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible;
+                panel.Children.Add(bubble);
+            }
             else panel.Children.Add(Body);
             if(!user)panel.Children.Add(pendingQuestionLinks);
             state=Ui.Text("",11,Ui.Muted);state.Margin=new Thickness(0,6,0,0);if(!user)panel.Children.Add(state);
@@ -217,7 +223,8 @@ namespace Dafeiyu
             details.Text=message.Reasoning??"";
             RefreshProcessRecordSummary(message,events);
             UpdateProcess(message,events,active,workMode);
-            state.Text=active?"":MessagePresentation.Status(message.Status);
+            if(active && message.ReplyRetryAttempt>0)LocalizedUi.Set(state,"Text",()=>MessagePresentation.Reconnecting(message));
+            else LocalizedUi.Set(state,"Text",()=>active?"":MessagePresentation.Status(message.Status));
             state.Visibility=String.IsNullOrEmpty(state.Text)?Visibility.Collapsed:Visibility.Visible;
             actions.Visibility=message.Status=="complete" && !String.IsNullOrWhiteSpace(message.Content)?Visibility.Visible:Visibility.Collapsed;
         }

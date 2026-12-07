@@ -228,7 +228,9 @@ namespace Dafeiyu
                     content = text.ToString();
                 }
                 else {var message=ChoiceMessage(json);content=message["content"] as string;object value;if(message.TryGetValue("reasoning_content",out value) || message.TryGetValue("reasoning",out value))reasoning.Append(value as string);}
-                if(String.IsNullOrWhiteSpace(content) || content.Length > 50000) throw new FormatException();
+                if(String.IsNullOrWhiteSpace(content))
+                    throw new ApiException(TextResources.Get("apiClient.parseChatReply.text"),"reply_incomplete");
+                if(content.Length > 50000) throw new FormatException();
                 if(reasoning.Length>50000)throw new FormatException();
                 if(onReasoning!=null && reasoning.Length>0)onReasoning(reasoning.ToString());
                 return content.Trim();
@@ -274,13 +276,13 @@ namespace Dafeiyu
                     }
                 }
                 catch(OperationCanceledException)
-                { if(cancel.IsCancellationRequested) throw; throw new ApiException(TextResources.Get("apiClient.readChatStreamAsync.text.alternativeB")); }
+                { if(cancel.IsCancellationRequested) throw; throw new ApiException(TextResources.Get("apiClient.readChatStreamAsync.text.alternativeB"),"timeout"); }
                 catch(Exception e)
                 {
                     if(!(e is HttpRequestException || e is IOException || e is ObjectDisposedException)) throw;
                     if(cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
-                    if(token.IsCancellationRequested) throw new ApiException(TextResources.Get("apiClient.readChatStreamAsync.text.alternativeB"));
-                    throw new ApiException(e is HttpRequestException ? (settings.UseProxy ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeC") : TextResources.Get("apiClient.readChatStreamAsync.text.alternativeD")) : TextResources.Get("apiClient.readChatStreamAsync.text.alternativeE"));
+                    if(token.IsCancellationRequested) throw new ApiException(TextResources.Get("apiClient.readChatStreamAsync.text.alternativeB"),"timeout");
+                    throw new ApiException(e is HttpRequestException ? (settings.UseProxy ? TextResources.Get("apiClient.readChatStreamAsync.text.alternativeC") : TextResources.Get("apiClient.readChatStreamAsync.text.alternativeD")) : TextResources.Get("apiClient.readChatStreamAsync.text.alternativeE"),"transient");
                 }
             }
         }

@@ -160,6 +160,7 @@ namespace Dafeiyu
             public readonly TaskCompletionSource<bool> Complete=new TaskCompletionSource<bool>();
             public LanguageSelection Language;public IDisposable Maintenance;public PetSettings Snapshot,Live; public IAudioRecorder Recorder; public bool Finishing; public int Ended;public string Outcome="";
             public Action<string> RecordingFailure;public Action AgentStarted;public Action<bool> ImagePreprocessing;public bool DeferredKernel,KernelStarted;public string KernelInputId;
+            public int ReplyRetryAttempt;
             public ConversationLog History;public string PersonaId,ReplyId,GuidanceId,Source="text";public IList<ChatMessage> SteeringContext;
             public readonly StringBuilder Partial=new StringBuilder();public readonly Stopwatch Checkpoint=Stopwatch.StartNew();
             public readonly StringBuilder Reasoning=new StringBuilder();public readonly Stopwatch ThinkingTime=Stopwatch.StartNew();public readonly Stopwatch ProcessingTime=new Stopwatch();public List<ChatAttachment> Attachments;
@@ -560,6 +561,7 @@ namespace Dafeiyu
                     if(state.PersonaId!=op.PersonaId)throw new InvalidOperationException(TextResources.Get("conversationSession.requestReply.text.alternativeA"));
                     op.History.LinkAgentTask(op.ReplyId,state.Id);op.Workspace.TaskChanged=task=>RecordAgentTask(op,task);op.Workspace.BeginTask(state);
                     lock(gate){if(!disposed&&active==op)BeginAgentTurnSegment(op,state.Id);}
+                    op.Workspace.ReplyRetrying=attempt=>PublishReplyRetry(op,attempt);
                     await ConfigureJobToolsAsync(op,token).ConfigureAwait(false);ConfigureInteractiveTools(op);if(op.AgentStarted!=null)op.AgentStarted();op.Workspace.TakeGuidanceAsync=ct=>ApplyGuidance(op,ct);
                 }
                 if (op.WebReply != null)
@@ -617,7 +619,12 @@ namespace Dafeiyu
                     if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);
                 }
                 if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
-                answer=op.Workspace!=null?await RunAgentConversationAsync(op,agent,request,token).ConfigureAwait(false):useSearch?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                if(op.Workspace!=null)answer=await RunAgentConversationAsync(op,agent,request,token).ConfigureAwait(false);
+                else if(useSearch)answer=await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false);
+                else answer=await RetryPlainReplyAsync(op,()=>
+                    reasoning!=null?reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token):
+                    streaming!=null && op.Snapshot.Text.StreamReplies?streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token):
+                    api.ChatAsync(op.Snapshot.Text,request,token),token).ConfigureAwait(false);
                 }
                 }
                 }
@@ -677,7 +684,7 @@ namespace Dafeiyu
                 }
                 catch(PluginDraftQuestion needed){question=needed.Message;}
                 var task=op.Workspace==null?null:op.Workspace.TaskState;
-                var questions=QuestionProvider;
+                var questions=op.Workspace==null?null:op.Workspace.QuestionProvider;
                 if(task==null||questions==null||kernelSession==null)return question;
                 string callId="plugin-question-"+Guid.NewGuid().ToString("N");
                 var answer=await questions.AskAsync(new AgentQuestionRequest{
@@ -716,6 +723,39 @@ namespace Dafeiyu
         }
         static bool SameAttachments(IList<ChatAttachment> a,IList<ChatAttachment> b)
         {var first=a??new List<ChatAttachment>();var second=b??new List<ChatAttachment>();return first.Count==second.Count && first.Zip(second,(x,y)=>x.Name==y.Name && x.MediaType==y.MediaType && x.Data==y.Data && x.Text==y.Text && (x.ImportedFile==null?null:x.ImportedFile.Id)==(y.ImportedFile==null?null:y.ImportedFile.Id)).All(equal=>equal);}
+        async Task<string> RetryPlainReplyAsync(Operation op,Func<Task<string>> send,CancellationToken cancel)
+        {
+            for(int attempt=0;;attempt++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                try
+                {
+                    string answer=await send().ConfigureAwait(false);
+                    if(String.IsNullOrWhiteSpace(answer))
+                        throw new ApiException(TextResources.Get("chatStream.readAsync.text.alternativeA"),"reply_incomplete");
+                    return answer;
+                }
+                catch(ApiException error)
+                {
+                    if(!AgentWorkCompletion.IsReplyInterruption(error))throw;
+                    cancel.ThrowIfCancellationRequested();
+                    if(attempt==AgentWorkCompletion.MaximumContinuations)
+                        throw new ApiException(error.Message,AgentWorkCompletion.InterruptedCode);
+                }
+                PublishReplyRetry(op,attempt+1);
+                await AgentWorkCompletion.RetryDelayAsync(attempt+1,cancel).ConfigureAwait(false);
+                lock(gate){op.Partial.Clear();op.Reasoning.Clear();}
+            }
+        }
+        void PublishReplyRetry(Operation op,int attempt)
+        {
+            lock(gate)
+            {
+                if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;
+                op.ReplyRetryAttempt=attempt;
+                UpdateReply(op,op.Partial.ToString(),"pending",false);
+            }
+        }
         private void AppendDelta(Operation op,string delta)
         {
             if(String.IsNullOrEmpty(delta))return;
@@ -726,6 +766,7 @@ namespace Dafeiyu
                 if(op.Workspace==null&&op.Partial.Length+delta.Length>50000)throw new ApiException(TextResources.Get("conversationSession.appendDelta.text"));
                 op.ThinkingTime.Stop();
                 SetRuntimeAction(op,"review");
+                op.ReplyRetryAttempt=0;
                 op.Partial.Append(delta);
                 var recording=ActiveAgentTurnRecording(op);
                 if(recording!=null){recording.Text(delta);op.History.MarkAgentTurn(op.ReplyId,recording.StreamId,recording.Revision);}
@@ -765,7 +806,7 @@ namespace Dafeiyu
                     op.History.BindRelationship(op.ReplyId,op.RelationshipCompanionId,op.RelationshipEventId,op.RelationshipWork,true);
                     op.History.MarkRelationshipSucceeded(op.RelationshipEventId);op.RelationshipSucceeded=true;
                 }
-                var updated=op.History.Update(op.ReplyId,content,status,op.Reasoning.ToString(),op.ThinkingTime.ElapsedMilliseconds,op.ToolEvents,op.ProcessingTime.ElapsedMilliseconds,generatedPlan);
+                var updated=op.History.Update(op.ReplyId,content,status,op.Reasoning.ToString(),op.ThinkingTime.ElapsedMilliseconds,op.ToolEvents,op.ProcessingTime.ElapsedMilliseconds,generatedPlan,status=="pending"?op.ReplyRetryAttempt:0);
                 if(updated!=null && op.PersonaId==personaId && MessageUpdated!=null)MessageUpdated(updated);
                 if(persist){Save(op.PersonaId,op.History);op.Checkpoint.Restart();}
             }
@@ -773,7 +814,7 @@ namespace Dafeiyu
         private void AppendReasoning(Operation op,string delta)
         {
             if(String.IsNullOrEmpty(delta))return;
-            lock(gate){if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;SetRuntimeAction(op,"running");if(op.Reasoning.Length>50000-delta.Length){if(!op.Snapshot.AgentEnabled)throw new ApiException(TextResources.Get("conversationSession.appendReasoning.text"));op.Reasoning.Remove(0,Math.Min(op.Reasoning.Length,op.Reasoning.Length+delta.Length-50000));}op.Reasoning.Append(delta.Length>50000?delta.Substring(delta.Length-50000):delta);UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);}
+            lock(gate){if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;op.ReplyRetryAttempt=0;SetRuntimeAction(op,"running");if(op.Reasoning.Length>50000-delta.Length){if(!op.Snapshot.AgentEnabled)throw new ApiException(TextResources.Get("conversationSession.appendReasoning.text"));op.Reasoning.Remove(0,Math.Min(op.Reasoning.Length,op.Reasoning.Length+delta.Length-50000));}op.Reasoning.Append(delta.Length>50000?delta.Substring(delta.Length-50000):delta);UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);}
         }
         private void AppendToolEvent(Operation op,AgentToolEvent item)
         {

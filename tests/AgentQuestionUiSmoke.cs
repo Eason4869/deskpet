@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -20,6 +21,43 @@ namespace Dafeiyu.Tests
         static void Until(Func<bool> done){var end=DateTime.UtcNow.AddSeconds(5);while(!done()&&DateTime.UtcNow<end){Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(delegate{}));Thread.Sleep(5);}Check(done(),"UI operation completes");}
         static AgentQuestionRequest Request(string session,string call){return new AgentQuestionRequest{SessionId=session,TaskId="task",CallId=call,Question="需要修改哪个项目？",Options=new[]{"当前工作区","另一个项目"},AllowFreeInput=true};}
         static void Capture(Window owner,string name){owner.UpdateLayout();var image=new RenderTargetBitmap((int)owner.ActualWidth,(int)owner.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(owner);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));Directory.CreateDirectory("work/question-evidence");using(var file=File.Create("work/question-evidence/"+name))encoder.Save(file);}
+        static void CheckPlaceholder(Window host,string inputName,string hintName)
+        {
+            host.UpdateLayout();
+            var input=All<TextBox>(host).Single(box=>box.Name==inputName);
+            var hint=All<TextBlock>(host).Single(text=>text.Name==hintName);
+            input.Focus();
+            Until(()=>input.IsKeyboardFocusWithin);
+            host.UpdateLayout();
+            var caret=input.GetRectFromCharacterIndex(0);
+            var insertion=input.TranslatePoint(caret.TopLeft,host);
+            var placeholder=hint.TranslatePoint(new Point(0,0),host);
+            Check(!caret.IsEmpty && Math.Abs(insertion.X-placeholder.X)<1 && Math.Abs(insertion.Y-placeholder.Y)<1,
+                inputName+" aligns its empty caret with the placeholder");
+        }
+        static void CheckSubmittedAnswer(Window owner)
+        {
+            var question="Choose a format?";
+            var answer="First line\nSecond line\n"+new string('x',150);
+            var log=new ConversationLog();ChatMessage input;
+            var reply=log.BeginTurn("Start","text",out input);
+            var entry=log.InsertQuestionAnswer(reply.Id,"pick",question,answer);
+            var host=new Window{Owner=owner,Width=480,Height=300,Content=ChatUi.UserBubble(ChatQuestionAnswerBubble.Create(entry),false)};
+            try
+            {
+                host.Show();host.UpdateLayout();
+                var toggle=All<ToggleButton>(host).Single();
+                var prompt=All<TextBlock>(host).Single(text=>text.Name=="SubmittedQuestion");
+                var response=All<TextBlock>(host).Single(text=>text.Name=="SubmittedAnswer");
+                Check(prompt.Text==question && prompt.OpacityMask==null && response.Text.EndsWith("......") &&
+                    response.OpacityMask!=null,"short question is visible and long answer is truncated and faded");
+                toggle.IsChecked=true;
+                Check(response.Text==answer && response.OpacityMask==null,"expansion restores the full response");
+                toggle.IsChecked=false;
+                Check(response.Text.EndsWith("......"),"the expanded bubble can be collapsed");
+            }
+            finally{host.Close();}
+        }
         static void CaptureWorkConversation()
         {
             string root=Path.Combine(Directory.GetCurrentDirectory(),"work","question-evidence","fixture-"+Guid.NewGuid().ToString("N"));
@@ -162,6 +200,12 @@ namespace Dafeiyu.Tests
                 first=new AgentQuestionSurface(controller,r=>r.SessionId=="first");other=new AgentQuestionSurface(controller,r=>r.SessionId=="other");var body=new StackPanel{Margin=new Thickness(24)};body.Children.Add(first);body.Children.Add(other);owner.Content=body;owner.Show();
                 var answer=controller.AskAsync(Request("first","choice"),CancellationToken.None);Until(()=>first.IsVisible);Check(!other.IsVisible&&app.Windows.Count==1,"question remains in its own conversation");Check(!All<FrameworkElement>(owner).Any(e=>e.Name=="AllowAgentOperation"),"question card contains no approval action");
                 owner.UpdateLayout();
+                CheckPlaceholder(owner,"AgentQuestionAnswer","AgentQuestionPlaceholder");
+                var project=new NewProjectDialog{Owner=owner};
+                try{project.Show();CheckPlaceholder(project,"NewProjectName","NewProjectNamePlaceholder");}
+                finally{project.Close();}
+                CheckSubmittedAnswer(owner);
+                owner.Activate();
                 Check(All<Button>(first).Single(b=>b.Name=="SkipAgentQuestion").IsVisible,"required questions have a visible Skip action");
                 var icon=All<Border>(first).Single(b=>b.Name=="AgentQuestionHeadingIcon");
                 var title=All<TextBlock>(first).Single(b=>b.Name=="AgentQuestionHeadingText");

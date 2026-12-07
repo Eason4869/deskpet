@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace Dafeiyu
@@ -11,7 +13,12 @@ namespace Dafeiyu
     {
         internal const string Tool = "report_work_result";
         internal const string InterruptedCode = "work_incomplete";
-        internal const int MaximumContinuations = 2;
+        internal const int MaximumContinuations = 5;
+        internal static bool IsReplyInterruption(ApiException error)
+        { return error.Code=="transient" || error.Code=="timeout" || error.Code=="reply_incomplete"; }
+
+        internal static Task RetryDelayAsync(int attempt,CancellationToken cancel)
+        { return Task.Delay(400*attempt,cancel); }
 
         internal static AgentToolDefinition Definition()
         {
@@ -33,6 +40,33 @@ namespace Dafeiyu
     {
         bool workCompletionEnabled;
         int workContinuations;
+        internal Action<int> ReplyRetrying { get; set; }
+
+        internal async Task<bool> RetryWorkReplyAsync(CancellationToken cancel)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if(!TryBeginWorkReplyRetry())return false;
+            await AgentWorkCompletion.RetryDelayAsync(workContinuations,cancel).ConfigureAwait(false);
+            return true;
+        }
+
+        bool TryBeginWorkReplyRetry()
+        {
+            if(workContinuations>=AgentWorkCompletion.MaximumContinuations)return false;
+            ++workContinuations;
+            var notify=ReplyRetrying;
+            if(notify!=null)notify(workContinuations);
+            return true;
+        }
+
+        internal async Task<string> WorkContinuationAsync(CancellationToken cancel,string providerIssue=null)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var continuation=WorkContinuation(providerIssue);
+            if(continuation!=null)
+                await AgentWorkCompletion.RetryDelayAsync(workContinuations,cancel).ConfigureAwait(false);
+            return continuation;
+        }
         string workResultKind;
         string[] workResultArtifacts = new string[0];
 
@@ -108,14 +142,12 @@ namespace Dafeiyu
             if(state==null)return null;
             string reason=providerIssue??IncompleteWorkReason(state);
             if(reason==null)return null;
-            bool evidencedBlock=state.WorkResultStatus=="blocked"&&state.Tools.Any(item=>item.Status=="error");
-            if(evidencedBlock || workContinuations>=AgentWorkCompletion.MaximumContinuations)
+            if(!TryBeginWorkReplyRetry())
             {
                 const string MissingDecision="Work is incomplete. Use the saved task progress to continue once the blocker is resolved.";
                 string notice=String.IsNullOrWhiteSpace(state.WorkResultSummary)?MissingDecision:state.WorkResultSummary;
                 throw new ApiException(notice,AgentWorkCompletion.InterruptedCode);
             }
-            ++workContinuations;
             lock(taskGate)
             {
                 task.WorkResultStatus="continue";

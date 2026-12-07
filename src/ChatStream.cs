@@ -64,11 +64,11 @@ namespace Dafeiyu
             {
                 string result;
                 try { result = ApiClient.ParseChatReply(encoding.GetBytes(jsonText.ToString()), anthropic, onReasoning); }
-                catch(ApiException) { throw InvalidStream(); }
+                catch(ApiException error) { if(AgentWorkCompletion.IsReplyInterruption(error))throw;throw InvalidStream(); }
                 if(onDelta != null) onDelta(result); token.ThrowIfCancellationRequested(); return result;
             }
             // A stream is committed only by its protocol terminal event, never arbitrary EOF.
-            throw new ApiException(TextResources.Get("chatStream.readAsync.text.alternativeA"));
+            throw new ApiException(TextResources.Get("chatStream.readAsync.text.alternativeA"),"reply_incomplete");
         }
         private void Character(char value)
         {
@@ -156,7 +156,7 @@ namespace Dafeiyu
             if(reasoningCharacters>MaxReplyCharacters-text.Length)throw new ApiException(TextResources.Get("chatStream.reasoning.text"));
             reasoningCharacters+=text.Length;if(onReasoning!=null)onReasoning(text);
         }
-        private string Result() { if(String.IsNullOrWhiteSpace(reply.ToString())) throw InvalidStream(); return reply.ToString().Trim(); }
+        private string Result() { if(String.IsNullOrWhiteSpace(reply.ToString())) throw new ApiException(TextResources.Get("chatStream.invalidStream.text"),"reply_incomplete"); return reply.ToString().Trim(); }
         private static ApiException TooLarge() { return new ApiException(TextResources.Get("chatStream.tooLarge.text")); }
         private static ApiException InvalidStream() { return new ApiException(TextResources.Get("chatStream.invalidStream.text")); }
     }

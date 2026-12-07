@@ -24,9 +24,43 @@ namespace Dafeiyu
         }
         public IAgentQuestionProvider QuestionProvider {get;set;}
 
+        sealed class ConversationQuestionProvider : IAgentQuestionProvider
+        {
+            readonly IAgentQuestionProvider provider;
+            readonly Action<AgentQuestionRequest,AgentQuestionAnswer> submitted;
+
+            internal ConversationQuestionProvider(IAgentQuestionProvider provider,Action<AgentQuestionRequest,AgentQuestionAnswer> submitted)
+            { this.provider=provider;this.submitted=submitted; }
+
+            public async Task<AgentQuestionAnswer> AskAsync(AgentQuestionRequest request,CancellationToken cancel)
+            {
+                var answer=await provider.AskAsync(request,cancel).ConfigureAwait(false);
+                if(answer!=null && !answer.Skipped && !request.IsSecret && String.IsNullOrEmpty(request.GitHubDeviceCode))
+                    submitted(request,answer);
+                return answer;
+            }
+        }
+
+        IAgentQuestionProvider TrackQuestionAnswers(Operation op)
+        {
+            var provider=QuestionProvider;
+            if(provider==null)return null;
+            return new ConversationQuestionProvider(provider,(request,answer)=>
+            {
+                lock(gate)
+                {
+                    if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;
+                    var message=op.History.InsertQuestionAnswer(op.ReplyId,request.CallId,request.Question,answer.Text);
+                    if(message==null)return;
+                    Save(op.PersonaId,op.History);
+                    if(op.PersonaId==personaId)Emit(message);
+                }
+            });
+        }
+
         void ConfigureInteractiveTools(Operation op)
         {
-            op.Workspace.QuestionProvider=QuestionProvider;
+            op.Workspace.QuestionProvider=TrackQuestionAnswers(op);
             var provider=op.Snapshot.SelectedImageProvider();
             if(provider==null||String.IsNullOrWhiteSpace(provider.Connection.BaseUrl)||String.IsNullOrWhiteSpace(provider.Connection.Model)||ImageTasks==null||ImageStore==null)return;
             op.Workspace.ImageGenerator=async (prompt,callId,cancel)=>
