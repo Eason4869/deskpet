@@ -9084,6 +9084,24 @@
       "expected": "正在测试",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "chat.replyReconnecting",
+      "expected": "正在重新连接...{0}/{1}",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "chat.questionAnswerExpand",
+      "expected": "展开问答",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chat.questionAnswerCollapse",
+      "expected": "收起问答",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
