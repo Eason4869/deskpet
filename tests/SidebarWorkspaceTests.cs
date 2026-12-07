@@ -224,13 +224,24 @@ namespace Dafeiyu.Tests
         }
         static async Task Run()
         {
-            string root=Path.Combine(Directory.GetCurrentDirectory(),"work","permissions","sidebar-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);WriteRepository(root);string file=Path.Combine(root,"README.md");File.WriteAllText(file,"# 测试预览\n\n侧栏支持拖动与独立标签。");var cfg=new PetSettings{AgentEnabled=true,AgentWorkspace=root,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,ShowPredictedMessages=false,OnboardingState="completed"};foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"data","settings.json")),null);
+            string root=Path.Combine(Directory.GetCurrentDirectory(),"work","permissions","sidebar-ui-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);string file=Path.Combine(root,"README.md");File.WriteAllText(file,"# 测试预览\n\n侧栏支持拖动与独立标签。");var cfg=new PetSettings{AgentEnabled=true,AgentWorkspace=root,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,ShowPredictedMessages=false,OnboardingState="completed"};foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"data","settings.json")),null);
             // MinWidth establishes each wide viewport even when the CI desktop caps a requested Width.
             var project=new ProjectDefinition{Id="fixture",Name="项目名称",Workspace=root};var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="检查侧栏布局与交互",Mode="work"};var workspace=pet.Workspaces.CreateWorkspace(project,definition);var full=new ChatWindow(pet,workspace);double normalMinWidth=full.MinWidth;full.MinWidth=1780;full.Width=1780;full.Height=880;full.Show();await Task.Delay(150);CheckWidth(full,1780);var title=All<TextBlock>(full).Single(t=>t.Name=="ConversationTitle");Check(title.Text==definition.Name&&title.TextTrimming==TextTrimming.CharacterEllipsis,"header displays active conversation title with overflow trimming");
             var summary=All<Border>(full).Single(b=>b.Name=="AgentWorkspaceInspector");var toggle=All<Button>(full).Single(b=>b.Name=="ToggleWorkspaceSummary");var add=All<Button>(full).Single(b=>b.Name=="NewWorkspaceTab");Check(summary.IsVisible&&toggle.IsVisible&&add.IsVisible,"wide work window exposes summary and both aligned toolbar actions");Check(Math.Abs(toggle.TranslatePoint(new Point(),full).Y-add.TranslatePoint(new Point(),full).Y)<.5,"summary and new-tab toolbar buttons share vertical alignment");
             var overview=All<ChatWindow.WorkSummaryOverview>(summary).Single();
             Check(overview.Children.OfType<Border>().Where(card=>((Panel)card.Child).Name!="WorkSummaryGitChanges")
                 .All(card=>card.Visibility==Visibility.Collapsed),"workspace hides all categories with no corresponding content");
+            var refreshOverview=typeof(ChatWindow).GetMethod("RefreshWorkSummaryOverviews",BindingFlags.Instance|BindingFlags.NonPublic);
+            pet.Projects.Projects.Add(project);
+            refreshOverview.Invoke(full,null);full.UpdateLayout();
+            var link=All<Button>(overview).Single(b=>b.Name=="LinkWorkSummaryGitHub");
+            var repo=All<Button>(overview).Single(b=>b.Name=="OpenWorkSummaryGitHub");
+            Check(link.IsVisible&&link.IsEnabled&&!repo.IsVisible,
+                "a named project with no local Git or linked repository can open the repository association editor");
+            pet.Projects.Projects.Remove(project);
+            refreshOverview.Invoke(full,null);full.UpdateLayout();
+            Check(!link.IsVisible,"the empty Git section stays hidden when the session has no named project");
+            WriteRepository(root);
             // A collapsed ContentControl need not create its visual presenter.
             // Inspect its existing content, then verify rendering after a task appears.
             var navigation=(AgentWorkspaceNavigation)Field(full,"navigation");var projects=All<ProjectSidebar>(navigation).Single();var taskHost=projects.Children.OfType<ContentControl>().Single(c=>c.Name=="CurrentProjectTaskHost");var taskShortcut=(Button)taskHost.Content;Check(taskShortcut.Name=="WorkspaceTaskDetails"&&!taskHost.IsVisible,"project task shortcut reserves no visible row when there is no task");
