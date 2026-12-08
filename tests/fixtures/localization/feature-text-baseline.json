@@ -9156,6 +9156,90 @@
       "expected": "正在同步 GitHub",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.destination",
+      "expected": "推送目标 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.failed",
+      "expected": "失败",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.incomplete",
+      "expected": "结果不完整",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.logs",
+      "expected": "打开 GitHub 工作流日志",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.noRuns",
+      "expected": "暂无记录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.passed",
+      "expected": "通过",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.primary",
+      "expected": "主仓库 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.queued",
+      "expected": "排队中",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.reference",
+      "expected": "参考仓库 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.restoreConnection",
+      "expected": "恢复 GitHub 连接后继续这一项。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.running",
+      "expected": "运行中",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.source",
+      "expected": "源码仓库 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.unconfirmed",
+      "expected": "GitHub 暂未返回可确认的结果，任务仍等待核对。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.verify",
+      "expected": "核对 GitHub 结果",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
