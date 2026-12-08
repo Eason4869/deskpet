@@ -21,9 +21,55 @@ namespace Dafeiyu
         [DataMember] internal string Reference {get;private set;}
         [DataMember] internal string Commit {get;private set;}
         [DataMember] internal bool Private {get;private set;}
-        internal GitHubSourcePin(string repository, string reference, string commit, bool isPrivate)
+        [DataMember(EmitDefaultValue=false)] internal string Role {get;private set;}
+        [DataMember(EmitDefaultValue=false)] internal string Checkout {get;private set;}
+
+        internal GitHubSourcePin(string repository, string reference, string commit, bool isPrivate, string role=null, string checkout=null)
         {
             Repository=repository; Reference=reference; Commit=commit; Private=isPrivate;
+            Role=role; Checkout=checkout;
+        }
+
+        internal GitHubSourcePin WithProgress(string role,string checkout)
+        {return new GitHubSourcePin(Repository,Reference,Commit,Private,role,checkout);}
+    }
+
+    [DataContract]
+    internal sealed class GitHubCiRun
+    {
+        [DataMember] internal string Name {get;private set;}
+        [DataMember] internal string Event {get;private set;}
+        [DataMember] internal string Status {get;private set;}
+        [DataMember] internal string Conclusion {get;private set;}
+        [DataMember] internal string Id {get;private set;}
+
+        internal GitHubCiRun(string name,string trigger,string status,string conclusion,string id)
+        {Name=name;Event=trigger;Status=status;Conclusion=conclusion;Id=id;}
+
+        internal string Link(string repo)
+        {
+            if(String.IsNullOrEmpty(repo) || !GitHubUpdates.IsRepositorySlug(repo) || !Regex.IsMatch(Id??"", @"\A[1-9][0-9]{0,18}\z"))return null;
+            return "https://github.com/"+repo+"/actions/runs/"+Id;
+        }
+    }
+
+    [DataContract]
+    internal sealed class GitHubCiReport
+    {
+        [DataMember] internal string Repository {get;private set;}
+        [DataMember] internal string Commit {get;private set;}
+        [DataMember] internal string Status {get;private set;}
+        [DataMember] internal bool Incomplete {get;private set;}
+        [DataMember] GitHubCiRun[] runs;
+        internal IEnumerable<GitHubCiRun> Runs {get{return runs??new GitHubCiRun[0];}}
+
+        internal GitHubCiReport(string repository,string commit,string status,bool incomplete,GitHubCiRun[] runs)
+        {Repository=repository;Commit=commit;Status=status;Incomplete=incomplete;this.runs=runs;}
+
+        internal string ToolResult()
+        {
+            return new JavaScriptSerializer().Serialize(new {repository=Repository,commit=Commit,status=Status,incomplete=Incomplete,
+                runs=Runs.Select(run=>new {name=run.Name,@event=run.Event,status=run.Status,conclusion=run.Conclusion,url=run.Link(Repository)}).ToArray()});
         }
     }
 
@@ -365,14 +411,15 @@ namespace Dafeiyu
                 line_truncated=excerpt.Count>0&&lines[offset+excerpt.Count-1].Length>excerpt[excerpt.Count-1].Length});
         }
 
-        internal async Task<string> CheckRepositoryCiAsync(string repository,string commit,int waitSeconds,CancellationToken token)
+        internal async Task<string> CheckRepositoryCiAsync(string repository,string commit,int waitSeconds,CancellationToken token,
+            Action<GitHubCiReport> publish=null)
         {
             RequirePublicSourceEndpoint();
             if(!AgentRepositoryTools.ValidCommit(commit))throw new ArgumentException("A full commit SHA is required.");
             var repo=ParseRepository(ApplicationRepository(repository));
             string path=repo.ApiPath+"/actions/runs?head_sha="+commit+"&per_page=25&exclude_pull_requests=true";
             var clock=System.Diagnostics.Stopwatch.StartNew();
-            var json=new JavaScriptSerializer();
+            string lastSignature=null;
             while(true)
             {
                 var response=ParseObject(await SendRepositoryJsonAsync(repo,HttpMethod.Get,path,null,token).ConfigureAwait(false));
@@ -386,29 +433,43 @@ namespace Dafeiyu
                     throw new FormatException();
                 var latest=runs.GroupBy(run=>GetString(run,"event","")+"|"+Convert.ToString(run["workflow_id"],System.Globalization.CultureInfo.InvariantCulture))
                     .Select(group=>group.OrderByDescending(run=>Int64.Parse(PositiveId(run),System.Globalization.CultureInfo.InvariantCulture)).First()).ToArray();
-                var checks=latest.Select(run=>new {name=GetString(run,"name",""),@event=GetString(run,"event",""),
-                    status=GetString(run,"status",""),conclusion=GetString(run,"conclusion",""),
-                    url="https://github.com/"+repository+"/actions/runs/"+PositiveId(run)}).ToArray();
+                var checks=latest.Select(run=>new GitHubCiRun(GetString(run,"name",""),GetString(run,"event",""),
+                    GetString(run,"status",""),GetString(run,"conclusion",""),PositiveId(run))).ToArray();
                 bool incomplete=(int)total>runs.Length;
                 string status=checks.Length==0?(incomplete?"incomplete":"no_runs"):
-                    checks.Any(check=>check.status=="completed" && !String.IsNullOrEmpty(check.conclusion) &&
-                        check.conclusion!="success" && check.conclusion!="skipped" && check.conclusion!="neutral")?"failed":
-                    checks.Any(check=>check.status!="completed" || String.IsNullOrEmpty(check.conclusion))?"pending":
-                    incomplete || !checks.Any(check=>check.conclusion=="success")?"incomplete":"success";
+                    checks.Any(check=>check.Status=="completed" && !String.IsNullOrEmpty(check.Conclusion) &&
+                        check.Conclusion!="success" && check.Conclusion!="skipped" && check.Conclusion!="neutral")?"failed":
+                    checks.Any(check=>check.Status!="completed" || String.IsNullOrEmpty(check.Conclusion))?"pending":
+                    incomplete || !checks.Any(check=>check.Conclusion=="success")?"incomplete":"success";
+                var report=new GitHubCiReport(repository,commit,status,incomplete,checks);
+                string result=report.ToolResult();
+                if(result!=lastSignature && publish!=null)publish(report);
+                lastSignature=result;
                 if((status!="pending" && status!="no_runs") || clock.Elapsed.TotalSeconds>=waitSeconds)
-                    return json.Serialize(new {repository,commit,status,incomplete,runs=checks});
+                    return result;
                 await Task.Delay(TimeSpan.FromSeconds(Math.Min(5,Math.Max(1,waitSeconds-clock.Elapsed.TotalSeconds))),token).ConfigureAwait(false);
             }
         }
 
         internal async Task<string> CreateProjectPullRequestAsync(string repository,Dictionary<string,object> args,
-            CancellationToken token,Action beforeEffect)
+            CancellationToken token,Action beforeEffect,Action<GitHubWriteTarget> capture=null)
         {
             RequirePublicSourceEndpoint();
             string head=GetString(args,"head",""), target=GetString(args,"base",""), title=GetString(args,"title","").Trim();
             if(!AgentRepositoryTools.ValidReference(head) || !AgentRepositoryTools.ValidReference(target) ||
                 head==target || title.Length==0 || title.Length>200 || title.Any(Char.IsControl))
                 throw new ArgumentException(TextResources.Get("workSummary.gitHub.invalidInput"));
+            string expectedCommit=null;
+            if(capture!=null)
+            {
+                expectedCommit=await ReadBranchCommitAsync(repository,head,token).ConfigureAwait(false);
+                if(expectedCommit==null)throw new ApiException(TextResources.Get("workSummary.gitHub.invalidWorktree"));
+                var intent=new GitHubWriteTarget {Tool="github_create_pull_request",Repository=repository,
+                    Branch=head,BaseBranch=target,Commit=expectedCommit};
+                capture(intent);
+                string existing=await FindGitHubWriteAsync(intent,false,token).ConfigureAwait(false);
+                if(existing!=null)return existing;
+            }
             var result=ParseObject(await ExecuteCoreAsync("github_create_pull_request",args,token,beforeEffect,repository).ConfigureAwait(false));
             int number;
             object value;
@@ -418,8 +479,93 @@ namespace Dafeiyu
             var revision=result.TryGetValue("head",out value)?value as Dictionary<string,object>:null;
             string commit=revision==null?null:GetString(revision,"sha","");
             if(!AgentRepositoryTools.ValidCommit(commit))commit=null;
-            return new JavaScriptSerializer().Serialize(new {repository,number,head,@base=target,commit,
-                url="https://github.com/"+repository+"/pull/"+number.ToString(System.Globalization.CultureInfo.InvariantCulture)});
+            if(expectedCommit!=null&&!String.Equals(expectedCommit,commit,StringComparison.OrdinalIgnoreCase))
+                throw new FormatException();
+            return PullRequestResult(repository,number,head,target,commit,false);
+        }
+
+        async Task<string> ReadBranchCommitAsync(string repository,string branch,CancellationToken token)
+        {
+            var repo=ParseRepository(ApplicationRepository(repository));
+            if(!AgentRepositoryTools.ValidReference(branch))throw new ArgumentException();
+            try
+            {
+                var result=ParseObject(await SendRepositoryJsonAsync(repo,HttpMethod.Get,
+                    repo.ApiPath+"/git/ref/heads/"+Uri.EscapeDataString(branch),null,token).ConfigureAwait(false));
+                object raw;
+                if(!String.Equals(GetString(result,"ref",""),"refs/heads/"+branch,StringComparison.Ordinal) ||
+                    !result.TryGetValue("object",out raw) || !(raw is Dictionary<string,object>))throw new FormatException();
+                string commit=GetString((Dictionary<string,object>)raw,"sha","");
+                if(!AgentRepositoryTools.ValidCommit(commit))throw new FormatException();
+                return commit.ToLowerInvariant();
+            }
+            catch(ApiException error){if(error.Code=="github_http_404")return null;throw;}
+        }
+
+        internal async Task<string> FindGitHubWriteAsync(GitHubWriteTarget target,bool includeClosed,CancellationToken token)
+        {
+            RequirePublicSourceEndpoint();
+            if(target==null || !target.IsValid)throw new ArgumentException();
+            var repo=ParseRepository(ApplicationRepository(target.Repository));
+            if(target.Tool=="github_create_repository")
+            {
+                try
+                {
+                    var result=ParseObject(await SendRepositoryJsonAsync(repo,HttpMethod.Get,repo.ApiPath,null,token).ConfigureAwait(false));
+                    object privacy;
+                    string branch=GetString(result,"default_branch","");
+                    if(!String.Equals(GetString(result,"full_name",""),target.Repository,StringComparison.OrdinalIgnoreCase) ||
+                        !result.TryGetValue("private",out privacy) || !(privacy is bool) ||
+                        !AgentRepositoryTools.ValidReference(branch))throw new FormatException();
+                    if((bool)privacy!=target.Private.Value)throw new ApiException(TextResources.Get("workSummary.gitHub.changed"));
+                    return new JavaScriptSerializer().Serialize(new {repository=target.Repository,url=target.RepositoryPage,default_branch=branch,reused=true});
+                }
+                catch(ApiException error){if(error.Code=="github_http_404")return null;throw;}
+            }
+            if(target.Tool=="github_push" || target.Tool=="git_push")
+            {
+                string revision=await ReadBranchCommitAsync(target.Repository,target.Branch,token).ConfigureAwait(false);
+                return String.Equals(revision,target.Commit,StringComparison.OrdinalIgnoreCase)?
+                    new JavaScriptSerializer().Serialize(new{repository=target.Repository,branch=target.Branch,commit=target.Commit,reused=true}):null;
+            }
+
+            string path=repo.ApiPath+"/pulls?per_page=25&state="+(includeClosed?"all":"open")+
+                "&head="+Uri.EscapeDataString(repo.Owner+":"+target.Branch)+"&base="+Uri.EscapeDataString(target.BaseBranch);
+            var parsed=new JavaScriptSerializer {MaxJsonLength=MaximumResponseBytes}.DeserializeObject(
+                await SendRepositoryJsonAsync(repo,HttpMethod.Get,path,null,token).ConfigureAwait(false)) as IList;
+            if(parsed==null)throw new FormatException();
+            foreach(var row in parsed.OfType<Dictionary<string,object>>())
+            {
+                object head,baseBranch,number;
+                if(!row.TryGetValue("head",out head) || !row.TryGetValue("base",out baseBranch) ||
+                    !row.TryGetValue("number",out number) || !(number is int) || (int)number<=0)continue;
+                if(!PullBranchMatches(head,target.Repository,target.Branch,target.Commit) ||
+                    !PullBranchMatches(baseBranch,target.Repository,target.BaseBranch,null))continue;
+                return PullRequestResult(target.Repository,(int)number,target.Branch,target.BaseBranch,target.Commit,true);
+            }
+            return null;
+        }
+
+        static bool PullBranchMatches(object branch,string repository,string reference,string commit)
+        {
+            var data=branch as Dictionary<string,object>;
+            object remote;
+            return data!=null && String.Equals(GetString(data,"ref",""),reference,StringComparison.Ordinal) &&
+                (commit==null || String.Equals(GetString(data,"sha",""),commit,StringComparison.OrdinalIgnoreCase)) &&
+                data.TryGetValue("repo",out remote) && remote is Dictionary<string,object> &&
+                String.Equals(GetString((Dictionary<string,object>)remote,"full_name",""),repository,StringComparison.OrdinalIgnoreCase);
+        }
+
+        static string PullRequestResult(string repository,int number,string head,string target,string commit,bool reused)
+        {
+            return new JavaScriptSerializer().Serialize(new {repository,number,head,@base=target,commit,reused,
+                url="https://github.com/"+repository+"/pull/"+number.ToString(CultureInfo.InvariantCulture)});
+        }
+
+        internal static ApiException HttpFailure(int status,bool official=false)
+        {
+            return new ApiException(official && status==401?TextResources.Get("gitHubApp.officialReauthorize"):
+                TextResources.Format("gitHubClient.sendJsonAsync.template",status),"github_http_"+status.ToString(CultureInfo.InvariantCulture));
         }
 
         void RequirePublicSourceEndpoint()
@@ -482,7 +628,8 @@ namespace Dafeiyu
             throw new ArgumentException(TextResources.Get("gitHubClient.executeCoreAsync.text"));
         }
 
-        internal async Task<string> CreateRepositoryAsync(Dictionary<string, object> args, CancellationToken token, Action beforeEffect = null)
+        internal async Task<string> CreateRepositoryAsync(Dictionary<string, object> args, CancellationToken token, Action beforeEffect = null,
+            Action<GitHubWriteTarget> capture=null)
         {
             string name = GetString(args, "name", "").Trim();
             string visibility = GetString(args, "visibility", "private");
@@ -496,6 +643,13 @@ namespace Dafeiyu
             string owner = await GetAuthenticatedLoginAsync(token).ConfigureAwait(false);
             string expected = owner + "/" + name;
             bool isPrivate = visibility == "private";
+            if(capture!=null)
+            {
+                var intent=new GitHubWriteTarget {Tool="github_create_repository",Repository=expected,Private=isPrivate};
+                capture(intent);
+                string existing=await FindGitHubWriteAsync(intent,false,token).ConfigureAwait(false);
+                if(existing!=null)return existing;
+            }
             string json = await SendJsonAsync(HttpMethod.Post, "/user/repos", new Dictionary<string, object> {
                 { "name", name }, { "description", description }, { "private", isPrivate }
             }, token, beforeEffect).ConfigureAwait(false);
@@ -605,9 +759,7 @@ namespace Dafeiyu
                 if (beforeEffect != null) beforeEffect();
                 using(var response=await (proxy ?? http).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,token).ConfigureAwait(false))
                 {
-                    if (IsOfficialApp && response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                        throw new ApiException(TextResources.Get("gitHubApp.officialReauthorize"));
-                    if(!response.IsSuccessStatusCode)throw new ApiException(TextResources.Format("gitHubClient.sendJsonAsync.template",(int)response.StatusCode));
+                    if(!response.IsSuccessStatusCode)throw HttpFailure((int)response.StatusCode,IsOfficialApp);
                     if (receiveHeaders != null) receiveHeaders(response.Headers);
                     using (var cancelBody = token.Register(response.Dispose))
                     using (var memory = new MemoryStream())

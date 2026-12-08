@@ -160,9 +160,20 @@ namespace Dafeiyu
         }
 
         async Task<string> ExecuteGitHubAutomationAsync(string name, Dictionary<string, object> args,
-            string authorizedResource, CancellationToken token, Action beforeEffect)
+            string authorizedResource, CancellationToken token, Action beforeEffect,Action<GitHubWriteTarget> captureGitHubWrite)
         {
             await gate.WaitAsync(token).ConfigureAwait(false);
+            bool attempted=false;
+            GitHubWriteTarget target=null;
+            Action<GitHubWriteTarget> capture=value=>{
+                target=value;
+                if(captureGitHubWrite!=null)captureGitHubWrite(value);
+                PublishGitHubWrite(value,"ready");
+            };
+            Action beginRemote=()=>{
+                if(beforeEffect!=null)beforeEffect();
+                attempted=true;
+            };
             try
             {
                 if (!GitHubAutomationAvailable(name) || (!IsGitHubPushTool(name) && GitHubAutomationResource(name,args,token) != authorizedResource))
@@ -180,14 +191,16 @@ namespace Dafeiyu
                         bool openBrowser = !args.TryGetValue("open_browser", out openValue) || !(openValue is bool) || (bool)openValue;
                         return await ConnectGitHubForAgentAsync(local, openBrowser, token, begin).ConfigureAwait(false);
                     case "github_create_repository":
-                        string created=await github.CreateRepositoryAsync(args,token,beforeEffect).ConfigureAwait(false);
+                        string created=await github.CreateRepositoryAsync(args,token,beginRemote,capture).ConfigureAwait(false);
+                        PublishGitHubWrite(target,"complete",created);
                         AllowRepositorySource(GetString(json.Deserialize<Dictionary<string,object>>(created),"repository",""));
                         return created;
                     case "github_create_pull_request":
                         string pullRepository=PullRequestRepository(args,token);
                         if(PullRequestResource(pullRepository,args)!=authorizedResource)
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
-                        string pullRequest=await github.CreateProjectPullRequestAsync(pullRepository,args,token,beforeEffect).ConfigureAwait(false);
+                        string pullRequest=await github.CreateProjectPullRequestAsync(pullRepository,args,token,beginRemote,capture).ConfigureAwait(false);
+                        PublishGitHubWrite(target,"complete",pullRequest);
                         AllowRepositorySource(pullRepository);
                         return pullRequest;
                     case "github_initialize":
@@ -226,30 +239,83 @@ namespace Dafeiyu
                         var snapshot = InspectGitHubPush(args,token);
                         if (GitHubPushResource(snapshot) != authorizedResource)
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
+                        capture(new GitHubWriteTarget {Tool=name,Repository=snapshot.Repository,Branch=snapshot.Branch,Commit=snapshot.Revision});
                         GitHubPushAuthentication authentication;
                         try { authentication = await github.GetPushAuthenticationAsync(token, snapshot.Repository).ConfigureAwait(false); }
                         catch (ApiException error)
                         {
                             if (!github.IsOfficialApp) throw;
+                            PublishGitHubWrite(target,"auth_required");
                             return GitHubToolError(error.Message);
                         }
                         if(githubUsesCredentialManager&&authentication==null)
+                        {
+                            PublishGitHubWrite(target,"auth_required");
                             return GitHubToolError(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
-                        new GitHubAppGit(authentication: authentication, proxyAddress: githubPushProxy).Push(snapshot, token, beforeEffect);
+                        }
+                        new GitHubAppGit(authentication: authentication, proxyAddress: githubPushProxy).Push(snapshot, token, beginRemote);
                         AllowRepositorySource(snapshot.Repository);
-                        return json.Serialize(new { repository = snapshot.Repository, branch = snapshot.Branch, commit = snapshot.Revision });
+                        string pushed=json.Serialize(new { repository = snapshot.Repository, branch = snapshot.Branch, commit = snapshot.Revision });
+                        PublishGitHubWrite(target,"complete",pushed);
+                        return pushed;
                     default:
                         return GitHubToolError(TextResources.Get("gitHubClient.executeCoreAsync.text"));
                 }
             }
             catch (GitHubAppGitException error)
             {
-                if (error.Key == "workSummary.gitHub.pushFailed") throw new ApiException(error.LocalizedMessage());
+                if (error.Key == "workSummary.gitHub.pushFailed" && attempted)
+                {
+                    PublishGitHubWrite(target,"needs_reconciliation");
+                    throw new ApiException(error.LocalizedMessage());
+                }
                 return GitHubToolError(error.LocalizedMessage());
             }
-            catch (ArgumentException) { return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput")); }
-            catch (UnauthorizedAccessException) { return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidWorktree")); }
+            catch(ApiException error)
+            {
+                bool auth=error.Code=="github_http_401" || error.Code=="github_http_403" ||
+                    error.Code=="gitHubApp.officialReauthorize";
+                if((!GitHubWriteTarget.IsRemoteWrite(name) && name!="github_bind") || attempted&&!auth)
+                {
+                    if(attempted)PublishGitHubWrite(target,"needs_reconciliation");
+                    throw;
+                }
+                PublishGitHubWrite(target,auth?"auth_required":"failed");
+                return GitHubToolError(auth && !github.IsOfficialApp?TextResources.Get("workSummary.gitHub.noToken"):error.Message);
+            }
+            catch(Exception error)
+            {
+                if(attempted)
+                {
+                    PublishGitHubWrite(target,"needs_reconciliation");
+                    throw;
+                }
+                if(error is ArgumentException)return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput"));
+                if(error is UnauthorizedAccessException)return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidWorktree"));
+                if(GitHubWriteTarget.IsRemoteWrite(name) &&
+                    (error is FormatException || error is System.Net.Http.HttpRequestException || error is IOException))
+                {
+                    PublishGitHubWrite(target,"failed");
+                    if(error is FormatException)return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput"));
+                    if(error is System.Net.Http.HttpRequestException)return GitHubToolError(TextResources.Get("gitHubClient.executeAsync.text.alternativeA"));
+                    return GitHubToolError(TextResources.Get("gitHubClient.executeAsync.text.alternativeB"));
+                }
+                throw;
+            }
             finally { gate.Release(); }
+        }
+
+        void PublishGitHubWrite(GitHubWriteTarget target,string status,string result=null)
+        {
+            if(target==null || !target.IsValid)return;
+            EnsureTask();
+            lock(taskGate)
+            {
+                task.GitHubDestination=target.Copy();
+                task.GitHubWriteStatus=status;
+                task.GitHubWriteResult=result;
+            }
+            PublishTask();
         }
 
         async Task<string> ConnectGitHubForAgentAsync(GitHubAgentLocal local, bool openBrowser, CancellationToken token, Action begin)

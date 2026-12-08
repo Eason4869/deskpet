@@ -15,6 +15,7 @@ namespace Dafeiyu
         readonly Func<AgentReconciliationItem,string,Task<int>> save;
         readonly Func<Task> finish,resume,sync;
         readonly Func<AgentReconciliationItem,Task<FrameworkElement>> evidence;
+        readonly Func<AgentReconciliationItem,Task<int?>> verifyGitHub;
         readonly StackPanel rows=new StackPanel();
         readonly ScrollViewer scroll;
         readonly TextBlock notice=Ui.Text("",12,Ui.Muted);
@@ -26,9 +27,10 @@ namespace Dafeiyu
         readonly Button endTask;
 
         internal AgentReconciliationPane(Func<Task<List<AgentReconciliationItem>>> read,Func<AgentReconciliationItem,string,Task<int>> save,
-            Func<Task> finish,Func<Task> resume,Func<AgentReconciliationItem,Task<FrameworkElement>> evidence,Func<Task> sync)
+            Func<Task> finish,Func<Task> resume,Func<AgentReconciliationItem,Task<FrameworkElement>> evidence,Func<Task> sync,
+            Func<AgentReconciliationItem,Task<int?>> verifyGitHub=null)
         {
-            this.read=read;this.save=save;this.finish=finish;this.resume=resume;this.evidence=evidence;this.sync=sync;
+            this.read=read;this.save=save;this.finish=finish;this.resume=resume;this.evidence=evidence;this.sync=sync;this.verifyGitHub=verifyGitHub;
             Name="AgentReconciliationPane";
             var status=new StackPanel();status.Children.Add(notice);
             retry=ActionButton(()=>TextResources.Get("reconciliation.retry"),"RetryReconciliation",Reload);
@@ -117,6 +119,14 @@ namespace Dafeiyu
                 Content=Ui.Scroll(details);back.Focus();
             });
             fields.Children.Add(evidenceButton);
+            if(item.GitHubWrite!=null && verifyGitHub!=null)
+                fields.Children.Add(ActionButton(()=>TextResources.Get("workSummary.gitHubProgress.verify"),"VerifyGitHubReconciliation",async delegate{
+                    selected=item;
+                    int? remaining=await verifyGitHub(item);
+                    if(remaining==0)Ready();
+                    else if(remaining.HasValue)await Reload();
+                    else notice.Text=TextResources.Get("workSummary.gitHubProgress.unconfirmed");
+                }));
             var decisions=new ComboBox{Name="ReconciliationJudgment",MinWidth=140,HorizontalAlignment=HorizontalAlignment.Left,Margin=new Thickness(0,4,0,4)};
             decisions.Items.Add(LocalizedUi.With(new ComboBoxItem{Tag="occurred"},"Content",()=>TextResources.Get("reconciliation.occurred")));
             decisions.Items.Add(LocalizedUi.With(new ComboBoxItem{Tag="absent"},"Content",()=>TextResources.Get("reconciliation.absent")));

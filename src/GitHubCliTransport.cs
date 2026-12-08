@@ -58,6 +58,28 @@ namespace Dafeiyu
         internal async Task<string> SendAsync(HttpMethod method, string path, string jsonBody, CancellationToken cancellationToken,
             string proxyAddress = null)
         {
+            for(int attempt=0;;attempt++)
+            {
+                try{return await SendOnceAsync(method,path,jsonBody,cancellationToken,proxyAddress).ConfigureAwait(false);}
+                catch(ApiException error)
+                {
+                    if(method!=HttpMethod.Get || attempt>=2 || !RetryableRead(error.Code))throw;
+                }
+                catch(OperationCanceledException)
+                {
+                    if(method!=HttpMethod.Get || attempt>=2 || cancellationToken.IsCancellationRequested)throw;
+                }
+                await Task.Delay(TimeSpan.FromMilliseconds(400*(attempt+1)),cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        static bool RetryableRead(string code)
+        {
+            return code=="github_transport_unavailable" || code=="github_http_502" || code=="github_http_503" || code=="github_http_504";
+        }
+
+        async Task<string> SendOnceAsync(HttpMethod method,string path,string jsonBody,CancellationToken cancellationToken,string proxyAddress)
+        {
             cancellationToken.ThrowIfCancellationRequested();
             if (!AllowsRequest(method, path) || (method == HttpMethod.Post) != (jsonBody != null))
                 throw new ArgumentException(TextResources.Get("gitHubClient.executeCoreAsync.text"));
@@ -121,6 +143,10 @@ namespace Dafeiyu
             if (segments[4] == "commits")
                 return method == HttpMethod.Get && query < 0 && segments.Length == 6 &&
                     AgentRepositoryTools.ValidReference(Uri.UnescapeDataString(segments[5]));
+            if (segments[4] == "git")
+                return method == HttpMethod.Get && query < 0 && segments.Length == 8 &&
+                    segments[5] == "ref" && segments[6] == "heads" &&
+                    AgentRepositoryTools.ValidReference(Uri.UnescapeDataString(segments[7]));
             if (segments[4] == "actions")
                 return method == HttpMethod.Get && segments.Length == 6 && segments[5] == "runs" && query >= 0;
             if (segments[4] == "issues")
@@ -217,7 +243,7 @@ namespace Dafeiyu
             var statusLine = StatusLine.Match(output);
             if (!statusLine.Success) throw RequestFailed();
             int status = Int32.Parse(statusLine.Groups[1].Value, CultureInfo.InvariantCulture);
-            if (status < 200 || status >= 300) throw new ApiException(TextResources.Format("gitHubClient.sendJsonAsync.template", status));
+            if (status < 200 || status >= 300) throw GitHubClient.HttpFailure(status);
             if (exitCode != 0) throw RequestFailed();
             int lineStart = 0;
             while (lineStart < output.Length && lineStart <= MaximumHeaderBytes)
@@ -249,7 +275,7 @@ namespace Dafeiyu
             catch (System.ComponentModel.Win32Exception) { }
         }
 
-        static ApiException RequestFailed() { return new ApiException(TextResources.Get("gitHubClient.executeAsync.text.alternativeA")); }
+        static ApiException RequestFailed() { return new ApiException(TextResources.Get("gitHubClient.executeAsync.text.alternativeA"),"github_transport_unavailable"); }
         static ApiException OutputLimit() { return new ApiException(TextResources.Get("gitHubClient.sendJsonAsync.text")); }
 
         internal void OpenLogin(string proxyAddress = null)

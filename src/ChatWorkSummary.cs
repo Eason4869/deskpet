@@ -154,6 +154,7 @@ namespace Dafeiyu
                 localBranch = Label("", 11, Ui.Muted);
                 localBranch.Margin = new Thickness(6, 0, 6, 3);
                 gitSection.Children.Add(localBranch);
+                AddGitHubProgress();
 
                 planSection = Section("WorkSummaryPlan", () => TextResources.Get("workSummary.plan"), null);
                 planLabel = Label("", 12, Ui.Ink);
@@ -215,7 +216,9 @@ namespace Dafeiyu
                 linkedRepository = WorkSummaryRepository.Normalize(project == null ? null : project.GitHubRepositoryLink);
                 if (linkedRepository.Length == 0 && git != null) linkedRepository = git.Repository;
                 bool hasRepository = linkedRepository.Length > 0 || git != null || gitChanges != null;
-                ShowSection(gitSection, project != null || hasRepository);
+                var task=conversation.CurrentAgentTask;
+                RefreshGitHubProgress(task);
+                ShowSection(gitSection, project != null || hasRepository || gitHubProgress.Visibility==Visibility.Visible);
                 gitHubRow.Visibility = hasRepository ? Visibility.Visible : Visibility.Collapsed;
                 var branch = gitChanges != null ? gitChanges.Branch : git == null ? "" : git.Branch;
                 bool matchingOrigin = git != null && linkedRepository.Length > 0 && String.Equals(linkedRepository, git.Repository, StringComparison.OrdinalIgnoreCase);

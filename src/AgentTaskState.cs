@@ -41,6 +41,10 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)]internal string SourceRepository,SourceReference,SourceCommit;
         [DataMember(EmitDefaultValue=false)]internal bool SourceIsPrivate;
         [DataMember(EmitDefaultValue=false)]internal List<GitHubSourcePin> SourcePins;
+        [DataMember(EmitDefaultValue=false)]internal GitHubCiReport GitHubCi;
+        [DataMember(EmitDefaultValue=false)]internal GitHubWriteTarget GitHubDestination;
+        [DataMember(EmitDefaultValue=false)]internal string GitHubWriteStatus;
+        [DataMember(EmitDefaultValue=false)]internal string GitHubWriteResult;
         [DataMember]public DateTime UpdatedUtc=DateTime.UtcNow;
         [DataMember]public List<AgentPlanStep> Plan=new List<AgentPlanStep>();
         [DataMember]public List<AgentChange> Changes=new List<AgentChange>();
@@ -49,10 +53,17 @@ namespace Dafeiyu
         [DataMember]public List<AgentToolEvent> Tools=new List<AgentToolEvent>();
         [DataMember]public List<AgentChildResult> Children=new List<AgentChildResult>();
         [DataMember]public Dictionary<string,string> Outputs=new Dictionary<string,string>();
-        public AgentTaskState Copy(){var c=(AgentTaskState)MemberwiseClone();c.PluginRequest=PluginRequest==null?null:PluginRequest.Copy();c.SourcePins=SourcePins==null?null:new List<GitHubSourcePin>(SourcePins);c.DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords);c.Children=(Children??new List<AgentChildResult>()).Select(child=>child.Copy()).ToList();c.Guidance=(Guidance??new List<AgentGuidance>()).Select(g=>g.Copy()).ToList();c.Plan=(Plan??new List<AgentPlanStep>()).Select(p=>p.Copy()).ToList();c.Changes=(Changes??new List<AgentChange>()).Select(p=>p.Copy()).ToList();c.Commands=(Commands??new List<CommandResult>()).Select(p=>p.Copy()).ToList();c.Tools=(Tools??new List<AgentToolEvent>()).Select(p=>p.Copy()).ToList();c.Outputs=Outputs==null?new Dictionary<string,string>():new Dictionary<string,string>(Outputs);return c;}
+        public AgentTaskState Copy(){var c=(AgentTaskState)MemberwiseClone();c.PluginRequest=PluginRequest==null?null:PluginRequest.Copy();c.SourcePins=SourcePins==null?null:new List<GitHubSourcePin>(SourcePins);c.GitHubDestination=GitHubDestination==null?null:GitHubDestination.Copy();c.DeliveryRecords=AgentDeliveryRecord.CopyRecords(DeliveryRecords);c.Children=(Children??new List<AgentChildResult>()).Select(child=>child.Copy()).ToList();c.Guidance=(Guidance??new List<AgentGuidance>()).Select(g=>g.Copy()).ToList();c.Plan=(Plan??new List<AgentPlanStep>()).Select(p=>p.Copy()).ToList();c.Changes=(Changes??new List<AgentChange>()).Select(p=>p.Copy()).ToList();c.Commands=(Commands??new List<CommandResult>()).Select(p=>p.Copy()).ToList();c.Tools=(Tools??new List<AgentToolEvent>()).Select(p=>p.Copy()).ToList();c.Outputs=Outputs==null?new Dictionary<string,string>():new Dictionary<string,string>(Outputs);return c;}
         public string CheckpointText()
         {
             var s=new StringBuilder();s.AppendLine(TextResources.Get("agentTaskState.checkpointText.sAppendLine.alternativeA")).AppendLine(Goal);
+            foreach(var source in (SourcePins??new List<GitHubSourcePin>()).Where(source=>source!=null))
+                s.Append("GitHub source: ").Append(source.Repository).Append(" @ ").Append(source.Commit)
+                    .Append(" · ").Append(source.Role??"source").Append(" · ").AppendLine(source.Checkout??"");
+            if(GitHubDestination!=null && GitHubDestination.IsValid)
+                s.Append("GitHub step: ").Append(GitHubDestination.Tool).Append(" · ").Append(GitHubDestination.Display)
+                    .Append(" · ").AppendLine(GitHubWriteStatus??"");
+            if(!String.IsNullOrEmpty(GitHubWriteResult))s.Append("GitHub result: ").AppendLine(GitHubWriteResult);
             foreach(var guide in Guidance??new List<AgentGuidance>())s.AppendLine(TextResources.Format("agentTaskState.checkpointText.sAppendLine",guide.Text));
             if(!String.IsNullOrEmpty(ContextSummary))s.AppendLine(TextResources.Get("agentTaskState.checkpointText.sAppendLine.alternativeB")).AppendLine(ContextSummary);
             foreach(var p in Plan??new List<AgentPlanStep>())s.Append('[').Append(p.Status).Append("] ").AppendLine(p.Text);

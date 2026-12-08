@@ -37,7 +37,8 @@ namespace Dafeiyu
                     finally{if(unpause)queue.Resume();}
                 },
                 item=>ReconciliationEvidence(task,item,settings()),
-                ()=>session.SaveAgentJudgmentAsync(settings(),task,null,null));
+                ()=>session.SaveAgentJudgmentAsync(settings(),task,null,null),
+                item=>session.VerifyGitHubReconciliationAsync(settings(),task,item));
             var navigate=OpenDetailRequested;
             if(navigate!=null)navigate(TextResources.Get("reconciliation.title"),pane);
             else

@@ -16,6 +16,7 @@ namespace Dafeiyu.Tests
         sealed class Handler:HttpMessageHandler
         {
             public readonly List<string> Requests=new List<string>();public string Body="",CiBody;
+            public bool RepositoryCreated,PullCreated,FailPullResponse,RejectWrite;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
             {
                 Requests.Add(request.Method+" "+request.RequestUri+" auth="+(request.Headers.Authorization==null?"none":request.Headers.Authorization.Scheme+" "+request.Headers.Authorization.Parameter));
@@ -23,9 +24,32 @@ namespace Dafeiyu.Tests
                 if(request.Content!=null)Body=request.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 string json=path.Contains("/contents/")?"{\"type\":\"file\",\"encoding\":\"base64\",\"content\":\"" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("hello github")) + "\"}":path.Contains("/issues")?"{\"number\":7,\"title\":\"bug\",\"body\":\"body\"}":"{\"ok\":true}";
                 if(path=="/user" && request.Headers.UserAgent.Count>0)json="{\"login\":\"fixture-user\"}";
-                if(path=="/user/repos")json="{\"full_name\":\"fixture-user/new-repo\",\"default_branch\":\"main\",\"private\":true,\"html_url\":\"https://example.test/untrusted\"}";
-                if(path=="/repos/fixture-user/new-repo")json="{\"full_name\":\"fixture-user/new-repo\",\"default_branch\":\"main\"}";
-                if(path=="/repos/fixture-user/new-repo/pulls")json="{\"number\":18}";
+                if(request.Method==HttpMethod.Post && RejectWrite)
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+                if(path=="/user/repos")
+                {
+                    RepositoryCreated=true;
+                    json="{\"full_name\":\"fixture-user/new-repo\",\"default_branch\":\"main\",\"private\":true,\"html_url\":\"https://example.test/untrusted\"}";
+                }
+                if(path=="/repos/fixture-user/new-repo")
+                {
+                    if(!RepositoryCreated)return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                    json="{\"full_name\":\"fixture-user/new-repo\",\"default_branch\":\"main\",\"private\":true}";
+                }
+                if(path=="/repos/fixture-user/new-repo/git/ref/heads/fixture-change")
+                    json="{\"ref\":\"refs/heads/fixture-change\",\"object\":{\"sha\":\""+PinnedCommit+"\"}}";
+                if(path=="/repos/fixture-user/new-repo/pulls")
+                {
+                    string pull="{\"number\":18,\"head\":{\"ref\":\"fixture-change\",\"sha\":\""+PinnedCommit+
+                        "\",\"repo\":{\"full_name\":\"fixture-user/new-repo\"}},\"base\":{\"ref\":\"main\",\"repo\":{\"full_name\":\"fixture-user/new-repo\"}}}";
+                    if(request.Method==HttpMethod.Post)
+                    {
+                        PullCreated=true;
+                        if(FailPullResponse)throw new HttpRequestException("Lost response after creating PR");
+                        json=pull;
+                    }
+                    else json=PullCreated?"["+pull+"]":"[]";
+                }
                 if(path=="/repos/fixture/sample")json="{\"full_name\":\"fixture/sample\",\"default_branch\":\"trunk\",\"private\":false}";
                 if(path=="/repos/fixture/sample/commits/trunk")json="{\"sha\":\""+PinnedCommit+"\"}";
                 if(path=="/repos/fixture/other")json="{\"full_name\":\"fixture/other\",\"default_branch\":\"main\",\"private\":false}";
@@ -58,10 +82,17 @@ namespace Dafeiyu.Tests
             public override Task<int> ReadAsync(byte[] buffer,int offset,int count,CancellationToken token){throw new System.IO.IOException("PRIVATE body details");}
             public override Task CopyToAsync(System.IO.Stream destination,int bufferSize,CancellationToken token){throw new System.IO.IOException("PRIVATE body details");}
         }
-        public static int Main()
+        public static int Main(string[] arguments)
         {
             try
             {
+                if(arguments.Length>=2 && arguments.Length<=4 && arguments[0]=="--live-github")
+                {
+                    bool reconnectOnly=arguments.Length==4 && arguments[3]=="--verify-reconnect";
+                    if(arguments.Length==4&&!reconnectOnly)throw new ArgumentException("Integration test mode");
+                    LiveGitHubWorkflow(arguments[1],arguments.Length>=3?arguments[2]:null,reconnectOnly);
+                    return 0;
+                }
                 var handler=new Handler();var client=new GitHubClient(new Uri("https://api.github.com"),handler,"openai/codex","secret");
                 var read=client.ExecuteAsync("github_read_file",new Dictionary<string,object>{{"path","README.md"}},CancellationToken.None).GetAwaiter().GetResult();
                 Check(read.Contains("hello github") && handler.Requests[0].Contains("Bearer secret"),"GitHubReadFile reads repository content with authenticated API");
@@ -82,6 +113,7 @@ namespace Dafeiyu.Tests
                 CredentialManagerChecksAccountBeforeUsingCredential();
                 GitHubAccountRequestUsesConfiguredProxy();
                 AgentGitHubWorkflow();
+                GitHubWriteRecovery();
                 AgentPushUsesProjectOrigin();
                 GitHubAppWorkspace();
                 GitWorkspaceChangesRead();
@@ -652,6 +684,174 @@ namespace Dafeiyu.Tests
                 }
             }
             finally { DeleteGitFixture(root); }
+        }
+
+        static void GitHubWriteRecovery()
+        {
+            string root=Path.Combine(Path.GetTempPath(),"dpr-"+Guid.NewGuid().ToString("N").Substring(0,10));
+            Directory.CreateDirectory(root);
+            try
+            {
+                using(var workspace=new AgentWorkspace(root,true))
+                {
+                    var handler=new Handler();
+                    var github=GitHubClient.ForApp(null,"fixture-token",handler);
+                    var profiles=new AgentProfileRegistry();
+                    workspace.ConfigureGitHubAutomation(new PetSettings());
+                    workspace.ConfigureGitHub(github);
+                    workspace.ConfigureKernel(profiles.PermissionRuntime("build"),null,new GitHubApproval(),null,null);
+                    workspace.ConfigureAgentProfile(profiles.Get("build"));
+                    workspace.ConfigureDesktopSession();
+                    string[] sources={"Use https://github.com/fixture/sample as the base and https://github.com/fixture/other as a reference"};
+                    workspace.ConfigureRepositoryTask(sources);
+                    workspace.BeginTask(new AgentTaskState{Workspace=root});
+                    Func<string,string,string> invoke=(tool,args)=>workspace.ExecuteAsync(tool,args,CancellationToken.None).GetAwaiter().GetResult();
+                    invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/sample\",\"role\":\"primary\"}");
+                    invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/other\",\"role\":\"reference\"}");
+                    var snapshot=workspace.TaskState;
+                    Check(snapshot.SourcePins.Single(pin=>pin.Role=="primary").Repository=="fixture/sample" &&
+                        snapshot.SourcePins.Single(pin=>pin.Role=="reference").Repository=="fixture/other",
+                        "verified source roles are stored separately for a multi-repository task");
+
+                    handler.RejectWrite=true;
+                    Check(TextResources.IsToolError(invoke("github_create_repository","{\"name\":\"new-repo\"}")) &&
+                        workspace.TaskState.GitHubWriteStatus=="auth_required" && !workspace.NeedsReconciliation &&
+                        workspace.TaskState.SourcePins.Count==2,"a definite 401 allows continuation without losing verified source steps");
+                    handler.RejectWrite=false;
+                    Check(invoke("github_create_repository","{\"name\":\"new-repo\"}").Contains("fixture-user/new-repo"),
+                        "the failed step can continue after authorization is restored");
+                    Check(invoke("github_create_repository","{\"name\":\"new-repo\"}").Contains("\"reused\":true"),
+                        "a repository already present at the exact destination is reused");
+
+                    const string pull="{\"repository\":\"fixture-user/new-repo\",\"title\":\"Fixture\",\"head\":\"fixture-change\",\"base\":\"main\"}";
+                    handler.FailPullResponse=true;
+                    bool ambiguous=false;
+                    try{invoke("github_create_pull_request",pull);}catch(HttpRequestException){ambiguous=true;}
+                    var task=workspace.TaskState;
+                    var review=workspace.ReadReconciliation(task.Id,"",root,"");
+                    Check(ambiguous && workspace.NeedsReconciliation && review.Count==1 &&
+                        review[0].GitHubWrite.Repository=="fixture-user/new-repo" && review[0].GitHubWrite.Commit==PinnedCommit,
+                        "a lost PR response leaves a durable checkpoint for the exact remote branch and commit");
+                    var uncertain=review[0];
+                    handler.PullCreated=false;
+                    Check(github.FindGitHubWriteAsync(uncertain.GitHubWrite,true,CancellationToken.None).GetAwaiter().GetResult()==null &&
+                        workspace.ReadReconciliation(task.Id,"",root,"").Count==1,"no matching remote result keeps the uncertain write pending");
+                    handler.PullCreated=true;
+                    var verified=github.FindGitHubWriteAsync(uncertain.GitHubWrite,true,CancellationToken.None).GetAwaiter().GetResult();
+                    workspace.SaveReconciliation(uncertain,"occurred",task.Id,"",root,"",verified);
+                    Check(verified.Contains("/pull/18") && workspace.ReadReconciliation(task.Id,"",root,"").Count==0 &&
+                        invoke("github_create_pull_request",pull).Contains("\"reused\":true") &&
+                        handler.Requests.Count(request=>request.StartsWith("POST")&&request.Contains("/pulls"))==1,
+                        "checking remote evidence releases the existing PR and continuation does not create it again");
+
+                    handler.CiBody="{\"total_count\":1,\"workflow_runs\":[{\"id\":123,\"workflow_id\":55,\"head_sha\":\""+PinnedCommit+
+                        "\",\"name\":\"Fixture workflow\",\"status\":\"completed\",\"conclusion\":\"success\"}]}";
+                    invoke(AgentRepositoryTools.CheckCi,"{\"repository\":\"fixture/sample\",\"commit\":\""+PinnedCommit+"\"}");
+                    var ci=workspace.TaskState.GitHubCi;
+                    Check(ci.Status=="success" && ci.Commit==PinnedCommit &&
+                        ci.Runs.Single().Link(ci.Repository)=="https://github.com/fixture/sample/actions/runs/123",
+                        "the task retains expandable CI evidence for the exact commit and trusted workflow URL");
+                }
+            }
+            finally{DeleteGitFixture(root);}
+        }
+
+        static void LiveGitHubWorkflow(string account,string existingFixture,bool reconnectOnly)
+        {
+            if(String.IsNullOrWhiteSpace(account) || !System.Text.RegularExpressions.Regex.IsMatch(account,@"\A[A-Za-z0-9-]+\z"))
+                throw new ArgumentException("GitHub test account");
+            if(existingFixture!=null && !System.Text.RegularExpressions.Regex.IsMatch(existingFixture,@"\Adeskpet-agent-check-[a-f0-9]{12}\z"))
+                throw new ArgumentException("Only an isolated integration repository can be resumed.");
+            string unique=existingFixture??"deskpet-agent-check-"+Guid.NewGuid().ToString("N").Substring(0,12);
+            string repository=account+"/"+unique,primary="https://github.com/"+repository;
+            string root=Path.Combine(Path.GetTempPath(),unique);
+            Directory.CreateDirectory(root);
+            Console.WriteLine("Fixture workspace "+root);
+            Console.WriteLine("Private GitHub fixture "+primary);
+            var cli=GitHubCliTransport.Find();
+            if(cli==null)throw new InvalidOperationException("GitHub CLI required");
+            using(var workspace=new AgentWorkspace(root,true))
+            {
+                var settings=new PetSettings();
+                settings.GitHub.UseProxy=true;
+                settings.GitHub.ProxyAddress="http://127.0.0.1:7890";
+                string proxy=GitHubClient.ConfiguredProxyAddress(settings.GitHub);
+                workspace.ConfigureGitHubAutomation(settings);
+                workspace.ConfigureGitHub(GitHubClient.ForCli(null,account,cli,proxy));
+                var profiles=new AgentProfileRegistry();
+                workspace.ConfigureKernel(profiles.PermissionRuntime("build"),null,new GitHubApproval(),null,null);
+                workspace.ConfigureAgentProfile(profiles.Get("build"));
+                workspace.ConfigureDesktopSession();
+                workspace.ConfigureRepositoryTask(new[]{"Use "+primary+" as the base and https://github.com/octocat/Hello-World as a reference"});
+                workspace.BeginTask(new AgentTaskState{Workspace=root,Goal="DeskPet integration fixture: clone, publish, PR, verify CI"});
+                Func<string,string,string> invoke=(name,args)=>{
+                    using(var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(3)))
+                    {
+                        string result=workspace.ExecuteAsync(name,args,timeout.Token).GetAwaiter().GetResult();
+                        if(TextResources.IsToolError(result))throw new InvalidOperationException(name+" "+result);
+                        Console.WriteLine(name+" "+result);
+                        return result;
+                    }
+                };
+                var json=new System.Web.Script.Serialization.JavaScriptSerializer();
+                if(reconnectOnly)
+                {
+                    string revision=Git(root,"rev-parse","HEAD").Trim();
+                    workspace.ConfigureGitHub(new GitHubClient(new Uri(GitHubClient.PublicApi),null,repository,
+                        "deskpet-intentionally-invalid-fixture-token",proxyAddress:proxy));
+                    using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(35)))
+                    {
+                        string refused=workspace.ExecuteAsync("github_push","{}",timeout.Token).GetAwaiter().GetResult();
+                        Check(TextResources.IsToolError(refused)&&workspace.TaskState.GitHubWriteStatus=="auth_required"&&
+                            !workspace.NeedsReconciliation,"GitHub rejected the isolated test credential before any push");
+                    }
+                    var checkpoint=workspace.TaskState;
+                    workspace.ConfigureGitHub(GitHubClient.ForCli(repository,account,cli,proxy));
+                    workspace.BeginTask(checkpoint);
+                    string retry=invoke("github_push","{}");
+                    Check(retry.Contains(revision)&&workspace.TaskState.GitHubWriteStatus=="complete",
+                        "restoring the GitHub connection resumes the same push at the same commit");
+                    return;
+                }
+                invoke("github_create_repository","{\"name\":\""+unique+"\",\"visibility\":\"private\"}");
+                invoke("github_initialize","{}");
+                Git(root,"config","user.name","DeskPet integration");
+                Git(root,"config","user.email",account+"@users.noreply.github.com");
+                invoke("github_bind","{\"repository\":\""+repository+"\"}");
+                Directory.CreateDirectory(Path.Combine(root,".github","workflows"));
+                File.WriteAllText(Path.Combine(root,".github","workflows","smoke.yml"),
+                    "name: DeskPet fixture\non: [push, pull_request]\njobs:\n  smoke:\n    runs-on: ubuntu-latest\n    timeout-minutes: 2\n    steps:\n      - run: echo DeskPet GitHub integration\n",new System.Text.UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(root,"README.md"),"# DeskPet GitHub integration fixture\n");
+                invoke("github_commit","{\"paths\":[\"README.md\",\".github/workflows/smoke.yml\"],\"message\":\"Seed integration fixture\"}");
+                invoke("github_push","{}");
+                foreach(var source in new[]{new[]{repository,"primary"},new[]{"octocat/Hello-World","reference"}})
+                {
+                    string selected=invoke(AgentRepositoryTools.Resolve,"{\"repository\":\""+source[0]+"\",\"role\":\""+source[1]+"\"}");
+                    var pinned=json.Deserialize<Dictionary<string,object>>(selected);
+                    string checkout=invoke(AgentRepositoryTools.Clone,"{\"repository\":\""+source[0]+"\",\"commit\":\""+pinned["commit"]+"\"}");
+                    string local=(string)json.Deserialize<Dictionary<string,object>>(checkout)["local_path"];
+                    if(!Directory.Exists(Path.Combine(root,local)))throw new InvalidOperationException("Checkout missing");
+                }
+                invoke("github_branch","{\"branch\":\"fixture-change\"}");
+                File.AppendAllText(Path.Combine(root,"README.md"),"Verified feature branch.\n");
+                invoke("github_commit","{\"paths\":[\"README.md\"],\"message\":\"Exercise DeskPet change flow\"}");
+                string push=invoke("github_push","{}");
+                string commit=(string)json.Deserialize<Dictionary<string,object>>(push)["commit"];
+                string request="{\"repository\":\""+repository+"\",\"title\":\"DeskPet integration check\",\"head\":\"fixture-change\",\"base\":\"main\"}";
+                var pull=invoke("github_create_pull_request",request);
+                var reused=invoke("github_create_pull_request",request);
+                if(!reused.Contains("\"reused\":true") ||
+                    !Equals(json.Deserialize<Dictionary<string,object>>(pull)["number"],json.Deserialize<Dictionary<string,object>>(reused)["number"]))
+                    throw new InvalidOperationException("Pull request was not safely reused");
+                for(int check=0;check<5;check++)
+                {
+                    invoke(AgentRepositoryTools.CheckCi,"{\"repository\":\""+repository+"\",\"commit\":\""+commit+"\",\"wait_seconds\":45}");
+                    string status=workspace.TaskState.GitHubCi.Status;
+                    if(status=="success"){Console.WriteLine("Live GitHub workflow passed "+primary);return;}
+                    if(status=="failed" || status=="incomplete")throw new InvalidOperationException("CI returned "+status);
+                }
+                throw new InvalidOperationException("GitHub Actions did not finish during the fixture window.");
+            }
         }
 
         static void AgentPushUsesProjectOrigin()

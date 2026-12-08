@@ -130,6 +130,36 @@ namespace Dafeiyu.Tests
                 inlineResult.IsExpanded=true;processView.Update(reloadedTimeline);Pump();
                 Check(inlineResult.IsExpanded,"an expanded inline result stays open across updates");
                 var inspect=All<Button>(processView).Single(b=>b.Name=="MoreReply").ContextMenu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="查看思考与工具记录");inspect.IsChecked=true;inspect.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();Check(processExp.IsExpanded && All<StackPanel>(processView).Single(p=>p.Name=="ThinkingProcess").IsVisible,"more menu reopens full process history after final answer");processHost.Close();
+                var gitProgress=new ChatWindow.WorkSummaryOverview(full);
+                var gitHost=new Window{Width=360,Height=360,Content=gitProgress};
+                gitHost.Show();
+                const string sha="0123456789abcdef0123456789abcdef01234567";
+                var githubTask=new AgentTaskState
+                {
+                    SourcePins=new List<GitHubSourcePin>{
+                        new GitHubSourcePin("fixture/base","main",sha,false,"primary","source/base"),
+                        new GitHubSourcePin("fixture/reference","trunk",sha,false,"reference","source/reference")},
+                    GitHubDestination=new GitHubWriteTarget{Tool="github_push",Repository="fixture/output",Branch="feature",Commit=sha},
+                    GitHubCi=new GitHubCiReport("fixture/output",sha,"pending",false,
+                        new[]{new GitHubCiRun("Build","push","queued","","123")})
+                };
+                var refreshGitHub=typeof(ChatWindow.WorkSummaryOverview).GetMethod("RefreshGitHubProgress",BindingFlags.Instance|BindingFlags.NonPublic);
+                refreshGitHub.Invoke(gitProgress,new object[]{githubTask});Pump();
+                var gitSources=All<TextBlock>(gitProgress).Where(t=>t.Name=="GitHubWorkSource").Select(t=>t.Text).ToArray();
+                Check(gitSources.SequenceEqual(new[]{"主仓库 fixture/base · source/base","参考仓库 fixture/reference · source/reference"}) &&
+                    All<TextBlock>(gitProgress).Single(t=>t.Name=="GitHubWorkDestination").Text=="推送目标 fixture/output" &&
+                    All<TextBlock>(gitProgress).Single(t=>t.Name=="GitHubWorkRevision").Text=="feature @ "+sha,
+                    "Work Summary shows verified sources and the exact push destination");
+                var ciCard=All<Expander>(gitProgress).Single(e=>e.Name=="GitHubCiCard");
+                Check(!ciCard.IsExpanded&&((TextBlock)ciCard.Header).Text=="CI · 运行中","CI summary starts folded with the current result");
+                ciCard.IsExpanded=true;
+                githubTask.GitHubCi=new GitHubCiReport("fixture/output",sha,"failed",false,
+                    new[]{new GitHubCiRun("Build","push","completed","failure","123")});
+                refreshGitHub.Invoke(gitProgress,new object[]{githubTask});Pump();
+                Check(ciCard.IsExpanded&&((TextBlock)ciCard.Header).Text=="CI · 失败" &&
+                    All<Button>((DependencyObject)ciCard.Content).Single(b=>b.Name=="GitHubCiWorkflow").IsEnabled,
+                    "CI updates preserve expansion and expose the workflow log action");
+                gitHost.Close();
                 foreach(Window window in new Window[]{full,quick})
                 {
                     var last=All<Border>(window).Last(b=>b.Name=="AssistantMessage");var actions=All<StackPanel>(last).Single(p=>p.Name=="ReplyActions");Check(actions.IsVisible && actions.Children.Count==3 && All<Button>(actions).All(b=>b.Content is Viewbox),"exactly three graphical actions appear after completion");

@@ -11,6 +11,8 @@
 
 - **Work status.** Show when work is waiting for approval, an answer, or a command result. Show progress for source acquisition, builds, tests, and CI. Select skills with `@` and use `/` for conversation commands.
 
+- **GitHub progress.** Work Summary shows primary and reference repositories and the actual push destination. Resume after reconnecting or verify uncertain GitHub writes against remote results. Expand CI status to see the commit, workflows, and log links.
+
 ## 1.0.14-dev.1 · Windows preview
 
 - **Reply retries.** Recoverable interruptions and incomplete replies retry up to five times, with reconnection progress shown in the original reply. Stopping the reply cancels further retries.

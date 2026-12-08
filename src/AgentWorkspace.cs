@@ -162,7 +162,7 @@ namespace Dafeiyu
                 ?ExecuteWorkPluginDraftAsync(args,token,codexProjectTool)
                 :ExecuteRecordedAsync(invocation,token,activeCodexTurn,codexProjectTool));
         }
-        async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect,bool codexProjectTool)
+        async Task<string> ExecuteAuthorizedAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect,bool codexProjectTool,Action<GitHubWriteTarget> captureGitHubWrite=null)
         {
             string name=invocation.ToolName,argumentsJson=invocation.Arguments,callId=invocation.CallId;
             token.ThrowIfCancellationRequested();
@@ -194,7 +194,7 @@ namespace Dafeiyu
                     else if(ImageGenerator==null)result=TextResources.Get("agentWorkspace.executeAuthorizedAsync.result.alternativeA");
                     else {string prompt=GetString(args,"prompt",null);if(String.IsNullOrWhiteSpace(prompt)||prompt.Length>16000)result=TextResources.Get("agentWorkspace.executeAuthorizedAsync.result.alternativeB");else{if(beforeEffect!=null)beforeEffect();result=await ImageGenerator(prompt,callId,token).ConfigureAwait(false);}}
                 }
-                else if(IsGitHubAutomationTool(name))result=await ExecuteGitHubAutomationAsync(name,args,resource,token,beforeEffect).ConfigureAwait(false);
+                else if(IsGitHubAutomationTool(name))result=await ExecuteGitHubAutomationAsync(name,args,resource,token,beforeEffect,captureGitHubWrite).ConfigureAwait(false);
                 else{if(beforeEffect!=null)beforeEffect();result=await ExecuteCoreAsync(name,argumentsJson,callId,token,invocation.Resource).ConfigureAwait(false);}
                 if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=callId,TaskId=kernelTaskId,Tool=name,Action=action,Resource=resource,Result=result!=null&&TextResources.IsToolError(result)?"error":"completed",CreatedUtc=DateTime.UtcNow});return result;}
             catch(Exception){if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=callId,TaskId=kernelTaskId,Tool=name,Action=action,Resource=resource,Result="error",CreatedUtc=DateTime.UtcNow});throw;}
