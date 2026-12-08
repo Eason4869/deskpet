@@ -308,12 +308,13 @@ namespace Dafeiyu
                 Expander row;
                 if(!transcriptResults.TryGetValue(item.Id,out row))
                 {
-                    var label=Ui.Text("",12,AgentUi.Muted);
+                    var label=Ui.InlineText("",12,AgentUi.Muted);
                     label.Name="TranscriptToolSummary";
-                    label.TextTrimming=TextTrimming.CharacterEllipsis;
+                    label.VerticalAlignment=VerticalAlignment.Bottom;
                     label.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(1,52)});
                     var icon=UiIcons.Image(ActivityIcon(item.Name),AgentUi.Muted);
                     icon.Width=icon.Height=14;icon.Margin=new Thickness(0,0,7,0);
+                    icon.VerticalAlignment=VerticalAlignment.Bottom;
                     var header=new StackPanel{Orientation=Orientation.Horizontal};
                     header.Children.Add(icon);header.Children.Add(label);
                     var full=TextBox("",12,AgentUi.Muted);

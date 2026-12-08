@@ -126,6 +126,15 @@ namespace Dafeiyu.Tests
                 Check(sequence().SequenceEqual(expected),"encrypted history reopens with the original inline result order");
                 Check(All<TextBlock>(processView).Where(t=>t.Name=="TranscriptToolSummary").All(t=>t.Foreground==processStatus.Foreground)
                     && processStatus.Foreground==AgentUi.Muted,"completed tool labels share the same grey foreground as the thinking status");
+                Check(All<Expander>(processView).Where(e=>e.Name=="TranscriptToolResult").All(e=>
+                {
+                    var header=(StackPanel)e.Header;
+                    var icon=(FrameworkElement)header.Children[0];
+                    var label=(TextBlock)header.Children[1];
+                    double iconBottom=icon.TranslatePoint(new Point(0,icon.ActualHeight),header).Y;
+                    double labelBottom=label.TranslatePoint(new Point(0,label.ActualHeight),header).Y;
+                    return Math.Abs(iconBottom-labelBottom)<1 && label.TextWrapping==TextWrapping.NoWrap;
+                }),"inline tool result icons and single-line labels share the same bottom edge");
                 var inlineResult=All<Expander>(processView).First(e=>e.Name=="TranscriptToolResult");
                 inlineResult.IsExpanded=true;processView.Update(reloadedTimeline);Pump();
                 Check(inlineResult.IsExpanded,"an expanded inline result stays open across updates");
