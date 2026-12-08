@@ -797,13 +797,14 @@ namespace Dafeiyu.Tests
                 if(reconnectOnly)
                 {
                     string revision=Git(root,"rev-parse","HEAD").Trim();
-                    workspace.ConfigureGitHub(new GitHubClient(new Uri(GitHubClient.PublicApi),null,repository,
-                        "deskpet-intentionally-invalid-fixture-token",proxyAddress:proxy));
+                    workspace.ConfigureGitHub(GitHubClient.WithApiTransport(repository,account,
+                        (method,path,body,token)=>RejectedGitHubCredentialAsync(cli,proxy,method,path,token)));
                     using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(35)))
                     {
                         string refused=workspace.ExecuteAsync("github_push","{}",timeout.Token).GetAwaiter().GetResult();
-                        Check(TextResources.IsToolError(refused)&&workspace.TaskState.GitHubWriteStatus=="auth_required"&&
-                            !workspace.NeedsReconciliation,"GitHub rejected the isolated test credential before any push");
+                        string status=workspace.TaskState.GitHubWriteStatus;
+                        Check(TextResources.IsToolError(refused)&&status=="auth_required"&&
+                            !workspace.NeedsReconciliation,"GitHub rejected the isolated test credential before any push ("+status+", "+refused+")");
                     }
                     var checkpoint=workspace.TaskState;
                     workspace.ConfigureGitHub(GitHubClient.ForCli(repository,account,cli,proxy));
@@ -851,6 +852,30 @@ namespace Dafeiyu.Tests
                     if(status=="failed" || status=="incomplete")throw new InvalidOperationException("CI returned "+status);
                 }
                 throw new InvalidOperationException("GitHub Actions did not finish during the fixture window.");
+            }
+        }
+
+        static async Task<string> RejectedGitHubCredentialAsync(GitHubCliTransport cli,string proxy,HttpMethod method,string path,CancellationToken token)
+        {
+            if(method!=HttpMethod.Get || path!="/user")throw new InvalidOperationException("The invalid login fixture can only check account authentication.");
+            var start=new ProcessStartInfo(cli.ExecutablePath,"api --hostname github.com --include /user")
+            {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true
+            };
+            start.EnvironmentVariables["GH_TOKEN"]="deskpet-intentionally-invalid-fixture-token";
+            start.EnvironmentVariables["HTTPS_PROXY"]=proxy;
+            start.EnvironmentVariables["GH_PROMPT_DISABLED"]="1";
+            using(var process=Process.Start(start))
+            using(token.Register(()=>GitHubCliTransport.Stop(process)))
+            {
+                var stdout=process.StandardOutput.ReadToEndAsync();
+                var stderr=process.StandardError.ReadToEndAsync();
+                await Task.WhenAll(stdout,stderr).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                string firstLine=stdout.Result.Split('\n').FirstOrDefault();
+                if(firstLine!=null && System.Text.RegularExpressions.Regex.IsMatch(firstLine,@"\AHTTP/[^ ]+ 401(?: |$)"))
+                    throw GitHubClient.HttpFailure(401);
+                throw new InvalidOperationException("The isolated credential probe did not receive HTTP 401.");
             }
         }
 

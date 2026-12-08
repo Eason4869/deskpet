@@ -281,7 +281,7 @@ namespace Dafeiyu
                     throw;
                 }
                 PublishGitHubWrite(target,auth?"auth_required":"failed");
-                return GitHubToolError(auth && !github.IsOfficialApp?TextResources.Get("workSummary.gitHub.noToken"):error.Message);
+                return GitHubToolError(auth && !github.IsOfficialApp?TextResources.Get("workSummary.gitHubProgress.restoreConnection"):error.Message);
             }
             catch(Exception error)
             {
@@ -369,6 +369,7 @@ namespace Dafeiyu
 
         static string GitHubToolError(string message)
         {
+            if(TextResources.IsToolError(message))return message;
             return TextResources.Get("webSearch.errorPrefix") + message;
         }
     }
