@@ -8,13 +8,13 @@ DeskPet 把一位会动、会回应的伙伴放在你的桌面上。你可以摸
 
 ## 下载与安装
 
-正式版 1.0.13 支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 或更高版本。在发布页的 **Assets** 中选择适合的文件。开发预览标记为 **Pre-release**。
+正式版 1.0.14 支持 Windows 10 / 11 x64，需要 .NET Framework 4.8 或更高版本。在发布页的 **Assets** 中选择适合的文件。开发预览标记为 **Pre-release**。
 
 | 使用方式 | 下载文件 | 怎么打开 |
 | --- | --- | --- |
-| 安装版 | `DeskPet-Windows-Setup-1.0.13.exe` | 运行向导，默认安装到当前用户目录。 |
-| 轻量便携版 | `DeskPet-Windows-1.0.13.zip` | 完整解压后运行 **桌面伙伴.exe**。首次使用 Copilot 时下载运行组件。 |
-| 完整便携版 | `DeskPet-Windows-Full-1.0.13.zip` | 完整解压后运行 **桌面伙伴.exe**。已包含 Copilot 运行组件。 |
+| 安装版 | `DeskPet-Windows-Setup-1.0.14.exe` | 运行向导，默认安装到当前用户目录。 |
+| 轻量便携版 | `DeskPet-Windows-1.0.14.zip` | 完整解压后运行 **桌面伙伴.exe**。首次使用 Copilot 时下载运行组件。 |
+| 完整便携版 | `DeskPet-Windows-Full-1.0.14.zip` | 完整解压后运行 **桌面伙伴.exe**。已包含 Copilot 运行组件。 |
 
 安装向导的「安装准备」默认勾选「下载全量角色包」和「安装运行依赖」。「可选内容」这一步会准备五位伙伴的完整素材及 GitHub Copilot 运行组件，两项均可单独取消。稍后也可在应用内下载角色包和运行组件。
 
