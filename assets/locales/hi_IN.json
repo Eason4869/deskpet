@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · निष्पादन जारी",
   "chatMessageView.update.toolTipSetTip": "पढ़कर सुनाना रोकें",
   "chatMessageView.update.toolTipSetTip.alternativeA": "उत्तर पढ़कर सुनाएँ",
+  "chatMessageView.commandWaiting": "कमांड के नतीजे की प्रतीक्षा है: {0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "परिणाम व्यवस्थित हो रहे हैं",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "सोच रहा है",
   "chatMessageView.updateProcess.stageRunningNull": "प्रसंस्करण जारी",

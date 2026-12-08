@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · Wird ausgeführt",
   "chatMessageView.update.toolTipSetTip": "Vorlesen stoppen",
   "chatMessageView.update.toolTipSetTip.alternativeA": "Antwort vorlesen",
+  "chatMessageView.commandWaiting": "Warten auf das Befehlsergebnis: {0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "Ergebnisse werden aufbereitet",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "Denkt nach",
   "chatMessageView.updateProcess.stageRunningNull": "Wird verarbeitet",

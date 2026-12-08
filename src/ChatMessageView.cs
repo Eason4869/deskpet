@@ -32,6 +32,7 @@ namespace Dafeiyu
         readonly StackPanel thoughtArea=new StackPanel{Name="ThinkingProcess"};
 
         bool inspectThinking;bool detailedProcess;readonly PetWindow pet;
+        AgentToolEvent runningActivity;
         readonly bool user;readonly ConversationSession session;readonly ConversationQueue queue;readonly Window host;
         readonly StackPanel actions;ChatMessage current;
         public ChatMessageView(ChatMessage message,FrameworkElement history,PetWindow pet,Window host,ConversationSession sessionOverride=null,ConversationQueue queueOverride=null)
@@ -45,7 +46,7 @@ namespace Dafeiyu
             var panel=new StackPanel();Child=panel;
             elapsed=Ui.Text("",12,Ui.Brush("#969BA3"));elapsed.Name="ReplyElapsedTime";
             if(!user)panel.Children.Add(new Border{Child=elapsed,BorderBrush=Ui.Brush("#ECECEC"),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(0,0,0,8),Margin=new Thickness(0,0,0,10)});
-            clock.Tick+=delegate{RefreshElapsed();};Loaded+=delegate{RefreshElapsed();LoadProcessMotion();};Unloaded+=delegate{clock.Stop();UnloadProcessMotion();};
+            clock.Tick+=delegate{RefreshElapsed();if(IsCommandActivity(runningActivity))RefreshRunningActivity(runningActivity);};Loaded+=delegate{RefreshElapsed();LoadProcessMotion();};Unloaded+=delegate{clock.Stop();UnloadProcessMotion();};
             thinkingLabel=Ui.InlineText("",12,AgentUi.Muted);thinkingLabel.Name="ProcessStatus";thinkingLabel.TextWrapping=TextWrapping.NoWrap;thinkingLabel.TextTrimming=TextTrimming.CharacterEllipsis;
             thinkingLabel.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(1,90)});
             details=TextBox("",13,AgentUi.Muted);details.MaxHeight=240;details.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;details.Margin=new Thickness(20,7,0,8);
@@ -236,14 +237,17 @@ namespace Dafeiyu
         {
             string text=message.Reasoning??"";
             var running=events.LastOrDefault(t=>t.Status=="running" || t.Status=="pending");
-            string icon=running==null?null:ActivityIcon(running.Name);
+            runningActivity=active&&workMode?running:null;
+            string icon=runningActivity==null?null:ActivityIcon(runningActivity.Name);
             activityIcon.Visibility=active&&workMode&&icon!=null?Visibility.Visible:Visibility.Collapsed;
             if(processAvatar!=null)processAvatar.Visibility=active && workMode && running==null?Visibility.Collapsed:Visibility.Visible;
             if(icon!=null&&!String.Equals(activityIcon.Tag as string,icon,StringComparison.Ordinal)){activityIcon.Tag=icon;var glyph=UiIcons.Image(icon,AgentUi.Muted);glyph.Width=activityIcon.Width;glyph.Height=activityIcon.Height;activityIcon.Child=glyph;}
             if(active && workMode)
             {
                 // Work mode: one lightweight line describing the current action.
-                thinkingLabel.Text=running!=null?ActivityVerb(running.Name)+" "+ActivityTarget(running):
+                bool settling=events.Any(item=>item.TranscriptOffset==message.Content.Length && !AgentTurnRecording.IsUnfinished(item));
+                if(running!=null)RefreshRunningActivity(running);
+                else thinkingLabel.Text=settling?TextResources.Get("chatMessageView.updateProcess.runningNullActivityVerb"):
                     TextResources.Get("chatMessageView.updateProcess.runningNullActivityVerb.alternativeA");
             }
             else if(active)
@@ -259,6 +263,20 @@ namespace Dafeiyu
             }
             RefreshProcessMotion(SystemParameters.ClientAreaAnimation);
         }
+        static bool IsCommandActivity(AgentToolEvent activity)
+        {
+            return activity!=null && (activity.Name=="exec_command" || activity.Name=="run_command" || activity.Name=="codex.commandExecution");
+        }
+
+        void RefreshRunningActivity(AgentToolEvent activity)
+        {
+            bool waiting=IsCommandActivity(activity) && activity.StartedAt.HasValue &&
+                DateTime.UtcNow-activity.StartedAt.Value>=TimeSpan.FromSeconds(4);
+            string target=ActivityTarget(activity);
+            string caption=waiting?TextResources.Format("chatMessageView.commandWaiting",target):ActivityVerb(activity.Name)+" "+target;
+            if(thinkingLabel.Text!=caption)thinkingLabel.Text=caption;
+        }
+
         // Legacy names remain renderable in saved chat history.
         static string ActivityIcon(string name)
         {

@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · 執行中",
   "chatMessageView.update.toolTipSetTip": "停止朗讀",
   "chatMessageView.update.toolTipSetTip.alternativeA": "朗讀回覆",
+  "chatMessageView.commandWaiting": "正在等待指令結果：{0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "正在整理結果",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "正在思考",
   "chatMessageView.updateProcess.stageRunningNull": "處理中",

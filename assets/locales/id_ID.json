@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · Menjalankan",
   "chatMessageView.update.toolTipSetTip": "Hentikan pembacaan",
   "chatMessageView.update.toolTipSetTip.alternativeA": "Baca balasan",
+  "chatMessageView.commandWaiting": "Menunggu hasil perintah: {0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "Menata hasil",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "Berpikir",
   "chatMessageView.updateProcess.stageRunningNull": "Memproses",

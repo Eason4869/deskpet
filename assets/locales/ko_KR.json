@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · 실행 중",
   "chatMessageView.update.toolTipSetTip": "읽어주기 중지",
   "chatMessageView.update.toolTipSetTip.alternativeA": "답변 읽어주기",
+  "chatMessageView.commandWaiting": "명령 결과 대기 중: {0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "결과 정리 중",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "생각 중",
   "chatMessageView.updateProcess.stageRunningNull": "처리 중",

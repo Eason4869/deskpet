@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · 実行中",
   "chatMessageView.update.toolTipSetTip": "読み上げを停止",
   "chatMessageView.update.toolTipSetTip.alternativeA": "応答を読み上げます",
+  "chatMessageView.commandWaiting": "コマンドの結果を待機中：{0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "結果を整理中",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "思考中",
   "chatMessageView.updateProcess.stageRunningNull": "処理中",

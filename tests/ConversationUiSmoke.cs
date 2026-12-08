@@ -88,10 +88,16 @@ namespace Dafeiyu.Tests
                 var command=new AgentToolEvent{Id="shell",Name="codex.commandExecution",Status="running",Summary="git status --short"};
                 processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending",tools:new[]{processTools[0],second,third,command});processView.Update(processReply);Pump();
                 Check(processStatus.Text=="正在运行 git status --short"&&processStatus.TextTrimming==TextTrimming.CharacterEllipsis,"the live command retains its first token and ellipsizes long text");
+                command.StartedAt=DateTime.UtcNow-TimeSpan.FromSeconds(3);
+                processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending",tools:new[]{processTools[0],second,third,command});
+                processView.Update(processReply);
+                Wait(()=>processStatus.Text=="正在等待命令结果：git status --short");
+                Check(processStatus.Text=="正在等待命令结果：git status --short","a command still running shows that the result is pending without a new tool event");
                 command.Status="complete";command.TranscriptOffset=(firstParagraph+after+final).Length;command.TranscriptOrder=4;
                 processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending",tools:new[]{processTools[0],second,third,command});processView.Update(processReply);Pump();
                 expected=expected.Concat(new[]{"已运行命令"}).ToArray();
-                Check(sequence().SequenceEqual(expected),"a finished command has a short localized caption with its command kept in the details");
+                Check(sequence().SequenceEqual(expected)&&processStatus.Text=="正在整理结果",
+                    "a finished command has a short localized caption while the assistant processes its result");
                 processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"complete");processView.Update(processReply);Pump();var completedProcess=All<StackPanel>(processView).Single(p=>p.Name=="ThinkingProcess");var completedActions=All<StackPanel>(processView).Single(p=>p.Name=="ReplyActions");Check(completedProcess.IsVisible&&!processExp.IsExpanded&&completedProcess.TranslatePoint(new Point(),processView).Y>=completedActions.TranslatePoint(new Point(0,completedActions.ActualHeight),processView).Y,"completed reply retains a folded process record below actions");
                 Check(sequence().SequenceEqual(expected),"completion preserves inline results in place");
                 var savedTimeline=new HistoryStore(Path.Combine(folder,"timeline-history"));

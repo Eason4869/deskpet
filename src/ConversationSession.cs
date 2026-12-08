@@ -830,6 +830,8 @@ namespace Dafeiyu
                 if(item.Status=="running")op.ThinkingTime.Start();
                 int index=op.ToolEvents.FindIndex(e=>e.Id==item.Id);
                 item=item.Copy();
+                item.StartedAt=index>=0?op.ToolEvents[index].StartedAt:item.StartedAt;
+                if(item.Status=="running" && !item.StartedAt.HasValue)item.StartedAt=DateTime.UtcNow;
                 if(!AgentTurnRecording.IsUnfinished(item))
                 {
                     if(index>=0 && op.ToolEvents[index].TranscriptOffset.HasValue)

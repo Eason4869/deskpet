@@ -23,6 +23,7 @@ namespace Dafeiyu
         [DataMember] public long ElapsedMilliseconds { get; set; }
         [DataMember(EmitDefaultValue=false)] internal int? TranscriptOffset { get; set; }
         [DataMember(EmitDefaultValue=false)] internal long TranscriptOrder { get; set; }
+        internal DateTime? StartedAt { get; set; }
         public AgentToolEvent Copy() { return (AgentToolEvent)MemberwiseClone(); }
     }
 

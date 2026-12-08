@@ -927,6 +927,7 @@
   "chatMessageView.update.text": " · Executando",
   "chatMessageView.update.toolTipSetTip": "Parar leitura em voz alta",
   "chatMessageView.update.toolTipSetTip.alternativeA": "Ler resposta em voz alta",
+  "chatMessageView.commandWaiting": "Aguardando o resultado do comando: {0}",
   "chatMessageView.updateProcess.runningNullActivityVerb": "Organizando resultados",
   "chatMessageView.updateProcess.runningNullActivityVerb.alternativeA": "Pensando",
   "chatMessageView.updateProcess.stageRunningNull": "Processando",
