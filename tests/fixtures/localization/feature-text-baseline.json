@@ -9102,6 +9102,60 @@
       "expected": "收起问答",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHub.confirmProjectLink",
+      "expected": "将 GitHub 仓库 {1} 关联到项目「{0}」吗？",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "workSummary.gitHub.linkProjectNo",
+      "expected": "否",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHub.linkProjectYes",
+      "expected": "是",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.commandWaiting",
+      "expected": "正在等待命令结果：{0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "chatMessageView.activity.building",
+      "expected": "正在构建",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.checkingCi",
+      "expected": "正在查看 CI",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.fetchingSource",
+      "expected": "正在获取源码",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.testing",
+      "expected": "正在运行测试",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.updatingGitHub",
+      "expected": "正在同步 GitHub",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
