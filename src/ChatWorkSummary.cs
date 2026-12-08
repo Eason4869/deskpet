@@ -100,6 +100,7 @@ namespace Dafeiyu
             readonly ChatWindow owner;
             readonly ConversationSession conversation;
             readonly Button changes, workers, allSources, repository, linkGitHub;
+            readonly DockPanel gitHubRow;
             readonly TextBlock changeLabel, added, removed, workerLabel, workerCompleted, repositoryLabel, localBranch, gitAdded, gitRemoved, planLabel, goalLabel;
             readonly StackPanel sideChats, sourceRows, changeSection, gitSection, planSection, goalSection, sideChatSection, workerSection, sourceSection;
             string linkedRepository;
@@ -148,10 +149,12 @@ namespace Dafeiyu
                 gitCounts.Children.Add(gitAdded);
                 gitCounts.Children.Add(gitRemoved);
                 SetRow(repository, "git-branch", repositoryLabel, gitCounts);
-                gitSection.Children.Add(BuildGitHubRow());
+                gitHubRow = BuildGitHubRow();
+                gitSection.Children.Add(gitHubRow);
                 localBranch = Label("", 11, Ui.Muted);
                 localBranch.Margin = new Thickness(6, 0, 6, 3);
                 gitSection.Children.Add(localBranch);
+                AddGitHubProgress();
 
                 planSection = Section("WorkSummaryPlan", () => TextResources.Get("workSummary.plan"), null);
                 planLabel = Label("", 12, Ui.Ink);
@@ -212,7 +215,11 @@ namespace Dafeiyu
                 linkGitHub.Visibility = project == null ? Visibility.Collapsed : Visibility.Visible;
                 linkedRepository = WorkSummaryRepository.Normalize(project == null ? null : project.GitHubRepositoryLink);
                 if (linkedRepository.Length == 0 && git != null) linkedRepository = git.Repository;
-                ShowSection(gitSection, linkedRepository.Length > 0 || git != null || gitChanges != null);
+                bool hasRepository = linkedRepository.Length > 0 || git != null || gitChanges != null;
+                var task=conversation.CurrentAgentTask;
+                RefreshGitHubProgress(task);
+                ShowSection(gitSection, project != null || hasRepository || gitHubProgress.Visibility==Visibility.Visible);
+                gitHubRow.Visibility = hasRepository ? Visibility.Visible : Visibility.Collapsed;
                 var branch = gitChanges != null ? gitChanges.Branch : git == null ? "" : git.Branch;
                 bool matchingOrigin = git != null && linkedRepository.Length > 0 && String.Equals(linkedRepository, git.Repository, StringComparison.OrdinalIgnoreCase);
                 RefreshGitHubMenu(linkedRepository.Length > 0, matchingOrigin && branch.Length > 0);

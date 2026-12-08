@@ -32,15 +32,16 @@ namespace Dafeiyu
             BuildSchemas();
         }
 
-        internal bool HasCodexGitHubPush
+        internal bool CodexGitHubToolAvailable(string name)
         {
-            get { return githubConnectionRequest!=null && githubAutomation && githubHumanApproval && !readOnly && PluginAllows("git_push"); }
+            return IsGitHubAutomationTool(name) && githubAutomation && githubHumanApproval && !readOnly && PluginAllows(name);
         }
 
         async Task<string> ConnectGitHubForInvocationAsync(AgentToolInvocation invocation,CancellationToken token)
         {
             if(githubConnectionRequest==null || !githubOfficialSetupRequired ||
-                (invocation.ToolName!="github_login" && !IsGitHubPushTool(invocation.ToolName)))return null;
+                (invocation.ToolName!="github_login" && invocation.ToolName!="github_create_pull_request" &&
+                    !IsGitHubPushTool(invocation.ToolName)))return null;
 
             await githubConnectionGate.WaitAsync(token).ConfigureAwait(false);
             try {
@@ -64,12 +65,12 @@ namespace Dafeiyu
             finally { githubConnectionGate.Release(); }
         }
 
-        static bool IsGitHubAutomationTool(string name)
+        internal static bool IsGitHubAutomationTool(string name)
         {
             switch (name)
             {
                 case "github_login": case "github_create_repository": case "github_initialize":
-                case "github_bind": case "github_branch": case "github_commit": case "git_push": case "github_push":
+                case "github_bind": case "github_branch": case "github_commit": case "git_push": case "github_push": case "github_create_pull_request":
                     return true;
                 default: return false;
             }
@@ -85,39 +86,62 @@ namespace Dafeiyu
                     return github != null && github.CanCreateRepository;
                 case "github_bind":
                     return github != null && github.CanUseAuthenticatedAccount;
-                case "git_push": case "github_push": return github != null && HasGitHubPushOrigin();
+                case "git_push": case "github_push": case "github_create_pull_request": return github != null;
                 default: return true;
             }
         }
 
-        string GitHubAutomationResource(string name, Dictionary<string, object> args)
+        string GitHubToolDirectory(Dictionary<string,object> args)
         {
-            if (name == "github_bind") return "github.com/" + WorkSummaryRepository.Normalize(GetString(args, "repository", "")) + " :: " + Root;
+            string requested=GetString(args,"path",".");
+            if(Path.IsPathRooted(requested))throw new ArgumentException();
+            string directory=DevelopmentPath(requested);
+            try{AgentInstructions.RejectLinks(directory);}
+            catch(IOException){throw new GitHubAppGitException("workSummary.gitHub.invalidWorktree");}
+            if(!Directory.Exists(directory))throw new ArgumentException();
+            return directory;
+        }
+
+        string PullRequestRepository(Dictionary<string,object> args,CancellationToken token)
+        {
+            string supplied=GetString(args,"repository","");
+            string repository;
+            if(args.ContainsKey("path"))
+            {
+                repository=new GitHubAgentLocal(GitHubToolDirectory(args)).CurrentRepository(token);
+                if(supplied.Length>0 && !String.Equals(repository,WorkSummaryRepository.Normalize(supplied),StringComparison.OrdinalIgnoreCase))
+                    throw new GitHubAppGitException("workSummary.gitHub.changed");
+            }
+            else if(supplied.Length>0)
+            {
+                lock(repositoryTaskGate)repository=RepositoryForTool("github_create_pull_request",args);
+            }
+            else repository=github.Repository;
+            if(String.IsNullOrEmpty(repository))throw new GitHubAppGitException("workSummary.gitHub.invalidInput");
+            return repository;
+        }
+
+        static string PullRequestResource(string repository,Dictionary<string,object> args)
+        { return "https://github.com/"+repository+" :: "+GetString(args,"head","")+" -> "+GetString(args,"base",""); }
+
+        string GitHubAutomationResource(string name, Dictionary<string, object> args,CancellationToken token)
+        {
+            if(name=="github_create_pull_request")return PullRequestResource(PullRequestRepository(args,token),args);
+            if (name == "github_bind") return "github.com/" + WorkSummaryRepository.Normalize(GetString(args, "repository", "")) + " :: " + GitHubToolDirectory(args);
             if (name == "github_create_repository")
                 return "github.com :: " + GetString(args, "name", "") + " (" + GetString(args, "visibility", "private") + ")";
             if (name == "github_login") return "github.com :: " + Root;
-            return Root;
+            return GitHubToolDirectory(args);
         }
 
         static bool IsGitHubPushTool(string name) { return name == "git_push" || name == "github_push"; }
 
-        bool HasGitHubPushOrigin()
+        GitHubAppGit.Snapshot InspectGitHubPush(Dictionary<string,object> args,CancellationToken token)
         {
-            try
-            {
-                var project = WorkSummaryRepository.Read(Root, CancellationToken.None);
-                return project != null && project.Repository.Length != 0 && project.Branch.Length != 0;
-            }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
-            catch (ArgumentException) { return false; }
-        }
-
-        GitHubAppGit.Snapshot InspectGitHubPush(CancellationToken token)
-        {
-            string repository = new GitHubAgentLocal(Root).CurrentRepository(token);
+            string directory=GitHubToolDirectory(args);
+            string repository = new GitHubAgentLocal(directory).CurrentRepository(token);
             if (repository.Length == 0) throw new GitHubAppGitException("workSummary.gitHub.incompatiblePush");
-            return new GitHubAppGit().Inspect(Root, repository, GitHubWorkspaceAction.Push, token);
+            return new GitHubAppGit().Inspect(directory, repository, GitHubWorkspaceAction.Push, token);
         }
 
         static string GitHubPushResource(GitHubAppGit.Snapshot snapshot)
@@ -125,10 +149,10 @@ namespace Dafeiyu
             return snapshot.Remote + " :: refs/heads/" + snapshot.Branch + " @ " + snapshot.Revision + " :: " + snapshot.Directory;
         }
 
-        string PrepareGitHubPush(CancellationToken token, out string resource)
+        string PrepareGitHubPush(Dictionary<string,object> args,CancellationToken token,out string resource)
         {
             resource = null;
-            try { resource = GitHubPushResource(InspectGitHubPush(token)); return null; }
+            try { resource = GitHubPushResource(InspectGitHubPush(args,token)); return null; }
             catch (GitHubAppGitException error) { return GitHubToolError(error.LocalizedMessage()); }
             catch (UnauthorizedAccessException) { return GitHubToolError(new GitHubAppGitException("workSummary.gitHub.invalidWorktree").LocalizedMessage()); }
             catch (IOException) { return GitHubToolError(new GitHubAppGitException("workSummary.gitHub.invalidWorktree").LocalizedMessage()); }
@@ -136,17 +160,30 @@ namespace Dafeiyu
         }
 
         async Task<string> ExecuteGitHubAutomationAsync(string name, Dictionary<string, object> args,
-            string authorizedResource, CancellationToken token, Action beforeEffect)
+            string authorizedResource, CancellationToken token, Action beforeEffect,Action<GitHubWriteTarget> captureGitHubWrite)
         {
             await gate.WaitAsync(token).ConfigureAwait(false);
+            bool attempted=false;
+            GitHubWriteTarget target=null;
+            Action<GitHubWriteTarget> capture=value=>{
+                target=value;
+                if(captureGitHubWrite!=null)captureGitHubWrite(value);
+                PublishGitHubWrite(value,"ready");
+            };
+            Action beginRemote=()=>{
+                if(beforeEffect!=null)beforeEffect();
+                attempted=true;
+            };
             try
             {
-                if (!GitHubAutomationAvailable(name) || (!IsGitHubPushTool(name) && GitHubAutomationResource(name, args) != authorizedResource))
+                if (!GitHubAutomationAvailable(name) || (!IsGitHubPushTool(name) && GitHubAutomationResource(name,args,token) != authorizedResource))
                     return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
 
                 var json = new JavaScriptSerializer();
                 Action begin = beforeEffect ?? delegate { };
-                var local = new GitHubAgentLocal(Root, beforeEffect);
+                string directory=GitHubToolDirectory(args);
+                bool isProjectRoot=String.Equals(directory,Root,StringComparison.OrdinalIgnoreCase);
+                var local = new GitHubAgentLocal(directory, beforeEffect);
                 switch (name)
                 {
                     case "github_login":
@@ -154,13 +191,24 @@ namespace Dafeiyu
                         bool openBrowser = !args.TryGetValue("open_browser", out openValue) || !(openValue is bool) || (bool)openValue;
                         return await ConnectGitHubForAgentAsync(local, openBrowser, token, begin).ConfigureAwait(false);
                     case "github_create_repository":
-                        return await github.CreateRepositoryAsync(args, token, beforeEffect).ConfigureAwait(false);
+                        string created=await github.CreateRepositoryAsync(args,token,beginRemote,capture).ConfigureAwait(false);
+                        PublishGitHubWrite(target,"complete",created);
+                        AllowRepositorySource(GetString(json.Deserialize<Dictionary<string,object>>(created),"repository",""));
+                        return created;
+                    case "github_create_pull_request":
+                        string pullRepository=PullRequestRepository(args,token);
+                        if(PullRequestResource(pullRepository,args)!=authorizedResource)
+                            return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
+                        string pullRequest=await github.CreateProjectPullRequestAsync(pullRepository,args,token,beginRemote,capture).ConfigureAwait(false);
+                        PublishGitHubWrite(target,"complete",pullRequest);
+                        AllowRepositorySource(pullRepository);
+                        return pullRequest;
                     case "github_initialize":
-                        return json.Serialize(new { branch = local.Initialize(GetString(args, "branch", "main"), token) });
+                        return json.Serialize(new { branch = local.Initialize(GetString(args, "branch", "main"), token,!isProjectRoot) });
                     case "github_bind":
                         string repository = WorkSummaryRepository.Normalize(GetString(args, "repository", ""));
                         if (repository.Length == 0) return GitHubToolError(TextResources.Get("gitHubUpdates.repository.text"));
-                        if (githubConnected && !String.Equals(github.Repository, repository, StringComparison.OrdinalIgnoreCase))
+                        if (isProjectRoot && githubConnected && !String.Equals(github.Repository, repository, StringComparison.OrdinalIgnoreCase))
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
                         try { await github.ConfirmRepositoryAsync(repository, token).ConfigureAwait(false); }
                         catch (ApiException error)
@@ -168,10 +216,15 @@ namespace Dafeiyu
                             if (!github.IsOfficialApp) throw;
                             return GitHubToolError(error.Message);
                         }
-                        github.UseRepository(local.BindOrigin(repository, token));
-                        githubConnected = true;
-                        ConfirmRepositoryUserAnswer(github.Repository,"GitHub repository");
-                        return json.Serialize(new { repository = github.Repository });
+                        string linked=local.BindOrigin(repository,token);
+                        AllowRepositorySource(linked);
+                        if(isProjectRoot)
+                        {
+                            github.UseRepository(linked);
+                            githubConnected=true;
+                            ConfirmRepositoryUserAnswer(linked,"GitHub repository");
+                        }
+                        return json.Serialize(new { repository = linked });
                     case "github_branch":
                         return json.Serialize(new { branch = local.CreateBranch(GetString(args, "branch", ""), token) });
                     case "github_commit":
@@ -183,32 +236,86 @@ namespace Dafeiyu
                         return json.Serialize(new { commit = local.CommitSelected(selected, GetString(args, "message", ""), token) });
                     case "git_push":
                     case "github_push":
-                        var snapshot = InspectGitHubPush(token);
+                        var snapshot = InspectGitHubPush(args,token);
                         if (GitHubPushResource(snapshot) != authorizedResource)
                             return GitHubToolError(TextResources.Get("workSummary.gitHub.changed"));
+                        capture(new GitHubWriteTarget {Tool=name,Repository=snapshot.Repository,Branch=snapshot.Branch,Commit=snapshot.Revision});
                         GitHubPushAuthentication authentication;
                         try { authentication = await github.GetPushAuthenticationAsync(token, snapshot.Repository).ConfigureAwait(false); }
                         catch (ApiException error)
                         {
                             if (!github.IsOfficialApp) throw;
+                            PublishGitHubWrite(target,"auth_required");
                             return GitHubToolError(error.Message);
                         }
                         if(githubUsesCredentialManager&&authentication==null)
+                        {
+                            PublishGitHubWrite(target,"auth_required");
                             return GitHubToolError(TextResources.Get("gitHubApp.gcmCredentialsUnavailable"));
-                        new GitHubAppGit(authentication: authentication, proxyAddress: githubPushProxy).Push(snapshot, token, beforeEffect);
-                        return json.Serialize(new { repository = snapshot.Repository, branch = snapshot.Branch, commit = snapshot.Revision });
+                        }
+                        new GitHubAppGit(authentication: authentication, proxyAddress: githubPushProxy).Push(snapshot, token, beginRemote);
+                        AllowRepositorySource(snapshot.Repository);
+                        string pushed=json.Serialize(new { repository = snapshot.Repository, branch = snapshot.Branch, commit = snapshot.Revision });
+                        PublishGitHubWrite(target,"complete",pushed);
+                        return pushed;
                     default:
                         return GitHubToolError(TextResources.Get("gitHubClient.executeCoreAsync.text"));
                 }
             }
             catch (GitHubAppGitException error)
             {
-                if (error.Key == "workSummary.gitHub.pushFailed") throw new ApiException(error.LocalizedMessage());
+                if (error.Key == "workSummary.gitHub.pushFailed" && attempted)
+                {
+                    PublishGitHubWrite(target,"needs_reconciliation");
+                    throw new ApiException(error.LocalizedMessage());
+                }
                 return GitHubToolError(error.LocalizedMessage());
             }
-            catch (ArgumentException) { return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput")); }
-            catch (UnauthorizedAccessException) { return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidWorktree")); }
+            catch(ApiException error)
+            {
+                bool auth=error.Code=="github_http_401" || error.Code=="github_http_403" ||
+                    error.Code=="gitHubApp.officialReauthorize";
+                if((!GitHubWriteTarget.IsRemoteWrite(name) && name!="github_bind") || attempted&&!auth)
+                {
+                    if(attempted)PublishGitHubWrite(target,"needs_reconciliation");
+                    throw;
+                }
+                PublishGitHubWrite(target,auth?"auth_required":"failed");
+                return GitHubToolError(auth && !github.IsOfficialApp?TextResources.Get("workSummary.gitHubProgress.restoreConnection"):error.Message);
+            }
+            catch(Exception error)
+            {
+                if(attempted)
+                {
+                    PublishGitHubWrite(target,"needs_reconciliation");
+                    throw;
+                }
+                if(error is ArgumentException)return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput"));
+                if(error is UnauthorizedAccessException)return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidWorktree"));
+                if(GitHubWriteTarget.IsRemoteWrite(name) &&
+                    (error is FormatException || error is System.Net.Http.HttpRequestException || error is IOException))
+                {
+                    PublishGitHubWrite(target,"failed");
+                    if(error is FormatException)return GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput"));
+                    if(error is System.Net.Http.HttpRequestException)return GitHubToolError(TextResources.Get("gitHubClient.executeAsync.text.alternativeA"));
+                    return GitHubToolError(TextResources.Get("gitHubClient.executeAsync.text.alternativeB"));
+                }
+                throw;
+            }
             finally { gate.Release(); }
+        }
+
+        void PublishGitHubWrite(GitHubWriteTarget target,string status,string result=null)
+        {
+            if(target==null || !target.IsValid)return;
+            EnsureTask();
+            lock(taskGate)
+            {
+                task.GitHubDestination=target.Copy();
+                task.GitHubWriteStatus=status;
+                task.GitHubWriteResult=result;
+            }
+            PublishTask();
         }
 
         async Task<string> ConnectGitHubForAgentAsync(GitHubAgentLocal local, bool openBrowser, CancellationToken token, Action begin)
@@ -262,6 +369,7 @@ namespace Dafeiyu
 
         static string GitHubToolError(string message)
         {
+            if(TextResources.IsToolError(message))return message;
             return TextResources.Get("webSearch.errorPrefix") + message;
         }
     }

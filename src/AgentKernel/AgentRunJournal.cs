@@ -14,6 +14,7 @@ namespace Dafeiyu
     {
         public int Version=1;public string ExecutionId,SessionId,ProjectId,TaskId,CallId,ToolName,PayloadHash,State,Result;
         public string Backend,TargetSummary,RemoteEvidence,Judgment,ObservedState;
+        public GitHubWriteTarget GitHubWrite;
         public Dictionary<string,string> BeforeHashes=new Dictionary<string,string>(),AfterHashes=new Dictionary<string,string>();
     }
     public sealed class AgentRunJournal
@@ -284,15 +285,15 @@ namespace Dafeiyu
         }
 
         internal async Task<string> ExecuteInTurnAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes, string repository, string activeCodexTurn)
+            Func<Dictionary<string,string>> hashes, string repository, string activeCodexTurn, Func<GitHubWriteTarget> githubWrite=null)
         {
-            try { return await ExecuteCoreAsync(invocation, execute, hashes, repository, activeCodexTurn).ConfigureAwait(false); }
+            try { return await ExecuteCoreAsync(invocation, execute, hashes, repository, activeCodexTurn,githubWrite).ConfigureAwait(false); }
             catch (IOException) { ReconciliationRequired = true; throw; }
             catch (UnauthorizedAccessException) { ReconciliationRequired = true; throw; }
         }
 
         async Task<string> ExecuteCoreAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes, string repository, string activeCodexTurn)
+            Func<Dictionary<string,string>> hashes, string repository, string activeCodexTurn,Func<GitHubWriteTarget> githubWrite)
         {
             using (lease == null ? null : lease())
             using (HoldDirectory(directory, true))
@@ -333,7 +334,7 @@ namespace Dafeiyu
                         foreach (var entry in records.Where(entry=>IsTerminal(entry.Value)))
                             File.Move(IoPath(entry.Key), IoPath(Path.Combine(archive, RecordName(entry.Key))));
 
-                        return await ExecuteNewAsync(invocation, execute, hashes, path, archived, repository).ConfigureAwait(false);
+                        return await ExecuteNewAsync(invocation, execute, hashes, path, archived, repository,githubWrite).ConfigureAwait(false);
                     }
                 }
             }
@@ -357,6 +358,8 @@ namespace Dafeiyu
                     TextResources.Get("agentRunJournal.executeAsync.text"));
             if (old.ToolName != invocation.ToolName) throw Unreadable();
             if (!IsTerminal(old)) return RequireReconciliation(invocation);
+            if(old.State=="reconciled" && old.Judgment=="occurred" && old.GitHubWrite!=null && !String.IsNullOrEmpty(old.Result))
+                return old.Result;
             if (old.State == "reconciled")
                 return job ? AgentJobTools.Error("execution_reconciliation_required") :
                     TextResources.Get("agentRunJournal.executeAsync.text.alternativeB");
@@ -372,7 +375,7 @@ namespace Dafeiyu
         }
 
         async Task<string> ExecuteNewAsync(AgentToolInvocation invocation, Func<Action,Task<string>> execute,
-            Func<Dictionary<string,string>> hashes, string path, string archived, string repository)
+            Func<Dictionary<string,string>> hashes, string path, string archived, string repository,Func<GitHubWriteTarget> githubWrite)
         {
             var record = new AgentRunRecord
             {
@@ -388,6 +391,13 @@ namespace Dafeiyu
             {
                 string result = await execute(() =>
                 {
+                    var target=githubWrite==null?null:githubWrite();
+                    if(target!=null && target.IsValid)
+                    {
+                        record.GitHubWrite=target.Copy();
+                        record.TargetSummary=target.Display;
+                        record.RemoteEvidence=target.RepositoryPage;
+                    }
                     record.State = "started";
                     Save(path, record, previousState);
                     previousState = "started";
@@ -493,18 +503,20 @@ namespace Dafeiyu
 
         internal List<AgentReconciliationItem> ReadItems(string taskId,string sessionId,string projectId,bool background=false)
         {
-            return Review(taskId,sessionId,projectId,background,null,null);
+            return Review(taskId,sessionId,projectId,background,null,null,null);
         }
 
-        internal void SaveJudgment(AgentReconciliationItem item,string decision)
+        internal void SaveJudgment(AgentReconciliationItem item,string decision,string verifiedResult=null)
         {
             if(item==null)throw new ArgumentNullException("item");
             if(decision!="occurred"&&decision!="absent"&&decision!="unknown")throw new ArgumentOutOfRangeException("decision");
-            Review(item.TaskId,item.SessionId,item.ProjectId,item.Background,item,decision);
+            if(verifiedResult!=null && (decision!="occurred" || item.GitHubWrite==null || verifiedResult.Length>24000))
+                throw new ArgumentException();
+            Review(item.TaskId,item.SessionId,item.ProjectId,item.Background,item,decision,verifiedResult);
         }
 
         List<AgentReconciliationItem> Review(string taskId,string sessionId,string projectId,bool background,
-            AgentReconciliationItem selected,string decision)
+            AgentReconciliationItem selected,string decision,string verifiedResult)
         {
             var items=new List<AgentReconciliationItem>();
             if(!Exists(directory,true)){if(selected!=null)throw Unreadable();return items;}
@@ -549,6 +561,7 @@ namespace Dafeiyu
                             else
                             {
                                 record.ObservedState=previousState;
+                                if(verifiedResult!=null)record.Result=verifiedResult;
                                 record.State="reconciled";
                                 Archive(entry.Key,destination,record,previousState);
                                 ReconciliationRequired=items.Count>1;
@@ -574,8 +587,10 @@ namespace Dafeiyu
         {
             bool effect=AgentToolCatalog.Definitions.Concat(dynamicTools).Any(t=>t.Name==invocation.ToolName&&!t.ReadOnly);
             if(runJournal==null||!effect)return ExecuteAuthorizedAsync(invocation,token,null,codexProjectTool);
-            return Task.Run(()=>runJournal.ExecuteInTurnAsync(invocation,before=>ExecuteAuthorizedAsync(invocation,token,before,codexProjectTool),
-                ()=>InvocationHashes(invocation),github==null?null:github.Repository,activeCodexTurn),token);
+            GitHubWriteTarget target=null;
+            return Task.Run(()=>runJournal.ExecuteInTurnAsync(invocation,
+                before=>ExecuteAuthorizedAsync(invocation,token,before,codexProjectTool,value=>target=value),
+                ()=>InvocationHashes(invocation),github==null?null:github.Repository,activeCodexTurn,()=>target),token);
         }
         Dictionary<string,string> InvocationHashes(AgentToolInvocation invocation)
         {

@@ -20,7 +20,7 @@ namespace Dafeiyu
         internal static bool Contains(string name) { return Array.IndexOf(Names,name)>=0; }
         internal static bool IsCodexWorkspaceTool(string name) { return Array.IndexOf(CodexWorkspaceNames,name)>=0; }
         internal static bool IsCodexWorkServiceTool(string name)
-        {return name=="ask_user"||name=="load_skill"||name=="git_push"||name==AgentWorkCompletion.Tool||AgentRepositoryTools.Contains(name);}
+        {return name=="ask_user"||name=="load_skill"||AgentWorkspace.IsGitHubAutomationTool(name)||name==AgentWorkCompletion.Tool||AgentRepositoryTools.Contains(name);}
         internal static bool ProducesImage(string name) { return name=="capture_app"||name=="capture_screen"; }
         internal static bool Writes(string name) { return Contains(name)&&name!="inspect_dev_tools"&&name!="inspect_app"&&!ProducesImage(name); }
         internal static bool RequiresApproval(string name) { return Writes(name)||name=="capture_screen"; }
@@ -110,7 +110,7 @@ namespace Dafeiyu
         {
             if(!desktopSession||!WindowsCommandRunner.IsWindowsHost)return new object[0];
             return AgentToolCatalog.Definitions.Where(tool=>AgentDevelopmentTools.IsCodexWorkspaceTool(tool.Name)||
-                    tool.Name=="ask_user"&&QuestionProvider!=null||tool.Name=="git_push"&&HasCodexGitHubPush)
+                    tool.Name=="ask_user"&&QuestionProvider!=null||CodexGitHubToolAvailable(tool.Name))
                 .Concat(dynamicTools.Where(tool=>AgentDevelopmentTools.Contains(tool.Name)&&
                 (!AgentDevelopmentTools.RequiresNativeWindowSupport(tool.Name)||AgentApplicationTarget.Supported)&&
                 (!AgentDevelopmentTools.RequiresApproval(tool.Name)||developmentApproval!=null)))

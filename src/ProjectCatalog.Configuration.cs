@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Serialization.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Dafeiyu
@@ -65,11 +66,34 @@ namespace Dafeiyu
         // a whole catalog captured before concurrent chats/renames/sidebar edits.
         internal Task<ProjectConfigurationPublication> SaveProjectConfigurationAsync(ProjectDefinition original,ProjectDefinition edited)
         {
+            return SaveProjectConfigurationAsync(original,edited,null,CancellationToken.None);
+        }
+
+        internal Task<ProjectConfigurationPublication> SaveProjectRepositoryLinkAsync(ProjectDefinition original,
+            string conversationId,string repository,CancellationToken cancel)
+        {
+            repository=WorkSummaryRepository.Normalize(repository);
+            if(repository.Length==0)throw new ArgumentException(TextResources.Get("gitHubUpdates.repository.text"));
+            var edited=ConfigurationSnapshot(original);
+            edited.GitHubRepositoryLink=repository;
+            return SaveProjectConfigurationAsync(original,edited,current=>{
+                bool ownsConversation=current.Conversations.Any(conversation=>conversation.Id==conversationId &&
+                    (String.IsNullOrEmpty(conversation.Mode)||conversation.Mode=="work"));
+                if(current.Archived || !ownsConversation || (!String.IsNullOrWhiteSpace(current.GitHubRepositoryLink) &&
+                    !String.Equals(WorkSummaryRepository.Normalize(current.GitHubRepositoryLink),repository,StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException(TextResources.Get("workSummary.gitHub.changed"));
+            },cancel);
+        }
+
+        Task<ProjectConfigurationPublication> SaveProjectConfigurationAsync(ProjectDefinition original,ProjectDefinition edited,
+            Action<ProjectDefinition> validate,CancellationToken cancel)
+        {
             if(original==null||edited==null||original.Id!=edited.Id)throw new ArgumentException("Project identity changed.");
             var changes=configurationFields.Select(field=>new ConfigurationChange{Field=field,Original=ConfigurationValue(original,field),Current=ConfigurationValue(edited,field)})
                 .Where(change=>!SameConfigurationValue(change.Original,change.Current)).ToArray();
             var publication=new ProjectConfigurationPublication(path,original.Id,changes);
             return Task.Run(delegate{
+                cancel.ThrowIfCancellationRequested();
                 if(BeforeConfigurationWrite!=null)BeforeConfigurationWrite();
                 string temporary=path+".configuration-"+Guid.NewGuid().ToString("N")+".tmp";bool committed=false;
                 try{
@@ -81,10 +105,14 @@ namespace Dafeiyu
                             try{using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))latest=(ProjectCatalog)new DataContractJsonSerializer(typeof(ProjectCatalog)).ReadObject(stream);NormalizeDefaults(latest);Validate(latest);}
                             catch{readFailed=true;throw;}
                             var project=latest.Projects.FirstOrDefault(p=>p.Id==publication.ProjectId);if(project==null)throw new InvalidOperationException("Project no longer exists.");
+                            cancel.ThrowIfCancellationRequested();
+                            if(validate!=null)validate(project);
                             foreach(var change in changes)SetConfigurationValue(project,change.Field,change.Current);
                             NormalizeDefaults(latest);Validate(latest);if(BeforeSave!=null)BeforeSave(latest);
                             using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None)){new DataContractJsonSerializer(typeof(ProjectCatalog)).WriteObject(stream,latest);stream.Flush(true);}
-                            if(BeforeConfigurationCommit!=null)BeforeConfigurationCommit();AtomicFile.Commit(temporary,path);
+                            if(BeforeConfigurationCommit!=null)BeforeConfigurationCommit();
+                            cancel.ThrowIfCancellationRequested();
+                            AtomicFile.Commit(temporary,path);
                             lock(configurationGate){List<ProjectConfigurationPublication> list;if(!configurationPublications.TryGetValue(path,out list))configurationPublications[path]=list=new List<ProjectConfigurationPublication>();publication.Observe(latest);list.Add(publication);}
                             committed=true;if(AfterSave!=null)AfterSave(latest);
                         }

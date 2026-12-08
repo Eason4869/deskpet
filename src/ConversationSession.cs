@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 namespace Dafeiyu
 {
     public enum ConversationStage { Idle, Recording, Recognizing, Thinking, Speaking }
+    internal enum WorkAttention { None, Approval, Answer }
 
     internal sealed class DeepSeekWebTurn
     {
@@ -142,6 +143,7 @@ namespace Dafeiyu
         LocalizedMessage localizedNotice;
         public string LastNotice { get{var notice=localizedNotice;return notice==null?lastNotice:notice.Value;} private set{lastNotice=value;localizedNotice=null;} }
         internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
+        internal Func<string,AgentQuestionRequest,IAgentQuestionProvider,CancellationToken,Task<string>> GitHubProjectLinkRequest {get;set;}
         void SetLocalizedNotice(LocalizedMessage message){localizedNotice=message;lastNotice=null;}
         string imageHistoryWarning="";
         public string HistoryWarning { get { return String.Join(" ",new[]{store==null?"":store.Warning,kernelWarning,imageHistoryWarning,draftStore==null?"":draftStore.Warning}.Where(s=>!String.IsNullOrEmpty(s))); } }
@@ -160,6 +162,11 @@ namespace Dafeiyu
             public readonly TaskCompletionSource<bool> Complete=new TaskCompletionSource<bool>();
             public LanguageSelection Language;public IDisposable Maintenance;public PetSettings Snapshot,Live; public IAudioRecorder Recorder; public bool Finishing; public int Ended;public string Outcome="";
             public Action<string> RecordingFailure;public Action AgentStarted;public Action<bool> ImagePreprocessing;public bool DeferredKernel,KernelStarted;public string KernelInputId;
+            public int ReplyRetryAttempt,PendingApprovals,PendingAnswers;
+            public WorkAttention Attention
+            {
+                get{return PendingAnswers>0?WorkAttention.Answer:PendingApprovals>0?WorkAttention.Approval:WorkAttention.None;}
+            }
             public ConversationLog History;public string PersonaId,ReplyId,GuidanceId,Source="text";public IList<ChatMessage> SteeringContext;
             public readonly StringBuilder Partial=new StringBuilder();public readonly Stopwatch Checkpoint=Stopwatch.StartNew();
             public readonly StringBuilder Reasoning=new StringBuilder();public readonly Stopwatch ThinkingTime=Stopwatch.StartNew();public readonly Stopwatch ProcessingTime=new Stopwatch();public List<ChatAttachment> Attachments;
@@ -173,6 +180,7 @@ namespace Dafeiyu
             public AgentTurnRecording TurnRecording;public bool TurnRecordingDisabled;
             public string RelationshipCompanionId,RelationshipEventId;public bool RelationshipWork,RelationshipSucceeded;
             public readonly List<AgentToolEvent> ToolEvents=new List<AgentToolEvent>();public bool Regenerating;
+            public long ToolResultOrder;
             public readonly HashSet<string> PresentedGuidance=new HashSet<string>();
         }
         private Func<bool> deepSeekWebSelected;
@@ -305,7 +313,8 @@ namespace Dafeiyu
             ChatMessage user;var reply=op.History.BeginGuidance(id,text,out user);op.History.Attach(user.Id,files);op.ReplyId=reply.Id;
             op.History.StartProcessing(reply.Id,op.Snapshot.AgentEnabled,previous==null?null:previous.ProcessingStartedAt,op.Snapshot.SkinId);
             if(op.Workspace!=null)op.History.LinkAgentTask(reply.Id,op.Workspace.TaskState.Id);
-            op.History.Update(reply.Id,"","pending",tools:op.ToolEvents,processingMilliseconds:op.ProcessingTime.ElapsedMilliseconds);
+            op.History.Update(reply.Id,"","pending",null,0,op.ToolEvents,op.ProcessingTime.ElapsedMilliseconds,
+                false,op.ReplyRetryAttempt,op.Attention);
             if(op.TurnRecording!=null)BeginAgentTurnSegment(op,op.Workspace.TaskState.Id);
         }
         public Task SendTextAsync(string text,PetSettings settings,string petName,IList<ChatMessage> steeringContext=null,IList<ChatAttachment> attachments=null,AgentTaskState resumeTask=null,string kernelInputId=null,string guidanceId=null,Action onAgentStarted=null,string relationshipCompanionId=null,Action<bool> onImagePreprocessing=null)
@@ -528,7 +537,7 @@ namespace Dafeiyu
                 bool pluginFallback=op.PluginAuthoring&&op.Snapshot.AgentEnabled&&!op.Snapshot.AgentPlanMode&&op.Codex==null&&
                     (agent==null||!AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools);
                 if(op.Snapshot.AgentEnabled && Environment.OSVersion.Platform==PlatformID.Win32NT && agent!=null){
-                    var approval=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
+                    var approval=TrackWorkApprovals(op);
                     op.Workspace=OpenAgentWorkspace(op.Snapshot,approval,McpConnections,text);
                     if(op.PluginRequest==null)op.Workspace.ConfigureGitHubConnectionRequest(GitHubConnectionRequest);
                     if(op.PluginRequest!=null)op.Workspace.ConfigurePlugin(op.PluginRequest);
@@ -539,6 +548,9 @@ namespace Dafeiyu
                     op.Workspace.SetAttachmentScope(AttachmentDataRoot,request);
                     if(kernelSession==null&&(QuestionProvider!=null||ImageClient!=null))kernelSession=new AgentSessionModel(Guid.NewGuid().ToString("N"),"","local-"+Guid.NewGuid().ToString("N"));
                     op.Workspace.AttachKernelSession(kernelSession);
+                    if(op.PluginRequest==null && kernelSession!=null && !String.IsNullOrEmpty(kernelSession.ProjectId) &&
+                        kernelSession.ProjectId!=ProjectCatalogStore.UnassignedProjectId && kernelSession.ProjectId!=ProjectCatalogStore.QuickProjectId)
+                        op.Workspace.GitHubProjectLinkRequest=GitHubProjectLinkRequest;
                     if(QuestionProvider!=null&&op.PluginRequest==null)
                     {
                         bool supportsWorkTools=AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools;
@@ -560,6 +572,7 @@ namespace Dafeiyu
                     if(state.PersonaId!=op.PersonaId)throw new InvalidOperationException(TextResources.Get("conversationSession.requestReply.text.alternativeA"));
                     op.History.LinkAgentTask(op.ReplyId,state.Id);op.Workspace.TaskChanged=task=>RecordAgentTask(op,task);op.Workspace.BeginTask(state);
                     lock(gate){if(!disposed&&active==op)BeginAgentTurnSegment(op,state.Id);}
+                    op.Workspace.ReplyRetrying=attempt=>PublishReplyRetry(op,attempt);
                     await ConfigureJobToolsAsync(op,token).ConfigureAwait(false);ConfigureInteractiveTools(op);if(op.AgentStarted!=null)op.AgentStarted();op.Workspace.TakeGuidanceAsync=ct=>ApplyGuidance(op,ct);
                 }
                 if (op.WebReply != null)
@@ -597,8 +610,7 @@ namespace Dafeiyu
                 {
                     if(op.Workspace==null) await PreparePlainContextAsync(op,request).ConfigureAwait(false);
                     string directory=op.Workspace==null?SubscriptionCli.ChatDirectory():op.Workspace.Root;
-                    var approvals=op.Workspace==null || op.Workspace.ReadOnly || ApprovalProvider==null ? null :
-                        new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
+                    var approvals=op.Workspace==null || op.Workspace.ReadOnly ? null : TrackWorkApprovals(op);
                     answer=(await SubscriptionCli.RunAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),directory,token,approval:approvals,taskId:op.Workspace==null?null:op.Workspace.TaskState.Id).ConfigureAwait(false))[0];
                 }
                 else
@@ -617,7 +629,12 @@ namespace Dafeiyu
                     if(op.Workspace!=null&&api is ApiClient)op.Workspace.SearchSession=new WebSearchSession((ApiClient)api,search,op.Snapshot.Text);
                 }
                 if(op.Workspace==null)await PreparePlainContextAsync(op,request).ConfigureAwait(false);
-                answer=op.Workspace!=null?await RunAgentConversationAsync(op,agent,request,token).ConfigureAwait(false):useSearch?await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):reasoning!=null?await reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false):streaming!=null && op.Snapshot.Text.StreamReplies ? await streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token).ConfigureAwait(false) : await api.ChatAsync(op.Snapshot.Text,request,token).ConfigureAwait(false);
+                if(op.Workspace!=null)answer=await RunAgentConversationAsync(op,agent,request,token).ConfigureAwait(false);
+                else if(useSearch)answer=await searchable.ChatSearchAsync(op.Snapshot.Text,request,search,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),item=>AppendToolEvent(op,item),op.Snapshot.Text.StreamReplies,token).ConfigureAwait(false);
+                else answer=await RetryPlainReplyAsync(op,()=>
+                    reasoning!=null?reasoning.ChatWithReasoningAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),delta=>AppendReasoning(op,delta),op.Snapshot.Text.StreamReplies,token):
+                    streaming!=null && op.Snapshot.Text.StreamReplies?streaming.ChatStreamAsync(op.Snapshot.Text,request,delta=>AppendDelta(op,delta),token):
+                    api.ChatAsync(op.Snapshot.Text,request,token),token).ConfigureAwait(false);
                 }
                 }
                 }
@@ -627,7 +644,7 @@ namespace Dafeiyu
                 // in the message body; the returned answer is only the final round.
                 lock(gate){
                     string content=answer;
-                    if(op.Workspace!=null && op.Partial.Length>0){content=op.Partial.ToString().Trim();if(!content.EndsWith(answer.Trim(),StringComparison.Ordinal))content+="\n\n"+answer.Trim();}
+                    if(op.Workspace!=null && op.Partial.Length>0){content=op.Partial.ToString();if(!content.TrimEnd().EndsWith(answer.Trim(),StringComparison.Ordinal))content+="\n\n"+answer.Trim();}
                     bool generatedPlan=op.Snapshot.AgentEnabled&&op.Snapshot.AgentPlanMode&&!String.IsNullOrWhiteSpace(answer);
                     UpdateReply(op,content,"complete",true,true,generatedPlan);
                 }
@@ -677,7 +694,7 @@ namespace Dafeiyu
                 }
                 catch(PluginDraftQuestion needed){question=needed.Message;}
                 var task=op.Workspace==null?null:op.Workspace.TaskState;
-                var questions=QuestionProvider;
+                var questions=op.Workspace==null?null:op.Workspace.QuestionProvider;
                 if(task==null||questions==null||kernelSession==null)return question;
                 string callId="plugin-question-"+Guid.NewGuid().ToString("N");
                 var answer=await questions.AskAsync(new AgentQuestionRequest{
@@ -716,6 +733,39 @@ namespace Dafeiyu
         }
         static bool SameAttachments(IList<ChatAttachment> a,IList<ChatAttachment> b)
         {var first=a??new List<ChatAttachment>();var second=b??new List<ChatAttachment>();return first.Count==second.Count && first.Zip(second,(x,y)=>x.Name==y.Name && x.MediaType==y.MediaType && x.Data==y.Data && x.Text==y.Text && (x.ImportedFile==null?null:x.ImportedFile.Id)==(y.ImportedFile==null?null:y.ImportedFile.Id)).All(equal=>equal);}
+        async Task<string> RetryPlainReplyAsync(Operation op,Func<Task<string>> send,CancellationToken cancel)
+        {
+            for(int attempt=0;;attempt++)
+            {
+                cancel.ThrowIfCancellationRequested();
+                try
+                {
+                    string answer=await send().ConfigureAwait(false);
+                    if(String.IsNullOrWhiteSpace(answer))
+                        throw new ApiException(TextResources.Get("chatStream.readAsync.text.alternativeA"),"reply_incomplete");
+                    return answer;
+                }
+                catch(ApiException error)
+                {
+                    if(!AgentWorkCompletion.IsReplyInterruption(error))throw;
+                    cancel.ThrowIfCancellationRequested();
+                    if(attempt==AgentWorkCompletion.MaximumContinuations)
+                        throw new ApiException(error.Message,AgentWorkCompletion.InterruptedCode);
+                }
+                PublishReplyRetry(op,attempt+1);
+                await AgentWorkCompletion.RetryDelayAsync(attempt+1,cancel).ConfigureAwait(false);
+                lock(gate){op.Partial.Clear();op.Reasoning.Clear();}
+            }
+        }
+        void PublishReplyRetry(Operation op,int attempt)
+        {
+            lock(gate)
+            {
+                if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;
+                op.ReplyRetryAttempt=attempt;
+                UpdateReply(op,op.Partial.ToString(),"pending",false);
+            }
+        }
         private void AppendDelta(Operation op,string delta)
         {
             if(String.IsNullOrEmpty(delta))return;
@@ -726,6 +776,7 @@ namespace Dafeiyu
                 if(op.Workspace==null&&op.Partial.Length+delta.Length>50000)throw new ApiException(TextResources.Get("conversationSession.appendDelta.text"));
                 op.ThinkingTime.Stop();
                 SetRuntimeAction(op,"review");
+                op.ReplyRetryAttempt=0;
                 op.Partial.Append(delta);
                 var recording=ActiveAgentTurnRecording(op);
                 if(recording!=null){recording.Text(delta);op.History.MarkAgentTurn(op.ReplyId,recording.StreamId,recording.Revision);}
@@ -746,6 +797,26 @@ namespace Dafeiyu
                 UpdateReply(op,snapshot,"pending",op.Checkpoint.ElapsedMilliseconds>=1000);
             }
         }
+        AgentApprovalTracking TrackWorkApprovals(Operation op)
+        {
+            var provider=ApprovalProvider;
+            return provider==null?null:new AgentApprovalTracking(provider,action=>SetWorkAttention(op,WorkAttention.Approval,action=="waiting"));
+        }
+
+        void SetWorkAttention(Operation op,WorkAttention kind,bool waiting)
+        {
+            lock(gate)
+            {
+                if(disposed || active!=op || op.Cancel.IsCancellationRequested || op.ReplyId==null || op.Outcome.Length!=0)return;
+                var previous=op.Attention;
+                if(kind==WorkAttention.Approval)op.PendingApprovals=Math.Max(0,op.PendingApprovals+(waiting?1:-1));
+                else op.PendingAnswers=Math.Max(0,op.PendingAnswers+(waiting?1:-1));
+                if(previous==op.Attention)return;
+                SetRuntimeAction(op,op.Attention==WorkAttention.None?"running":"waiting");
+                UpdateReply(op,op.Partial.ToString(),"pending",false);
+            }
+        }
+
         private void UpdateReply(Operation op,string content,string status,bool persist,bool relationshipSuccess=false,bool generatedPlan=false)
         {
             lock(gate) {
@@ -756,7 +827,12 @@ namespace Dafeiyu
                     op.Outcome=status;
                     op.ThinkingTime.Stop();op.ProcessingTime.Stop();
                     var unfinished=op.ToolEvents.Where(AgentTurnRecording.IsUnfinished).ToArray();
-                    foreach(var item in unfinished){item.Status="error";item.Summary+=(status=="cancelled"?TextResources.Get("conversationSession.updateReply.itemSummary"):TextResources.Get("conversationSession.updateReply.itemSummary.alternativeA"));}
+                    foreach(var item in unfinished)
+                    {
+                        item.Status=status=="cancelled" || status=="interrupted"?status:"error";
+                        item.Summary+=(status=="cancelled"?TextResources.Get("conversationSession.updateReply.itemSummary"):TextResources.Get("conversationSession.updateReply.itemSummary.alternativeA"));
+                        PlaceToolResult(op,item);
+                    }
                     FinishAgentTurnSegment(op,content,status,true,unfinished,generatedPlan);
                 }
                 if(relationshipSuccess && status=="complete"){
@@ -765,7 +841,8 @@ namespace Dafeiyu
                     op.History.BindRelationship(op.ReplyId,op.RelationshipCompanionId,op.RelationshipEventId,op.RelationshipWork,true);
                     op.History.MarkRelationshipSucceeded(op.RelationshipEventId);op.RelationshipSucceeded=true;
                 }
-                var updated=op.History.Update(op.ReplyId,content,status,op.Reasoning.ToString(),op.ThinkingTime.ElapsedMilliseconds,op.ToolEvents,op.ProcessingTime.ElapsedMilliseconds,generatedPlan);
+                var updated=op.History.Update(op.ReplyId,content,status,op.Reasoning.ToString(),op.ThinkingTime.ElapsedMilliseconds,op.ToolEvents,op.ProcessingTime.ElapsedMilliseconds,generatedPlan,status=="pending"?op.ReplyRetryAttempt:0,
+                    status=="pending"?op.Attention:WorkAttention.None);
                 if(updated!=null && op.PersonaId==personaId && MessageUpdated!=null)MessageUpdated(updated);
                 if(persist){Save(op.PersonaId,op.History);op.Checkpoint.Restart();}
             }
@@ -773,7 +850,7 @@ namespace Dafeiyu
         private void AppendReasoning(Operation op,string delta)
         {
             if(String.IsNullOrEmpty(delta))return;
-            lock(gate){if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;SetRuntimeAction(op,"running");if(op.Reasoning.Length>50000-delta.Length){if(!op.Snapshot.AgentEnabled)throw new ApiException(TextResources.Get("conversationSession.appendReasoning.text"));op.Reasoning.Remove(0,Math.Min(op.Reasoning.Length,op.Reasoning.Length+delta.Length-50000));}op.Reasoning.Append(delta.Length>50000?delta.Substring(delta.Length-50000):delta);UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);}
+            lock(gate){if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;op.ReplyRetryAttempt=0;SetRuntimeAction(op,"running");if(op.Reasoning.Length>50000-delta.Length){if(!op.Snapshot.AgentEnabled)throw new ApiException(TextResources.Get("conversationSession.appendReasoning.text"));op.Reasoning.Remove(0,Math.Min(op.Reasoning.Length,op.Reasoning.Length+delta.Length-50000));}op.Reasoning.Append(delta.Length>50000?delta.Substring(delta.Length-50000):delta);UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);}
         }
         private void AppendToolEvent(Operation op,AgentToolEvent item)
         {
@@ -782,11 +859,30 @@ namespace Dafeiyu
                 if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;
                 SetRuntimeAction(op,item.Status=="waiting_approval"?"waiting":item.Status=="error"?"failed":item.Status=="complete"?"review":"running");
                 if(item.Status=="running")op.ThinkingTime.Start();
-                int index=op.ToolEvents.FindIndex(e=>e.Id==item.Id);if(index>=0)op.ToolEvents[index]=item.Copy();else{op.ToolEvents.Add(item.Copy());if(op.ToolEvents.Count>100)op.ToolEvents.RemoveAt(0);}
+                int index=op.ToolEvents.FindIndex(e=>e.Id==item.Id);
+                item=item.Copy();
+                item.StartedAt=index>=0?op.ToolEvents[index].StartedAt:item.StartedAt;
+                if(item.Status=="running" && !item.StartedAt.HasValue)item.StartedAt=DateTime.UtcNow;
+                if(!AgentTurnRecording.IsUnfinished(item))
+                {
+                    if(index>=0 && op.ToolEvents[index].TranscriptOffset.HasValue)
+                    {
+                        item.TranscriptOffset=op.ToolEvents[index].TranscriptOffset;
+                        item.TranscriptOrder=op.ToolEvents[index].TranscriptOrder;
+                    }
+                    else PlaceToolResult(op,item);
+                }
+                if(index>=0)op.ToolEvents[index]=item;
+                else{op.ToolEvents.Add(item);if(op.ToolEvents.Count>100)op.ToolEvents.RemoveAt(0);}
                 var recording=ActiveAgentTurnRecording(op);
                 if(recording!=null){recording.Tool(item);op.History.MarkAgentTurn(op.ReplyId,recording.StreamId,recording.Revision);}
                 UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);
             }
+        }
+        static void PlaceToolResult(Operation op,AgentToolEvent item)
+        {
+            item.TranscriptOffset=op.Partial.Length;
+            item.TranscriptOrder=++op.ToolResultOrder;
         }
         internal static string EnsureDefaultWorkDirectory(string configured)
         {

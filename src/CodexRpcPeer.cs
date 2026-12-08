@@ -69,6 +69,9 @@ namespace Dafeiyu
         static JavaScriptSerializer Serializer() { return new JavaScriptSerializer { MaxJsonLength = MaximumJsonLength }; }
         static ApiException Error() { return new ApiException(TextResources.Get("codexWork.protocolError")); }
 
+        internal static ApiException ReplyConnectionClosed()
+        { return new ApiException(TextResources.Get("codexWork.protocolError"),"transient"); }
+
         internal async Task<IDictionary<string, object>> CallAsync(string method, object parameters, CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
@@ -97,8 +100,8 @@ namespace Dafeiyu
                 if (failure != null) throw failure;
                 var json = Serializer().Serialize(message);
                 if (jsonRpc2) json = "{\"jsonrpc\":\"2.0\"," + json.Substring(1);
-                input.WriteLine(json);
-                input.Flush();
+                try { input.WriteLine(json); input.Flush(); }
+                catch(IOException) { throw ReplyConnectionClosed(); }
             }
         }
 
@@ -142,8 +145,9 @@ namespace Dafeiyu
                     }
                     else call.TrySetResult(Object(item, "result"));
                 }
-                Fail(Error());
+                Fail(ReplyConnectionClosed());
             }
+            catch (IOException) { Fail(ReplyConnectionClosed()); }
             catch (Exception error) { Fail(error is ApiException ? error : Error()); }
         }
 

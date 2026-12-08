@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Dafeiyu
 {
@@ -47,6 +50,58 @@ namespace Dafeiyu
                 pendingQuestionLinks.Children.Add(chip);
             }
             pendingQuestionLinks.Visibility=linkedQuestions.Length==0?Visibility.Collapsed:Visibility.Visible;
+        }
+    }
+
+    internal static class ChatQuestionAnswerBubble
+    {
+        internal static FrameworkElement Create(ChatMessage message)
+        {
+            var question=Ui.Text(message.QuestionPrompt,13,AgentUi.Muted);
+            question.Name="SubmittedQuestion";
+            question.LineHeight=20;
+            var answer=Ui.Text(message.Content,14,AgentUi.Ink);
+            answer.Name="SubmittedAnswer";
+            answer.LineHeight=21;
+            answer.Margin=new Thickness(0,3,0,0);
+            var content=new StackPanel{Name="SubmittedQuestionAnswer"};
+            content.Children.Add(question);
+            content.Children.Add(answer);
+
+            string questionPreview=ChatMessage.QuestionAnswerPreview(message.QuestionPrompt);
+            string answerPreview=ChatMessage.QuestionAnswerPreview(message.Content);
+            if(questionPreview==null && answerPreview==null)return content;
+
+            var mask=new LinearGradientBrush
+            {
+                StartPoint=new Point(0,0),EndPoint=new Point(1,0),
+                GradientStops=new GradientStopCollection{new GradientStop(Colors.Black,0.65),
+                    new GradientStop(Color.FromArgb(115,0,0,0),1)}
+            };
+            var toggle=new ToggleButton
+            {
+                Name="ExpandSubmittedQuestionAnswer",Content=content,Cursor=Cursors.Hand,
+                HorizontalContentAlignment=HorizontalAlignment.Stretch,
+                Template=new ControlTemplate(typeof(ToggleButton)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))}
+            };
+            Action refresh=delegate
+            {
+                bool expanded=toggle.IsChecked==true;
+                Show(question,message.QuestionPrompt,questionPreview,expanded,mask);
+                Show(answer,message.Content,answerPreview,expanded,mask);
+                LocalizedUi.Automation(toggle,()=>expanded?TextResources.Get("chat.questionAnswerCollapse"):TextResources.Get("chat.questionAnswerExpand"));
+            };
+            toggle.Checked+=delegate{refresh();};
+            toggle.Unchecked+=delegate{refresh();};
+            refresh();
+            return toggle;
+        }
+
+        static void Show(TextBlock text,string full,string preview,bool expanded,Brush mask)
+        {
+            bool truncated=!expanded && preview!=null;
+            text.Text=truncated?preview+"......":full;
+            text.OpacityMask=truncated?mask:null;
         }
     }
 }

@@ -12,7 +12,20 @@ namespace Dafeiyu
     {
         static object P(string type,string description){return new{type=type,description=description};}
         static Dictionary<string,object> Fields(params object[] fields){var d=new Dictionary<string,object>();for(int i=0;i<fields.Length;i+=2)d[(string)fields[i]]=fields[i+1];return d;}
-        static AgentToolDefinition D(string name,string description,bool readOnly,Dictionary<string,object> properties,params string[] required){return new AgentToolDefinition{Name=name,Description=description,ReadOnly=readOnly,Properties=properties,Required=required};}
+        static AgentToolDefinition D(string name,string description,bool readOnly,Dictionary<string,object> properties,params string[] required)
+        {
+            switch(name)
+            {
+                case "github_create_pull_request":
+                    properties["repository"]=P("string","GitHub owner/repo from the task or a verified GitHub tool result.");
+                    goto case "git_push";
+                case "github_initialize": case "github_bind": case "github_branch": case "github_commit":
+                case "git_push": case "github_push":
+                    properties["path"]=P("string","Workspace-relative Git checkout or output directory. Defaults to the work root.");
+                    break;
+            }
+            return new AgentToolDefinition{Name=name,Description=description,ReadOnly=readOnly,Properties=properties,Required=required};
+        }
         internal static readonly AgentToolDefinition[] Definitions={
             D("ask_user","任务需要澄清范围、选择方案或确认方向时，在原会话显示问题卡并等待回答。回答不授予操作权限。",true,
                 Fields("question",P("string","必填问题，最多 4000 字符"),"options",new{type="array",items=new{type="string"},minItems=2,maxItems=6},

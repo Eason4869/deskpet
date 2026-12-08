@@ -13,6 +13,7 @@ namespace Dafeiyu
     {
         internal readonly string ExecutionId,SessionId,ProjectId,TaskId,CallId,Tool,State,Judgment,Target,RemoteEvidence,RecordName,Backend;
         internal readonly bool Background;
+        internal readonly GitHubWriteTarget GitHubWrite;
         internal readonly KeyValuePair<string,string>[] Before;
         readonly string payloadHash;
 
@@ -22,6 +23,8 @@ namespace Dafeiyu
             CallId=record.CallId;Tool=record.ToolName;State=record.State;Judgment=record.Judgment;
             Target=record.TargetSummary;RemoteEvidence=SafeRemote(record.RemoteEvidence);RecordName=recordName;Background=background;
             payloadHash=record.PayloadHash;Backend=record.Backend??"deskpet";
+            GitHubWrite=record.GitHubWrite!=null && record.GitHubWrite.IsValid && record.GitHubWrite.Tool==record.ToolName?
+                record.GitHubWrite.Copy():null;
             Before=(record.BeforeHashes??new Dictionary<string,string>()).ToArray();
         }
 
@@ -97,11 +100,12 @@ namespace Dafeiyu
             return items.OrderBy(item=>item.ExecutionId,StringComparer.Ordinal).ToList();
         }
 
-        internal void SaveReconciliation(AgentReconciliationItem item,string decision,string task,string session,string project,string conversation)
+        internal void SaveReconciliation(AgentReconciliationItem item,string decision,string task,string session,string project,string conversation,
+            string verifiedResult=null)
         {
             if(item.TaskId!=task||item.ProjectId!=project||item.SessionId!=(item.Background?conversation:session))
                 throw AgentRunJournal.OwnershipError();
-            OpenRunJournal(item.Background?JobRunJournalPath(Root):RunJournalPath(Root)).SaveJudgment(item,decision);
+            OpenRunJournal(item.Background?JobRunJournalPath(Root):RunJournalPath(Root)).SaveJudgment(item,decision,verifiedResult);
         }
 
         internal string ReviewFileHash(string recordedPath)
@@ -192,7 +196,24 @@ namespace Dafeiyu
             }
         }
 
-        internal async Task<int> SaveAgentJudgmentAsync(PetSettings settings,AgentTaskState expected,AgentReconciliationItem item,string decision,bool end=false)
+        internal async Task<int?> VerifyGitHubReconciliationAsync(PetSettings settings,AgentTaskState expected,AgentReconciliationItem item)
+        {
+            if(item==null || item.GitHubWrite==null || item.TaskId!=expected.Id)throw AgentRunJournal.OwnershipError();
+            string result;
+            using(Maintenance.EnterActivity())
+            {
+                CheckReviewTask(expected,settings,false);
+                using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45)))
+                using(var client=GitHubClient.ForConnection(item.GitHubWrite.Repository,settings))
+                    result=await client.FindGitHubWriteAsync(item.GitHubWrite,true,timeout.Token).ConfigureAwait(false);
+                CheckReviewTask(expected,settings,false);
+            }
+            if(result==null)return null;
+            return await SaveAgentJudgmentAsync(settings,expected,item,"occurred",false,result).ConfigureAwait(false);
+        }
+
+        internal async Task<int> SaveAgentJudgmentAsync(PetSettings settings,AgentTaskState expected,AgentReconciliationItem item,string decision,bool end=false,
+            string verifiedResult=null)
         {
             var op=Begin(settings,ConversationStage.Thinking,()=>CheckReviewTask(expected,settings,!end));
             try
@@ -202,16 +223,25 @@ namespace Dafeiyu
                     using(var workspace=ReviewWorkspace(expected,settings))
                     {
                         string session=kernel==null?"":kernel.SessionId,project=kernel==null?workspace.Root:kernel.ProjectId,conversation=kernel==null?"":kernel.ConversationId;
-                        if(item!=null)workspace.SaveReconciliation(item,decision,expected.Id,session,project,conversation);
+                        if(item!=null)workspace.SaveReconciliation(item,decision,expected.Id,session,project,conversation,verifiedResult);
                         return workspace.ReadReconciliation(expected.Id,session,project,conversation).Count;
                     }
                 }).ConfigureAwait(false);
                 CheckReviewTask(expected,settings);
-                if(remaining==0||end)
+                if(remaining==0||end||verifiedResult!=null)
                 {
                     var state=CurrentAgentTask;
-                    state.Status=end?"review_ended":"interrupted";
-                    state.Notice=end?TextResources.Get("reconciliation.ended"):TextResources.Get("agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.stateNotice");
+                    if(remaining==0||end)
+                    {
+                        state.Status=end?"review_ended":"interrupted";
+                        state.Notice=end?TextResources.Get("reconciliation.ended"):TextResources.Get("agentExecutionReconciliation.acknowledgeAgentExecutionsAsync.stateNotice");
+                    }
+                    if(verifiedResult!=null)
+                    {
+                        state.GitHubDestination=item.GitHubWrite.Copy();
+                        state.GitHubWriteStatus="complete";
+                        state.GitHubWriteResult=verifiedResult;
+                    }
                     if(taskStore!=null)
                     {
                         await taskStore.SaveAsync(state).ConfigureAwait(false);

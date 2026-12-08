@@ -6,6 +6,9 @@ namespace Dafeiyu
 {
     public static class MessagePresentation
     {
+        internal static string Reconnecting(ChatMessage message)
+        { return TextResources.Format("chat.replyReconnecting",message.ReplyRetryAttempt,AgentWorkCompletion.MaximumContinuations); }
+
         public static string Status(string value)
         { return value == "pending" ? TextResources.Get("messagePresentation.status.text") : value == "cancelled" ? TextResources.Get("messagePresentation.status.text.alternativeA") : value == "interrupted" ? TextResources.Get("messagePresentation.status.text.alternativeB") : value == "error" ? TextResources.Get("messagePresentation.status.text.alternativeC") : ""; }
     }

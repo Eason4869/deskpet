@@ -136,24 +136,46 @@ namespace Dafeiyu
             try
             {
                 var credentials = await CodexOAuth.AcquireAsync(selected, binding.RegistrationId, cancel).ConfigureAwait(false);
-                var approvals=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
-                var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, approvals, QuestionProvider,
-                    op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item),
-                    (tokens, capacity) => PublishReportedContext(op, tokens, capacity));
-                return await run.RunAsync(binding, input, messages, selected.ContextCapacity(binding.Model), AttachmentDataRoot, threadId =>
+                var approvals=TrackWorkApprovals(op);
+                for(;;)
                 {
-                    lock (gate)
+                    CodexWorkBinding currentBinding;
+                    lock(gate)currentBinding=kernelSession.Codex??binding;
+                    ApiException interrupted;
+                    try
                     {
-                        if (active != op || kernelSession.Codex == null ||
-                            kernelSession.Codex.RegistrationId != binding.RegistrationId || kernelSession.ProjectId != binding.ProjectId)
-                            throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
-                        var updated = binding.Copy();
-                        updated.ThreadId = threadId;
-                        updated.ToolsetVersion = CodexWorkRun.ToolsetVersionFor(op.Workspace);
-                        updated.WorkDirectory = op.Workspace.Root;
-                        PersistCodexBinding(updated);
+                        var run = new CodexWorkRun(op.Workspace, kernelSession, credentials, approvals, op.Workspace.QuestionProvider,
+                            op.Snapshot, delta => AppendDelta(op, delta), item => AppendToolEvent(op, item),
+                            (tokens, capacity) => PublishReportedContext(op, tokens, capacity));
+                        return await run.RunAsync(currentBinding, input, messages, selected.ContextCapacity(binding.Model), AttachmentDataRoot, threadId =>
+                        {
+                            lock (gate)
+                            {
+                                if (active != op || kernelSession.Codex == null ||
+                                    kernelSession.Codex.RegistrationId != binding.RegistrationId || kernelSession.ProjectId != binding.ProjectId)
+                                    throw new ApiException(TextResources.Get("codexWork.sessionUnavailable"));
+                                var updated = binding.Copy();
+                                updated.ThreadId = threadId;
+                                updated.ToolsetVersion = CodexWorkRun.ToolsetVersionFor(op.Workspace);
+                                updated.WorkDirectory = op.Workspace.Root;
+                                PersistCodexBinding(updated);
+                            }
+                        }, SetCodexIssue, cancel).ConfigureAwait(false);
                     }
-                }, SetCodexIssue, cancel).ConfigureAwait(false);
+                    catch(ApiException error)
+                    {
+                        if(!AgentWorkCompletion.IsReplyInterruption(error) || op.Workspace.CheckCodexRecovery() ||
+                            op.Workspace.NeedsReconciliation)throw;
+                        interrupted=error;
+                    }
+                    catch(OperationCanceledException)
+                    {
+                        if(cancel.IsCancellationRequested || op.Workspace.CheckCodexRecovery() || op.Workspace.NeedsReconciliation)throw;
+                        interrupted=new ApiException(TextResources.Get("codexWork.protocolError"),"timeout");
+                    }
+                    if(!await op.Workspace.RetryWorkReplyAsync(cancel).ConfigureAwait(false))
+                        throw new ApiException(interrupted.Message,AgentWorkCompletion.InterruptedCode);
+                }
             }
             catch (CodexOAuthException error)
             {

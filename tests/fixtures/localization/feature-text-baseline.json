@@ -9084,6 +9084,162 @@
       "expected": "正在测试",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "chat.replyReconnecting",
+      "expected": "正在重新连接...{0}/{1}",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "chat.questionAnswerExpand",
+      "expected": "展开问答",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chat.questionAnswerCollapse",
+      "expected": "收起问答",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHub.confirmProjectLink",
+      "expected": "将 GitHub 仓库 {1} 关联到项目「{0}」吗？",
+      "format": true,
+      "argument_count": 2
+    },
+    {
+      "key": "workSummary.gitHub.linkProjectNo",
+      "expected": "否",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHub.linkProjectYes",
+      "expected": "是",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.commandWaiting",
+      "expected": "正在等待命令结果：{0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "chatMessageView.activity.building",
+      "expected": "正在构建",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.checkingCi",
+      "expected": "正在查看 CI",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.fetchingSource",
+      "expected": "正在获取源码",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.testing",
+      "expected": "正在运行测试",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "chatMessageView.activity.updatingGitHub",
+      "expected": "正在同步 GitHub",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.destination",
+      "expected": "推送目标 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.failed",
+      "expected": "失败",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.incomplete",
+      "expected": "结果不完整",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.logs",
+      "expected": "打开 GitHub 工作流日志",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.noRuns",
+      "expected": "暂无记录",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.passed",
+      "expected": "通过",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.primary",
+      "expected": "主仓库 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.queued",
+      "expected": "排队中",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.reference",
+      "expected": "参考仓库 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.restoreConnection",
+      "expected": "恢复 GitHub 连接后继续这一项。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.running",
+      "expected": "运行中",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.source",
+      "expected": "源码仓库 {0}",
+      "format": true,
+      "argument_count": 1
+    },
+    {
+      "key": "workSummary.gitHubProgress.unconfirmed",
+      "expected": "GitHub 暂未返回可确认的结果，任务仍等待核对。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "workSummary.gitHubProgress.verify",
+      "expected": "核对 GitHub 结果",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }

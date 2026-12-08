@@ -164,7 +164,7 @@ namespace Dafeiyu
                 }
                 messages.Children.Add(line);rendered.Add(message.Id,row);
             }
-            row.Body.Text=message.Content;LocalizedUi.Set(row.State,"Text",()=>(message.Status=="pending"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus"):message.Status=="cancelled"||message.Status=="interrupted"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus.alternativeA"):message.Status=="error"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus.alternativeB"):""));row.State.Visibility=String.IsNullOrEmpty(row.State.Text)?Visibility.Collapsed:Visibility.Visible;
+            row.Body.Text=message.Content;LocalizedUi.Set(row.State,"Text",()=>(message.ReplyRetryAttempt>0?MessagePresentation.Reconnecting(message):message.Status=="pending"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus"):message.Status=="cancelled"||message.Status=="interrupted"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus.alternativeA"):message.Status=="error"?TextResources.Get("sideChatPane.messageAdded.statusMessageStatus.alternativeB"):""));row.State.Visibility=String.IsNullOrEmpty(row.State.Text)?Visibility.Collapsed:Visibility.Visible;
             if(message.Role=="user"&&firstQuestion.Length==0)
             {
                 firstQuestion=(message.Content??"").Replace('\r',' ').Replace('\n',' ').Trim();

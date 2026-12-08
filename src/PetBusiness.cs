@@ -145,10 +145,28 @@ namespace Dafeiyu
         [DataMember] public string Status { get; private set; }
         [DataMember] public string Source { get; private set; }
         [DataMember(EmitDefaultValue=false)] public bool SyntheticInput {get;internal set;}
+        [DataMember(EmitDefaultValue=false)] public string QuestionPrompt { get; internal set; }
+        [DataMember(EmitDefaultValue=false)] internal string QuestionReplyId { get; set; }
+        [DataMember(EmitDefaultValue=false)] internal string QuestionCallId { get; set; }
+        public int ReplyRetryAttempt { get; internal set; }
+        internal WorkAttention ReplyAttention { get; set; }
         [DataMember] public DateTime Timestamp { get; private set; }
         public ChatMessage(string role, string content) : this(role,content,Guid.NewGuid().ToString("N"),"complete","text") { }
         public ChatMessage(string role,string content,string turnId,string status,string source)
         { Id=Guid.NewGuid().ToString("N");TurnId=turnId;Role=role;Content=content??"";Status=status;Source=source;Timestamp=DateTime.UtcNow; }
+        internal static string QuestionAnswerPreview(string text)
+        {
+            const int PreviewLength=100;
+            var elements=System.Globalization.StringInfo.ParseCombiningCharacters(text);
+            int end=elements.Length>PreviewLength?elements[PreviewLength]:text.Length;
+            int firstBreak=text.IndexOf('\n');
+            if(firstBreak>=0)
+            {
+                int secondBreak=text.IndexOf('\n',firstBreak+1);
+                if(secondBreak>=0)end=Math.Min(end,secondBreak);
+            }
+            return end<text.Length?text.Substring(0,end).TrimEnd():null;
+        }
         public ChatMessage Copy() { return Copy(true); }
         internal ChatMessage Copy(bool includeAgentChildren)
         {
@@ -319,9 +337,25 @@ namespace Dafeiyu
         {
             return Update(id,content,status,reasoning,reasoningMilliseconds,tools,processingMilliseconds,false);
         }
-        internal ChatMessage Update(string id,string content,string status,string reasoning,long reasoningMilliseconds,IEnumerable<AgentToolEvent> tools,long? processingMilliseconds,bool generatedPlan)
+        internal ChatMessage Update(string id,string content,string status,string reasoning,long reasoningMilliseconds,IEnumerable<AgentToolEvent> tools,long? processingMilliseconds,bool generatedPlan,int retryAttempt=0,WorkAttention replyAttention=WorkAttention.None)
         {
-            lock(gate) { var message=messages.Find(m=>m.Id==id);if(message==null)return null;if(message.Source=="proactive")return message.Copy();message.Update(content,status);message.IsGeneratedPlan=generatedPlan;if(reasoning!=null)message.SetReasoning(reasoning,reasoningMilliseconds);if(tools!=null)message.SetTools(tools);if(processingMilliseconds.HasValue)message.SetProcessingTime(processingMilliseconds.Value);Trim();return message.Copy(); }
+            lock(gate) { var message=messages.Find(m=>m.Id==id);if(message==null)return null;if(message.Source=="proactive")return message.Copy();message.Update(content,status);message.IsGeneratedPlan=generatedPlan;message.ReplyRetryAttempt=retryAttempt;message.ReplyAttention=replyAttention;if(reasoning!=null)message.SetReasoning(reasoning,reasoningMilliseconds);if(tools!=null)message.SetTools(tools);if(processingMilliseconds.HasValue)message.SetProcessingTime(processingMilliseconds.Value);Trim();return message.Copy(); }
+        }
+        internal ChatMessage InsertQuestionAnswer(string replyId,string callId,string question,string answer)
+        {
+            lock(gate)
+            {
+                int index=messages.FindIndex(m=>m.Id==replyId && m.Role=="assistant" && m.Status=="pending");
+                if(index<0 || String.IsNullOrWhiteSpace(question) || String.IsNullOrWhiteSpace(answer) ||
+                    messages.Any(m=>m.QuestionReplyId==replyId && m.QuestionCallId==callId))return null;
+                var entry=new ChatMessage("user",answer,messages[index].TurnId,"complete","question-answer")
+                {
+                    QuestionPrompt=question,QuestionReplyId=replyId,QuestionCallId=callId,SyntheticInput=true
+                };
+                messages.Insert(index,entry);
+                Trim();
+                return messages.Contains(entry)?entry.Copy():null;
+            }
         }
         public void Attach(string id,IEnumerable<ChatAttachment> files) { lock(gate){var message=messages.Find(m=>m.Id==id);if(message!=null)message.SetAttachments(files);} }
         public ChatMessage AttachImageTask(string id,string taskId)
@@ -335,7 +369,7 @@ namespace Dafeiyu
         { lock(gate) { if(restored!=null)LeaseImageKeys(ImageAssetUsageRegistry.ReferenceKeys(restored));messages.Clear();if(restored!=null)foreach(var m in restored){if(m==null || (m.Role!="user" && m.Role!="assistant"))continue;var copy=m.Copy();copy.Normalize();messages.Add(copy);}PruneAgentChildren();Trim(); } }
         private void Trim()
         {
-            while(messages.Count>0 && (messages.Select(m=>m.TurnId).Distinct().Count()>200 || messages.Sum(m=>(long)Encoding.UTF8.GetByteCount(m.Content)+Encoding.UTF8.GetByteCount(m.Reasoning??"")+ChatAttachment.StoredSize(m.Attachments)+512)>8*1024*1024))
+            while(messages.Count>0 && (messages.Select(m=>m.TurnId).Distinct().Count()>200 || messages.Sum(m=>(long)Encoding.UTF8.GetByteCount(m.Content)+Encoding.UTF8.GetByteCount(m.Reasoning??"")+Encoding.UTF8.GetByteCount(m.QuestionPrompt??"")+ChatAttachment.StoredSize(m.Attachments)+512)>8*1024*1024))
             { string turn=messages[0].TurnId;messages.RemoveAll(m=>m.TurnId==turn); }
         }
         public List<ChatMessage> ForRequest(string persona, string user)
@@ -344,7 +378,21 @@ namespace Dafeiyu
             if (!String.IsNullOrWhiteSpace(persona)) result.Add(new ChatMessage("system", persona));
             lock(gate) {
                 var pairs=new List<ChatMessage>();
-                for(int i=0;i<messages.Count;i++) { var u=messages[i];if(u.Role=="assistant" && u.Source=="proactive" && u.Status=="complete" && u.TurnId.StartsWith("proactive-",StringComparison.Ordinal)){pairs.Add(new ChatMessage("user","Context: the assistant previously initiated the following conversation. Text-only continuation; no visual evidence is attached. Do not assume a current view of the desktop.",u.TurnId,"complete","proactive-context"));var proactive=u.Copy(false);proactive.ChangeSummary=null;pairs.Add(proactive);continue;}if(i+1>=messages.Count)continue;var a=messages[i+1];if(u.Role=="user" && a.Role=="assistant" && u.TurnId==a.TurnId && u.Status=="complete" && a.Status=="complete") { var userCopy=u.Copy(false);var assistantCopy=a.Copy(false);userCopy.ChangeSummary=null;assistantCopy.ChangeSummary=null;pairs.Add(userCopy);pairs.Add(assistantCopy);i++; } }
+                for(int i=0;i<messages.Count;i++) { var u=messages[i];if(u.Role=="assistant" && u.Source=="proactive" && u.Status=="complete" && u.TurnId.StartsWith("proactive-",StringComparison.Ordinal)){pairs.Add(new ChatMessage("user","Context: the assistant previously initiated the following conversation. Text-only continuation; no visual evidence is attached. Do not assume a current view of the desktop.",u.TurnId,"complete","proactive-context"));var proactive=u.Copy(false);proactive.ChangeSummary=null;pairs.Add(proactive);continue;}if(u.Role!="user" || u.QuestionPrompt!=null || u.Status!="complete")continue;
+                    int end=i+1;
+                    while(end<messages.Count && messages[end].TurnId==u.TurnId && messages[end].QuestionPrompt!=null)end++;
+                    if(end==messages.Count)continue;
+                    var a=messages[end];
+                    if(a.Role!="assistant" || a.TurnId!=u.TurnId || a.Status!="complete")continue;
+                    var userCopy=u.Copy(false);userCopy.ChangeSummary=null;pairs.Add(userCopy);
+                    for(int q=i+1;q<end;q++)
+                    {
+                        var entry=messages[q];
+                        pairs.Add(new ChatMessage("assistant",entry.QuestionPrompt,u.TurnId,"complete","question-context"));
+                        pairs.Add(entry.Copy(false));
+                    }
+                    var assistantCopy=a.Copy(false);assistantCopy.ChangeSummary=null;pairs.Add(assistantCopy);i=end;
+                }
                 result.AddRange(pairs);
             }
             result.Add(new ChatMessage("user", user)); return result;
@@ -360,8 +408,10 @@ namespace Dafeiyu
             lock(gate)
             {
                 int index=messages.FindIndex(m=>m.Id==replyId && m.Role=="assistant");if(index<1 || messages[index].Source=="proactive")throw new InvalidOperationException(TextResources.Get("petBusiness.forRegeneration.text"));
-                var user=messages[index-1];if(user.Role!="user" || user.TurnId!=messages[index].TurnId)throw new InvalidOperationException(TextResources.Get("petBusiness.forRegeneration.text.alternativeA"));
-                var previous=new ConversationLog();previous.Replace(messages.Take(index-1).ToList());var request=previous.ForRequest(persona,user.Content);request.Last().SetAttachments(user.Attachments);return request;
+                int input=index-1;
+                while(input>0 && messages[input].QuestionReplyId==replyId)input--;
+                var user=messages[input];if(user.Role!="user" || user.TurnId!=messages[index].TurnId)throw new InvalidOperationException(TextResources.Get("petBusiness.forRegeneration.text.alternativeA"));
+                var previous=new ConversationLog();previous.Replace(messages.Take(input).ToList());var request=previous.ForRequest(persona,user.Content);request.Last().SetAttachments(user.Attachments);return request;
             }
         }
         // Reserve space for schemas, protocol envelopes and observations. The

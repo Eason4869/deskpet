@@ -188,6 +188,11 @@ namespace Dafeiyu.Tests
             var status=await workspace.ExecuteAsync("git_status","{}",CancellationToken.None);
             Check(!TextResources.IsToolError(commit)&&branch.Contains("fixture-branch")&&status.Contains("other.txt")&&!status.Contains("selected.txt"),
                 "structured Git commits the selected path and creates the requested branch: "+commit+" "+branch+" "+status);
+            var details=GitHubAppGit.RunWindows(repo,new[]{"log","-1","--format=%an <%ae>%n%B"},false,CancellationToken.None);
+            Check(details.ExitCode==0&&details.Output.Replace("\r\n","\n").TrimEnd()==
+                "DeskPet Fixture <deskpet@example.invalid>\nAdd selected file\n\n"+
+                "Co-authored-by: DeskPetEbao <366286002+DeskPetEbao@users.noreply.github.com>",
+                "structured Git keeps the user's author identity and records DeskPetEbao once as a co-author");
         }
 
         static async Task TestSnake(AgentWorkspace workspace,Approval approval,string root)

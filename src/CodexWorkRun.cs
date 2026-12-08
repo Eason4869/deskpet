@@ -15,12 +15,13 @@ namespace Dafeiyu
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
-        internal const int ToolsetVersion = 9;
+        internal const int ToolsetVersion = 265;
         internal static int ToolsetVersionFor(AgentWorkspace workspace)
         {
             int version=(workspace.HasWorkMailTools?ToolsetVersion:ToolsetVersion-1)+(workspace.HasWorkPluginDraftTool?2:0);
             return version+(workspace.HasWorkCompletion?4:0)+(workspace.QuestionProvider!=null?8:0)+
-                (workspace.RepositoryToolAvailable("github_clone_repository")?16:0)+(workspace.HasWorkSkills?32:0);
+                (workspace.RepositoryToolAvailable("github_clone_repository")?16:0)+(workspace.HasWorkSkills?32:0)+
+                (workspace.CanOfferProjectRepositoryLink?64:0);
         }
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
@@ -189,7 +190,7 @@ namespace Dafeiyu
                     var tick = Task.Delay(600);
                     var next = await Task.WhenAny(completion.Task, peer.Closed, canceled.Task, tick).ConfigureAwait(false);
                     if (next == completion.Task) break;
-                    if (next == peer.Closed) throw ProtocolError();
+                    if (next == peer.Closed) throw CodexRpcPeer.ReplyConnectionClosed();
                     if (next == canceled.Task)
                     {
                         using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
@@ -213,20 +214,27 @@ namespace Dafeiyu
             string outcome = CodexRpcPeer.String(final, "status");
             workspace.RecordCodexOperation(session, taskId, runId, "codex.turn", null, true, outcome != "completed");
             if (workspace.HasCodexPending(taskId)) throw new ApiException(TextResources.Get("workTaskStatus.reconciliation"));
-            if (outcome == "interrupted" || cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+            cancel.ThrowIfCancellationRequested();
+            if(outcome=="interrupted")
+            {
+                var continuation=await workspace.WorkContinuationAsync(cancel,
+                    "The provider interrupted the turn. Reuse verified progress and continue the same task.").ConfigureAwait(false);
+                if(continuation!=null)return continuation;
+                throw new ApiException(TextResources.Get("codexWork.turnFailed"),AgentWorkCompletion.InterruptedCode);
+            }
             if (outcome != "completed" || unresolvedBuildFailure)
             {
                 var error = CodexRpcPeer.Object(final, "error");
                 string kind = CodexRpcPeer.String(error, "codexErrorInfo");
                 if (kind == "unauthorized") { setIssue("reauthorize"); throw new ApiException(TextResources.Get("codexWork.connect")); }
                 if (kind == "usageLimitExceeded") { setIssue("limit"); throw new ApiException(TextResources.Get("codexWork.limit")); }
-                var continuation=workspace.WorkContinuation(unresolvedBuildFailure?
+                var continuation=await workspace.WorkContinuationAsync(cancel,unresolvedBuildFailure?
                     "The build tool last reported a failure. Inspect the error, fix it and build again when feasible.":
-                    "The provider turn failed before delivery. Reuse verified progress and try a different approach.");
+                    "The provider turn failed before delivery. Reuse verified progress and try a different approach.").ConfigureAwait(false);
                 if(continuation!=null)return continuation;
                 throw new ApiException(TextResources.Get("codexWork.turnFailed"));
             }
-            return workspace.WorkContinuation();
+            return await workspace.WorkContinuationAsync(cancel).ConfigureAwait(false);
         }
 
         internal static async Task InitializeAsync(CodexRpcPeer peer, CancellationToken cancel)
@@ -361,14 +369,18 @@ namespace Dafeiyu
             bool terminal = method == "item/completed";
             if (terminal && !finished.Add(id) || !terminal && finished.Contains(id)) return;
             if (kind == "agentMessage" && terminal && !streamed.Contains(id)) Append(CodexRpcPeer.String(item, "text"));
-            if (kind != "commandExecution" && kind != "fileChange") return;
-            string label = kind == "commandExecution" ? Redact(CodexRpcPeer.String(item, "command"), 2000) : String.Join(", ", Values(item, "changes").Select(change => SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"))).Where(path => path != null).Take(4).Select(Path.GetFileName));
+            if (kind != "commandExecution" && kind != "fileChange" && kind != "webSearch") return;
+            string label = kind == "commandExecution" ? Redact(CodexRpcPeer.String(item, "command"), 2000) :
+                kind == "webSearch" ? Redact(CodexRpcPeer.String(item, "query"), 500) :
+                String.Join(", ", Values(item, "changes").Select(change => SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"))).Where(path => path != null).Take(4).Select(Path.GetFileName));
             if (!terminal && activeItems.ContainsKey(id)) return;
             if (terminal) activeItems.Remove(id);
             else activeItems.Add(id, kind);
-            bool successful = CodexRpcPeer.String(item, "status") == "completed";
+            string status=CodexRpcPeer.String(item,"status");
+            bool successful=status=="completed" || kind=="webSearch" && status.Length==0;
             workspace.RecordCodexOperation(session, taskId, id, "codex." + kind, label, terminal, !successful);
-            var activity = new AgentToolEvent { Id = id, Name = "codex." + kind, Summary = label, Status = terminal ? successful ? "complete" : "error" : "running" };
+            string activityStatus=!terminal?"running":successful?"complete":status=="declined"?"skipped":status=="cancelled"?"cancelled":"error";
+            var activity = new AgentToolEvent { Id = id, Name = "codex." + kind, Summary = label, Status = activityStatus };
             workspace.RecordTool(activity, terminal ? Redact(CodexRpcPeer.String(item, "aggregatedOutput"), 24000) : null);
             tool(activity);
             if (terminal && kind == "commandExecution")
@@ -440,6 +452,7 @@ namespace Dafeiyu
                         Question = Redact(CodexRpcPeer.String(question, "question"), 2048), Options = labels,
                         OptionDescriptions=choices.Select(option=>Redact(CodexRpcPeer.String(option,"description"),500)).ToArray(),
                         RecommendedOptionIndex=recommended<0?(int?)null:recommended,
+                        IsSecret = Equals(CodexRpcPeer.Value(question, "isSecret"), true),
                         AllowFreeInput = Equals(CodexRpcPeer.Value(question, "isOther"), true) || choices.Length == 0
                     }, cancel).ConfigureAwait(false);
                     if(answer.Skipped)

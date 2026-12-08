@@ -99,6 +99,58 @@ namespace Dafeiyu.Tests
                     var task=s.SendTextAsync("stop",Configured(),"大肥鱼"); await Task.Delay(30); await s.StopAsync();
                     try{await task;}catch(OperationCanceledException){} Check(s.History.Messages.Count==2 && s.History.Messages.Last().Status=="cancelled" && s.History.ForRequest("","next").Count==1 && speech.Calls==0 && !s.IsBusy,"cancel leaked into model context"); }
             });
+            Run("transient replies get five numbered retries and reuse the original turn",async delegate {
+                var api=new FakeApi {ReplyFailures=5};var cfg=Configured();cfg.ReadReplies=false;
+                using(var s=Create(api,new FakeSpeech()))
+                {
+                    var retries=new List<int>();
+                    s.MessageUpdated+=message=>{if(message.ReplyRetryAttempt>0)retries.Add(message.ReplyRetryAttempt);};
+                    await s.SendTextAsync("retry fixture",cfg,"fixture");
+                    Check(String.Join(",",retries)=="1,2,3,4,5" && api.ChatCalls==6,"each retry is reported once");
+                    Check(s.History.Messages.Count==2 && s.History.Messages.Last().Status=="complete",
+                        "successful sixth attempt completes the original reply");
+                }
+            });
+            Run("stop cancels a queued retry without another provider request",async delegate {
+                var api=new FakeApi {ReplyFailures=5};var cfg=Configured();cfg.ReadReplies=false;
+                using(var s=Create(api,new FakeSpeech()))
+                {
+                    var retry=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    s.MessageUpdated+=message=>{if(message.ReplyRetryAttempt==1)retry.TrySetResult(true);};
+                    var sending=s.SendTextAsync("retry then stop",cfg,"fixture");
+                    await Task.WhenAny(retry.Task,sending,Task.Delay(2000));
+                    Check(retry.Task.IsCompleted,"retry was announced");
+                    await s.StopAsync();
+                    try{await sending;}catch(OperationCanceledException){}
+                    var reply=s.History.Messages.Last();
+                    Check(api.ChatCalls==1 && reply.Status=="cancelled" && reply.ReplyRetryAttempt==0,
+                        "the retry wait is cancellable");
+                }
+            });
+            Run("answered questions survive history serialization and stay in context",async delegate {
+                var log=new ConversationLog();
+                ChatMessage input;
+                var reply=log.BeginTurn("work request","text",out input);
+                var first=log.InsertQuestionAnswer(reply.Id,"one","Which option?","Option A");
+                Check(first!=null && log.InsertQuestionAnswer(reply.Id,"one","Which option?","Option A")==null,
+                    "the same submitted call is stored once");
+                log.InsertQuestionAnswer(reply.Id,"two","Any details?","Second answer");
+                log.Update(reply.Id,"Finished.","complete");
+                var serializer=new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ChatMessage[]));
+                using(var stream=new System.IO.MemoryStream())
+                {
+                    serializer.WriteObject(stream,log.Messages.ToArray());stream.Position=0;
+                    var restored=new ConversationLog();
+                    restored.Replace((ChatMessage[])serializer.ReadObject(stream));
+                    Check(restored.Messages.Count==4 && restored.Messages[1].QuestionPrompt=="Which option?" &&
+                        restored.Messages[2].Content=="Second answer" && restored.Messages.Last().Id==reply.Id,"question bubbles stay before the reply");
+                    var request=restored.ForRequest("","Follow-up");
+                    Check(String.Join("|",request.Select(m=>m.Content))==
+                        "work request|Which option?|Option A|Any details?|Second answer|Finished.|Follow-up","model context preserves each question and answer");
+                    Check(restored.ForRegeneration(reply.Id,"").Last().Content=="work request","regeneration uses the original request");
+                }
+                await Task.CompletedTask;
+            });
             Run("recording is explicit and follows recognition-chat-speech",async delegate {
                 var api=new FakeApi();var speech=new FakeSpeech();var mic=new FakeRecorder(); using(var s=new ConversationSession(api,speech,delegate{return mic;})) {
                     Check(mic.Starts==0,"automatic microphone probe");s.StartRecording(Configured());Check(s.Stage==ConversationStage.Recording,"not recording");
@@ -246,8 +298,8 @@ namespace Dafeiyu.Tests
             public void Dispose(){Disposed=true;}
         }
         sealed class FakeApi:IConversationApi {
-            public int Delay,ChatCalls,RecognitionCalls;public bool IgnoreCancel;public IList<ChatMessage> Messages;public string RecognitionUrl;
-            public async Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken c){ChatCalls++;Messages=m;if(Delay>0)await Task.Delay(Delay,IgnoreCancel ? CancellationToken.None:c);return "模型回答";}
+            public int Delay,ChatCalls,RecognitionCalls,ReplyFailures;public bool IgnoreCancel;public IList<ChatMessage> Messages;public string RecognitionUrl;
+            public async Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken c){ChatCalls++;Messages=m;if(Delay>0)await Task.Delay(Delay,IgnoreCancel ? CancellationToken.None:c);if(ChatCalls<=ReplyFailures)throw new ApiException("connection lost","transient");return "模型回答";}
             public Task<string> TranscribeAsync(ConnectionSettings s,byte[] wav,CancellationToken c){RecognitionCalls++;RecognitionUrl=s.BaseUrl;return Task.FromResult("识别文字");}
             public Task<byte[]> SpeechAsync(ConnectionSettings s,string voice,string text,CancellationToken c){return Task.FromResult(WaveData.EncodePcm(new byte[16000]));}
             public void Dispose(){}

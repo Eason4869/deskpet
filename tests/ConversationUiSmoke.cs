@@ -51,7 +51,7 @@ namespace Dafeiyu.Tests
                 Check(All<Expander>(full).Last(e=>e.Name=="ReasoningDetails").IsExpanded && All<Expander>(quick).Last(e=>e.Name=="ReasoningDetails").IsExpanded,"expansion survives streamed updates");
                 api.Answer("这是经过检查后的答复。");Pump();
                 foreach(Window window in new Window[]{full,quick})
-                {var last=All<Border>(window).Last(b=>b.Name=="AssistantMessage");var process=All<StackPanel>(last).Single(p=>p.Name=="ThinkingProcess");var body=All<MarkdownView>(last).Single();Wait(delegate{window.UpdateLayout();return body.Text=="这是经过检查后的答复。"&&process.IsMeasureValid&&process.IsArrangeValid&&body.IsMeasureValid&&body.IsArrangeValid;});double processBottom=process.TranslatePoint(new Point(0,process.ActualHeight),last).Y,bodyTop=body.TranslatePoint(new Point(),last).Y;Check(process.IsVisible&&processBottom<=bodyTop,"live process remains above streaming final output: "+window.GetType().Name+" processBottom="+processBottom.ToString("R")+" bodyTop="+bodyTop.ToString("R")+" visible="+process.IsVisible);Check(!All<StackPanel>(last).Single(p=>p.Name=="ReplyActions").IsVisible,"reply actions stay hidden during streaming");}
+                {var last=All<Border>(window).Last(b=>b.Name=="AssistantMessage");var process=All<StackPanel>(last).Single(p=>p.Name=="ThinkingProcess");var body=All<MarkdownView>(last).Single();Wait(delegate{window.UpdateLayout();return body.Text=="这是经过检查后的答复。"&&process.IsMeasureValid&&process.IsArrangeValid&&body.IsMeasureValid&&body.IsArrangeValid;});double processTop=process.TranslatePoint(new Point(),last).Y,bodyBottom=body.TranslatePoint(new Point(0,body.ActualHeight),last).Y;Check(process.IsVisible&&processTop>=bodyBottom,"live process remains at the end of streaming output: "+window.GetType().Name);Check(!All<StackPanel>(last).Single(p=>p.Name=="ReplyActions").IsVisible,"reply actions stay hidden during streaming");}
                 api.Finish();Wait(()=>task.IsCompleted);task.GetAwaiter().GetResult();Pump();
                 Check(session.History.Messages.Last().Reasoning.Contains("边界") && session.History.Messages.Last().Content=="这是经过检查后的答复。","reasoning and answer remain separate in history");
                 foreach(Window window in new Window[]{full,quick})
@@ -69,12 +69,106 @@ namespace Dafeiyu.Tests
                 Check(Math.Abs(processChevron.TranslatePoint(new Point(),processHost).X-chevronX)<1 && processStatus.ActualWidth<processHost.ActualWidth && processStatus.TextWrapping==TextWrapping.NoWrap,"streaming long filenames keep chevron fixed and the activity line on one line");
                 foreach(var stage in new[]{new[]{"edit_file","正在编辑"},new[]{"open_directory","正在运行"},new[]{"read_file","正在查看"}})
                 {processTools[0].Name=stage[0];processTools[0].Summary=stage[0]+" README.md";processReply=processLog.Update(processReply.Id,"","pending",tools:processTools);processView.Update(processReply);Check(processStatus.Text.StartsWith(stage[1]),"active tool determines stage "+stage[0]);}
+                foreach(var category in new[]{
+                    new[]{AgentRepositoryTools.Clone,"正在获取源码"},new[]{"build_project","正在构建"},
+                    new[]{"test_project","正在运行测试"},new[]{AgentRepositoryTools.CheckCi,"正在查看 CI"},new[]{"github_push","正在同步 GitHub"}})
+                {
+                    var operation=new AgentToolEvent{Id="mapped",Name=category[0],Summary=category[0],Status="running"};
+                    processReply=processLog.Update(processReply.Id,"","pending",tools:new[]{operation});
+                    processView.Update(processReply);
+                    Check(processStatus.Text==category[1],"work activity gives a localized caption for "+category[0]);
+                }
+                processReply=processLog.Update(processReply.Id,"","pending",tools:processTools);
+                processView.Update(processReply);
+                processReply.ReplyAttention=WorkAttention.Approval;processView.Update(processReply);Pump();
+                Check(processStatus.Text=="等待审批" && processStatus.Foreground==AgentUi.Muted,"approval pauses the live motion and identifies what needs a response");
+                processReply.ReplyAttention=WorkAttention.Answer;processView.Update(processReply);Pump();
+                Check(processStatus.Text=="等待回答" && processStatus.Foreground==AgentUi.Muted,"an outstanding question has a distinct static state");
+                processReply.ReplyAttention=WorkAttention.None;
+                processReply.ReplyRetryAttempt=3;processView.Update(processReply);Pump();
+                Check(processStatus.Text==MessagePresentation.Reconnecting(processReply),"reconnecting uses the same trailing status line");
+                processReply.ReplyRetryAttempt=0;processView.Update(processReply);
                 processExp.IsExpanded=true;Pump();Check(All<Expander>(processExp).Any(e=>e.Name=="AgentToolDetails") && All<TextBox>(processExp).Any(t=>t.Text=="先检查仓库"),"one header expands both reasoning and tool history");
-                processTools[0].Status="complete";processReply=processLog.Update(processReply.Id,"","pending",tools:processTools);processView.Update(processReply);
-                processReply=processLog.Update(processReply.Id,"","pending","新的推理\n继续检查");processView.Update(processReply);processExp.IsExpanded=false;Pump();
-                Check(processStatus.Text=="正在整理结果" && All<TextBlock>(processView).Any(t=>t.Name=="StageMilestone"),"finished tool shows a black stage milestone while the run settles");
-                processReply=processLog.Update(processReply.Id,"最终回答","complete");processView.Update(processReply);Pump();var completedProcess=All<StackPanel>(processView).Single(p=>p.Name=="ThinkingProcess");var completedActions=All<StackPanel>(processView).Single(p=>p.Name=="ReplyActions");Check(completedProcess.IsVisible&&!processExp.IsExpanded&&completedProcess.TranslatePoint(new Point(),processView).Y>=completedActions.TranslatePoint(new Point(0,completedActions.ActualHeight),processView).Y,"completed reply retains a folded process record below actions");
+                string firstParagraph="先检查工作区。",after="接着修改源码。",final="最终回答。";
+                processTools[0].Status="complete";
+                processTools[0].TranscriptOffset=firstParagraph.Length;
+                processTools[0].TranscriptOrder=2;
+                var second=new AgentToolEvent{Id="second",Name="list_files",Summary="列出项目文件",Status="error",TranscriptOffset=firstParagraph.Length,TranscriptOrder=1};
+                var third=new AgentToolEvent{Id="third",Name="edit_file",Summary="编辑源码",Status="complete",TranscriptOffset=firstParagraph.Length+after.Length,TranscriptOrder=3};
+                processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending","新的推理\n继续检查",tools:new[]{processTools[0],second,third});
+                processView.Update(processReply);processExp.IsExpanded=false;Pump();
+                var transcript=All<StackPanel>(processView).Single(p=>p.Name=="ReplyTranscript");
+                Func<string[]> sequence=()=>transcript.Children.OfType<FrameworkElement>().Where(child=>child.Visibility==Visibility.Visible)
+                    .Select(child=>child is MarkdownView?((MarkdownView)child).Text:
+                        All<TextBlock>(((Expander)child).Header as DependencyObject).Single(t=>t.Name=="TranscriptToolSummary").Text).ToArray();
+                var expected=new[]{firstParagraph,"! 列出项目文件","read_file README.md",after,"编辑源码",final};
+                Check(processStatus.Text=="正在思考" && sequence().SequenceEqual(expected),"results follow completion order between streamed paragraphs");
+                Check(((StackPanel)processView.Child).Children.Cast<FrameworkElement>().Last().Name=="ThinkingProcess","working animation remains after the full transcript");
+                var command=new AgentToolEvent{Id="shell",Name="codex.commandExecution",Status="running",Summary="git status --short"};
+                processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending",tools:new[]{processTools[0],second,third,command});processView.Update(processReply);Pump();
+                Check(processStatus.Text=="正在运行 git status --short"&&processStatus.TextTrimming==TextTrimming.CharacterEllipsis,"the live command retains its first token and ellipsizes long text");
+                command.StartedAt=DateTime.UtcNow-TimeSpan.FromSeconds(3);
+                processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending",tools:new[]{processTools[0],second,third,command});
+                processView.Update(processReply);
+                Wait(()=>processStatus.Text=="正在等待命令结果：git status --short");
+                Check(processStatus.Text=="正在等待命令结果：git status --short","a command still running shows that the result is pending without a new tool event");
+                command.Status="complete";command.TranscriptOffset=(firstParagraph+after+final).Length;command.TranscriptOrder=4;
+                processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"pending",tools:new[]{processTools[0],second,third,command});processView.Update(processReply);Pump();
+                expected=expected.Concat(new[]{"已运行命令"}).ToArray();
+                Check(sequence().SequenceEqual(expected)&&processStatus.Text=="正在整理结果",
+                    "a finished command has a short localized caption while the assistant processes its result");
+                processReply=processLog.Update(processReply.Id,firstParagraph+after+final,"complete");processView.Update(processReply);Pump();var completedProcess=All<StackPanel>(processView).Single(p=>p.Name=="ThinkingProcess");var completedActions=All<StackPanel>(processView).Single(p=>p.Name=="ReplyActions");Check(completedProcess.IsVisible&&!processExp.IsExpanded&&completedProcess.TranslatePoint(new Point(),processView).Y>=completedActions.TranslatePoint(new Point(0,completedActions.ActualHeight),processView).Y,"completed reply retains a folded process record below actions");
+                Check(sequence().SequenceEqual(expected),"completion preserves inline results in place");
+                var savedTimeline=new HistoryStore(Path.Combine(folder,"timeline-history"));
+                savedTimeline.SaveAsync("timeline",new[]{processReply}).GetAwaiter().GetResult();
+                var reloadedTimeline=savedTimeline.Load("timeline").Single();
+                processView.Update(reloadedTimeline);Pump();
+                Check(sequence().SequenceEqual(expected),"encrypted history reopens with the original inline result order");
+                Check(All<TextBlock>(processView).Where(t=>t.Name=="TranscriptToolSummary").All(t=>t.Foreground==processStatus.Foreground)
+                    && processStatus.Foreground==AgentUi.Muted,"completed tool labels share the same grey foreground as the thinking status");
+                Check(All<Expander>(processView).Where(e=>e.Name=="TranscriptToolResult").All(e=>
+                {
+                    var header=(StackPanel)e.Header;
+                    var icon=(FrameworkElement)header.Children[0];
+                    var label=(TextBlock)header.Children[1];
+                    double iconBottom=icon.TranslatePoint(new Point(0,icon.ActualHeight),header).Y;
+                    double labelBottom=label.TranslatePoint(new Point(0,label.ActualHeight),header).Y;
+                    return Math.Abs(iconBottom-labelBottom)<1 && label.TextWrapping==TextWrapping.NoWrap;
+                }),"inline tool result icons and single-line labels share the same bottom edge");
+                var inlineResult=All<Expander>(processView).First(e=>e.Name=="TranscriptToolResult");
+                inlineResult.IsExpanded=true;processView.Update(reloadedTimeline);Pump();
+                Check(inlineResult.IsExpanded,"an expanded inline result stays open across updates");
                 var inspect=All<Button>(processView).Single(b=>b.Name=="MoreReply").ContextMenu.Items.OfType<MenuItem>().Single(i=>i.Header as string=="查看思考与工具记录");inspect.IsChecked=true;inspect.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();Check(processExp.IsExpanded && All<StackPanel>(processView).Single(p=>p.Name=="ThinkingProcess").IsVisible,"more menu reopens full process history after final answer");processHost.Close();
+                var gitProgress=new ChatWindow.WorkSummaryOverview(full);
+                var gitHost=new Window{Width=360,Height=360,Content=gitProgress};
+                gitHost.Show();
+                const string sha="0123456789abcdef0123456789abcdef01234567";
+                var githubTask=new AgentTaskState
+                {
+                    SourcePins=new List<GitHubSourcePin>{
+                        new GitHubSourcePin("fixture/base","main",sha,false,"primary","source/base"),
+                        new GitHubSourcePin("fixture/reference","trunk",sha,false,"reference","source/reference")},
+                    GitHubDestination=new GitHubWriteTarget{Tool="github_push",Repository="fixture/output",Branch="feature",Commit=sha},
+                    GitHubCi=new GitHubCiReport("fixture/output",sha,"pending",false,
+                        new[]{new GitHubCiRun("Build","push","queued","","123")})
+                };
+                var refreshGitHub=typeof(ChatWindow.WorkSummaryOverview).GetMethod("RefreshGitHubProgress",BindingFlags.Instance|BindingFlags.NonPublic);
+                refreshGitHub.Invoke(gitProgress,new object[]{githubTask});Pump();
+                var gitSources=All<TextBlock>(gitProgress).Where(t=>t.Name=="GitHubWorkSource").Select(t=>t.Text).ToArray();
+                Check(gitSources.SequenceEqual(new[]{"主仓库 fixture/base · source/base","参考仓库 fixture/reference · source/reference"}) &&
+                    All<TextBlock>(gitProgress).Single(t=>t.Name=="GitHubWorkDestination").Text=="推送目标 fixture/output" &&
+                    All<TextBlock>(gitProgress).Single(t=>t.Name=="GitHubWorkRevision").Text=="feature @ "+sha,
+                    "Work Summary shows verified sources and the exact push destination");
+                var ciCard=All<Expander>(gitProgress).Single(e=>e.Name=="GitHubCiCard");
+                Check(!ciCard.IsExpanded&&((TextBlock)ciCard.Header).Text=="CI · 运行中","CI summary starts folded with the current result");
+                ciCard.IsExpanded=true;
+                githubTask.GitHubCi=new GitHubCiReport("fixture/output",sha,"failed",false,
+                    new[]{new GitHubCiRun("Build","push","completed","failure","123")});
+                refreshGitHub.Invoke(gitProgress,new object[]{githubTask});Pump();
+                Check(ciCard.IsExpanded&&((TextBlock)ciCard.Header).Text=="CI · 失败" &&
+                    All<Button>((DependencyObject)ciCard.Content).Single(b=>b.Name=="GitHubCiWorkflow").IsEnabled,
+                    "CI updates preserve expansion and expose the workflow log action");
+                gitHost.Close();
                 foreach(Window window in new Window[]{full,quick})
                 {
                     var last=All<Border>(window).Last(b=>b.Name=="AssistantMessage");var actions=All<StackPanel>(last).Single(p=>p.Name=="ReplyActions");Check(actions.IsVisible && actions.Children.Count==3 && All<Button>(actions).All(b=>b.Content is Viewbox),"exactly three graphical actions appear after completion");

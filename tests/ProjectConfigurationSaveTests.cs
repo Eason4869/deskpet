@@ -44,6 +44,27 @@ namespace Dafeiyu.Tests
             Check(!Directory.GetFiles(root,"*.configuration-*.tmp").Any(),"failed project transaction cleans only its owned temporary file");
             store.BeforeConfigurationCommit=null;var latest=store.Load();latest.Projects.Single().Goal="normal-after-failure";store.Save(latest);
             Check(store.Load().Projects.Single().Goal=="normal-after-failure","failed configuration leaves no publication fence behind");
+            var currentCatalog=store.Load();var owner=currentCatalog.Projects.Single();
+            var work=owner.Conversations.Single();work.Mode="work";store.Save(currentCatalog);
+            using(var cancel=new CancellationTokenSource())
+            {
+                store.BeforeConfigurationCommit=cancel.Cancel;
+                bool cancelled=false;
+                try{using(await store.SaveProjectRepositoryLinkAsync(owner,work.Id,"fixture/sample",cancel.Token)){}}
+                catch(OperationCanceledException){cancelled=true;}
+                Check(cancelled&&String.IsNullOrEmpty(store.Load().Projects.Single().GitHubRepositoryLink),
+                    "cancelled association leaves the persisted project unlinked");
+            }
+            store.BeforeConfigurationCommit=null;
+            using(var publication=await store.SaveProjectRepositoryLinkAsync(owner,work.Id,"fixture/sample",CancellationToken.None))
+                publication.Publish(owner);
+            Check(owner.GitHubRepositoryLink=="fixture/sample"&&store.Load().Projects.Single().GitHubRepositoryLink=="fixture/sample",
+                "association is published to the current project and persisted");
+            bool rejected=false;
+            try{using(await store.SaveProjectRepositoryLinkAsync(owner,work.Id,"fixture/other",CancellationToken.None)){}}
+            catch(InvalidOperationException){rejected=true;}
+            Check(rejected&&store.Load().Projects.Single().GitHubRepositoryLink=="fixture/sample",
+                "association never replaces a repository already set for the project");
             File.WriteAllText(path,"{invalid");bool invalid=false;try{using(await store.SaveProjectConfigurationAsync(project,changed)){} }catch(Exception){invalid=true;}
             Check(invalid&&File.ReadAllText(path)=="{invalid","unreadable project catalog is never replaced with defaults");
         }

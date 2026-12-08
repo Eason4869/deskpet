@@ -218,7 +218,7 @@ namespace Dafeiyu
                                     pendingGuidance.Clear();
                                     return new {prompt=guidance};
                                 }
-                                try { return new {prompt=workspace.WorkContinuation()}; }
+                                try { return new {prompt=await workspace.WorkContinuationAsync(token).ConfigureAwait(false)}; }
                                 catch(ApiException error) { interrupted=error; return new {prompt=(string)null}; }
                             }
                             string name=CodexRpcPeer.String(data,"name"), id=CodexRpcPeer.String(data,"callId");

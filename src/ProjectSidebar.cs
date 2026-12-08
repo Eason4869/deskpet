@@ -176,11 +176,11 @@ namespace Dafeiyu
             var nameGrid=new Grid();nameGrid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(24)});nameGrid.ColumnDefinitions.Add(new ColumnDefinition());
             var glyph=UiIcons.Image("folder",AgentUi.Muted);glyph.Width=glyph.Height=17;glyph.VerticalAlignment=VerticalAlignment.Center;nameGrid.Children.Add(glyph);
             var nameHost=new Grid();name.Name="NewProjectName";name.FontSize=13;name.VerticalContentAlignment=VerticalAlignment.Center;
-            var namePrompt=LocalizedUi.Text(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeB")),13,Ui.Brush("#B8BCC2"));namePrompt.IsHitTestVisible=false;namePrompt.VerticalAlignment=VerticalAlignment.Center;
-            nameHost.Children.Add(name);nameHost.Children.Add(namePrompt);Grid.SetColumn(nameHost,1);nameGrid.Children.Add(nameHost);
+            var namePrompt=LocalizedUi.Text(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeB")),13,Ui.Brush("#B8BCC2"));
+            namePrompt.Name="NewProjectNamePlaceholder";
+            nameHost.Children.Add(name);Ui.AlignFieldPlaceholder(nameHost,name,namePrompt);nameHost.Children.Add(namePrompt);
+            Grid.SetColumn(nameHost,1);nameGrid.Children.Add(nameHost);
             nameField.Child=nameGrid;Grid.SetRow(nameField,1);root.Children.Add(nameField);
-            Action syncPrompt=delegate{namePrompt.Visibility=String.IsNullOrEmpty(name.Text)?Visibility.Visible:Visibility.Collapsed;};
-            name.TextChanged+=delegate{syncPrompt();};syncPrompt();
 
             var sourceLabel=LocalizedUi.Text(()=>(TextResources.Get("projectSidebar.newProjectDialog.text.alternativeC")),12,AgentUi.Muted);sourceLabel.Margin=new Thickness(0,16,0,0);Grid.SetRow(sourceLabel,2);root.Children.Add(sourceLabel);
 

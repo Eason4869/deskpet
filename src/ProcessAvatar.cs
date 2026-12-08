@@ -31,18 +31,6 @@ namespace Dafeiyu
             processRecordSummary=Ui.Text("",11,AgentUi.Muted);processRecordSummary.Name="ProcessRecordSummary";processRecordSummary.Margin=new Thickness(27,2,0,5);processRecordSummary.Visibility=Visibility.Collapsed;processDetails.Children.Add(processRecordSummary);
         }
 
-        void PositionProcessRecord(bool pending)
-        {
-            if(user)return;var panel=(StackPanel)Child;
-            int index=panel.Children.IndexOf(thoughtArea);
-            if(pending)
-            {
-                if(index>panel.Children.IndexOf(Body)){panel.Children.Remove(thoughtArea);panel.Children.Insert(panel.Children.IndexOf(Body),thoughtArea);}
-            }
-            else if(index!=panel.Children.Count-1){panel.Children.Remove(thoughtArea);panel.Children.Add(thoughtArea);}
-            thoughtArea.Margin=pending?new Thickness(0):new Thickness(0,10,0,0);
-        }
-
         void RefreshProcessRecordSummary(ChatMessage message,List<AgentToolEvent> events)
         {
             if(user)return;
@@ -71,7 +59,8 @@ namespace Dafeiyu
         }
         void RefreshProcessMotion(bool animationsEnabled)
         {
-            bool running=!user&&IsLoaded&&current!=null&&current.Status=="pending"&&animationsEnabled&&SystemParameters.ClientAreaAnimation;
+            bool running=!user&&IsLoaded&&current!=null&&current.Status=="pending"&&current.ReplyAttention==WorkAttention.None&&
+                animationsEnabled&&SystemParameters.ClientAreaAnimation;
             if(!running)
             {
                 StopShimmer();

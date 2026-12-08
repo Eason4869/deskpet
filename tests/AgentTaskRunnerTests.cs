@@ -37,15 +37,18 @@ namespace Dafeiyu.Tests
             {
                 workspace.ConfigureWorkCompletion();
                 workspace.BeginTask(new AgentTaskState{Workspace=root,Goal="Build and verify the project"});
+                var retries=new List<int>();workspace.ReplyRetrying=retries.Add;
                 string continuation=workspace.WorkContinuation();
                 Check(continuation.Contains("Build and verify the project"),"an unreported outcome continues the same work goal");
                 workspace.RecordWorkResult(new Dictionary<string,object>{{"status","complete"},{"kind","delivery"},{"summary","Built"}});
                 Check(workspace.WorkContinuation().Contains("evidence"),"delivery without host evidence requires another attempt");
                 workspace.RecordTool(new AgentToolEvent{Id="build",Name="build_project",Status="error"});
+                for(int attempt=3;attempt<=5;attempt++)
+                    Check(workspace.WorkContinuation().Contains("SAME user task"),"retries use the existing work task");
                 bool interrupted=false;
                 try { workspace.WorkContinuation(); }
                 catch(ApiException error) { interrupted=error.Code==AgentWorkCompletion.InterruptedCode; }
-                Check(interrupted,"two automatic continuations are followed by a resumable incomplete outcome");
+                Check(interrupted&&String.Join(",",retries)=="1,2,3,4,5","five numbered continuations are followed by a resumable incomplete outcome");
             }
             using(var workspace=new AgentWorkspace(root))
             {

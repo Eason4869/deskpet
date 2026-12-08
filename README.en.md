@@ -8,13 +8,13 @@ DeskPet puts an animated companion on your desktop. Pet it or pick a new outfit,
 
 ## Download and install
 
-Stable version 1.0.13 runs on Windows 10 / 11 x64 with .NET Framework 4.8 or later. Choose a file from the release’s **Assets** list. Development builds are marked **Pre-release**.
+Stable version 1.0.14 runs on Windows 10 / 11 x64 with .NET Framework 4.8 or later. Choose a file from the release’s **Assets** list. Development builds are marked **Pre-release**.
 
 | Edition | File | How to open it |
 | --- | --- | --- |
-| Installer | `DeskPet-Windows-Setup-1.0.13.exe` | Run the wizard to install for your Windows account. |
-| Lightweight portable | `DeskPet-Windows-1.0.13.zip` | Extract the ZIP and run **桌面伙伴.exe**. The Copilot runtime downloads on first use. |
-| Full portable | `DeskPet-Windows-Full-1.0.13.zip` | Extract the ZIP and run **桌面伙伴.exe**. The Copilot runtime is included. |
+| Installer | `DeskPet-Windows-Setup-1.0.14.exe` | Run the wizard to install for your Windows account. |
+| Lightweight portable | `DeskPet-Windows-1.0.14.zip` | Extract the ZIP and run **桌面伙伴.exe**. The Copilot runtime downloads on first use. |
+| Full portable | `DeskPet-Windows-Full-1.0.14.zip` | Extract the ZIP and run **桌面伙伴.exe**. The Copilot runtime is included. |
 
 The wizard’s first page selects **Download complete companion packs** and **Install runtime dependencies** by default. When you click Install, the download assistant fetches full packs for all five companions and the GitHub Copilot runtime. You can deselect either option and download it later from the app.
 

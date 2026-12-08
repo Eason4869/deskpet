@@ -172,7 +172,6 @@ namespace Dafeiyu
         readonly StackPanel options = new StackPanel();
         readonly Button send;
         readonly TextBox input;
-        readonly TextBlock placeholder;
         int? selected;
         internal AgentQuestionRequest Request { get { return request; } }
         internal string ReplyId;
@@ -282,9 +281,8 @@ namespace Dafeiyu
                 input.MinHeight = 32;
                 input.MaxLength = 8000;
                 input.MaxHeight = 74;
-                placeholder = LocalizedUi.Text(() => TextResources.Get("agentQuestion.freeInput"), 12, Ui.Muted);
-                placeholder.Margin = new Thickness(11, 7, 6, 0);
-                placeholder.IsHitTestVisible = false;
+                var placeholder = LocalizedUi.Text(() => TextResources.Get("agentQuestion.freeInput"), 12, Ui.Muted);
+                placeholder.Name = "AgentQuestionPlaceholder";
                 LocalizedUi.Automation(input, () => TextResources.Get("agentQuestion.freeInput"));
                 input.TextChanged += delegate
                 {
@@ -299,6 +297,7 @@ namespace Dafeiyu
                 };
                 var response = new Grid { Margin = new Thickness(0, 0, 8, 0) };
                 response.Children.Add(input);
+                Ui.AlignFieldPlaceholder(response, input, placeholder);
                 response.Children.Add(placeholder);
                 footer.Children.Add(response);
             }
@@ -371,7 +370,6 @@ namespace Dafeiyu
                 option.Background = isSelected ? ThemeManager.Brush("#EAF2FF", "#233650") : Brushes.Transparent;
                 option.BorderBrush = isSelected ? ThemeManager.Brush("#B8D0F5", "#4B6191") : Brushes.Transparent;
             }
-            if (placeholder != null) placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             send.IsEnabled = selected.HasValue || input != null && !String.IsNullOrWhiteSpace(input.Text);
         }
 

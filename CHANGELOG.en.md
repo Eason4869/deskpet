@@ -2,6 +2,34 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.14
+
+- **Check out GitHub source.** Share one or more GitHub repository links in a Work conversation. The agent can check out a specific revision, distinguish the primary repository from reference repositories, and ask for confirmation before linking an unlinked project.
+- **Deliver changes to GitHub.** Create repositories, commit and push changes, open pull requests, and check GitHub Actions for a specific commit from the conversation. Agent-created commits keep the user's author identity and credit DeskPetEbao as a co-author.
+- **GitHub Work Summary.** See source repositories, the actual push destination, and expandable CI results. Resume the task after reconnecting GitHub or verify an uncertain write against the remote before continuing.
+- **Activity and tool results.** Live status stays at the end of the reply, including file operations, commands, approvals, user input, source checkout, builds, tests, and CI. Completed results appear as gray, expandable summaries at the point they occurred, with icons and text aligned along the bottom.
+- **Reply retries.** Recoverable interruptions and incomplete replies retry up to five times. The current attempt appears at the end of the reply. Stopping the reply cancels further retries.
+- **Work questions.** Submitted questions and answers share a user message bubble. Long entries fade at the cutoff and expand on click. Carets align with placeholders in the free-form answer and new project name fields.
+- **Work composer.** Use `@` to select skills and references and `/` to open conversation commands.
+
+## 1.0.14-dev.2 · Windows preview
+
+- **GitHub repository linking.** When Work resolves a verified GitHub repository for an unlinked project, DeskPet asks for confirmation. Submit Yes to save the link and use it in the current conversation.
+
+- **GitHub development workflow.** Check out source from one or more GitHub links in a conversation, create repositories, commit and push changes, open pull requests, and check GitHub Actions for a specific commit. Git commits created by the agent keep the user's author identity and credit DeskPetEbao as a co-author.
+- **Conversation activity.** Live progress stays at the end of the reply. Tool results appear between reply paragraphs as they complete and keep their positions afterward.
+
+- **Work status.** Show when work is waiting for approval, an answer, or a command result. Show progress for source acquisition, builds, tests, and CI. Select skills with `@` and use `/` for conversation commands.
+
+- **GitHub progress.** Work Summary shows primary and reference repositories and the actual push destination. Resume after reconnecting or verify uncertain GitHub writes against remote results. Expand CI status to see the commit, workflows, and log links.
+
+## 1.0.14-dev.1 · Windows preview
+
+- **Reply retries.** Recoverable interruptions and incomplete replies retry up to five times, with reconnection progress shown in the original reply. Stopping the reply cancels further retries.
+- **Work questions.** Submitted questions and answers appear together in a user message bubble. Long entries fade at the cutoff and can be expanded to show the full text.
+- **Text inputs.** Aligned the empty caret with the placeholder in the free-form answer and project name fields.
+- **GitHub repository linking.** The Work Summary offers repository linking even when a project has no local Git repository or existing link.
+
 ## 1.0.13
 
 - **Windows setup.** The wizard’s download assistant installs the complete packs for all five companions and the GitHub Copilot runtime by default. Either option can be deselected.
