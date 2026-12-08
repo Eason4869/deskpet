@@ -31,8 +31,15 @@ namespace Dafeiyu.Tests
                 Check(saved.Last().WorkMode && saved.Last().ProcessingMilliseconds==reply.ProcessingMilliseconds && saved.Last().ProcessingStartedAt.HasValue && Math.Abs((saved.Last().ProcessingStartedAt.Value-reply.ProcessingStartedAt.Value).TotalMilliseconds)<1,"encrypted history retains request mode start time and final duration at JSON millisecond precision");
                 Check(saved.Last().Content==reply.Content && !saved.Last().Reasoning.Contains("先读取文件"),"history reopen preserves public narration in the body");
                 task=session.SendTextAsync("继续",settings,"E包");api.Answer("现在检查第二个文件。");api.Tool("running");api.Tool("complete");api.Answer("检查结果已确认。");api.Tool("running");await session.StopAsync();try{await task;}catch(OperationCanceledException){}
-                Check(session.History.Messages.Last().Status=="cancelled" && session.History.Messages.Last().ToolEvents.Single().Status=="error","cancel marks running tool interrupted and keeps history");
-                var cancelled=session.History.Messages.Last();Check(cancelled.ProcessingLabel(DateTime.UtcNow)==cancelled.ProcessingLabel(DateTime.UtcNow.AddMinutes(5)),"cancelled timer remains frozen");
+                var cancelled=session.History.Messages.Last();
+                var cancelledTools=cancelled.ToolEvents;
+                Check(cancelled.Status=="cancelled" && cancelledTools.Count==2 &&
+                    cancelledTools[0].Status=="complete" && cancelledTools[1].Status=="cancelled",
+                    "cancellation preserves completed tools and marks only the running tool cancelled");
+                Check(cancelledTools[0].TranscriptOffset=="现在检查第二个文件。".Length &&
+                    cancelledTools[1].TranscriptOffset==cancelled.Content.Length,
+                    "cancellation keeps the completed tool in place and records the cancelled tool at the end");
+                Check(cancelled.ProcessingLabel(DateTime.UtcNow)==cancelled.ProcessingLabel(DateTime.UtcNow.AddMinutes(5)),"cancelled timer remains frozen");
                 Check(cancelled.Content.Contains("第二个文件") && cancelled.Content.Contains("检查结果已确认") && cancelled.Reasoning.Length==0,"cancellation retains public narration across repeated tool starts");
                 task=session.SendTextAsync("继续原任务",settings,"E包");api.Answer("我会先执行流程B。");api.Tool("running");
                 session.RegisterGuidance(session.PersonaId,"retain-public-text","顺便告诉我进度",null);
@@ -114,7 +121,18 @@ namespace Dafeiyu.Tests
         {
             Action<string> delta,reasoning;Action<AgentToolEvent> tools;TaskCompletionSource<string> done;string text="";public int PlainCalls,AgentCalls;public string PlainSystem;public bool ReadOnly;public string System;
             public Task<string> ChatAgentAsync(ConnectionSettings s,IList<ChatMessage> m,AgentWorkspace w,Action<string> a,Action<string> r,Action<AgentToolEvent> t,bool stream,CancellationToken c){AgentCalls++;ReadOnly=w.ReadOnly;System=m.First().Content;text="";delta=a;reasoning=r;tools=t;done=new TaskCompletionSource<string>();c.Register(()=>done.TrySetCanceled());return done.Task;}
-            public void Think(string value){reasoning(value);}public void Answer(string value){text+=value;delta(value);}public void Tool(string status){if(status=="running")text="";tools(new AgentToolEvent{Id="call",Name="read_file",Summary="已读取 note.md",Status=status});}public void Finish(){done.SetResult(text);}
+            int toolCall;
+            public void Think(string value){reasoning(value);}public void Answer(string value){text+=value;delta(value);}
+            public void Tool(string status)
+            {
+                if(status=="running")
+                {
+                    toolCall++;
+                    text="";
+                }
+                tools(new AgentToolEvent{Id="call-"+toolCall,Name="read_file",Summary="已读取 note.md",Status=status});
+            }
+            public void Finish(){done.SetResult(text);}
             public void Fail(){done.SetException(new ApiException("fixture failure"));}
             public Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken c){PlainCalls++;PlainSystem=m.First().Content;return Task.FromResult("普通回复");}public Task<string> TranscribeAsync(ConnectionSettings s,byte[] w,CancellationToken c){throw new NotSupportedException();}public Task<byte[]> SpeechAsync(ConnectionSettings s,string v,string t,CancellationToken c){throw new NotSupportedException();}public void Dispose(){}
         }
