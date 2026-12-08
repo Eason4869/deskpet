@@ -15,7 +15,7 @@ namespace Dafeiyu.Tests
         static int checks;static void Check(bool ok,string why){if(!ok)throw new Exception(why);checks++;Console.WriteLine("PASS "+why);}
         sealed class Handler:HttpMessageHandler
         {
-            public readonly List<string> Requests=new List<string>();public string Body="";
+            public readonly List<string> Requests=new List<string>();public string Body="",CiBody;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
             {
                 Requests.Add(request.Method+" "+request.RequestUri+" auth="+(request.Headers.Authorization==null?"none":request.Headers.Authorization.Scheme+" "+request.Headers.Authorization.Parameter));
@@ -28,6 +28,9 @@ namespace Dafeiyu.Tests
                 if(path=="/repos/fixture-user/new-repo/pulls")json="{\"number\":18}";
                 if(path=="/repos/fixture/sample")json="{\"full_name\":\"fixture/sample\",\"default_branch\":\"trunk\",\"private\":false}";
                 if(path=="/repos/fixture/sample/commits/trunk")json="{\"sha\":\""+PinnedCommit+"\"}";
+                if(path=="/repos/fixture/other")json="{\"full_name\":\"fixture/other\",\"default_branch\":\"main\",\"private\":false}";
+                if(path=="/repos/fixture/other/commits/main")json="{\"sha\":\""+OtherCommit+"\"}";
+                if(path=="/repos/fixture/sample/actions/runs" && CiBody!=null)json=CiBody;
                 if(path=="/repos/fixture/sample/pulls")json="{\"number\":17,\"html_url\":\"https://example.test/untrusted\"}";
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(json)});
             }
@@ -70,6 +73,10 @@ namespace Dafeiyu.Tests
                 OfficialGitHubAppRepositoryAccess();
                 RecoverRepositoryFromTask();
                 RepositoryToolsInPlanMode();
+                MultipleRepositorySources();
+                RepositoryCliRoutes();
+                CheckCommitCi();
+                OfferedProjectRepositoryAssociation().GetAwaiter().GetResult();
                 CreateRepositoryWithoutAnExistingBinding();
                 AuthenticatedTransportChecksAccountBeforeWriting();
                 CredentialManagerChecksAccountBeforeUsingCredential();
@@ -100,6 +107,88 @@ namespace Dafeiyu.Tests
         }
 
         const string PinnedCommit="0123456789abcdef0123456789abcdef01234567";
+
+        const string OtherCommit="fedcba9876543210fedcba9876543210fedcba98";
+
+        static void MultipleRepositorySources()
+        {
+            string root=Path.Combine(Path.GetTempPath(),"deskpet-multiple-sources-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                using(var workspace=new AgentWorkspace(root,true))
+                {
+                    var handler=new Handler();
+                    workspace.ConfigureGitHubAutomation(new PetSettings());
+                    workspace.ConfigureGitHub(new GitHubClient(new Uri(GitHubClient.PublicApi),handler,"global/unrelated",""));
+                    workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,null,null,"multiple-sources");
+                    workspace.ConfigureDesktopSession();
+                    string[] input={"Develop from https://github.com/fixture/sample and https://github.com/fixture/other"};
+                    workspace.ConfigureRepositoryTask(input);
+                    Func<string,string,string> invoke=(tool,args)=>workspace.ExecuteAsync(tool,args,CancellationToken.None).GetAwaiter().GetResult();
+                    Check(TextResources.IsToolError(invoke(AgentRepositoryTools.Resolve,"{}")) &&
+                        TextResources.IsToolError(invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/unrelated\"}")) &&
+                        handler.Requests.Count==0,"Multiple links require an exact target from the current user's repository scope");
+                    Check(invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/sample\"}").Contains(PinnedCommit) &&
+                        invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/other\"}").Contains(OtherCommit),
+                        "Both source links can be resolved independently");
+                    var checkpoint=workspace.TaskState;
+                    var serializer=new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(AgentTaskState));
+                    using(var stream=new MemoryStream())
+                    {
+                        serializer.WriteObject(stream,checkpoint);
+                        stream.Position=0;
+                        checkpoint=(AgentTaskState)serializer.ReadObject(stream);
+                    }
+                    int previousRequests=handler.Requests.Count;
+                    workspace.ConfigureRepositoryTask(input,checkpoint);
+                    Check(checkpoint.SourcePins.Count==2 &&
+                        invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/sample\"}").Contains(PinnedCommit) &&
+                        invoke(AgentRepositoryTools.Resolve,"{\"repository\":\"fixture/other\"}").Contains(OtherCommit) &&
+                        handler.Requests.Count==previousRequests,"Both independently pinned commits survive serialization and resume");
+                    string read=invoke(AgentRepositoryTools.Read,"{\"commit\":\""+OtherCommit+"\",\"repo_path\":\"README.md\"}");
+                    Check(read.Contains("hello github") && handler.Requests.Last().Contains("/repos/fixture/other/contents/README.md?ref="+OtherCommit),
+                        "A pinned read reaches the matching repo and never uses the unrelated global default");
+                }
+            }
+            finally{Directory.Delete(root);}
+        }
+
+        static void RepositoryCliRoutes()
+        {
+            var allows=typeof(GitHubCliTransport).GetMethod("AllowsRequest",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+            Func<HttpMethod,string,bool> request=(verb,path)=>(bool)allows.Invoke(null,new object[]{verb,path});
+            Check(request(HttpMethod.Get,"/repos/fixture/sample/commits/feature%2Fsource") &&
+                !request(HttpMethod.Post,"/repos/fixture/sample/commits/trunk") &&
+                !request(HttpMethod.Get,"/repos/fixture/sample/commits/%2e%2e") &&
+                request(HttpMethod.Get,"/repos/fixture/sample/actions/runs?head_sha="+PinnedCommit) &&
+                !request(HttpMethod.Post,"/repos/fixture/sample/actions/runs"),
+                "GitHub CLI transport allows pinned reads and CI queries while rejecting writes and traversal");
+        }
+
+        static void CheckCommitCi()
+        {
+            var handler=new Handler();
+            using(var client=new GitHubClient(new Uri("https://api.github.com"),handler,"fixture/sample","secret"))
+            {
+                Func<string> check=()=>client.CheckRepositoryCiAsync("fixture/sample",PinnedCommit,0,CancellationToken.None).GetAwaiter().GetResult();
+                Func<string,string,string> run=(status,conclusion)=>"{\"total_count\":1,\"workflow_runs\":[{\"id\":123,\"workflow_id\":55,\"head_sha\":\""+PinnedCommit+"\",\"name\":\"Windows\",\"status\":\""+status+"\",\"conclusion\":"+conclusion+"}]}";
+                handler.CiBody="{\"total_count\":0,\"workflow_runs\":[]}";
+                Check(check().Contains("\"status\":\"no_runs\""),"No workflow runs cannot report successful CI");
+                handler.CiBody=run("in_progress","null");
+                Check(check().Contains("\"status\":\"pending\""),"CI still running is reported as pending");
+                handler.CiBody=run("completed","\"failure\"");
+                Check(check().Contains("\"status\":\"failed\""),"A failed workflow fails the commit CI check");
+                handler.CiBody=run("completed","\"success\"");
+                var passed=check();
+                Check(passed.Contains("\"status\":\"success\"") && passed.Contains("/actions/runs/123") &&
+                    handler.Requests.All(r=>r.Contains("head_sha="+PinnedCommit)),"CI reports workflow results for the exact commit");
+                handler.CiBody=handler.CiBody.Replace(PinnedCommit,new string('a',40));
+                bool rejected=false;
+                try{check();}catch(FormatException){rejected=true;}
+                Check(rejected,"Unrelated commit runs cannot verify the requested revision");
+            }
+        }
 
         static void RecoverRepositoryFromTask()
         {
@@ -178,6 +267,63 @@ namespace Dafeiyu.Tests
                 }
             }
             finally{Directory.Delete(root);}
+        }
+
+        static async Task OfferedProjectRepositoryAssociation()
+        {
+            if(!WindowsCommandRunner.IsWindowsHost)return;
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"project-link-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                foreach(int option in new[]{1,0})
+                using(var questions=new AgentQuestionController())
+                using(var workspace=new AgentWorkspace(root))
+                {
+                    var handler=new Handler();
+                    var model=new AgentSessionModel("session","project","conversation");
+                    workspace.ConfigureGitHubAutomation(new PetSettings());
+                    workspace.ConfigureGitHub(new GitHubClient(new Uri(GitHubClient.PublicApi),handler,"",""));
+                    workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,null,null,"link-task");
+                    workspace.AttachKernelSession(model);
+                    workspace.ConfigureDesktopSession();
+                    workspace.QuestionProvider=questions;
+                    string stored=null;
+                    workspace.GitHubProjectLinkRequest=async (repository,request,provider,token)=>
+                    {
+                        Check(repository=="fixture/sample"&&request.SessionId=="session"&&request.TaskId==workspace.TaskState.Id,
+                            "verified repository and question are bound to the originating work task");
+                        request.Question=repository;
+                        request.Options=new[]{"Yes","No"};
+                        request.AllowFreeInput=false;
+                        var answer=await provider.AskAsync(request,token).ConfigureAwait(false);
+                        return answer.OptionIndex==0?(stored=repository):null;
+                    };
+                    workspace.ConfigureRepositoryTask(new[]{"请把当前项目关联到 fixture/sample"});
+                    var resolving=workspace.ExecuteAsync(AgentRepositoryTools.Resolve,"{}",CancellationToken.None);
+                    var end=DateTime.UtcNow.AddSeconds(5);
+                    while(questions.Requests.Count==0&&!resolving.IsCompleted&&DateTime.UtcNow<end)await Task.Delay(10);
+                    Check(questions.Requests.Count==1&&stored==null&&!resolving.IsCompleted,"a verified repository waits for the user to choose");
+                    var pending=questions.Requests.Single();
+                    Check(questions.Submit(pending.SessionId,pending.TaskId,pending.CallId,new AgentQuestionAnswer{OptionIndex=option}),"fixture submits the explicit option");
+                    string reply=await resolving;
+                    if(option==0)
+                    {
+                        Check(stored=="fixture/sample"&&reply.Contains("\"project_repository\":\"fixture/sample\""),
+                            "accepted association is returned to the same running turn");
+                        string currentRead=await workspace.ExecuteAsync("github_read_file","{\"path\":\"README.md\"}",CancellationToken.None);
+                        Check(currentRead.Contains("hello github"),"the original work session can immediately read from the associated repository");
+                        Check(!Directory.Exists(Path.Combine(root,".git")),"project association leaves local Git metadata untouched");
+                    }
+                    else
+                    {
+                        Check(stored==null&&reply.Contains(PinnedCommit),"declining preserves the read-only repository selection without saving a link");
+                        string repeated=await workspace.ExecuteAsync(AgentRepositoryTools.Resolve,"{}",CancellationToken.None);
+                        Check(repeated.Contains(PinnedCommit)&&questions.Requests.Count==0,"re-resolving after No does not ask again in the same task");
+                    }
+                }
+            }
+            finally { Directory.Delete(root,true); }
         }
 
         static void CredentialManagerChecksAccountBeforeUsingCredential()
@@ -433,11 +579,15 @@ namespace Dafeiyu.Tests
                     workspace.ConfigureKernel(profiles.PermissionRuntime("build"), null, approval, null, null);
                     workspace.ConfigureAgentProfile(profiles.Get("build"));
                     workspace.ConfigureDesktopSession();
+                    workspace.ConfigureRepositoryTask(new[]{"Create a new GitHub repository and verify its CI"});
                     Func<string, string, string> invoke = (tool, args) =>
                         workspace.ExecuteAsync(tool, args, CancellationToken.None).GetAwaiter().GetResult();
                     Check(workspace.AvailableToolNames.Contains("github_create_repository") &&
-                        !workspace.AvailableToolNames.Contains("github_push"),
-                        "The work agent can create a remote before binding a repository and cannot push an unbound project");
+                        TextResources.IsToolError(invoke("github_push","{}")) && approval.Requests.Count==0,
+                        "An unbound root refuses push before requesting approval while still offering repository creation");
+                    string dynamicTools=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(workspace.DevelopmentToolsForCodex());
+                    Check(new[]{"github_create_repository","github_push","github_create_pull_request","github_check_ci"}.All(name=>dynamicTools.Contains(AgentDevelopmentTools.CodexPrefix+name)),
+                        "Codex work receives repository creation, push, pull request and CI tools");
                     workspace.PlanMode = true;
                     Check(!workspace.AvailableToolNames.Contains("github_create_repository") &&
                         TextResources.IsToolError(invoke("github_create_repository", "{\"name\":\"new-repo\"}")) &&
@@ -472,8 +622,27 @@ namespace Dafeiyu.Tests
                     approval.Allow = true;
                     string pull = invoke("github_create_pull_request",
                         "{\"title\":\"Fixture change\",\"head\":\"fixture-change\",\"base\":\"main\"}");
-                    Check(pull.Contains("\"number\":18") && handler.Requests.Last().Contains("POST https://api.github.com/repos/fixture-user/new-repo/pulls"),
+                    Check(pull.Contains("/pull/18") && handler.Requests.Last().Contains("POST https://api.github.com/repos/fixture-user/new-repo/pulls"),
                         "Creating a branch and opening a pull request use the same verified project repository");
+                    string output=Directory.CreateDirectory(Path.Combine(root,"output")).FullName;
+                    Check(invoke("github_initialize","{\"path\":\"output\"}").Contains("main"),
+                        "An explicitly selected untracked output directory can initialize its own repository");
+                    Git(output,"config","user.name","GitHub Automation Fixture");
+                    Git(output,"config","user.email","fixture@example.test");
+                    File.WriteAllText(Path.Combine(output,"new.txt"),"new project");
+                    Git(output,"add","--","new.txt");
+                    Git(output,"commit","-qm","Independent project");
+                    Git(output,"switch","--detach");
+                    Check(invoke("github_branch","{\"path\":\"output\",\"branch\":\"source-edit\"}").Contains("source-edit") &&
+                        Git(output,"branch","--show-current").Trim()=="source-edit" &&
+                        Git(root,"branch","--show-current").Trim()=="fixture-change",
+                        "A detached checkout can branch without switching the surrounding project");
+                    string tracked=Directory.CreateDirectory(Path.Combine(root,"tracked")).FullName;
+                    File.WriteAllText(Path.Combine(tracked,"tracked.txt"),"parent file");
+                    Git(root,"add","--","tracked/tracked.txt");
+                    Check(TextResources.IsToolError(invoke("github_initialize","{\"path\":\"tracked\"}")) &&
+                        !Directory.Exists(Path.Combine(tracked,".git")),
+                        "Git initialization refuses directories that already contain parent-tracked files");
                     Check(approval.Requests.All(request => request.Action == "github_write"),
                         "GitHub automation goes through the workspace write-approval boundary");
                     workspace.ConfigureAgentProfile(profiles.Get("explore"));

@@ -57,7 +57,7 @@ namespace Dafeiyu.Tests
                     Check(avatar.ActualWidth==20&&avatar.ActualHeight==20&&avatar.CornerRadius.TopLeft==4&&face.Clip is RectangleGeometry,"avatar uses a real 20px rounded image");
                     Check(avatar.TranslatePoint(new Point(20,10),view).X<label.TranslatePoint(new Point(0,0),view).X,"avatar is left of process status text");
                     Check(face.Source==SkinCatalog.GetAvatar(pet.Catalog.Skins.Single(s=>s.Id=="dafeiyu")),"avatar follows message session persona instead of currently selected pet");var originalFace=face.Source;
-                    Check(process.IsVisible&&((StackPanel)view.Child).Children.IndexOf(process)<((StackPanel)view.Child).Children.IndexOf(view.Body),"running process stays above reply body");
+                    Check(process.IsVisible&&((StackPanel)view.Child).Children.IndexOf(process)==((StackPanel)view.Child).Children.Count-1,"running process stays at the end of the reply");
                     if(SystemParameters.ClientAreaAnimation)
                     {
                         var glow=(DropShadowEffect)avatar.Effect;Check(glow.HasAnimatedProperties&&Field(view,"shimmerBrush")!=null,"loaded pending message starts subtle glow with existing text shimmer");
@@ -68,7 +68,7 @@ namespace Dafeiyu.Tests
                     Motion(view,true);if(SystemParameters.ClientAreaAnimation)Check(((DropShadowEffect)avatar.Effect).HasAnimatedProperties,"allowed motion restarts while pending");
                     history.Children.Remove(view);Pump();Check(!((DropShadowEffect)avatar.Effect).HasAnimatedProperties&&Field(view,"shimmerBrush")==null,"unloading releases both animation clocks");
                     Check(!(bool)Field(view,"processMotionSubscribed"),"unloading detaches system motion change subscription");history.Children.Add(view);Pump();if(SystemParameters.ClientAreaAnimation)Check(((DropShadowEffect)avatar.Effect).HasAnimatedProperties,"reloading pending process resumes its glow");
-                    message.Update("正在输出正文","pending");view.Update(message);host.UpdateLayout();Check(process.IsVisible&&((StackPanel)view.Child).Children.IndexOf(process)<((StackPanel)view.Child).Children.IndexOf(view.Body),"streaming body retains running status above output");
+                    message.Update("正在输出正文","pending");view.Update(message);host.UpdateLayout();Check(process.IsVisible&&process.TranslatePoint(new Point(),view).Y>=view.Body.TranslatePoint(new Point(0,view.Body.ActualHeight),view).Y,"streaming body retains running status at the end");
                     session.SelectPersona("marfu");view.Update(message);Check(ReferenceEquals(face.Source,originalFace),"existing message avatar remains stable when session persona changes");
                     message.ToolEvents[0].Status="complete";message.SetProcessingTime(2400);message.Update("结果已经准备完成。","complete");view.Update(message);host.UpdateLayout();
                     var store=new HistoryStore(Path.Combine(root,"history"));store.SaveAsync("avatar",new[]{message}).GetAwaiter().GetResult();var reopenedMessage=new HistoryStore(store.DirectoryPath).Load("avatar").Single();Check(reopenedMessage.CompanionSkinId=="dafeiyu","companion identity survives encrypted history save and a fresh store reopening");

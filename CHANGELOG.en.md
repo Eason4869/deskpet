@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.14-dev.2 · Windows preview
+
+- **GitHub repository linking.** When Work resolves a verified GitHub repository for an unlinked project, DeskPet asks for confirmation. Submit Yes to save the link and use it in the current conversation.
+
+- **GitHub development workflow.** Check out source from one or more GitHub links in a conversation, create repositories, commit and push changes, open pull requests, and check GitHub Actions for a specific commit.
+- **Conversation activity.** Live progress stays at the end of the reply. Tool results appear between reply paragraphs as they complete and keep their positions afterward.
+
 ## 1.0.14-dev.1 · Windows preview
 
 - **Reply retries.** Recoverable interruptions and incomplete replies retry up to five times, with reconnection progress shown in the original reply. Stopping the reply cancels further retries.

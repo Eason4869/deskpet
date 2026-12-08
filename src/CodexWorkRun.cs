@@ -15,12 +15,13 @@ namespace Dafeiyu
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
-        internal const int ToolsetVersion = 9;
+        internal const int ToolsetVersion = 137;
         internal static int ToolsetVersionFor(AgentWorkspace workspace)
         {
             int version=(workspace.HasWorkMailTools?ToolsetVersion:ToolsetVersion-1)+(workspace.HasWorkPluginDraftTool?2:0);
             return version+(workspace.HasWorkCompletion?4:0)+(workspace.QuestionProvider!=null?8:0)+
-                (workspace.RepositoryToolAvailable("github_clone_repository")?16:0)+(workspace.HasWorkSkills?32:0);
+                (workspace.RepositoryToolAvailable("github_clone_repository")?16:0)+(workspace.HasWorkSkills?32:0)+
+                (workspace.CanOfferProjectRepositoryLink?64:0);
         }
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +
@@ -368,12 +369,15 @@ namespace Dafeiyu
             bool terminal = method == "item/completed";
             if (terminal && !finished.Add(id) || !terminal && finished.Contains(id)) return;
             if (kind == "agentMessage" && terminal && !streamed.Contains(id)) Append(CodexRpcPeer.String(item, "text"));
-            if (kind != "commandExecution" && kind != "fileChange") return;
-            string label = kind == "commandExecution" ? Redact(CodexRpcPeer.String(item, "command"), 2000) : String.Join(", ", Values(item, "changes").Select(change => SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"))).Where(path => path != null).Take(4).Select(Path.GetFileName));
+            if (kind != "commandExecution" && kind != "fileChange" && kind != "webSearch") return;
+            string label = kind == "commandExecution" ? Redact(CodexRpcPeer.String(item, "command"), 2000) :
+                kind == "webSearch" ? Redact(CodexRpcPeer.String(item, "query"), 500) :
+                String.Join(", ", Values(item, "changes").Select(change => SafePath(CodexRpcPeer.String(change as IDictionary<string, object>, "path"))).Where(path => path != null).Take(4).Select(Path.GetFileName));
             if (!terminal && activeItems.ContainsKey(id)) return;
             if (terminal) activeItems.Remove(id);
             else activeItems.Add(id, kind);
-            bool successful = CodexRpcPeer.String(item, "status") == "completed";
+            string status=CodexRpcPeer.String(item,"status");
+            bool successful=status=="completed" || kind=="webSearch" && status.Length==0;
             workspace.RecordCodexOperation(session, taskId, id, "codex." + kind, label, terminal, !successful);
             var activity = new AgentToolEvent { Id = id, Name = "codex." + kind, Summary = label, Status = terminal ? successful ? "complete" : "error" : "running" };
             workspace.RecordTool(activity, terminal ? Redact(CodexRpcPeer.String(item, "aggregatedOutput"), 24000) : null);

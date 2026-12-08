@@ -20,7 +20,9 @@ namespace Dafeiyu
         readonly TextBlock elapsed;
         // A lightweight activity line shared by chat and work processing.
         readonly Border activityIcon=new Border{Name="ProcessActivityIcon",Width=14,Height=14,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
-        readonly StackPanel stageFeed=new StackPanel{Name="StageMilestones"};
+        readonly StackPanel transcript=new StackPanel{Name="ReplyTranscript"};
+        readonly Dictionary<string,MarkdownView> transcriptText=new Dictionary<string,MarkdownView>();
+        readonly Dictionary<string,Expander> transcriptResults=new Dictionary<string,Expander>();
         LinearGradientBrush shimmerBrush;System.Windows.Media.Animation.DoubleAnimation shimmerAnimation;
         readonly System.Windows.Threading.DispatcherTimer clock=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
         readonly TextBox details;
@@ -44,7 +46,7 @@ namespace Dafeiyu
             elapsed=Ui.Text("",12,Ui.Brush("#969BA3"));elapsed.Name="ReplyElapsedTime";
             if(!user)panel.Children.Add(new Border{Child=elapsed,BorderBrush=Ui.Brush("#ECECEC"),BorderThickness=new Thickness(0,0,0,1),Padding=new Thickness(0,0,0,8),Margin=new Thickness(0,0,0,10)});
             clock.Tick+=delegate{RefreshElapsed();};Loaded+=delegate{RefreshElapsed();LoadProcessMotion();};Unloaded+=delegate{clock.Stop();UnloadProcessMotion();};
-            thinkingLabel=Ui.InlineText("",12,Ui.Muted);thinkingLabel.Name="ProcessStatus";thinkingLabel.TextWrapping=TextWrapping.NoWrap;thinkingLabel.TextTrimming=TextTrimming.CharacterEllipsis;
+            thinkingLabel=Ui.InlineText("",12,AgentUi.Muted);thinkingLabel.Name="ProcessStatus";thinkingLabel.TextWrapping=TextWrapping.NoWrap;thinkingLabel.TextTrimming=TextTrimming.CharacterEllipsis;
             thinkingLabel.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(1,90)});
             details=TextBox("",13,AgentUi.Muted);details.MaxHeight=240;details.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;details.Margin=new Thickness(20,7,0,8);
             var processDetails=new StackPanel();InitializeProcessAvatar(message,processDetails);processDetails.Children.Add(details);processDetails.Children.Add(toolLog);
@@ -52,9 +54,8 @@ namespace Dafeiyu
             var activityHeader=new StackPanel{Orientation=Orientation.Horizontal};if(!user)activityHeader.Children.Add(processAvatar);activityHeader.Children.Add(activityIcon);activityHeader.Children.Add(thinkingLabel);
             thinking=new Expander{Name="ReasoningDetails",Header=activityHeader,Content=processDetails,IsExpanded=inspectThinking || detailedProcess,BorderThickness=new Thickness(0),Background=Brushes.Transparent,Visibility=Visibility.Collapsed};
             ChatUi.ProcessExpander(thinking);
-            // The black milestone feed sits outside the collapsed expander so it is
-            // actually visible while the work is running.
-            if(!user){thoughtArea.Children.Add(thinking);thoughtArea.Children.Add(stageFeed);panel.Children.Add(thoughtArea);}
+            thoughtArea.Margin=new Thickness(0,10,0,0);
+            if(!user)thoughtArea.Children.Add(thinking);
             if(user && message.Attachments!=null && message.Attachments.Count>0)
             {
                 var files=new WrapPanel{Name="SentAttachments",HorizontalAlignment=user?HorizontalAlignment.Right:HorizontalAlignment.Left,Margin=new Thickness(0,0,0,8)};
@@ -69,7 +70,11 @@ namespace Dafeiyu
                 bubble.Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible;
                 panel.Children.Add(bubble);
             }
-            else panel.Children.Add(Body);
+            else
+            {
+                transcript.Children.Add(Body);
+                panel.Children.Add(transcript);
+            }
             if(!user)panel.Children.Add(pendingQuestionLinks);
             state=Ui.Text("",11,Ui.Muted);state.Margin=new Thickness(0,6,0,0);if(!user)panel.Children.Add(state);
             if(!user){panel.Children.Add(agentJobsHost);panel.Children.Add(generatedImagesHost);panel.Children.Add(changeSummaryHost);panel.Children.Add(outputFiles);panel.Children.Add(workPluginPreviewHost);}
@@ -90,6 +95,7 @@ namespace Dafeiyu
                 var plain=LocalizedUi.With(new MenuItem{Header=TextResources.Get("chatMessageView.chatMessageView.header.alternativeA")},"Header",()=>(TextResources.Get("chatMessageView.chatMessageView.header.alternativeA")));plain.Click+=delegate{try{Clipboard.SetText(MarkdownContent.PlainText(current.Content));}catch(System.Runtime.InteropServices.COMException){session.ReportNotice(TextResources.Message("chatMessageView.chatMessageView.sessionReportNotice"));}};menu.Items.Add(plain);
                 var export=LocalizedUi.With(new MenuItem{Header=TextResources.Get("chatMessageView.chatMessageView.header.alternativeF")},"Header",()=>(TextResources.Get("chatMessageView.chatMessageView.header.alternativeF")));export.Click+=delegate{var picker=new Microsoft.Win32.SaveFileDialog{Filter="Markdown (*.md)|*.md",FileName="DeskPet-reply-"+current.Timestamp.ToLocalTime().ToString("yyyyMMdd-HHmmss")+".md"};if(picker.ShowDialog(host)==true)try{File.WriteAllText(picker.FileName,current.Content,new System.Text.UTF8Encoding(false));}catch(IOException){session.ReportNotice(TextResources.Message("chatMessageView.chatMessageView.sessionReportNotice.alternativeC"));}catch(UnauthorizedAccessException){session.ReportNotice(TextResources.Message("chatMessageView.chatMessageView.sessionReportNotice.alternativeD"));}};menu.Items.Add(export);more.ContextMenu=menu;more.Click+=delegate{regenerate.IsEnabled=!pet.DialogueBusy && !queue.IsRunning;menu.PlacementTarget=more;menu.IsOpen=true;};actions.Children.Add(more);panel.Children.Add(actions);
             }
+            if(!user)panel.Children.Add(thoughtArea);
             Update(message);
         }
         void RefreshElapsed()
@@ -188,26 +194,25 @@ namespace Dafeiyu
             RefreshElapsed();
             bool detailChanged=detailedProcess!=pet.Settings.AgentDetailedProcess;
             if(detailChanged)detailedProcess=pet.Settings.AgentDetailedProcess;
-            Body.Text=message.Content;Body.Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible;
+            var events=message.ToolEvents??new List<AgentToolEvent>();
+            if(user)SetTranscriptText(Body,message.Content);
+            else UpdateTranscript(message.Content,events);
             bool hasThinking=!String.IsNullOrWhiteSpace(message.Reasoning),active=message.Status=="pending";
             bool hasTools=message.ToolEvents!=null && message.ToolEvents.Count>0,workMode=message.WorkMode;
-            // Keep the live status above streamed output. Real process records
-            // remain available beneath the completed reply and its actions.
             bool hasRecord=hasThinking || hasTools || (workMode && message.ProcessingStartedAt.HasValue);
             bool showProcess=!user && (active || hasRecord);
             thoughtArea.Visibility=showProcess?Visibility.Visible:Visibility.Collapsed;
             thinking.Visibility=Visibility.Visible;
             details.Visibility=!workMode && hasThinking?Visibility.Visible:Visibility.Collapsed;
-            stageFeed.Visibility=workMode && active?Visibility.Visible:Visibility.Collapsed;
             // "详细过程" keeps its meaning as an expand-by-default override; the
             // resting state stays collapsed so only the single line shows.
             if(inspectThinking && hasRecord)thinking.IsExpanded=true;
             else if(!active && (processWasPending || firstSnapshot))thinking.IsExpanded=false;
             else if(active && detailChanged)thinking.IsExpanded=detailedProcess;
-            PositionProcessRecord(active);processWasPending=active;
-            var events=message.ToolEvents??new List<AgentToolEvent>();
-            foreach(var id in toolRows.Keys.Where(id=>!events.Any(e=>e.Id==id)).ToArray()){toolLog.Children.Remove(toolRows[id]);toolRows.Remove(id);}
-            foreach(var item in events)
+            processWasPending=active;
+            var recordEvents=events.Where(item=>!transcriptResults.ContainsKey(item.Id)).ToArray();
+            foreach(var id in toolRows.Keys.Where(id=>!recordEvents.Any(e=>e.Id==id)).ToArray()){toolLog.Children.Remove(toolRows[id]);toolRows.Remove(id);}
+            foreach(var item in recordEvents)
             {
                 Expander row;if(!toolRows.TryGetValue(item.Id,out row))
                 {
@@ -216,8 +221,7 @@ namespace Dafeiyu
                     row=new Expander{Name="AgentToolDetails",Header=line,Content=toolDetails,IsExpanded=inspectThinking,Margin=new Thickness(3,2,0,3)};ChatUi.ProcessExpander(row);toolRows[item.Id]=row;toolLog.Children.Add(row);
                 }
                 else if(active && detailChanged)row.IsExpanded=inspectThinking;
-                string summary=(item.Summary??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??item.Name;
-                LocalizedUi.Set(((TextBlock)row.Header),"Text",()=>((item.Status=="running"?"◌ ":item.Status=="error"?"! ":"⌘ ")+summary+(item.Status=="running"?TextResources.Get("chatMessageView.update.text"):"")));((TextBox)row.Content).Text=item.Summary??"";
+                UpdateToolRow(row,item);
             }
             RefreshAgentJobCards(message);
             details.Text=message.Reasoning??"";
@@ -234,12 +238,13 @@ namespace Dafeiyu
             var running=events.LastOrDefault(t=>t.Status=="running" || t.Status=="pending");
             string icon=running==null?null:ActivityIcon(running.Name);
             activityIcon.Visibility=active&&workMode&&icon!=null?Visibility.Visible:Visibility.Collapsed;
+            if(processAvatar!=null)processAvatar.Visibility=active && workMode && running==null?Visibility.Collapsed:Visibility.Visible;
             if(icon!=null&&!String.Equals(activityIcon.Tag as string,icon,StringComparison.Ordinal)){activityIcon.Tag=icon;var glyph=UiIcons.Image(icon,AgentUi.Muted);glyph.Width=activityIcon.Width;glyph.Height=activityIcon.Height;activityIcon.Child=glyph;}
             if(active && workMode)
             {
                 // Work mode: one lightweight line describing the current action.
                 thinkingLabel.Text=running!=null?ActivityVerb(running.Name)+" "+ActivityTarget(running):
-                    events.Count>0?TextResources.Get("chatMessageView.updateProcess.runningNullActivityVerb"):TextResources.Get("chatMessageView.updateProcess.runningNullActivityVerb.alternativeA");
+                    TextResources.Get("chatMessageView.updateProcess.runningNullActivityVerb.alternativeA");
             }
             else if(active)
             {
@@ -252,49 +257,130 @@ namespace Dafeiyu
                 thinkingLabel.Foreground=AgentUi.Muted;
                 LocalizedUi.Set(thinkingLabel,"Text",()=>(workMode?TextResources.Get("chatMessageView.updateProcess.thinkingLabelWorkMode"):TextResources.Get("chatMessageView.updateProcess.thinkingLabelWorkMode.alternativeA")));
             }
-            RefreshStageFeed(events,active,workMode);
             RefreshProcessMotion(SystemParameters.ClientAreaAnimation);
         }
         // Legacy names remain renderable in saved chat history.
         static string ActivityIcon(string name)
         {
-            switch(name){case "write_file":case "edit_file":case "apply_patch":return "edit";case "run_command":case "exec_command":return "terminal";case "open_directory":return "folder-open";case "create_directory":return "folder";case "find_files":case "search_files":case "github_search_code":return "search";case "update_plan":case "list_commands":return "list";case "fetch_url":return "globe";case "restore_file":return "back";default:return "file";}
+            switch(name){case "write_file":case "edit_file":case "apply_patch":return "edit";case "run_command":case "exec_command":case "codex.commandExecution":return "terminal";case "open_directory":return "folder-open";case "create_directory":return "folder";case "find_files":case "search_files":case "github_search_code":return "search";case "update_plan":case "list_commands":return "list";case "fetch_url":case "web_search":case "codex.webSearch":return "globe";case "codex.fileChange":return "edit";case "restore_file":return "back";default:return "file";}
         }
-        // Black, temporary milestone lines for a work run; they disappear with the
-        // process area as soon as the reply is complete.
-        void RefreshStageFeed(List<AgentToolEvent> events,bool active,bool workMode)
+        void UpdateTranscript(string content,List<AgentToolEvent> events)
         {
-            if(!workMode || !active){if(stageFeed.Children.Count>0)stageFeed.Children.Clear();return;}
-            var done=events.Where(t=>t.Status=="complete").Reverse().Take(4).Reverse().ToList();
-            string signature=String.Join("\n",done.Select(t=>t.Id+"\t"+t.Summary));
-            if(signature==(stageFeed.Tag as string))return;stageFeed.Tag=signature;
-            stageFeed.Children.Clear();
-            foreach(var item in done)
+            content=content??"";
+            var results=events.Where(item=>item.TranscriptOffset.HasValue && !AgentTurnRecording.IsUnfinished(item))
+                .OrderBy(item=>item.TranscriptOffset).ThenBy(item=>item.TranscriptOrder).ToArray();
+            var ordered=new List<UIElement>();
+            var markdown=Body;
+            int start=0;
+            foreach(var item in results)
             {
-                string summary=(item.Summary??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??item.Name;
-                var line=Ui.Text("✓ "+summary,12,Ui.Ink);line.TextWrapping=TextWrapping.NoWrap;line.TextTrimming=TextTrimming.CharacterEllipsis;line.Margin=new Thickness(20,1,0,1);line.Name="StageMilestone";
-                stageFeed.Children.Add(line);
+                int end=Math.Max(start,Math.Min(content.Length,item.TranscriptOffset.Value));
+                if(end>0 && end<content.Length && Char.IsLowSurrogate(content[end]) && Char.IsHighSurrogate(content[end-1]))end++;
+                SetTranscriptText(markdown,content.Substring(start,end-start));
+                ordered.Add(markdown);
+                Expander row;
+                if(!transcriptResults.TryGetValue(item.Id,out row))
+                {
+                    var label=Ui.Text("",12,AgentUi.Muted);
+                    label.Name="TranscriptToolSummary";
+                    label.TextTrimming=TextTrimming.CharacterEllipsis;
+                    label.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(1,52)});
+                    var icon=UiIcons.Image(ActivityIcon(item.Name),AgentUi.Muted);
+                    icon.Width=icon.Height=14;icon.Margin=new Thickness(0,0,7,0);
+                    var header=new StackPanel{Orientation=Orientation.Horizontal};
+                    header.Children.Add(icon);header.Children.Add(label);
+                    var full=TextBox("",12,AgentUi.Muted);
+                    full.MaxHeight=200;full.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+                    row=new Expander{Name="TranscriptToolResult",Header=header,Content=full,Margin=new Thickness(0,4,0,4)};
+                    ChatUi.ProcessExpander(row);
+                    transcriptResults.Add(item.Id,row);
+                }
+                var caption=(TextBlock)((StackPanel)row.Header).Children[1];
+                LocalizedUi.Set(caption,"Text",()=>CompletedActivityLabel(item));
+                ((TextBox)row.Content).Text=item.Summary??"";
+                ordered.Add(row);
+                if(!transcriptText.TryGetValue(item.Id,out markdown))
+                {
+                    markdown=new MarkdownView();
+                    transcriptText.Add(item.Id,markdown);
+                }
+                start=end;
+            }
+            SetTranscriptText(markdown,content.Substring(start));
+            ordered.Add(markdown);
+            var keep=new HashSet<UIElement>(ordered);
+            for(int i=transcript.Children.Count-1;i>=0;i--)
+                if(!keep.Contains(transcript.Children[i]))transcript.Children.RemoveAt(i);
+            foreach(var id in transcriptResults.Keys.Where(id=>!keep.Contains(transcriptResults[id])).ToArray())
+            {
+                transcriptResults.Remove(id);
+                transcriptText.Remove(id);
+            }
+            for(int i=0;i<ordered.Count;i++)
+            {
+                var child=ordered[i];
+                if(i<transcript.Children.Count && transcript.Children[i]==child)continue;
+                if(transcript.Children.Contains(child))transcript.Children.Remove(child);
+                transcript.Children.Insert(i,child);
             }
         }
+
+        static void SetTranscriptText(MarkdownView markdown,string content)
+        {
+            if(markdown.Text!=content)markdown.Text=content;
+            markdown.Visibility=String.IsNullOrWhiteSpace(content)?Visibility.Collapsed:Visibility.Visible;
+        }
+
+        static void UpdateToolRow(Expander row,AgentToolEvent item)
+        {
+            string summary=(item.Summary??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??item.Name;
+            LocalizedUi.Set((TextBlock)row.Header,"Text",()=>((item.Status=="running"?"◌ ":item.Status=="error"?"! ":"⌘ ")+summary+(item.Status=="running"?TextResources.Get("chatMessageView.update.text"):"")));
+            ((TextBox)row.Content).Text=item.Summary??"";
+        }
+
+        static string CompletedActivityLabel(AgentToolEvent item)
+        {
+            string operation;
+            switch(item.Name)
+            {
+                case "run_command":case "exec_command":case "codex.commandExecution":
+                    operation=TextResources.Get("nativeAgentClient.agentToolSummary.nameCallName.alternativeN");break;
+                case "web_search":case "codex.webSearch":
+                    operation=TextResources.Get("webSearch.searching");break;
+                default:
+                    return (item.Status=="error"?"! ":"")+FirstActivityLine(item);
+            }
+            return item.Status=="error"?TextResources.Format("nativeAgentClient.agentToolSummary.template.alternativeB",operation):
+                item.Status=="complete"?TextResources.Format("nativeAgentClient.agentToolSummary.template.alternativeA",operation,""):
+                FirstActivityLine(item);
+        }
+
         static string ActivityVerb(string name)
         {
             switch(name)
             {
-                case "write_file":case "edit_file":case "apply_patch":case "create_directory":return TextResources.Get("chatMessageView.activityVerb.text");
-                case "run_command":case "exec_command":case "open_directory":return TextResources.Get("chatMessageView.activityVerb.text.alternativeA");
+                case "write_file":case "edit_file":case "apply_patch":case "create_directory":case "codex.fileChange":return TextResources.Get("chatMessageView.activityVerb.text");
+                case "run_command":case "exec_command":case "open_directory":case "codex.commandExecution":return TextResources.Get("chatMessageView.activityVerb.text.alternativeA");
                 case "read_file":case "read_files":case "list_files":case "find_files":case "search_files":case "list_changes":case "read_output":case "fetch_url":
                 case "github_read_file":case "github_list_files":case "github_search_code":case "github_read_issue":case "github_list_pull_requests":return TextResources.Get("chatMessageView.activityVerb.text.alternativeB");
+                case "web_search":case "codex.webSearch":
+                    return TextResources.Format("nativeAgentClient.agentToolSummary.template",TextResources.Get("webSearch.searching"),"");
                 case "restore_file":return TextResources.Get("chatMessageView.activityVerb.text.alternativeC");
                 case "update_plan":case "list_commands":return TextResources.Get("chatMessageView.activityVerb.text.alternativeD");
                 default:return TextResources.Get("chatMessageView.activityVerb.text.alternativeE");
             }
         }
+        static string FirstActivityLine(AgentToolEvent item)
+        {
+            return (item.Summary??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??item.Name;
+        }
+
         static string ActivityTarget(AgentToolEvent item)
         {
-            string summary=(item.Summary??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()??"";
+            string summary=FirstActivityLine(item);
+            if(item.Name.StartsWith("codex.",StringComparison.Ordinal))return summary;
             int split=summary.IndexOf(' ');
-            if(split>0 && split<summary.Length-1)return summary.Substring(split+1);
-            return String.IsNullOrEmpty(summary)?item.Name:summary;
+            return split>0 && split<summary.Length-1?summary.Substring(split+1):summary;
         }
         // A light band sweeps across the activity text so the working state reads
         // as live without animating the rest of the UI.
@@ -306,9 +392,10 @@ namespace Dafeiyu
             // the animated brush after the first update.
             if(shimmerBrush!=null){thinkingLabel.Foreground=shimmerBrush;return;}
             shimmerBrush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5),MappingMode=BrushMappingMode.RelativeToBoundingBox,SpreadMethod=GradientSpreadMethod.Repeat};
-            shimmerBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0x8B,0x92,0x9C),0));
+            var mutedColor=((SolidColorBrush)AgentUi.Muted).Color;
+            shimmerBrush.GradientStops.Add(new GradientStop(mutedColor,0));
             shimmerBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0xD9,0xDD,0xE4),0.45));
-            shimmerBrush.GradientStops.Add(new GradientStop(Color.FromRgb(0x8B,0x92,0x9C),0.9));
+            shimmerBrush.GradientStops.Add(new GradientStop(mutedColor,0.9));
             // Transform uses device-independent pixels. RelativeTransform moves
             // in brush coordinates, so the sweep actually crosses the text.
             var sweep=new TranslateTransform();shimmerBrush.RelativeTransform=sweep;

@@ -57,6 +57,7 @@ namespace Dafeiyu
         public IAgentQuestionProvider QuestionProvider {get;set;}
         internal Func<ConversationSession,bool> CanAutoReadReply {get;set;}
         internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
+        internal Func<ConversationWorkspace,string,AgentQuestionRequest,IAgentQuestionProvider,CancellationToken,Task<string>> GitHubProjectLinkRequest {get;set;}
         public GeneratedImageStore ImageStore {get;set;}
         public ImageGenerationClient ImageClient {get;set;}
         public ImageGenerationTaskManager ImageTasks {get;set;}
@@ -89,6 +90,9 @@ namespace Dafeiyu
                 workspace.Session.QuestionProvider=QuestionProvider;
                 workspace.Session.CanAutoReadReply=CanAutoReadReply;
                 workspace.Session.GitHubConnectionRequest=GitHubConnectionRequest;
+                var linkProject=GitHubProjectLinkRequest;
+                if(linkProject!=null)
+                    workspace.Session.GitHubProjectLinkRequest=(repository,request,provider,cancel)=>linkProject(workspace,repository,request,provider,cancel);
                 workspace.Session.ImageStore=ImageStore;
                 workspace.Session.ImageClient=ImageClient;
                 workspace.Session.ImageTasks=ImageTasks;

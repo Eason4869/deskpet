@@ -142,6 +142,7 @@ namespace Dafeiyu
         LocalizedMessage localizedNotice;
         public string LastNotice { get{var notice=localizedNotice;return notice==null?lastNotice:notice.Value;} private set{lastNotice=value;localizedNotice=null;} }
         internal Func<AgentQuestionRequest,CancellationToken,Task<GitHubClient>> GitHubConnectionRequest {get;set;}
+        internal Func<string,AgentQuestionRequest,IAgentQuestionProvider,CancellationToken,Task<string>> GitHubProjectLinkRequest {get;set;}
         void SetLocalizedNotice(LocalizedMessage message){localizedNotice=message;lastNotice=null;}
         string imageHistoryWarning="";
         public string HistoryWarning { get { return String.Join(" ",new[]{store==null?"":store.Warning,kernelWarning,imageHistoryWarning,draftStore==null?"":draftStore.Warning}.Where(s=>!String.IsNullOrEmpty(s))); } }
@@ -174,6 +175,7 @@ namespace Dafeiyu
             public AgentTurnRecording TurnRecording;public bool TurnRecordingDisabled;
             public string RelationshipCompanionId,RelationshipEventId;public bool RelationshipWork,RelationshipSucceeded;
             public readonly List<AgentToolEvent> ToolEvents=new List<AgentToolEvent>();public bool Regenerating;
+            public long ToolResultOrder;
             public readonly HashSet<string> PresentedGuidance=new HashSet<string>();
         }
         private Func<bool> deepSeekWebSelected;
@@ -540,6 +542,9 @@ namespace Dafeiyu
                     op.Workspace.SetAttachmentScope(AttachmentDataRoot,request);
                     if(kernelSession==null&&(QuestionProvider!=null||ImageClient!=null))kernelSession=new AgentSessionModel(Guid.NewGuid().ToString("N"),"","local-"+Guid.NewGuid().ToString("N"));
                     op.Workspace.AttachKernelSession(kernelSession);
+                    if(op.PluginRequest==null && kernelSession!=null && !String.IsNullOrEmpty(kernelSession.ProjectId) &&
+                        kernelSession.ProjectId!=ProjectCatalogStore.UnassignedProjectId && kernelSession.ProjectId!=ProjectCatalogStore.QuickProjectId)
+                        op.Workspace.GitHubProjectLinkRequest=GitHubProjectLinkRequest;
                     if(QuestionProvider!=null&&op.PluginRequest==null)
                     {
                         bool supportsWorkTools=AgentCapabilityResolver.Resolve(op.Snapshot,null).SupportsTools;
@@ -634,7 +639,7 @@ namespace Dafeiyu
                 // in the message body; the returned answer is only the final round.
                 lock(gate){
                     string content=answer;
-                    if(op.Workspace!=null && op.Partial.Length>0){content=op.Partial.ToString().Trim();if(!content.EndsWith(answer.Trim(),StringComparison.Ordinal))content+="\n\n"+answer.Trim();}
+                    if(op.Workspace!=null && op.Partial.Length>0){content=op.Partial.ToString();if(!content.TrimEnd().EndsWith(answer.Trim(),StringComparison.Ordinal))content+="\n\n"+answer.Trim();}
                     bool generatedPlan=op.Snapshot.AgentEnabled&&op.Snapshot.AgentPlanMode&&!String.IsNullOrWhiteSpace(answer);
                     UpdateReply(op,content,"complete",true,true,generatedPlan);
                 }
@@ -797,7 +802,7 @@ namespace Dafeiyu
                     op.Outcome=status;
                     op.ThinkingTime.Stop();op.ProcessingTime.Stop();
                     var unfinished=op.ToolEvents.Where(AgentTurnRecording.IsUnfinished).ToArray();
-                    foreach(var item in unfinished){item.Status="error";item.Summary+=(status=="cancelled"?TextResources.Get("conversationSession.updateReply.itemSummary"):TextResources.Get("conversationSession.updateReply.itemSummary.alternativeA"));}
+                    foreach(var item in unfinished){item.Status="error";item.Summary+=(status=="cancelled"?TextResources.Get("conversationSession.updateReply.itemSummary"):TextResources.Get("conversationSession.updateReply.itemSummary.alternativeA"));PlaceToolResult(op,item);}
                     FinishAgentTurnSegment(op,content,status,true,unfinished,generatedPlan);
                 }
                 if(relationshipSuccess && status=="complete"){
@@ -823,11 +828,28 @@ namespace Dafeiyu
                 if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;
                 SetRuntimeAction(op,item.Status=="waiting_approval"?"waiting":item.Status=="error"?"failed":item.Status=="complete"?"review":"running");
                 if(item.Status=="running")op.ThinkingTime.Start();
-                int index=op.ToolEvents.FindIndex(e=>e.Id==item.Id);if(index>=0)op.ToolEvents[index]=item.Copy();else{op.ToolEvents.Add(item.Copy());if(op.ToolEvents.Count>100)op.ToolEvents.RemoveAt(0);}
+                int index=op.ToolEvents.FindIndex(e=>e.Id==item.Id);
+                item=item.Copy();
+                if(!AgentTurnRecording.IsUnfinished(item))
+                {
+                    if(index>=0 && op.ToolEvents[index].TranscriptOffset.HasValue)
+                    {
+                        item.TranscriptOffset=op.ToolEvents[index].TranscriptOffset;
+                        item.TranscriptOrder=op.ToolEvents[index].TranscriptOrder;
+                    }
+                    else PlaceToolResult(op,item);
+                }
+                if(index>=0)op.ToolEvents[index]=item;
+                else{op.ToolEvents.Add(item);if(op.ToolEvents.Count>100)op.ToolEvents.RemoveAt(0);}
                 var recording=ActiveAgentTurnRecording(op);
                 if(recording!=null){recording.Tool(item);op.History.MarkAgentTurn(op.ReplyId,recording.StreamId,recording.Revision);}
                 UpdateReply(op,op.Partial.ToString(),"pending",op.Checkpoint.ElapsedMilliseconds>=1000);
             }
+        }
+        static void PlaceToolResult(Operation op,AgentToolEvent item)
+        {
+            item.TranscriptOffset=op.Partial.Length;
+            item.TranscriptOrder=++op.ToolResultOrder;
         }
         internal static string EnsureDefaultWorkDirectory(string configured)
         {

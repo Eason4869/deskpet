@@ -35,7 +35,7 @@ namespace Dafeiyu
             this.beforeEffect = beforeEffect ?? delegate { };
         }
 
-        internal string Initialize(string branch, CancellationToken token)
+        internal string Initialize(string branch,CancellationToken token,bool allowNested=false)
         {
             ValidateBranch(branch, token);
             if (HasGitMarker(workspace))
@@ -46,12 +46,17 @@ namespace Dafeiyu
                 return current;
             }
 
-            for (string ancestor = Path.GetDirectoryName(workspace); ancestor != null; ancestor = Path.GetDirectoryName(ancestor))
+            bool ancestorRepository=false;
+            for(string ancestor=Path.GetDirectoryName(workspace);ancestor!=null;ancestor=Path.GetDirectoryName(ancestor))
             {
                 token.ThrowIfCancellationRequested();
-                if (HasGitMarker(ancestor)) throw Problem("invalidWorktree");
+                if(HasGitMarker(ancestor)){ancestorRepository=true;break;}
             }
-            if (Run(token, "rev-parse", "--git-dir").ExitCode == 0) throw Problem("invalidWorktree");
+            if(ancestorRepository || Run(token,"rev-parse","--git-dir").ExitCode==0)
+            {
+                if(!allowNested || Read(token,"ls-files","--",".").Length!=0)
+                    throw Problem("invalidWorktree");
+            }
             beforeEffect();
             Read(token, "init", "--quiet", "--template=", "--initial-branch=" + branch);
             RequireRepository(token);
@@ -82,8 +87,9 @@ namespace Dafeiyu
         {
             RequireRepository(token);
             ValidateBranch(branch, token);
-            string current = ReadBranch(token);
-            if (current == branch) return current;
+            var current=Run(token,"symbolic-ref","--quiet","--short","HEAD");
+            if(current.ExitCode==0 && current.Output.TrimEnd('\r','\n')==branch)return branch;
+            if(current.ExitCode!=0 && current.ExitCode!=1)throw Problem("invalidWorktree");
             RequireNoInProgressOperation(token);
             RequireSafeFilters(token);
             beforeEffect();

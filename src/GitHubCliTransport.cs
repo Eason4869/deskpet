@@ -118,6 +118,11 @@ namespace Dafeiyu
                 !RepositoryName.IsMatch(segments[2]) || !RepositoryName.IsMatch(segments[3])) return false;
             if (segments.Length == 4) return method == HttpMethod.Get;
             if (segments[4] == "pulls") return segments.Length == 5;
+            if (segments[4] == "commits")
+                return method == HttpMethod.Get && query < 0 && segments.Length == 6 &&
+                    AgentRepositoryTools.ValidReference(Uri.UnescapeDataString(segments[5]));
+            if (segments[4] == "actions")
+                return method == HttpMethod.Get && segments.Length == 6 && segments[5] == "runs" && query >= 0;
             if (segments[4] == "issues")
             {
                 if (segments.Length == 5) return method == HttpMethod.Post;

@@ -21,6 +21,8 @@ namespace Dafeiyu
         [DataMember] public string Summary { get; set; }
         [DataMember] public string Status { get; set; }
         [DataMember] public long ElapsedMilliseconds { get; set; }
+        [DataMember(EmitDefaultValue=false)] internal int? TranscriptOffset { get; set; }
+        [DataMember(EmitDefaultValue=false)] internal long TranscriptOrder { get; set; }
         public AgentToolEvent Copy() { return (AgentToolEvent)MemberwiseClone(); }
     }
 
@@ -141,10 +143,17 @@ namespace Dafeiyu
             }
             if(IsGitHubPushTool(name) && GitHubAutomationAvailable(name))
             {
-                string pushError=PrepareGitHubPush(token,out resource);
+                string pushError=PrepareGitHubPush(args,token,out resource);
                 if(pushError!=null)return Task.FromResult(pushError);
             }
-            else if(IsGitHubAutomationTool(name))resource=GitHubAutomationResource(name,args);
+            else if(IsGitHubAutomationTool(name))
+            {
+                try{resource=GitHubAutomationResource(name,args,token);}
+                catch(GitHubAppGitException error){return Task.FromResult(GitHubToolError(error.LocalizedMessage()));}
+                catch(ArgumentException){return Task.FromResult(GitHubToolError(TextResources.Get("workSummary.gitHub.invalidInput")));}
+                catch(UnauthorizedAccessException){return Task.FromResult(GitHubToolError(TextResources.Get("workSummary.gitHub.invalidWorktree")));}
+                catch(IOException){return Task.FromResult(GitHubToolError(TextResources.Get("workSummary.gitHub.invalidWorktree")));}
+            }
             if(name=="git_status"||name=="git_diff"||name=="git_log")try{resource=AgentGitTools.FindRoot(Resolve(GetString(args,"path",".")),Root,RestrictToRoot,token);}catch(UnauthorizedAccessException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeC"));}catch(ArgumentException ex){return Task.FromResult(TextResources.Format("agentWorkspace.executeAsync.taskFromResult",ex.Message));}catch(IOException){return Task.FromResult(TextResources.Get("agentWorkspace.executeAsync.taskFromResult.alternativeD"));}
             var invocation=new AgentToolInvocation(name,args,new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,ProjectId=kernelSessionModel==null?Root:kernelSessionModel.ProjectId,AgentId=kernelProfile==null?"":kernelProfile.Id,TaskId=kernelTaskId,CallId=callId},resource??dynamicTools.Where(t=>t.Name==name).Select(t=>t.ApprovalResource).FirstOrDefault());
             // Opening a disposable preview is a local UI action. Installation has its own confirmation.

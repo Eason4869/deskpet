@@ -58,6 +58,34 @@ namespace Dafeiyu.Tests
             }
             finally{host.Close();}
         }
+        static void CheckProjectRepositoryLink(PetWindow pet,ChatWindow chat,ConversationWorkspace workspace,AgentTaskState task)
+        {
+            foreach(int selected in new[]{-1,1,0})
+            {
+                var request=new AgentQuestionRequest
+                {
+                    SessionId=workspace.KernelSession.SessionId,TaskId=task.Id,CallId="link-fixture-"+selected
+                };
+                var pending=pet.LinkWorkGitHubRepositoryAsync(workspace,"fixture/sample",request,pet.QuestionController,CancellationToken.None);
+                Until(()=>All<AgentQuestionCard>(chat).Any(item=>item.IsVisible&&Equals(item.Tag,request.CallId)));
+                var card=All<AgentQuestionCard>(chat).Single(item=>item.IsVisible&&Equals(item.Tag,request.CallId));
+                Check(request.Question.Contains(workspace.Project.Name)&&request.Question.Contains("fixture/sample")&&
+                    request.Options.SequenceEqual(new[]{"是","否"})&&!request.AllowFreeInput,
+                    "the repository confirmation names the current project and exact GitHub repository");
+                Check(String.IsNullOrEmpty(pet.ProjectStore.Load().Projects.Single().GitHubRepositoryLink),
+                    "the repository is not saved while the actual confirmation card is waiting");
+                if(selected>=0)
+                    All<Button>(card).Single(button=>button.Name=="AgentQuestionOption"+selected).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                string action=selected<0?"SkipAgentQuestion":"SubmitAgentQuestion";
+                All<Button>(card).Single(button=>button.Name==action).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Until(()=>pending.IsCompleted);
+                string result=pending.GetAwaiter().GetResult();
+                string expected=selected==0?"fixture/sample":"";
+                Check((result??"")==expected&&workspace.EffectiveSettings().GitHubRepository==expected&&
+                    (pet.ProjectStore.Load().Projects.Single().GitHubRepositoryLink??"")==expected,
+                    "the current conversation and saved project agree after explicit repository confirmation");
+            }
+        }
         static void CaptureWorkConversation()
         {
             string root=Path.Combine(Directory.GetCurrentDirectory(),"work","question-evidence","fixture-"+Guid.NewGuid().ToString("N"));
@@ -183,6 +211,7 @@ namespace Dafeiyu.Tests
                 Until(editorRestored);
                 Check(editor.Text=="这段工作草稿必须保留"&&chat.SnapshotPendingAttachments(origin.Session).Single().Name=="draft-context.txt",
                     "answering or skipping restores the original conversation's draft and attachment");
+                CheckProjectRepositoryLink(pet,chat,origin,task);
             }
             finally
             {
