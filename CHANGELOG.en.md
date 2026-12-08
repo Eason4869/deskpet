@@ -9,6 +9,8 @@
 - **GitHub development workflow.** Check out source from one or more GitHub links in a conversation, create repositories, commit and push changes, open pull requests, and check GitHub Actions for a specific commit.
 - **Conversation activity.** Live progress stays at the end of the reply. Tool results appear between reply paragraphs as they complete and keep their positions afterward.
 
+- **Work status.** Show when work is waiting for approval, an answer, or a command result. Show progress for source acquisition, builds, tests, and CI. Select skills with `@` and use `/` for conversation commands.
+
 ## 1.0.14-dev.1 · Windows preview
 
 - **Reply retries.** Recoverable interruptions and incomplete replies retry up to five times, with reconnection progress shown in the original reply. Stopping the reply cancels further retries.

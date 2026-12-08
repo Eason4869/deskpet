@@ -86,6 +86,13 @@ namespace Dafeiyu.Tests
                 var placeholder=ChatUi.GetComposerPlaceholder(input);
                 double blankPlaceholderTop=placeholder.TranslatePoint(new Point(),input).Y;
                 SaveWorkReference(content,null,Path.Combine(evidence,"work-composer-without-reference.png"));
+                input.Text="/";input.CaretIndex=1;Pump();
+                var slashLabels=All<TextBlock>(popup.Child).Select(x=>x.Text).ToArray();
+                Check(popup.IsOpen && slashLabels.Contains("目标") && !slashLabels.Contains("技能") &&
+                    !slashLabels.Contains("release-review"),"slash opens the Work commands without installed skills");
+                input.Text="/release-review";input.CaretIndex=input.Text.Length;Pump();
+                Check(!All<Grid>(popup.Child).Any(item=>item.Name=="ComposerCommand"),
+                    "filtering slash commands cannot find a skill");
                 input.Text="请帮我准备发布说明 @";input.CaretIndex=input.Text.Length;Pump();
                 double plainTextTop=input.GetRectFromCharacterIndex(0).Top;
                 Check(popup.IsOpen,"the Work @ palette opened above the composer");
@@ -99,6 +106,15 @@ namespace Dafeiyu.Tests
                 All<ScrollViewer>(popup.Child).Single().ScrollToBottom();Pump();
                 SaveWorkReference(content,(FrameworkElement)popup.Child,Path.Combine(evidence,"work-at-menu-ordered-scroll.png"));
 
+                input.Text="请帮我准备发布说明 @release-review";input.CaretIndex=input.Text.Length;Pump();
+                var skillRow=All<Grid>(popup.Child).Single(item=>item.Name=="ComposerCommand");
+                skillRow.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonUpEvent});Pump();
+                var skillReference=workspace.Session.DraftWorkReference;
+                Check(!popup.IsOpen && skillReference.Tool==WorkToolReference.Skill && skillReference.Skill=="release-review" &&
+                    input.Text=="请帮我准备发布说明 ","@ still inserts a structured skill reference and preserves the user's prompt");
+                typeof(ConversationComposer).GetMethod("PrepareWorkReference",hidden).Invoke(composer,new object[]{skillReference,input.Text});
+                input.Select(0,0);
+                input.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(input),Environment.TickCount,Key.Back){RoutedEvent=Keyboard.PreviewKeyDownEvent});
                 input.Text="请帮我准备发布说明 @先提问";input.CaretIndex=input.Text.Length;Pump();
                 var row=All<Grid>(popup.Child).Single(item=>item.Name=="ComposerCommand");
                 row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=UIElement.MouseLeftButtonUpEvent});Pump();

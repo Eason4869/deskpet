@@ -379,7 +379,8 @@ namespace Dafeiyu
             string status=CodexRpcPeer.String(item,"status");
             bool successful=status=="completed" || kind=="webSearch" && status.Length==0;
             workspace.RecordCodexOperation(session, taskId, id, "codex." + kind, label, terminal, !successful);
-            var activity = new AgentToolEvent { Id = id, Name = "codex." + kind, Summary = label, Status = terminal ? successful ? "complete" : "error" : "running" };
+            string activityStatus=!terminal?"running":successful?"complete":status=="declined"?"skipped":status=="cancelled"?"cancelled":"error";
+            var activity = new AgentToolEvent { Id = id, Name = "codex." + kind, Summary = label, Status = activityStatus };
             workspace.RecordTool(activity, terminal ? Redact(CodexRpcPeer.String(item, "aggregatedOutput"), 24000) : null);
             tool(activity);
             if (terminal && kind == "commandExecution")

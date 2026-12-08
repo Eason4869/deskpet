@@ -228,8 +228,7 @@ namespace Dafeiyu
             details.Text=message.Reasoning??"";
             RefreshProcessRecordSummary(message,events);
             UpdateProcess(message,events,active,workMode);
-            if(active && message.ReplyRetryAttempt>0)LocalizedUi.Set(state,"Text",()=>MessagePresentation.Reconnecting(message));
-            else LocalizedUi.Set(state,"Text",()=>active?"":MessagePresentation.Status(message.Status));
+            LocalizedUi.Set(state,"Text",()=>active?"":MessagePresentation.Status(message.Status));
             state.Visibility=String.IsNullOrEmpty(state.Text)?Visibility.Collapsed:Visibility.Visible;
             actions.Visibility=message.Status=="complete" && !String.IsNullOrWhiteSpace(message.Content)?Visibility.Visible:Visibility.Collapsed;
         }
@@ -237,12 +236,20 @@ namespace Dafeiyu
         {
             string text=message.Reasoning??"";
             var running=events.LastOrDefault(t=>t.Status=="running" || t.Status=="pending");
-            runningActivity=active&&workMode?running:null;
-            string icon=runningActivity==null?null:ActivityIcon(runningActivity.Name);
-            activityIcon.Visibility=active&&workMode&&icon!=null?Visibility.Visible:Visibility.Collapsed;
-            if(processAvatar!=null)processAvatar.Visibility=active && workMode && running==null?Visibility.Collapsed:Visibility.Visible;
+            bool waiting=active && workMode && message.ReplyAttention!=WorkAttention.None;
+            bool reconnecting=active && message.ReplyRetryAttempt>0;
+            runningActivity=active && workMode && !waiting && !reconnecting?running:null;
+            string icon=waiting?(message.ReplyAttention==WorkAttention.Answer?"chat":"list"):
+                runningActivity==null?null:ActivityIcon(runningActivity.Name);
+            activityIcon.Visibility=icon!=null?Visibility.Visible:Visibility.Collapsed;
+            if(processAvatar!=null)processAvatar.Visibility=active && workMode && runningActivity==null?Visibility.Collapsed:Visibility.Visible;
             if(icon!=null&&!String.Equals(activityIcon.Tag as string,icon,StringComparison.Ordinal)){activityIcon.Tag=icon;var glyph=UiIcons.Image(icon,AgentUi.Muted);glyph.Width=activityIcon.Width;glyph.Height=activityIcon.Height;activityIcon.Child=glyph;}
-            if(active && workMode)
+            if(waiting)
+                LocalizedUi.Set(thinkingLabel,"Text",()=>message.ReplyAttention==WorkAttention.Answer?
+                    TextResources.Get("workTaskStatus.waitingAnswer"):TextResources.Get("workTaskStatus.waitingApproval"));
+            else if(reconnecting)
+                LocalizedUi.Set(thinkingLabel,"Text",()=>MessagePresentation.Reconnecting(message));
+            else if(active && workMode)
             {
                 // Work mode: one lightweight line describing the current action.
                 bool settling=events.Any(item=>item.TranscriptOffset==message.Content.Length && !AgentTurnRecording.IsUnfinished(item));
@@ -273,14 +280,16 @@ namespace Dafeiyu
             bool waiting=IsCommandActivity(activity) && activity.StartedAt.HasValue &&
                 DateTime.UtcNow-activity.StartedAt.Value>=TimeSpan.FromSeconds(4);
             string target=ActivityTarget(activity);
-            string caption=waiting?TextResources.Format("chatMessageView.commandWaiting",target):ActivityVerb(activity.Name)+" "+target;
+            string caption=waiting?TextResources.Format("chatMessageView.commandWaiting",target):
+                (ActivityVerb(activity.Name)+" "+target).TrimEnd();
             if(thinkingLabel.Text!=caption)thinkingLabel.Text=caption;
         }
 
         // Legacy names remain renderable in saved chat history.
         static string ActivityIcon(string name)
         {
-            switch(name){case "write_file":case "edit_file":case "apply_patch":return "edit";case "run_command":case "exec_command":case "codex.commandExecution":return "terminal";case "open_directory":return "folder-open";case "create_directory":return "folder";case "find_files":case "search_files":case "github_search_code":return "search";case "update_plan":case "list_commands":return "list";case "fetch_url":case "web_search":case "codex.webSearch":return "globe";case "codex.fileChange":return "edit";case "restore_file":return "back";default:return "file";}
+            switch(name){case "write_file":case "edit_file":case "apply_patch":return "edit";case "run_command":case "exec_command":case "codex.commandExecution":case "build_project":case "test_project":return "terminal";case "open_directory":return "folder-open";case "create_directory":return "folder";case "find_files":case "search_files":case "github_search_code":return "search";case "update_plan":case "list_commands":case AgentRepositoryTools.CheckCi:return "list";case "fetch_url":case "web_search":case "codex.webSearch":case AgentRepositoryTools.Clone:
+                case "github_create_repository":case "git_push":case "github_push":case "github_create_pull_request":return "globe";case "codex.fileChange":return "edit";case "restore_file":return "back";default:return "file";}
         }
         void UpdateTranscript(string content,List<AgentToolEvent> events)
         {
@@ -358,6 +367,8 @@ namespace Dafeiyu
 
         static string CompletedActivityLabel(AgentToolEvent item)
         {
+            if(item.Status=="skipped")return TextResources.Get("scheduledTasks.skipped");
+            if(item.Status=="cancelled" || item.Status=="interrupted")return MessagePresentation.Status(item.Status);
             string operation;
             switch(item.Name)
             {
@@ -380,7 +391,15 @@ namespace Dafeiyu
                 case "write_file":case "edit_file":case "apply_patch":case "create_directory":case "codex.fileChange":return TextResources.Get("chatMessageView.activityVerb.text");
                 case "run_command":case "exec_command":case "open_directory":case "codex.commandExecution":return TextResources.Get("chatMessageView.activityVerb.text.alternativeA");
                 case "read_file":case "read_files":case "list_files":case "find_files":case "search_files":case "list_changes":case "read_output":case "fetch_url":
-                case "github_read_file":case "github_list_files":case "github_search_code":case "github_read_issue":case "github_list_pull_requests":return TextResources.Get("chatMessageView.activityVerb.text.alternativeB");
+                case "github_read_file":case "github_list_files":case "github_search_code":case "github_read_issue":case "github_list_pull_requests":
+                case AgentRepositoryTools.Resolve:case AgentRepositoryTools.List:case AgentRepositoryTools.Read:
+                case "inspect_dev_tools":return TextResources.Get("chatMessageView.activityVerb.text.alternativeB");
+                case AgentRepositoryTools.Clone:return TextResources.Get("chatMessageView.activity.fetchingSource");
+                case "build_project":return TextResources.Get("chatMessageView.activity.building");
+                case "test_project":return TextResources.Get("chatMessageView.activity.testing");
+                case AgentRepositoryTools.CheckCi:return TextResources.Get("chatMessageView.activity.checkingCi");
+                case "github_create_repository":case "git_push":case "github_push":case "github_create_pull_request":
+                    return TextResources.Get("chatMessageView.activity.updatingGitHub");
                 case "web_search":case "codex.webSearch":
                     return TextResources.Format("nativeAgentClient.agentToolSummary.template",TextResources.Get("webSearch.searching"),"");
                 case "restore_file":return TextResources.Get("chatMessageView.activityVerb.text.alternativeC");
@@ -398,7 +417,8 @@ namespace Dafeiyu
             string summary=FirstActivityLine(item);
             if(item.Name.StartsWith("codex.",StringComparison.Ordinal))return summary;
             int split=summary.IndexOf(' ');
-            return split>0 && split<summary.Length-1?summary.Substring(split+1):summary;
+            if(split>0 && split<summary.Length-1)return summary.Substring(split+1);
+            return summary==item.Name?"":summary;
         }
         // A light band sweeps across the activity text so the working state reads
         // as live without animating the rest of the UI.

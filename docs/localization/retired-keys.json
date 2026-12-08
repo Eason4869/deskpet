@@ -347,5 +347,6 @@
   "sayProcess.speakAsync.text": "The archived macOS adapter called the system speech executable.",
   "settingsWindow.behavior.text.alternativeH": "The archived macOS client configured launch at login.",
   "settingsWindow.behavior.text.alternativeI": "The archived macOS client configured launch at login.",
-  "greeting.autoReadHelp": "Proactive greeting reading is independent of the chat speaker. Retained to preserve the original localization evidence."
+  "greeting.autoReadHelp": "Proactive greeting reading is independent of the chat speaker. Retained to preserve the original localization evidence.",
+  "conversationComposer.buildSlashItems.inputName": "Skills are selected as structured @ references. The slash menu no longer inserts an instruction to load a skill."
 }

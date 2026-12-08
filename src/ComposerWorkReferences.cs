@@ -41,7 +41,7 @@ namespace Dafeiyu
                 catch(Exception error)
                 {
                     if(!(error is IOException||error is UnauthorizedAccessException||error is ArgumentException||error is InvalidOperationException))throw;
-                    status.Text=error.Message;
+                    LocalizedUi.Set(status,"Text",()=>TextResources.Format("conversationComposer.buildSlashItems.statusEMessage",error.Message));
                 }
             }
 

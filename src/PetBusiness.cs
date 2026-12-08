@@ -149,6 +149,7 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)] internal string QuestionReplyId { get; set; }
         [DataMember(EmitDefaultValue=false)] internal string QuestionCallId { get; set; }
         public int ReplyRetryAttempt { get; internal set; }
+        internal WorkAttention ReplyAttention { get; set; }
         [DataMember] public DateTime Timestamp { get; private set; }
         public ChatMessage(string role, string content) : this(role,content,Guid.NewGuid().ToString("N"),"complete","text") { }
         public ChatMessage(string role,string content,string turnId,string status,string source)
@@ -336,9 +337,9 @@ namespace Dafeiyu
         {
             return Update(id,content,status,reasoning,reasoningMilliseconds,tools,processingMilliseconds,false);
         }
-        internal ChatMessage Update(string id,string content,string status,string reasoning,long reasoningMilliseconds,IEnumerable<AgentToolEvent> tools,long? processingMilliseconds,bool generatedPlan,int retryAttempt=0)
+        internal ChatMessage Update(string id,string content,string status,string reasoning,long reasoningMilliseconds,IEnumerable<AgentToolEvent> tools,long? processingMilliseconds,bool generatedPlan,int retryAttempt=0,WorkAttention replyAttention=WorkAttention.None)
         {
-            lock(gate) { var message=messages.Find(m=>m.Id==id);if(message==null)return null;if(message.Source=="proactive")return message.Copy();message.Update(content,status);message.IsGeneratedPlan=generatedPlan;message.ReplyRetryAttempt=retryAttempt;if(reasoning!=null)message.SetReasoning(reasoning,reasoningMilliseconds);if(tools!=null)message.SetTools(tools);if(processingMilliseconds.HasValue)message.SetProcessingTime(processingMilliseconds.Value);Trim();return message.Copy(); }
+            lock(gate) { var message=messages.Find(m=>m.Id==id);if(message==null)return null;if(message.Source=="proactive")return message.Copy();message.Update(content,status);message.IsGeneratedPlan=generatedPlan;message.ReplyRetryAttempt=retryAttempt;message.ReplyAttention=replyAttention;if(reasoning!=null)message.SetReasoning(reasoning,reasoningMilliseconds);if(tools!=null)message.SetTools(tools);if(processingMilliseconds.HasValue)message.SetProcessingTime(processingMilliseconds.Value);Trim();return message.Copy(); }
         }
         internal ChatMessage InsertQuestionAnswer(string replyId,string callId,string question,string answer)
         {

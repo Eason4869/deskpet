@@ -136,7 +136,7 @@ namespace Dafeiyu
             try
             {
                 var credentials = await CodexOAuth.AcquireAsync(selected, binding.RegistrationId, cancel).ConfigureAwait(false);
-                var approvals=ApprovalProvider==null?null:new AgentApprovalTracking(ApprovalProvider,action=>{lock(gate)SetRuntimeAction(op,action);});
+                var approvals=TrackWorkApprovals(op);
                 for(;;)
                 {
                     CodexWorkBinding currentBinding;

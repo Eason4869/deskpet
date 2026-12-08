@@ -28,13 +28,17 @@ namespace Dafeiyu
         {
             readonly IAgentQuestionProvider provider;
             readonly Action<AgentQuestionRequest,AgentQuestionAnswer> submitted;
+            readonly Action<bool> waiting;
 
-            internal ConversationQuestionProvider(IAgentQuestionProvider provider,Action<AgentQuestionRequest,AgentQuestionAnswer> submitted)
-            { this.provider=provider;this.submitted=submitted; }
+            internal ConversationQuestionProvider(IAgentQuestionProvider provider,Action<bool> waiting,Action<AgentQuestionRequest,AgentQuestionAnswer> submitted)
+            { this.provider=provider;this.waiting=waiting;this.submitted=submitted; }
 
             public async Task<AgentQuestionAnswer> AskAsync(AgentQuestionRequest request,CancellationToken cancel)
             {
-                var answer=await provider.AskAsync(request,cancel).ConfigureAwait(false);
+                waiting(true);
+                AgentQuestionAnswer answer;
+                try{answer=await provider.AskAsync(request,cancel).ConfigureAwait(false);}
+                finally{waiting(false);}
                 if(answer!=null && !answer.Skipped && !request.IsSecret && String.IsNullOrEmpty(request.GitHubDeviceCode))
                     submitted(request,answer);
                 return answer;
@@ -45,7 +49,7 @@ namespace Dafeiyu
         {
             var provider=QuestionProvider;
             if(provider==null)return null;
-            return new ConversationQuestionProvider(provider,(request,answer)=>
+            return new ConversationQuestionProvider(provider,waiting=>SetWorkAttention(op,WorkAttention.Answer,waiting),(request,answer)=>
             {
                 lock(gate)
                 {

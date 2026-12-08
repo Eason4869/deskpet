@@ -59,7 +59,8 @@ namespace Dafeiyu
         }
         void RefreshProcessMotion(bool animationsEnabled)
         {
-            bool running=!user&&IsLoaded&&current!=null&&current.Status=="pending"&&animationsEnabled&&SystemParameters.ClientAreaAnimation;
+            bool running=!user&&IsLoaded&&current!=null&&current.Status=="pending"&&current.ReplyAttention==WorkAttention.None&&
+                animationsEnabled&&SystemParameters.ClientAreaAnimation;
             if(!running)
             {
                 StopShimmer();

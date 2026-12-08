@@ -69,6 +69,25 @@ namespace Dafeiyu.Tests
                 Check(Math.Abs(processChevron.TranslatePoint(new Point(),processHost).X-chevronX)<1 && processStatus.ActualWidth<processHost.ActualWidth && processStatus.TextWrapping==TextWrapping.NoWrap,"streaming long filenames keep chevron fixed and the activity line on one line");
                 foreach(var stage in new[]{new[]{"edit_file","正在编辑"},new[]{"open_directory","正在运行"},new[]{"read_file","正在查看"}})
                 {processTools[0].Name=stage[0];processTools[0].Summary=stage[0]+" README.md";processReply=processLog.Update(processReply.Id,"","pending",tools:processTools);processView.Update(processReply);Check(processStatus.Text.StartsWith(stage[1]),"active tool determines stage "+stage[0]);}
+                foreach(var category in new[]{
+                    new[]{AgentRepositoryTools.Clone,"正在获取源码"},new[]{"build_project","正在构建"},
+                    new[]{"test_project","正在运行测试"},new[]{AgentRepositoryTools.CheckCi,"正在查看 CI"},new[]{"github_push","正在同步 GitHub"}})
+                {
+                    var operation=new AgentToolEvent{Id="mapped",Name=category[0],Summary=category[0],Status="running"};
+                    processReply=processLog.Update(processReply.Id,"","pending",tools:new[]{operation});
+                    processView.Update(processReply);
+                    Check(processStatus.Text==category[1],"work activity gives a localized caption for "+category[0]);
+                }
+                processReply=processLog.Update(processReply.Id,"","pending",tools:processTools);
+                processView.Update(processReply);
+                processReply.ReplyAttention=WorkAttention.Approval;processView.Update(processReply);Pump();
+                Check(processStatus.Text=="等待审批" && processStatus.Foreground==AgentUi.Muted,"approval pauses the live motion and identifies what needs a response");
+                processReply.ReplyAttention=WorkAttention.Answer;processView.Update(processReply);Pump();
+                Check(processStatus.Text=="等待回答" && processStatus.Foreground==AgentUi.Muted,"an outstanding question has a distinct static state");
+                processReply.ReplyAttention=WorkAttention.None;
+                processReply.ReplyRetryAttempt=3;processView.Update(processReply);Pump();
+                Check(processStatus.Text==MessagePresentation.Reconnecting(processReply),"reconnecting uses the same trailing status line");
+                processReply.ReplyRetryAttempt=0;processView.Update(processReply);
                 processExp.IsExpanded=true;Pump();Check(All<Expander>(processExp).Any(e=>e.Name=="AgentToolDetails") && All<TextBox>(processExp).Any(t=>t.Text=="先检查仓库"),"one header expands both reasoning and tool history");
                 string firstParagraph="先检查工作区。",after="接着修改源码。",final="最终回答。";
                 processTools[0].Status="complete";
