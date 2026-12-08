@@ -639,6 +639,10 @@ namespace Dafeiyu.Tests
                     Check(commit.Contains("commit") && Git(root, "ls-tree", "--name-only", "HEAD").Trim() == "base.txt" &&
                         Git(root, "diff", "--cached", "--name-only").Trim() == "keep.txt",
                         "The agent commits exactly the approved file and preserves unrelated staged content");
+                    string commitHeader = Git(root, "log", "-1", "--format=%an <%ae>%n%B").Replace("\r\n", "\n").TrimEnd();
+                    Check(commitHeader == "GitHub Automation Fixture <fixture@example.test>\nInitial step\n\n" +
+                        "Co-authored-by: DeskPetEbao <366286002+DeskPetEbao@users.noreply.github.com>",
+                        "The GitHub commit keeps the user's author identity and records DeskPetEbao once as a co-author");
                     File.WriteAllText(Path.Combine(root, ".gitattributes"), "*.bin filter=lfs\n");
                     File.WriteAllText(Path.Combine(root, "blob.bin"), "filtered data");
                     string head = Git(root, "rev-parse", "HEAD");

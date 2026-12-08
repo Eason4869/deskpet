@@ -10,6 +10,7 @@ namespace Dafeiyu
     internal sealed class GitHubAgentLocal
     {
         const int MaximumPaths = 32;
+        const string DeskPetCoAuthor = "Co-authored-by: DeskPetEbao <366286002+DeskPetEbao@users.noreply.github.com>";
         const string FilterPattern = @"^filter\..*\.(clean|process|smudge)$";
         static readonly string[] GitOptions = {
             "--literal-pathspecs", "--no-replace-objects", "--no-optional-locks",
@@ -143,7 +144,7 @@ namespace Dafeiyu
             }
 
             // Git's partial commit locks the real index and preserves staged entries for other paths.
-            var commit = new[] { "commit", "--quiet", "--only", "--no-verify", "--no-gpg-sign", "-m", message, "--" };
+            var commit = new[] { "commit", "--quiet", "--only", "--no-verify", "--no-gpg-sign", "-m", message, "-m", DeskPetCoAuthor, "--" };
             if (Run(token, identity.Concat(commit).Concat(files).ToArray()).ExitCode != 0)
                 throw Problem(untracked.Length == 0 ? "operationFailed" : "selectedCommitFailedAfterPreparation");
             string result = ReadRevision(token);
