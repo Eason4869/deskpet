@@ -94,6 +94,8 @@ namespace Dafeiyu.Tests
                     Check(input.Text.Contains("已有草稿") && input.Text.Contains("识别文字") && session.History.Messages.Count==history && !dictation.IsBusy,"dictation appends to draft without sending");
                     int polishBefore=dictationApi.Requests.Count;var polish=Find<Button>(window,"PolishDictation");
                     Check(polish.IsVisible && dictationApi.Requests.Count==polishBefore,"with automatic polishing off, the transcript exposes a manual action without a text request");
+                    window.UpdateLayout();var polishBounds=Bounds(polish,window);var modelBounds=Bounds(picker,window);
+                    Check(Math.Abs(polishBounds.Top+polishBounds.Height/2-modelBounds.Top-modelBounds.Height/2)<1,"manual polish and model picker share the same vertical center");
                     Click(polish);Until(()=>dictationApi.Requests.Count==polishBefore+1);dictationApi.Complete("润色结果");
                     Until(()=>input.Text=="已有草稿"+Environment.NewLine+"润色结果");
                     Check(dictationApi.Texts.Last()=="识别文字" && !polish.IsVisible && session.History.Messages.Count==history,"manual polish replaces only the dictated text without sending it");

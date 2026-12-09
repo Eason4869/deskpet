@@ -27,7 +27,12 @@ namespace Dafeiyu
             bool geminiHost = host == "generativelanguage.googleapis.com";
             if(kind == "speech")
             {
-                if(model == "mimo-v2.5-tts" && (generic || protocol == "mimo") && !openaiHost && !geminiHost)
+                if(model == ApiClient.DeepSeekSpeechModel && protocol == ApiClient.DeepSeekAudioProtocol)
+                {
+                    items.Add(new VoicePreset("stella", "Stella"));
+                    items.Add(new VoicePreset("tide", "Tide"));
+                }
+                else if(model == "mimo-v2.5-tts" && (generic || protocol == "mimo") && !openaiHost && !geminiHost)
                 {
                     items.Add(new VoicePreset("mimo_default", TextResources.Get("voicePresets.for.items")));
                     foreach(string id in new[] {"冰糖", "茉莉"}) items.Add(new VoicePreset(id, TextResources.Get("voicePresets.for.items.alternativeA")));

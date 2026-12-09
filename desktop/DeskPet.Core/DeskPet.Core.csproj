@@ -11,6 +11,7 @@
     <EmbeddedResource Include="../../work/bundled-ebao/e-bao.inventory.json" LogicalName="Dafeiyu.BundledEbao.inventory.json" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../src/LiveHangupIntent.cs" Link="Shared/LiveHangupIntent.cs" />
     <EmbeddedResource Condition="'$(DeskPetCopilotClientFile)' != ''" Include="$(DeskPetCopilotClientFile)" LogicalName="Dafeiyu.CopilotOAuthClient" />
     <Compile Include="../../src/Extensions/*.cs" Link="Shared/Extensions/%(Filename)%(Extension)" />
     <Compile Include="../../src/CloudSync/*.cs" Link="Shared/CloudSync/%(Filename)%(Extension)" />

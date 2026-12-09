@@ -351,7 +351,8 @@ internal sealed class ProviderEditor : StackPanel, IDisposable
         name.Text = selected.Name; address.Text = selected.Connection.BaseUrl; key.Text = selected.Connection.ApiKey;
         model.Text = selected.Connection.Model; alias.Text = selected.ModelDisplayNames.GetValueOrDefault(selected.Connection.Model, "");
         string route = selected.Connection.Protocol;
-        protocol.ItemsSource = ApiProtocols.Contains(route) ? ApiProtocols : ApiProtocols.Append(route).ToArray();
+        var protocols = kind is "asr" or "speech" ? ApiProtocols.Append(ApiClient.DeepSeekAudioProtocol).ToArray() : ApiProtocols;
+        protocol.ItemsSource = protocols.Contains(route) ? protocols : protocols.Append(route).ToArray();
         protocol.SelectedItem = route;
         protocol.IsEnabled = !IsSubscription(route);
         codexProxyMode.SelectedItem = codexProxyMode.Items.OfType<ComboBoxItem>().FirstOrDefault(item => Equals(item.Tag, selected.Connection.OAuthProxyMode))

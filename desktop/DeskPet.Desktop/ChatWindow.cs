@@ -35,6 +35,7 @@ internal sealed partial class ChatWindow : Window
     private readonly MenuItem goalMenu;
     private readonly Button primary;
     private readonly Button polishDictation;
+    private const double ComposerTextControlOffset = 4;
     private string? dictationPrefix, dictationText;
     private CancellationTokenSource? dictationPolishing;
     private readonly Button addAttachment;
@@ -123,7 +124,7 @@ internal sealed partial class ChatWindow : Window
         var modeMenu = new ContextMenu { ItemsSource = new[] { conversationMode, workMode } }; modeMenu.Opening += (_, _) => RefreshMode(); modeButton.ContextMenu = modeMenu;
         var dictate = Ui.AsyncButton("🎙", DictateAsync, owner.Error); dictate.Name = "ChatDictation"; dictate.Width = dictate.Height = 32; dictate.Padding = new Thickness(0); dictate.HorizontalContentAlignment = HorizontalAlignment.Center; dictate.VerticalContentAlignment = VerticalAlignment.Center; LocalizedUi.Tooltip(dictate,()=>(TextResources.Get("chatWindow.chatWindow.toolTipSetTip.alternativeB")));
         var toolbar = new Grid { Name = "ComposerToolbar", ColumnDefinitions = new ColumnDefinitions("36,104,*,Auto"), Margin = new Thickness(2, 8, 2, 0) };
-        toolbar.Children.Add(addAttachment); Grid.SetColumn(modeButton, 1); toolbar.Children.Add(modeButton); models.Name = "ChatModels"; models.MinWidth = 0; models.MaxWidth = 260; models.Margin = new Thickness(0, 0, 4, 0); models.RenderTransform = new TranslateTransform(0, 4); models.HorizontalAlignment = HorizontalAlignment.Right;
+        toolbar.Children.Add(addAttachment); Grid.SetColumn(modeButton, 1); toolbar.Children.Add(modeButton); models.Name = "ChatModels"; models.MinWidth = 0; models.MaxWidth = 260; models.Margin = new Thickness(0, 0, 4, 0); models.RenderTransform = new TranslateTransform(0, ComposerTextControlOffset); models.HorizontalAlignment = HorizontalAlignment.Right;
         var imageModelButton=LocalizedUi.Button(()=>TextResources.Get("imageDescription.settings.title"),()=>{});imageModelButton.Name="ImageDescriptionMenu";imageModelButton.Content=LocalizedUi.With(new TextBlock{TextTrimming=TextTrimming.CharacterEllipsis,MaxWidth=120},"Text",()=>TextResources.Get("imageDescription.settings.title"));LocalizedUi.Tooltip(imageModelButton,()=>TextResources.Get("imageDescription.settings.title"));imageModelButton.MaxWidth=130;imageModelButton.Padding=new Thickness(5,2);var imageMenu=new ContextMenu();imageModelButton.ContextMenu=imageMenu;imageModelButton.Click+=(_,_)=>{PopulateImageDescriptionMenu(imageMenu);imageMenu.Open(imageModelButton);};
         models.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ModelChoice>((item, _) => new TextBlock { Text = item?.Label, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap });
         var modelRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, MinWidth = 0 };
@@ -141,6 +142,8 @@ internal sealed partial class ChatWindow : Window
         Grid.SetColumn(modelRow, 2); toolbar.Children.Add(modelRow);
         polishDictation=LocalizedUi.AsyncButton(()=>TextResources.Get("dictationPolish.action"),PolishDictatedDraftAsync,owner.Error);
         polishDictation.Name="PolishDictation";polishDictation.IsVisible=false;polishDictation.Padding=new Thickness(6,2);
+        polishDictation.VerticalAlignment=VerticalAlignment.Center;
+        polishDictation.RenderTransform=new TranslateTransform(0,ComposerTextControlOffset);
         var actions = Ui.Row(polishDictation, dictate, primary); Grid.SetColumn(actions, 3); toolbar.Children.Add(actions);
         ComposerSurface = new Border { Name = "ComposerSurface", Background = DesktopTheme.Surface, CornerRadius = new CornerRadius(22), BorderBrush = DesktopTheme.Brush("#E3E7ED"), BorderThickness = new Thickness(1), Padding = new Thickness(8), Child = Ui.Column(attachmentChips, draft, toolbar) };
         questionPrompts = new ScrollViewer

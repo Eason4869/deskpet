@@ -90,6 +90,44 @@ namespace Dafeiyu.Tests
             Run("null transcription response has an actionable error",async delegate {
                 using(var server=new Fixture("null"))using(var api=new ApiClient()){try{await api.TranscribeAsync(Connection(server.Url,"stt-test"),WaveData.EncodePcm(new byte[16000]),CancellationToken.None);throw new Exception("null accepted");}catch(ApiException e){Assert(e.Message.Contains("识别"),"missing transcription context");}}
             });
+            Run("DeepSeek ASR sends only the WAV file to the tools endpoint", async delegate {
+                using (var server = new Fixture("{\"text\":\" 录音转写 \",\"duration_ms\":500}"))
+                using (var api = new ApiClient())
+                {
+                    var settings = Connection(server.Url + "/v1/tools/asr", "deepseek-asr");
+                    settings.Protocol = "deepseek-audio";
+                    var transcript = await api.TranscribeAsync(settings, WaveData.EncodePcm(new byte[16000]), CancellationToken.None);
+                    await server.Done;
+                    Equal("录音转写", transcript);
+                    Equal("/v1/tools/asr", server.Path);
+                    Equal("Bearer dummy-key", server.Authorization);
+                    Assert(server.ContentType.StartsWith("multipart/form-data") && server.Body.Contains("name=file")
+                        && server.Body.Contains("RIFF") && !server.Body.Contains("deepseek-asr")
+                        && !server.Body.Contains("response_format"), "wrong DeepSeek transcription body");
+                }
+            });
+            Run("DeepSeek TTS requests a voice and returns a playable 24 kHz WAV", async delegate {
+                foreach (var voice in new[] { "", "tide" })
+                using (var server = new Fixture(new byte[] { 0, 0, 255, 127 }, "audio/pcm"))
+                using (var api = new ApiClient())
+                {
+                    var settings = Connection(server.Url + "/v1", "deepseek-tts");
+                    settings.Protocol = "deepseek-audio";
+                    var wave = await api.SpeechAsync(settings, voice, "你好", CancellationToken.None);
+                    await server.Done;
+                    Equal("/v1/tools/tts", server.Path);
+                    Equal("Bearer dummy-key", server.Authorization);
+                    var body = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(server.Body);
+                    Equal(4, body.Count);
+                    Equal("你好", body["text"]);
+                    Equal(voice.Length == 0 ? "stella" : voice, body["voice_id"]);
+                    Equal("pcm", body["format"]);
+                    Equal(true, body["filter_markdown"]);
+                    Assert(WaveData.IsWave(wave) && wave.Length == 48 && wave[46] == 255, "missing PCM samples");
+                    Equal(24000, BitConverter.ToInt32(wave, 24));
+                    Equal(4, BitConverter.ToInt32(wave, 40));
+                }
+            });
             Run("text request keeps custom prefix, Unicode and authorization", async delegate {
                 using (var server = new Fixture("{\"choices\":[{\"message\":{\"content\":\"你好，我是大肥鱼。\"}}]}"))
                 using (var api = new ApiClient())

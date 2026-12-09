@@ -29,6 +29,10 @@
 
 当前官方文档明确 `tts-1` 和 `tts-1-hd` 支持 9 个音色：`alloy`、`ash`、`coral`、`echo`、`fable`、`onyx`、`nova`、`sage`、`shimmer`。`gpt-4o-mini-tts` 支持 13 个，在上述集合基础上增加 `ballad`、`verse`、`marin`、`cedar`。标签说明英语优化并提示试听；官方指南没有逐项给出性别与固定风格，应用不作保证。依据：[OpenAI Text to speech — Voice options](https://developers.openai.com/api/docs/guides/text-to-speech#voice-options)，可在 [OpenAI.fm](https://www.openai.fm/) 试听。
 
+## DeepSeek
+
+在「设置 → 模型配置」的「语音识别」或「声音与朗读」选择 DeepSeek 并填写 DeepSeek API Key。朗读可选海星（`stella`，默认女声）或暗潮（`tide`，男声）。[语音识别指南](https://api-docs.deepseek.com/zh-cn/guides/asr/) · [语音合成指南](https://api-docs.deepseek.com/zh-cn/guides/tts/)
+
 ## Gemini Live
 
 Gemini 原生音频 Live 模型使用 30 个预置 ID；应用按伙伴提供 Puck、Aoede 或 Kore 等首次推荐，已有保存值优先。中文标签根据官方风格翻译，不把其他 Google TTS 产品的性别属性套用到 Live。核对同时使用 [Gemini Live capabilities — Change voice and language](https://ai.google.dev/gemini-api/docs/live-api/capabilities#change-voice-and-language)、[Google Cloud Live — Voices supported](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/live-api/configure-language-voice#voices-supported) 和 [Gemini 预置音色表](https://ai.google.dev/gemini-api/docs/speech-generation#prebuilt-voices)，后两者列出 30 个名称和风格，Live 指南确认原生音频模型的适用范围。

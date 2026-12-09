@@ -42,6 +42,18 @@ namespace Dafeiyu.Tests
                 foreach(string url in new[] { "https://api.xiaomimimo.com/v1", "https://token-plan-cn.xiaomimimo.com/v1" })
                     Equal("mimo_default,冰糖,茉莉,苏打,白桦,Mia,Chloe,Milo,Dean", Ids(For("speech", url, "mimo-v2.5-tts", "mimo")));
             });
+            Run("DeepSeek recognition and speech presets use their own audio tools", delegate {
+                foreach (string kind in new[] { "asr", "speech" })
+                {
+                    var preset = ServicePresets.For(kind).Single(item => item.Id == "deepseek");
+                    var settings = new ConnectionSettings { BaseUrl = preset.Url, Model = preset.Model, Protocol = preset.Protocol };
+                    string endpoint = kind == "asr" ? ApiClient.AsrPath(settings) : ApiClient.SpeechPath(settings);
+                    Equal("https://api.deepseek.com/v1/tools/" + (kind == "asr" ? "asr" : "tts"), ApiClient.Endpoint(settings, endpoint).AbsoluteUri);
+                    Equal(kind == "asr" ? "" : "stella,tide", Ids(VoicePresets.For("speech", settings)));
+                    if (kind == "speech") Equal("stella", PersonaProfiles.RecommendedVoice("e-bao", kind, settings));
+                }
+                Equal("", Ids(For("speech", "https://api.deepseek.com/v1", "deepseek-chat", "openai")));
+            });
             Run("MiMo clone and design models cannot suggest unsupported preset IDs", delegate {
                 foreach(string model in new[] { "mimo-v2.5-tts-voiceclone", "mimo-v2.5-tts-voicedesign", "mimo-v2.5-asr" })
                     Equal("", Ids(For("speech", "https://api.xiaomimimo.com/v1", model, "mimo")));

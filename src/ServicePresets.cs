@@ -27,6 +27,8 @@ namespace Dafeiyu
             }
             if(kind=="asr"||kind=="speech"){
                 if(kind=="speech")items.Add(Preset("system",TextResources.CatalogFor("zh_CN").Get("modelSettings.systemVoice"),"system","","system-speech","system-default","local"));
+                items.Add(Preset("deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com/v1", ApiClient.DeepSeekAudioProtocol,
+                    kind == "asr" ? ApiClient.DeepSeekAsrModel : ApiClient.DeepSeekSpeechModel));
                 items.Add(Preset("mimo","MiMo","xiaomimimo","https://api.xiaomimimo.com/v1","mimo",kind=="asr"?"mimo-v2.5-asr":"mimo-v2.5-tts"));
                 items.Add(Preset("mimo-token","Xiaomi Token Plan","xiaomimimo","https://token-plan-cn.xiaomimimo.com/v1","mimo",kind=="asr"?"mimo-v2.5-asr":"mimo-v2.5-tts"));
                 items.Add(Preset("openai","OpenAI","openai","https://api.openai.com/v1","openai",kind=="asr"?"whisper-1":"tts-1"));

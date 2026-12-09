@@ -28,6 +28,7 @@ namespace Dafeiyu.Tests
             socket.Push("{\"serverContent\":{\"interrupted\":true}}");await Eventually(()=>speaker.Interruptions>0);Check(speaker.Interruptions==1,"barge-in clears queued playback");
             await session.StopAsync();Check(session.InputLevel==0 && session.OutputLevel==0,"stopping clears audio meters");Check(!session.IsActive && mic.Disposed && speaker.Disposed && socket.Disposed,"stop releases socket, microphone and speaker");session.Dispose();
             await CheckSpokenHangup(cfg);
+            await CheckSemanticHangup(cfg);
             socket=new FakeSocket();mic=new FakeMic();speaker=new FakeOutput();session=new GeminiLiveSession(()=>socket,()=>mic,()=>speaker);socket.Push("{\"setupComplete\":{}}");await session.StartAsync(cfg,"角色");
             speaker.ReportFailure("Live 输出设备没有播放进展。");await Eventually(()=>!session.IsActive);
             Check(session.Status=="Live 输出设备没有播放进展。" && mic.Disposed && speaker.Disposed,"asynchronous output failure ends the call with its device error and releases the microphone");session.Dispose();
@@ -71,7 +72,7 @@ namespace Dafeiyu.Tests
         }
         static async Task CheckSpokenHangup(PetSettings settings)
         {
-            foreach(string phrase in new[]{"退出", "退下", "再见！", "我先挂了。", "掛了"})
+            foreach(string phrase in new[]{"退出", "退下", "再见！", "我先挂了。", "掛了", "拜拜"})
             {
                 var socket=new FakeSocket();var mic=new FakeMic();var speaker=new FakeOutput();
                 using(var session=new GeminiLiveSession(()=>socket,()=>mic,()=>speaker))
@@ -170,6 +171,61 @@ namespace Dafeiyu.Tests
                 await Eventually(()=>doubao.Sent.Count==3);Check(doubaoOutput.Chunks==1 && doubao.Sent[2].Contains("session.close"),"Doubao receives a close control after farewell audio");
                 doubao.Push("{\"type\":\"session.closed\"}");await Eventually(()=>!session.IsActive);
             }
+        }
+        static string Event(object message){return new JavaScriptSerializer().Serialize(message);}
+        static async Task CheckSemanticHangup(PetSettings settings)
+        {
+            const string farewell="今天的线上碰头就到这里吧，改天接着聊";
+            const string keepTalking="先别挂，我还有一个问题";
+            foreach(bool realtime in new[]{false,true})
+            {
+                var cfg=settings.Copy();cfg.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1/v1",Model="intent-fixture"};
+                if(realtime)cfg.Live=new ConnectionSettings{BaseUrl="ws://127.0.0.1/live",Model="fixture",Protocol="openai-realtime"};
+                var socket=new FakeSocket();var speaker=new FakeOutput{HasPendingAudio=true};var classifier=new IntentApi();
+                using(var session=new GeminiLiveSession(()=>socket,()=>new FakeMic(),()=>speaker,intentApi:()=>classifier))
+                {
+                    socket.Push(realtime?"{\"type\":\"session.updated\"}":"{\"setupComplete\":{}}");await session.StartAsync(cfg,"fixture");
+                    Action<string> speech=text=>socket.Push(realtime?Event(new {type="conversation.item.input_audio_transcription.completed",transcript=text}):
+                        Event(new {serverContent=new {inputTranscription=new {text=text,finished=true}}}));
+                    speech(keepTalking);await Eventually(()=>classifier.Calls==1);classifier.Result.TrySetResult("CONTINUE");
+                    speech("你刚才说的是‘再见’吗？");
+                    await Task.Delay(70);Check(session.IsActive && classifier.Calls==1,"an explicit question or quotation cannot trigger semantic hangup");
+                    speech(farewell);await Eventually(()=>classifier.Calls==2);
+                    Check(classifier.Text==farewell && classifier.Model=="intent-fixture","semantic hangup uses only the final user utterance on the configured text model");
+                    classifier.Result.TrySetResult("HANG_UP");
+                    socket.Push(realtime?"{\"type\":\"response.output_audio.delta\",\"delta\":\"AQIDBA==\"}":"{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=24000\",\"data\":\"AQIDBA==\"}}]}}}");
+                    socket.Push(realtime?"{\"type\":\"response.done\"}":"{\"serverContent\":{\"turnComplete\":true}}");
+                    await Eventually(()=>speaker.Chunks==1);Check(session.IsActive,"semantic farewell keeps the playback buffer alive");
+                    speaker.HasPendingAudio=false;await Eventually(()=>!session.IsActive);
+                    Check(speaker.Disposed,"a natural closing line hangs up after playback on "+(realtime?"Realtime":"Gemini"));
+                }
+            }
+            var continued=settings.Copy();continued.Live=new ConnectionSettings{BaseUrl="ws://127.0.0.1/live",Model="fixture",Protocol="openai-realtime"};
+            continued.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1/v1",Model="intent-fixture"};
+            var renewedSocket=new FakeSocket();var renewedApi=new IntentApi();var renewedSpeaker=new FakeOutput();
+            using(var session=new GeminiLiveSession(()=>renewedSocket,()=>new FakeMic(),()=>renewedSpeaker,intentApi:()=>renewedApi))
+            {
+                renewedSocket.Push("{\"type\":\"session.updated\"}");await session.StartAsync(continued,"fixture");
+                renewedSocket.Push(Event(new {type="conversation.item.input_audio_transcription.completed",transcript=farewell,item_id="old"}));
+                await Eventually(()=>renewedApi.Calls==1);var previous=renewedApi.Result;
+                renewedSocket.Push("{\"type\":\"input_audio_buffer.speech_started\",\"item_id\":\"new\"}");
+                await Eventually(()=>renewedSpeaker.Interruptions==1);
+                previous.TrySetResult("HANG_UP");await Task.Delay(80);
+                Check(session.IsActive,"a late positive decision cannot end newer user speech");
+                await session.StopAsync();
+            }
+        }
+        sealed class IntentApi:IConversationApi
+        {
+            public int Calls;public string Text,Model;public TaskCompletionSource<string> Result;
+            public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken token)
+            {
+                if(messages.Count!=2 || messages[0].Role!="system" || messages[1].Role!="user")throw new Exception("intent input includes context outside its single utterance");
+                Text=messages[1].Content;Model=settings.Model;Result=new TaskCompletionSource<string>();Interlocked.Increment(ref Calls);return Result.Task;
+            }
+            public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] audio,CancellationToken token){throw new NotSupportedException();}
+            public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string text,CancellationToken token){throw new NotSupportedException();}
+            public void Dispose(){}
         }
         static async Task Eventually(Func<bool> test,int checks=100){for(int i=0;i<checks;i++){if(test())return;await Task.Delay(20);}throw new Exception("event timed out");}
         static void Check(bool yes,string description){if(!yes)throw new Exception(description);passed++;Console.WriteLine("PASS "+description);}

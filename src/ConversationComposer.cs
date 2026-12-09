@@ -31,6 +31,7 @@ namespace Dafeiyu
         System.Collections.Generic.List<ChatAttachment> Attachments {get{System.Collections.Generic.List<ChatAttachment> files;string id=AttachmentKey;if(!attachmentDrafts.TryGetValue(id,out files))attachmentDrafts[id]=files=new System.Collections.Generic.List<ChatAttachment>();return files;}}
         readonly DictationSession dictation;readonly Button record,finishDictation,stopDictation;readonly FrameworkElement normalSurface;readonly Border recordingSurface;readonly DictationWaveform waveform;
         readonly Button polishDictation;
+        const double ComposerTextControlOffset=4;
         string dictationPrefix,dictationText;
         CancellationTokenSource dictationPolishing;
         readonly System.Windows.Threading.DispatcherTimer meter=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(80)};
@@ -104,6 +105,7 @@ namespace Dafeiyu
             var controls=new StackPanel{Orientation=Orientation.Horizontal};record.Margin=new Thickness(0);record.Width=32;record.Height=32;record.MinHeight=32;
             polishDictation=SmallText(()=>TextResources.Get("dictationPolish.action"),"PolishDictation");
             polishDictation.Visibility=Visibility.Collapsed;polishDictation.VerticalAlignment=VerticalAlignment.Center;
+            polishDictation.RenderTransform=new TranslateTransform(0,ComposerTextControlOffset);
             Hint(polishDictation,()=>TextResources.Get("dictationPolish.action"));polishDictation.Click+=async delegate{await PolishDictatedDraftAsync();};controls.Children.Add(polishDictation);
             options=UiIcons.Button("down",()=>(TextResources.Get("conversationComposer.conversationComposer.uiIcons")));options.Name="SendOptions";options.Width=22;options.MinWidth=0;options.Margin=new Thickness(0,0,3,0);options.Padding=new Thickness(2);controls.Children.Add(options);
             record.Margin=new Thickness(0,0,5,0);controls.Children.Add(record);
@@ -148,7 +150,7 @@ namespace Dafeiyu
                 var workMode=CreateWorkModeChip();Grid.SetColumn(workMode,2);leading.Children.Add(workMode);
                 Grid.SetColumn(modelControls,3);leading.Children.Add(modelControls);
             }
-            modelPicker.HorizontalAlignment=HorizontalAlignment.Right;modelPicker.VerticalAlignment=VerticalAlignment.Center;modelPicker.Margin=new Thickness(0,0,2,0);modelPicker.RenderTransform=new TranslateTransform(0,4);
+            modelPicker.HorizontalAlignment=HorizontalAlignment.Right;modelPicker.VerticalAlignment=VerticalAlignment.Center;modelPicker.Margin=new Thickness(0,0,2,0);modelPicker.RenderTransform=new TranslateTransform(0,ComposerTextControlOffset);
             record.Padding=new Thickness(5);primary.Padding=new Thickness(0);options.Padding=new Thickness(1);
             normalSurface=ChatUi.Composer(input,leading,controls,new TextBlock{Visibility=Visibility.Collapsed},compact,attachmentArea);
             inputSurface.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});

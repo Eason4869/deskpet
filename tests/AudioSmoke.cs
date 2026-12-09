@@ -140,6 +140,22 @@ namespace Dafeiyu.Tests
                 Wait(shortReading,5);shortReading.GetAwaiter().GetResult();
                 Check(delivered.Count==count+1&&delivered.Last()=="简短回复。","a short reply stays in one synthesis request");
             }
+            using (var api = new ApiClient())
+            using (var output = new SpeechOutput(api, folder, Dispatcher.CurrentDispatcher))
+            using (var synthesis = new ApiTests.Fixture(new byte[24000], "audio/pcm"))
+            {
+                var settings = new PetSettings
+                {
+                    UseCloudVoice = true, Volume = 50, VoiceName = "tide",
+                    Speech = new ConnectionSettings { BaseUrl = synthesis.Url, Model = "deepseek-tts", Protocol = "deepseek-audio" }
+                };
+                var reading = output.SpeakAsync("试读一句。", settings, CancellationToken.None);
+                Wait(reading, 5);
+                reading.GetAwaiter().GetResult();
+                var body = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(synthesis.Body);
+                Check(synthesis.Path == "/tools/tts" && (string)body["voice_id"] == "tide",
+                    "DeepSeek's selected voice plays through the standard cloud speech output");
+            }
         }
         private static void CheckLiveBurst()
         {

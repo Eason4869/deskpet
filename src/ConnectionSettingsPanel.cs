@@ -524,7 +524,7 @@ namespace Dafeiyu
                 if(kind=="text")return new[]{"auto","openai","anthropic","responses","gemini"};
                 if(kind=="live")return new[]{"gemini-live","openai-realtime","qwen-realtime","grok-realtime","doubao-realtime"};
                 if(kind=="image")return ImageServicePresets.Protocols;
-                return new[]{"auto","openai","mimo"};
+                return new[]{"auto","openai","mimo",ApiClient.DeepSeekAudioProtocol};
             }
 
             string ProtocolLabel(string id)
@@ -540,6 +540,7 @@ namespace Dafeiyu
                     case "grok-realtime":return "Grok Voice";
                     case "doubao-realtime":return "Doubao Realtime";
                     case "mimo":return "MiMo Chat Audio";
+                    case ApiClient.DeepSeekAudioProtocol:return "DeepSeek Audio";
                     case "auto":return TextResources.Get("webSearch.auto");
                     default:return id;
                 }

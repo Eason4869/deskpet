@@ -48,9 +48,12 @@ namespace Dafeiyu
             http.Timeout = Timeout.InfiniteTimeSpan;
         }
         public static bool IsMiMo(ConnectionSettings settings) { return settings.Protocol=="mimo" || ((String.IsNullOrEmpty(settings.Protocol) || settings.Protocol=="auto") && (settings.Model ?? "").StartsWith("mimo-",StringComparison.OrdinalIgnoreCase)); }
+        public const string DeepSeekAudioProtocol = "deepseek-audio";
+        public const string DeepSeekAsrModel = "deepseek-asr";
+        public const string DeepSeekSpeechModel = "deepseek-tts";
         public static string ChatPath(ConnectionSettings settings) { return ResponsesProtocol(settings)?"responses":settings.Protocol=="anthropic" ? "messages" : "chat/completions"; }
-        public static string AsrPath(ConnectionSettings settings) { return IsMiMo(settings) ? "chat/completions" : "audio/transcriptions"; }
-        public static string SpeechPath(ConnectionSettings settings) { return IsMiMo(settings) ? "chat/completions" : "audio/speech"; }
+        public static string AsrPath(ConnectionSettings settings) { return settings.Protocol == DeepSeekAudioProtocol ? "tools/asr" : IsMiMo(settings) ? "chat/completions" : "audio/transcriptions"; }
+        public static string SpeechPath(ConnectionSettings settings) { return settings.Protocol == DeepSeekAudioProtocol ? "tools/tts" : IsMiMo(settings) ? "chat/completions" : "audio/speech"; }
         public static Uri Endpoint(ConnectionSettings settings, string suffix)
         {
             if (settings == null || String.IsNullOrWhiteSpace(settings.Model)) throw new ApiException(TextResources.Get("apiClient.endpoint.text"));
@@ -65,8 +68,10 @@ namespace Dafeiyu
                 uri.UserInfo.Length > 0 || uri.Query.Length > 0 || uri.Fragment.Length > 0)
                 throw new ApiException(TextResources.Get("apiClient.endpoint.text.alternativeA"));
             string address = uri.AbsoluteUri.TrimEnd('/');
-            foreach(string known in new[]{"chat/completions","audio/transcriptions","audio/speech","messages","responses"})
+            foreach(string known in new[]{"chat/completions","audio/transcriptions","audio/speech","messages","responses","tools/asr","tools/tts"})
                 if(address.EndsWith("/"+known,StringComparison.OrdinalIgnoreCase)) { address=address.Substring(0,address.Length-known.Length-1); break; }
+            if (settings.Protocol == DeepSeekAudioProtocol && uri.Host == "api.deepseek.com"
+                && address == uri.GetLeftPart(UriPartial.Authority)) address += "/v1";
             if (!address.EndsWith("/" + suffix, StringComparison.OrdinalIgnoreCase)) address += "/" + suffix;
             return new Uri(address);
         }
@@ -132,6 +137,13 @@ namespace Dafeiyu
         }
         public async Task<IList<string>> ListModelsAsync(ConnectionSettings settings,CancellationToken cancel,Dictionary<string,int> contextWindows=null,Dictionary<string,ModelCapabilitySetting> capabilities=null)
         {
+            if (settings.Protocol == DeepSeekAudioProtocol)
+            {
+                // These tools have fixed capabilities. DeepSeek's models endpoint lists chat models.
+                cancel.ThrowIfCancellationRequested();
+                return settings.Model == DeepSeekAsrModel || settings.Model == DeepSeekSpeechModel
+                    ? new[] { settings.Model } : new string[0];
+            }
             if(CodexOAuth.IsCodex(settings)) {
                 var subscriptionModels=await CodexOAuth.Default.ModelsAsync(CodexOAuth.Account(settings),cancel,contextWindows).ConfigureAwait(false);
                 return subscriptionModels.ConvertAll(pair=>pair.Key);
@@ -325,6 +337,7 @@ namespace Dafeiyu
         public async Task<string> TranscribeAsync(ConnectionSettings settings, byte[] wav, CancellationToken cancel)
         {
             if (!WaveData.IsWave(wav)) throw new ApiException(TextResources.Get("apiClient.transcribeAsync.text"));
+            bool deepSeek = settings.Protocol == DeepSeekAudioProtocol;
             if(wav.Length>10*1024*1024) throw new ApiException(TextResources.Get("apiClient.transcribeAsync.text.alternativeA"));
             if(AuthorizationCopilot.IsBound(settings)) throw new ApiException(TextResources.Get("modelSettings.subscription.unsupportedHttp"));
             if(SubscriptionCli.IsCli(settings.Protocol)) {
@@ -342,11 +355,14 @@ namespace Dafeiyu
             }
             using (var multipart = new MultipartFormDataContent())
             {
-                multipart.Add(new StringContent(settings.Model ?? ""), "model");
-                multipart.Add(new StringContent("json"), "response_format");
+                if (!deepSeek)
+                {
+                    multipart.Add(new StringContent(settings.Model ?? ""), "model");
+                    multipart.Add(new StringContent("json"), "response_format");
+                }
                 var file = new ByteArrayContent(wav); file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
                 multipart.Add(file, "file", "speech.wav");
-                using (var request = Request(settings, "audio/transcriptions", multipart))
+                using (var request = Request(settings, AsrPath(settings), multipart))
                 {
                     byte[] bytes = await SendAsync(settings,request, MaxJsonBytes, cancel).ConfigureAwait(false);
                     try
@@ -363,7 +379,8 @@ namespace Dafeiyu
         }
         public async Task<byte[]> SpeechAsync(ConnectionSettings settings, string voice, string text, CancellationToken cancel)
         {
-            if (String.IsNullOrWhiteSpace(voice)) throw new ApiException(TextResources.Get("apiClient.speechAsync.text"));
+            bool deepSeek = settings.Protocol == DeepSeekAudioProtocol;
+            if (!deepSeek && String.IsNullOrWhiteSpace(voice)) throw new ApiException(TextResources.Get("apiClient.speechAsync.text"));
             if(AuthorizationCopilot.IsBound(settings)) throw new ApiException(TextResources.Get("modelSettings.subscription.unsupportedHttp"));
             if(SubscriptionCli.IsCli(settings.Protocol)) {
                 var prompt=new object[]{new {type="text",text="Return the following passage as WAV audio using voice "+voice+":\n"+text}};
@@ -386,7 +403,20 @@ namespace Dafeiyu
                     catch(Exception e) { if(!Malformed(e)) throw; throw new ApiException(TextResources.Get("apiClient.speechAsync.text.alternativeA")); }
                 }
             }
-            using (var request = Request(settings, "audio/speech", Json(new { model = settings.Model, voice = voice.Trim(), input = text, response_format = "wav" })))
+            if (deepSeek)
+            {
+                var voiceId = String.IsNullOrWhiteSpace(voice) ? "stella" : voice.Trim();
+                using (var request = Request(settings, SpeechPath(settings),
+                    Json(new { text = text, voice_id = voiceId, format = "pcm", filter_markdown = true })))
+                {
+                    request.Headers.Accept.Clear();
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("audio/pcm"));
+                    byte[] pcm = await SendAsync(settings, request, 20 * 1024 * 1024, cancel, "audio/pcm").ConfigureAwait(false);
+                    if (pcm.Length == 0 || pcm.Length % 2 != 0) throw new ApiException(TextResources.Get("apiClient.speechAsync.text.alternativeB"));
+                    return WaveData.EncodePcm(pcm, 24000);
+                }
+            }
+            using (var request = Request(settings, SpeechPath(settings), Json(new { model = settings.Model, voice = voice.Trim(), input = text, response_format = "wav" })))
             {
                 request.Headers.Accept.Clear();
                 byte[] bytes = await SendAsync(settings,request, 20 * 1024 * 1024, cancel).ConfigureAwait(false);
@@ -411,7 +441,7 @@ namespace Dafeiyu
             string access = await AuthorizationAccounts.GetXaiAccessTokenAsync(settings, token).ConfigureAwait(false);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         }
-        private async Task<byte[]> SendAsync(ConnectionSettings settings,HttpRequestMessage request, int maximum, CancellationToken cancel)
+        private async Task<byte[]> SendAsync(ConnectionSettings settings,HttpRequestMessage request, int maximum, CancellationToken cancel, string mediaType = null)
         {
             if(CodexOAuth.IsCodex(settings))
                 await CodexOAuth.AuthorizeMediaAsync(settings,request,cancel).ConfigureAwait(false);
@@ -427,6 +457,10 @@ namespace Dafeiyu
                 using(token.Register(response.Dispose))
                 {
                     await CheckResponseAsync(response, false, token).ConfigureAwait(false);
+                    if (mediaType != null && !String.Equals(mediaType,
+                        response.Content.Headers.ContentType == null ? null : response.Content.Headers.ContentType.MediaType,
+                        StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(TextResources.Get("apiClient.speechAsync.text.alternativeB"));
                     if (response.Content.Headers.ContentLength > maximum) throw new ApiException(TextResources.Get("apiClient.sendAsync.text"));
                     using (Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                     using (var buffer = new MemoryStream())
