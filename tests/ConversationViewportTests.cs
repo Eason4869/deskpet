@@ -21,6 +21,16 @@ namespace Dafeiyu.Tests
         static IEnumerable<T> All<T>(DependencyObject root)where T:DependencyObject{if(root is T)yield return(T)root;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var child in All<T>(VisualTreeHelper.GetChild(root,i)))yield return child;}
         static object Field(string name){return typeof(ChatWindow).GetField(name,BindingFlags.Instance|BindingFlags.NonPublic).GetValue(full);}
         static async Task Settle(){await Task.Delay(150);full.UpdateLayout();}
+        static async Task WaitForViewport(Func<bool> ready)
+        {
+            var timeout=System.Diagnostics.Stopwatch.StartNew();
+            do
+            {
+                await full.Dispatcher.InvokeAsync(full.UpdateLayout,System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                if(ready())return;
+                await Task.Delay(30);
+            } while(timeout.ElapsedMilliseconds<3000);
+        }
         static void Click(string name){All<Button>(full).Single(b=>b.Name==name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
         static double Left(FrameworkElement element){return element.TranslatePoint(new Point(0,0),full).X;}
         static double Right(FrameworkElement element){return element.TranslatePoint(new Point(element.ActualWidth,0),full).X;}
@@ -73,22 +83,37 @@ namespace Dafeiyu.Tests
                     request.AgentEnabled=false;
                     request.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1",Model="fixture",StreamReplies=true};
                     var reply=session.SendTextAsync("Keep reading an older part of the conversation.",request,pet.Skin.Name);
-                    await Settle();
-                    history.ScrollToEnd();await Settle();
-                    Check(session.IsBusy&&!jump.IsVisible,"a pending reply keeps the jump button hidden at the bottom");
-                    history.ScrollToVerticalOffset(0);await Settle();
-                    var dots=All<Ellipse>(jump).Where(dot=>dot.IsVisible).ToArray();
-                    Check(jump.IsVisible&&dots.Length==3&&!All<System.Windows.Shapes.Path>(jump).Any(arrow=>arrow.IsVisible),
-                        "a pending reply shows three dots in the jump button when reading older history");
+                    Check(await Task.WhenAny(model.Started.Task,reply,Task.Delay(5000))==model.Started.Task,
+                        "the fixture has entered the held streaming reply");
+                    var visibleMessages=(Dictionary<string,ChatMessage>)Field("displayed");
+                    await WaitForViewport(()=>visibleMessages.Values.Any(message=>message.Role=="assistant"&&
+                        message.Content=="The fixture reply is "));
+                    Check(visibleMessages.Values.Any(message=>message.Role=="assistant"&&message.Content=="The fixture reply is "),
+                        "the initial streamed reply has reached the viewport");
+                    history.ScrollToEnd();
+                    await WaitForViewport(()=>ChatUi.AtLatestMessage(history)&&!jump.IsVisible);
+                    Check(session.Stage==ConversationStage.Thinking&&ChatUi.AtLatestMessage(history)&&!jump.IsVisible,
+                        "a pending reply keeps the jump button hidden at the bottom");
+                    history.ScrollToVerticalOffset(0);
+                    var dots=All<Ellipse>((DependencyObject)Field("historyJumpDots")).ToArray();
+                    var arrow=(FrameworkElement)Field("historyJumpArrow");
+                    await WaitForViewport(()=>jump.IsVisible&&dots.All(dot=>dot.IsVisible)&&!arrow.IsVisible);
+                    Check(history.VerticalOffset<2&&jump.IsVisible&&dots.Length==3&&dots.All(dot=>dot.IsVisible)&&!arrow.IsVisible,
+                        "a pending reply shows three dots when reading older history (offset="+history.VerticalOffset+
+                        ", jump="+jump.IsVisible+", stage="+session.Stage+", hover="+jump.IsMouseOver+")");
                     Check(dots.All(dot=>((TranslateTransform)dot.RenderTransform).HasAnimatedProperties==SystemParameters.ClientAreaAnimation),
                         "jump dots follow the Windows animation setting");
-                    history.ScrollToEnd();await Settle();
-                    Check(dots.All(dot=>!((TranslateTransform)dot.RenderTransform).HasAnimatedProperties),
+                    history.ScrollToEnd();
+                    await WaitForViewport(()=>!jump.IsVisible);
+                    Check(!jump.IsVisible&&dots.All(dot=>!((TranslateTransform)dot.RenderTransform).HasAnimatedProperties),
                         "jump dot animation stops when the button leaves view");
-                    history.ScrollToVerticalOffset(0);await Settle();
+                    history.ScrollToVerticalOffset(0);
+                    await WaitForViewport(()=>history.VerticalOffset<2&&jump.IsVisible);
+                    Check(history.VerticalOffset<2&&jump.IsVisible,"the reader returns to the older conversation before completion");
                     model.Reply.TrySetResult("The fixture reply is complete.");
-                    await reply;await Settle();
-                    Check(jump.IsVisible&&dots.All(dot=>!dot.IsVisible)&&All<System.Windows.Shapes.Path>(jump).Any(arrow=>arrow.IsVisible),
+                    await reply;
+                    await WaitForViewport(()=>jump.IsVisible&&arrow.IsVisible);
+                    Check(history.VerticalOffset<2&&jump.IsVisible&&dots.All(dot=>!dot.IsVisible)&&arrow.IsVisible,
                         "completion restores the down arrow while the reader remains above the bottom");
                 }
                 finally
@@ -103,11 +128,13 @@ namespace Dafeiyu.Tests
         sealed class PendingReply:IConversationApi,IStreamingConversationApi
         {
             internal readonly TaskCompletionSource<string> Reply=new TaskCompletionSource<string>();
+            internal readonly TaskCompletionSource<bool> Started=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             public async Task<string> ChatStreamAsync(ConnectionSettings settings,IList<ChatMessage> messages,Action<string> onDelta,CancellationToken cancel)
             {
                 using(cancel.Register(()=>Reply.TrySetCanceled()))
                 {
                     onDelta("The fixture reply is ");
+                    Started.TrySetResult(true);
                     return await Reply.Task.ConfigureAwait(false);
                 }
             }
