@@ -527,6 +527,8 @@ namespace Dafeiyu.Tests
                 if(args.Contains("--subscription-removal")){VerifySubscriptionRemoval();Console.WriteLine("Subscription removal: "+checks+" passed");return 0;}
                 if(args.Contains("--cli-dialogs")){SubscriptionDialogs();Console.WriteLine("CLI dialogs: "+checks+" passed");return 0;}
                 if(args.Contains("--default-speech")){VerifyDefaultSystemVoice();VerifySystemVoiceAtProviderLimit();Console.WriteLine("Default system speech: "+checks+" passed");return 0;}
+                VerifySubscriptionDoesNotConfigureModels();
+                VerifySubscriptionWithNoActiveModel();
                 var settings=new PetSettings{UseCloudVoice=false,HideOnFullscreen=false,Wander=false,SaveChatHistory=false};
                 var chat=Provider("openai","OpenAI","gpt-4.1");chat.Models.Add("gpt-4.1-mini");chat.Models.Add("gpt-4.1-nano");chat.ModelContextWindows["gpt-4.1"]=1047576;
                 var deep=Provider("deepseek","DeepSeek","deepseek-chat");
