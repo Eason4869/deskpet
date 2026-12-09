@@ -74,7 +74,7 @@ namespace Dafeiyu
         readonly Dictionary<string,LocalSubagent> localWorkers;
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();readonly Dictionary<string,AgentChildResult> results=new Dictionary<string,AgentChildResult>();readonly Dictionary<string,TaskCompletionSource<bool>> done=new Dictionary<string,TaskCompletionSource<bool>>();readonly Dictionary<string,CancellationTokenSource> cancellations=new Dictionary<string,CancellationTokenSource>();
         public event Action Changed;bool disposed;
-        internal AgentSubagentRunner(AgentWorkspace parent,AgentSubagentScheduler scheduler,Func<IAgentConversationApi> factory,ConnectionSettings model,IEnumerable<LocalSubagent> localWorkers)
+        internal AgentSubagentRunner(AgentWorkspace parent,AgentSubagentScheduler scheduler,Func<IAgentConversationApi> factory,ConnectionSettings model,IEnumerable<LocalSubagent> localWorkers=null)
         {
             this.parent=parent;this.scheduler=scheduler;this.factory=factory;this.model=model.Copy();
             this.localWorkers=(localWorkers??new LocalSubagent[0]).ToDictionary(worker=>worker.Id,StringComparer.Ordinal);
