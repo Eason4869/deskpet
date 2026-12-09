@@ -149,8 +149,30 @@ namespace Dafeiyu.Tests
             catch(Exception error){Console.Error.WriteLine(error);return 1;}
             finally{if(chat!=null)chat.Close();pet.Close();app.Shutdown();}
         }
+        static void DetachedWorkReferenceCanBeRemoved()
+        {
+            var input=new MarkdownEditor{Text="keep the draft"};
+            input.SetInlinePrefix("Work reference");
+            var line=(System.Windows.Documents.Paragraph)input.Document.Blocks.FirstBlock;
+            var badge=line.Inlines.OfType<System.Windows.Documents.InlineUIContainer>().Single();
+            int removed=0;
+            input.InlinePrefixRemoved+=delegate{removed++;};
+
+            line.Inlines.Remove(badge);
+            input.CaretIndex=input.Text.Length;
+            Check(!input.RemoveInlinePrefixAtCaret()&&removed==0,"Backspace within the text does not clear the detached reference");
+            input.Select(0,4);
+            Check(!input.RemoveInlinePrefixAtCaret()&&removed==0,"an active selection still receives ordinary Backspace");
+            input.CaretIndex=0;
+            Check(!input.CaretPosition.IsInSameDocument(badge.ElementEnd),"removing the inline detaches its text position");
+            Check(input.RemoveInlinePrefixAtCaret()&&removed==1&&input.Text=="keep the draft",
+                "Backspace at the beginning clears a detached reference and preserves the draft");
+            Check(!input.RemoveInlinePrefixAtCaret()&&removed==1,"the reference removal is raised only once");
+        }
+
         [STAThread] public static int Main(string[] args){if(args.Contains("--work-tool-screenshots"))return WorkReferenceFixture();var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};var cfg=new PetSettings{AgentEnabled=false,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false};foreach(var key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";var pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"palette-"+Guid.NewGuid().ToString("N"),"settings.json")),null);var chat=new ChatWindow(pet);chat.Show();Pump();var input=All<MarkdownEditor>(chat).Single(t=>t.Name=="MessageInput");var composer=typeof(ChatWindow).GetField("composer",hidden).GetValue(chat);var type=composer.GetType();var popup=(Popup)type.GetField("triggerPopup",hidden).GetValue(composer);
             try{
+                Run("Backspace after a rich text edit detaches the Work reference",DetachedWorkReferenceCanBeRemoved);
                 Run("hidden quick chat never opens a palette when the shared full-chat draft changes",delegate{
                     var quick=new QuickChatWindow(pet);try{
                         quick.Show();Pump();var quickInput=All<MarkdownEditor>(quick).Single();quickInput.Focus();quickInput.Text="@";quickInput.CaretIndex=1;Pump();

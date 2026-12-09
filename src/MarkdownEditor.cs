@@ -31,8 +31,11 @@ namespace Dafeiyu
 
         internal bool RemoveInlinePrefixAtCaret()
         {
-            if(prefixContainer==null||!Selection.IsEmpty||CaretIndex!=0||
-                CaretPosition.CompareTo(prefixContainer.ElementEnd)<0)return false;
+            if(String.IsNullOrEmpty(inlinePrefix)||!Selection.IsEmpty||CaretIndex!=0)return false;
+            // Native rich-text edits and undo can detach the badge before the draft reference is cleared.
+            var caret=CaretPosition;
+            var end=prefixContainer==null?null:prefixContainer.ElementEnd;
+            if(end!=null&&caret.IsInSameDocument(end)&&caret.CompareTo(end)<0)return false;
             SetInlinePrefix(null);
             var removed=InlinePrefixRemoved;
             if(removed!=null)removed();
