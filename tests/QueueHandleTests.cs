@@ -57,7 +57,14 @@ namespace Dafeiyu.Tests
             var retained=queue.Items.Single(item=>item.Id==tool.Id);
             Check(rejected&&!retained.IsGuidance&&retained.ToolReference==WorkToolReference.AskUser,
                 "live steering leaves a queued tool request and its reference intact");
+            Check(retained.WorkReference!=null&&retained.WorkReference.Title==TextResources.Get("workReference.ask"),
+                "the explicit tool appears in the queued message before delivery");
             queue.Remove(tool.Id);
+            queue.EnqueueWithToolReference("Review with the skill",null,false,null,WorkToolReference.Skill,"release-review");
+            var skill=queue.Items.Last();
+            Check(skill.WorkReference.Title=="release-review"&&skill.ToolSkill=="release-review",
+                "the queued skill keeps its visible label and exact execution identity");
+            queue.Remove(skill.Id);
 
             string source=Path.Combine(pet.Store.DirectoryPath,"palette-plugin-source");Directory.CreateDirectory(source);
             File.WriteAllText(Path.Combine(source,"fixture.md"),"Handle the selected request.");
@@ -75,6 +82,8 @@ namespace Dafeiyu.Tests
             var plugin=queue.Items.Last();queue.Edit(plugin.Id,"Edited input");
             Check(queue.Items.Last().PluginRequest.Input=="Edited input",
                 "queued @ plugin edits update the selected preset input");
+            Check(queue.Items.Last().WorkReference.Title=="Queue request",
+                "editing queued text preserves its plugin action label");
             queue.Remove(plugin.Id);
             queue.Enqueue("Legacy plugin command",null,false,request);
             var legacy=queue.Items.Last();queue.Edit(legacy.Id,"Custom title");

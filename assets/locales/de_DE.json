@@ -1,7 +1,8 @@
 {
   "dictationPolish.busyAction": "KI überarbeitet",
-  "localSubagents.description": "Lokale CLI für unabhängige Prüfung, Analyse oder Planung verwenden.",
-  "localSubagents.help": "Melde dich beim lokalen Codex an oder setze ANTHROPIC_API_KEY für Claude Code. Unabhängige Prüfungen erhalten nur die Aufgabe und die ausdrücklich ausgewählten Projektunterlagen.",
+  "localSubagents.description": "Lokale CLI für unabhängige Prüfung, Analyse oder Änderungsvorschläge verwenden.",
+  "localSubagents.codexHelp": "Melde dich bei der lokalen Codex-CLI an. DeskPet kann Codex nach Bedarf oder auf deine Anweisung aufrufen. Übermittelt werden die Teilaufgabe und die ausgewählten Projektunterlagen.",
+  "localSubagents.claudeHelp": "Installiere die offizielle Claude-Code-CLI und setze ANTHROPIC_API_KEY vor dem Start von DeskPet. DeskPet kann Claude Code nach Bedarf oder auf deine Anweisung aufrufen. Übermittelt werden die Teilaufgabe und die ausgewählten Projektunterlagen.",
   "localSubagents.disabled": "Dieser lokale Subagent ist deaktiviert.",
   "localSubagents.claudeUnavailable": "Claude Code wurde nicht gefunden. Installiere die offizielle Windows-Version.",
   "localSubagents.codexFailed": "Der Codex-Subagent wurde nicht fertig. Prüfe die lokale Installation und Anmeldung.",

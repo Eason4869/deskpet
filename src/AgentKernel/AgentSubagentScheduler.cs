@@ -11,13 +11,13 @@ namespace Dafeiyu
         public event Action<AgentSubagentState> Started;
         public AgentSubagentState Schedule(string parentId,AgentProfile profile,string input)
         {return Schedule(parentId,profile,input,null);}
-        internal AgentSubagentState Schedule(string parentId,AgentProfile profile,string input,string localInput)
+        internal AgentSubagentState Schedule(string parentId,AgentProfile profile,string input,string localInput,IDictionary<string,string> editScope=null)
         {
             if(profile==null || profile.Mode!="subagent")throw new ArgumentException(TextResources.Get("agentSubagentScheduler.schedule.text"));
             lock(gate)
             {
-                if(manager.List(parentId).Count(s=>s.Status=="running")<maxConcurrent){var running=manager.Spawn(parentId,profile,input,localInput);if(Started!=null)Started(running);return running;}
-                var state=new AgentSubagentState{Id=Guid.NewGuid().ToString("N"),ParentId=parentId??"",ProfileId=profile.Id,Input=input??"",LocalInput=localInput,Status="queued"};queued.Add(state);return state;
+                if(manager.List(parentId).Count(s=>s.Status=="running")<maxConcurrent){var running=manager.Spawn(parentId,profile,input,localInput,editScope);if(Started!=null)Started(running);return running;}
+                var state=new AgentSubagentState{Id=Guid.NewGuid().ToString("N"),ParentId=parentId??"",ProfileId=profile.Id,Input=input??"",LocalInput=localInput,LocalEditScope=editScope,Status="queued"};queued.Add(state);return state;
             }
         }
         public bool Complete(string id,string result)

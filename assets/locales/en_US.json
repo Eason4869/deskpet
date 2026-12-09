@@ -1,7 +1,8 @@
 {
   "dictationPolish.busyAction": "AI polishing",
-  "localSubagents.description": "Use the local CLI for independent review, analysis, or planning.",
-  "localSubagents.help": "Sign in to your local Codex or set ANTHROPIC_API_KEY for Claude Code. Independent read-only reviews receive only the task and explicitly selected project materials.",
+  "localSubagents.description": "Use the local CLI for independent review, analysis, or proposed edits.",
+  "localSubagents.codexHelp": "Sign in to the local Codex CLI. When enabled, DeskPet can call Codex when useful or at your request. It sends the subtask and selected project materials.",
+  "localSubagents.claudeHelp": "Install the official Claude Code CLI and set ANTHROPIC_API_KEY before starting DeskPet. When enabled, DeskPet can call Claude Code when useful or at your request. It sends the subtask and selected project materials.",
   "localSubagents.disabled": "This local subagent is disabled.",
   "localSubagents.claudeUnavailable": "Claude Code was not found. Install its official Windows version.",
   "localSubagents.codexFailed": "The Codex subagent did not finish. Check that local Codex runs and is signed in.",

@@ -120,7 +120,7 @@ namespace Dafeiyu
                 .Concat(dynamicTools.Where(tool=>tool.Name=="load_skill"&&HasWorkSkills))
                 .Concat(dynamicTools.Where(tool=>AgentRepositoryTools.Contains(tool.Name)&&RepositoryToolAvailable(tool.Name)))
                 .Concat(LocalSubagentMask==0?Enumerable.Empty<AgentToolDefinition>():
-                    dynamicTools.Where(tool=>IsChildTool(tool.Name)).Concat(AgentToolCatalog.Definitions.Where(tool=>tool.Name=="interrupt_subagent")))
+                    dynamicTools.Where(tool=>IsChildTool(tool.Name)&&(tool.ReadOnly||!readOnly)).Concat(AgentToolCatalog.Definitions.Where(tool=>tool.Name=="interrupt_subagent")))
                 .Select(tool=>(object)new {name=AgentDevelopmentTools.CodexPrefix+tool.Name,description=tool.Description,
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
         }

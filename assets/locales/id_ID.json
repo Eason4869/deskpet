@@ -1,7 +1,8 @@
 {
   "dictationPolish.busyAction": "AI memoles",
-  "localSubagents.description": "Gunakan CLI lokal untuk peninjauan, analisis, atau perencanaan mandiri.",
-  "localSubagents.help": "Masuk ke Codex lokal atau atur ANTHROPIC_API_KEY untuk Claude Code. Peninjauan mandiri baca saja hanya menerima tugas dan materi proyek yang dipilih.",
+  "localSubagents.description": "Gunakan CLI lokal untuk peninjauan, analisis, atau usulan perubahan mandiri.",
+  "localSubagents.codexHelp": "Masuk ke CLI Codex lokal. DeskPet dapat memanggil Codex saat diperlukan atau atas permintaan Anda. Hanya subtugas dan materi proyek terpilih yang dikirim.",
+  "localSubagents.claudeHelp": "Instal CLI Claude Code resmi dan atur ANTHROPIC_API_KEY sebelum membuka DeskPet. DeskPet dapat memanggil Claude Code saat diperlukan atau atas permintaan Anda. Hanya subtugas dan materi proyek terpilih yang dikirim.",
   "localSubagents.disabled": "Subagen lokal ini dinonaktifkan.",
   "localSubagents.claudeUnavailable": "Claude Code tidak ditemukan. Instal versi Windows resmi.",
   "localSubagents.codexFailed": "Subagen Codex tidak selesai. Periksa penginstalan lokal dan status masuk.",

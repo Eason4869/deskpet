@@ -21,6 +21,7 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)] public DateTime? CreatedUtc,StartedUtc,FinishedUtc;
         [DataMember(EmitDefaultValue=false)] public string Model,ProfileId,DisplayName;
         [DataMember(EmitDefaultValue=false)] public AgentChildToolSummary[] Process;
+        internal LocalSubagentEdit[] ProposedEdits;
         internal bool IsInProgress {get{return Status=="running"||Status=="queued";}}
 
         public AgentChildResult Copy()
@@ -33,6 +34,7 @@ namespace Dafeiyu
         internal AgentChildResult ArchiveCopy()
         {
             var copy=Copy();
+            copy.ProposedEdits=null;
             copy.Input=Limit(Input,800);
             copy.Result=Limit(Result,2200);
             if(copy.Process!=null)copy.Process=copy.Process.Skip(Math.Max(0,copy.Process.Length-6)).ToArray();
@@ -96,11 +98,20 @@ namespace Dafeiyu
         }
         public AgentChildResult Spawn(string parentId,string input)
         {return Spawn(parentId,input,"explore",null);}
-        internal AgentChildResult Spawn(string parentId,string input,string profile,string localInput)
+        internal AgentChildResult Spawn(string parentId,string input,string profile,string localInput,IDictionary<string,string> editScope=null)
         {
             if(disposed)throw new ObjectDisposedException("AgentSubagentRunner");if(String.IsNullOrWhiteSpace(input)||input.Length>12000)throw new ArgumentException(TextResources.Get("agentSubagentRunner.spawn.text"));lock(gate)if(results.Count>=64)throw new InvalidOperationException(TextResources.Get("agentSubagentRunner.spawn.text.alternativeA"));
             if(profile!="explore"&&!SupportsLocal(profile))throw new UnauthorizedAccessException(TextResources.Get("agentChildTools.executeChildToolAsync.text.alternativeA"));
-            var child=scheduler.Schedule(parentId,new AgentProfileRegistry().Get(profile),input,localInput);Ensure(child);Notify();lock(gate)return results[child.Id].Copy();
+            var child=scheduler.Schedule(parentId,new AgentProfileRegistry().Get(profile),input,localInput,editScope);Ensure(child);Notify();lock(gate)return results[child.Id].Copy();
+        }
+        internal LocalSubagentEdit ProposedEdit(string id,string path)
+        {
+            lock(gate)
+            {
+                AgentChildResult result;
+                return id!=null&&results.TryGetValue(id,out result)&&result.Status=="completed"&&result.ProposedEdits!=null
+                    ?result.ProposedEdits.SingleOrDefault(edit=>String.Equals(edit.Path,path,StringComparison.OrdinalIgnoreCase)):null;
+            }
         }
         void Start(AgentSubagentState child)
         {
@@ -137,13 +148,15 @@ namespace Dafeiyu
                 {
                     string output=await local.Run(child.LocalInput,cancel.Token).ConfigureAwait(false);
                     cancel.Token.ThrowIfCancellationRequested();
+                    LocalSubagentEdit[] edits=child.LocalEditScope==null?null:LocalSubagentEdit.Parse(output,child.LocalEditScope,out output);
+                    output=AgentChildResult.Limit(output,12000);
                     lock(gate)
                     {
                         var state=results[child.Id];
                         if(state.Status=="cancelled")throw new OperationCanceledException();
-                        state.Status="completed";state.Result=AgentChildResult.Limit(output,12000);state.ModelRequests=1;
+                        state.Status="completed";state.Result=output;state.ProposedEdits=edits;state.ModelRequests=1;
                     }
-                    scheduler.Complete(child.Id,AgentChildResult.Limit(output,12000));
+                    scheduler.Complete(child.Id,output);
                     return;
                 }
                 api=factory();if(api==null)throw new InvalidOperationException(TextResources.Get("agentSubagentRunner.runAsync.text"));
@@ -165,6 +178,7 @@ namespace Dafeiyu
                 lock(gate)
                 {
                     child.LocalInput=null;
+                    child.LocalEditScope=null;
                     var state=results[child.Id];
                     state.InterruptUnfinishedProcess();
                     state.FinishedUtc=DateTime.UtcNow;

@@ -8,7 +8,8 @@
 - **DeepSeek audio.** DeepSeek is available for speech recognition and read-aloud, with Stella and Tide voices for preview and playback.
 - **Live calls.** The companion recognizes direct farewells and can use the configured text model to understand natural closing phrases such as “Let's call it a day.” The text model receives the current utterance. Once confirmed, the companion says a short farewell in character and disconnects after playback.
 - **Companion switching.** The desktop companion changes under the same mist used for holiday outfits, then the mist disperses.
-- **Local subagents.** Enable the built-in Codex or Claude Code plugin independently in **Extensions → Plugins**. DeskPet can delegate read-only review, analysis, or planning when useful, or launch the subagent you name. View results or cancel from the subagent panel.
+- **Local subagents.** Enable the built-in Codex or Claude Code plugin independently in **Extensions → Plugins**. DeskPet can delegate automatically or launch the subagent you name. The main agent reviews and applies proposed changes to selected project text files and rejects edits based on stale file contents. View results or cancel from the subagent panel.
+- **Work references.** Plugin, tool, and skill references travel with the message and appear in the queue and sent history. Submitting the draft clears its reference.
 
 ## 1.0.15-dev.3 · Windows preview
 

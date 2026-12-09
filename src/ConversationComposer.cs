@@ -453,21 +453,26 @@ namespace Dafeiyu
         {
             using(session.EnterRequestActivity())
             {
+                if(reference==null&&!conversationOnly&&session.IsPluginAuthoring)
+                {
+                    var authoring=WorkToolReferences.Badge(WorkToolReference.PluginCreator,null);
+                    reference=new ComposerWorkReference{Tool=WorkToolReference.PluginCreator,Title=authoring.Title,Icon=authoring.Icon};
+                }
                 Action rollback=PrepareSubmission==null?null:PrepareSubmission();
                 try
                 {
                     if(reference==null)queue.Enqueue(text,Attachments,conversationOnly);
                     else queue.EnqueueWithToolReference(text,Attachments,conversationOnly,
-                        PrepareWorkReference(reference,text),reference.Tool,reference.Skill);
+                        PrepareWorkReference(reference,text),reference.Tool,reference.Skill,new WorkReferenceBadge(reference.Title,reference.Icon));
                 }
                 catch{if(rollback!=null)rollback();throw;}
-                if(Submitted!=null)Submitted();
                 if(reference!=null)
                 {
                     session.DraftWorkReference=null;
-                    input.SetInlinePrefix(session.IsPluginAuthoring?TextResources.Get("plugins.work.tool"):null,
-                        session.IsPluginAuthoring?"mcp":null);
+                    session.IsPluginAuthoring=false;
+                    input.SetInlinePrefix(null);
                 }
+                if(Submitted!=null)Submitted();
                 Attachments.Clear();RefreshAttachments();input.Clear();input.Focus();
             }
         }
@@ -899,7 +904,8 @@ namespace Dafeiyu
                     var dots=new System.Windows.Controls.Primitives.UniformGrid{Rows=3,Columns=2,Width=8,Height=12};for(int dot=0;dot<6;dot++)dots.Children.Add(new System.Windows.Shapes.Ellipse{Width=2,Height=2,Fill=Ui.Muted});grip.Content=dots;leading.Children.Add(grip);
                     var queueArrow=UiIcons.Image("queue",Ui.Muted);queueArrow.Name="QueueMessageIcon";queueArrow.Width=queueArrow.Height=13;queueArrow.VerticalAlignment=VerticalAlignment.Center;queueArrow.Margin=new Thickness(1,0,2,0);leading.Children.Add(queueArrow);
                     row.MouseEnter+=delegate{grip.Opacity=1;};row.MouseLeave+=delegate{if(!grip.IsKeyboardFocusWithin && !grip.IsMouseCaptured)grip.Opacity=0;};grip.GotKeyboardFocus+=delegate{grip.Opacity=1;};grip.LostKeyboardFocus+=delegate{if(!row.IsMouseOver)grip.Opacity=0;};reorder.Attach(grip,row);
-                    var text=LocalizedUi.InlineText(()=>((item.IsGuidance?TextResources.Get("conversationComposer.refresh.inlineText"):"")+item.Text.Replace("\r"," ").Replace("\n"," ")),12);text.TextWrapping=TextWrapping.NoWrap;text.TextTrimming=TextTrimming.CharacterEllipsis;text.VerticalAlignment=VerticalAlignment.Center;text.Margin=new Thickness(2,0,5,0);LocalizedUi.Set(text,"ToolTip",()=>((item.IsGuidance?TextResources.Get("conversationComposer.refresh.textToolTip"):"")+item.Text));Grid.SetColumn(text,1);row.Children.Add(text);
+                    string referenceTitle=item.WorkReference==null?"":"["+item.WorkReference.Title+"] ";
+                    var text=LocalizedUi.InlineText(()=>((item.IsGuidance?TextResources.Get("conversationComposer.refresh.inlineText"):"")+referenceTitle+item.Text.Replace("\r"," ").Replace("\n"," ")),12);text.TextWrapping=TextWrapping.NoWrap;text.TextTrimming=TextTrimming.CharacterEllipsis;text.VerticalAlignment=VerticalAlignment.Center;text.Margin=new Thickness(2,0,5,0);LocalizedUi.Set(text,"ToolTip",()=>((item.IsGuidance?TextResources.Get("conversationComposer.refresh.textToolTip"):"")+referenceTitle+item.Text));Grid.SetColumn(text,1);row.Children.Add(text);
                     var tools=new StackPanel{Orientation=Orientation.Horizontal};Grid.SetColumn(tools,2);row.Children.Add(tools);
                     var guide=SmallText(()=>(TextResources.Get("conversationComposer.refresh.smallText")),"GuideQueuedMessage");var guideLabel=new StackPanel{Orientation=Orientation.Horizontal};var guideArrow=UiIcons.Image("steer",Ui.Muted);guideArrow.Width=guideArrow.Height=12;guideArrow.Margin=new Thickness(0,0,3,0);guideArrow.VerticalAlignment=VerticalAlignment.Center;guideLabel.Children.Add(guideArrow);guideLabel.Children.Add(LocalizedUi.InlineText(()=>(TextResources.Get("conversationComposer.refresh.inlineText.alternativeA")),11,Ui.Muted));guide.Content=guideLabel;LocalizedUi.Set(guide,"ToolTip",()=>(TextResources.Get("conversationComposer.refresh.guideToolTip")));guide.Click+=async delegate{try{await queue.SteerAsync(captured.Text,captured.Id);}catch(Exception e){Error(e);}};if(!captured.RequiresOwnTurn)tools.Children.Add(guide);
                     var remove=SmallIcon("trash",()=>(TextResources.Get("conversationComposer.refresh.smallIcon")),"RemoveQueuedMessage");remove.Click+=delegate{Try(()=>queue.Remove(captured.Id));};tools.Children.Add(remove);

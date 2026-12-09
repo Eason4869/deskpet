@@ -107,7 +107,9 @@ namespace Dafeiyu
             if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;
             if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);
             if(name=="generate_image")return ImageGenerator!=null;
-            if(IsChildTool(name))return childWorkers!=null&&(name!=LocalSubagent.SpawnTool||LocalSubagentMask!=0);
+            if(IsChildTool(name))return childWorkers!=null&&
+                (name!=LocalSubagent.SpawnTool||LocalSubagentMask!=0)&&
+                (name!=LocalSubagent.ApplyTool||LocalSubagentMask!=0&&!readOnly);
             if(name=="complete_subagent")return false;
             if(!name.StartsWith("github_",StringComparison.Ordinal))return true;
             return githubConnected && (AgentPermissionRuntime.ActionForTool(name)=="github_read"?RepositoryMatchesLegacyRead():kernelApproval!=null);
@@ -183,7 +185,7 @@ namespace Dafeiyu
             var decision=await new AgentAuthorizationService(kernelPermissions,kernelApproval).AuthorizeAsync(invocation,token).ConfigureAwait(false);
             if(decision.Effect!=AgentPermissionEffect.Allow){if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=callId,TaskId=kernelTaskId,Tool=name,Action=action,Resource=resource,Result="denied",CreatedUtc=DateTime.UtcNow});return TextResources.Format("agentWorkspace.executeAuthorizedAsync.template",decision.Reason);}
             token.ThrowIfCancellationRequested();
-            if(IsChildTool(name))return await ExecuteChildToolAsync(name,args,token).ConfigureAwait(false);
+            if(IsChildTool(name))return await ExecuteChildToolAsync(name,args,invocation,beforeEffect,token).ConfigureAwait(false);
             try{
                 string result;
                 if(name=="ask_user")result=await AskUserAsync(args,callId,token).ConfigureAwait(false);
@@ -472,7 +474,7 @@ namespace Dafeiyu
             }
         }
 
-        private string WriteFile(string path, string content, CancellationToken token, byte[] exactBytes=null)
+        private string WriteFile(string path, string content, CancellationToken token, byte[] exactBytes=null,string expectedHash=null)
         {
             if (path == Root) throw new ArgumentException(TextResources.Get("agentWorkspace.writeFile.text"));
             EnsureChangeCapacity(new[]{path});
@@ -480,7 +482,7 @@ namespace Dafeiyu
             byte[] bytes = exactBytes??Utf8.GetBytes(content);
             if (bytes.Length > MaxFileBytes) throw new ArgumentException(TextResources.Get("agentWorkspace.writeFile.text.alternativeA"));
             if (content != null && content.IndexOf('\0') >= 0) throw new ArgumentException(TextResources.Get("agentWorkspace.writeFile.text.alternativeB"));
-            using (LockDirectories(Path.GetDirectoryName(path), true))
+            using (LockDirectories(Path.GetDirectoryName(path), expectedHash==null))
             {
                 token.ThrowIfCancellationRequested();
                 bool exists = File.Exists(path);
@@ -491,7 +493,7 @@ namespace Dafeiyu
                 {
                     // Keep the original bytes, including BOM; decoding also refuses accidental binary overwrites.
                     byte[] previous = ReadBytes(path, token);
-                    CheckExpected(path,previous);beforeHash=ContentHash(previous);
+                    CheckWriteBase(path,previous,expectedHash);beforeHash=ContentHash(previous);
                     if (DocumentFormats.IsDocument(path)) beforeText=ReadComparisonText(path,previous);
                     else beforeText=DecodeText(previous);
                     if (BackupEnabled)
@@ -514,6 +516,8 @@ namespace Dafeiyu
                     }
                 }
                 else if (Directory.Exists(path)) throw new ArgumentException(TextResources.Get("agentWorkspace.writeFile.text.alternativeE"));
+                else if (expectedHash!=null&&expectedHash.Length!=0)
+                    CheckWriteBase(path,null,expectedHash);
                 else if(observed.ContainsKey(path) && observed[path]!=null)throw new ArgumentException(TextResources.Get("agentWorkspace.writeFile.text.alternativeF"));
                 string temp = Path.Combine(Path.GetDirectoryName(path), ".deskpet-write-" + Guid.NewGuid().ToString("N") + ".tmp");
                 try
@@ -525,7 +529,7 @@ namespace Dafeiyu
                     {
                         WriteContents(stream, bytes, token);
                         token.ThrowIfCancellationRequested();
-                        if(exists)CheckExpected(path,ReadBytes(path,token));
+                        if(exists)CheckWriteBase(path,ReadBytes(path,token),expectedHash);
                         Rename(handle, path, exists);
                     }
                 }
@@ -533,6 +537,13 @@ namespace Dafeiyu
                 RecordChange(path,beforeHash,ContentHash(bytes),backupPath,beforeText,content,token);
                 return TextResources.Get("agentWorkspace.writeFile.text.alternativeG") + Relative(path) + "（" + bytes.Length + TextResources.Get("agentWorkspace.writeFile.text.alternativeH") + (backupName == null ? "。" : TextResources.Format("agentWorkspace.writeFile.template",Relative(backupPath)));
             }
+        }
+
+        void CheckWriteBase(string path,byte[] current,string expectedHash)
+        {
+            if(expectedHash==null)CheckExpected(path,current);
+            else if((current==null?"":ContentHash(current))!=expectedHash)
+                throw new ArgumentException(TextResources.Format("agentChanges.checkExpected.template",Relative(path)));
         }
 
         private static void WriteNew(string path, byte[] bytes, CancellationToken token)
@@ -699,7 +710,7 @@ namespace Dafeiyu
             var tools=ResolvePluginTools();
             return tools==null||tools.Contains(name);
         }
-        bool RuntimeToolAvailable(string name){if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if(IsChildTool(name)&&(childWorkers==null||name==LocalSubagent.SpawnTool&&LocalSubagentMask==0))return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
+        bool RuntimeToolAvailable(string name){if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if(IsChildTool(name)&&(childWorkers==null||(name==LocalSubagent.SpawnTool||name==LocalSubagent.ApplyTool)&&LocalSubagentMask==0||name==LocalSubagent.ApplyTool&&readOnly))return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
         public string AvailableToolNames
         {
             get{

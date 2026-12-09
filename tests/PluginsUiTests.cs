@@ -194,12 +194,20 @@ namespace Dafeiyu.Tests
                 var chat=new ChatWindow(pet,workspace){Width=1150,Height=780};
                 chat.Show();Pump();
                 try{
-                    var sending=workspace.Session.SendTextAsync("帮我创建一个工作交接插件，归纳本次工作和下一步。",workspace.EffectiveSettings(),pet.Skin.Name);
-                    WaitTool(sending.ContinueWith(task=>{task.GetAwaiter().GetResult();return "";}));
+                    var editor=Control<MarkdownEditor>(chat,"MessageInput");
+                    editor.Text="帮我创建一个工作交接插件，归纳本次工作和下一步。";
+                    Click(chat,"SendMessage");
                     var end=DateTime.UtcNow.AddSeconds(5);
                     while(!All<Button>(chat).Any(button=>button.Name=="ConfirmPluginInstall")&&DateTime.UtcNow<end)
                     {Pump();Thread.Sleep(16);}
                     var reply=workspace.Session.History.Messages.LastOrDefault(message=>message.Role=="assistant");
+                    var original=workspace.Session.History.Messages.Single(message=>message.Role=="user");
+                    Check(original.WorkReference!=null&&original.WorkReference.Title==TextResources.Get("plugins.work.tool")&&
+                        All<Border>(chat).Any(item=>item.Name=="SentWorkReference"&&item.IsVisible),
+                        "the authoring reference is shown on the submitted user message");
+                    Check(!workspace.Session.IsPluginAuthoring&&workspace.Session.DraftWorkReference==null&&
+                        !All<Border>(editor).Any(item=>item.Name=="PluginAuthoringTool"),
+                        "the sent reference is consumed from the composer");
                     Check(reply!=null&&workspace.Session.PluginCandidate(reply.Id)!=null,
                         "provider fallback staged a candidate on the real reply: "+(reply==null?"(none)":reply.Content));
                     Check(chat.CurrentPage=="home"&&All<Button>(chat).Any(button=>button.Name=="ConfirmPluginInstall"&&button.IsVisible)&&pet.Plugins.Find("plugin-from-work")==null,
@@ -389,8 +397,25 @@ namespace Dafeiyu.Tests
                 var manageCodex=All<Button>(page).Single(button=>button.Name=="ManageLocalSubagentPlugin"&&Equals(button.Tag,LocalSubagent.CodexId));
                 manageCodex.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();
                 Check(Control<CheckBox>(page,"LocalSubagentDetailEnabled").IsChecked==false,"the built-in management panel reflects the card switch");
+                var codexDetails=All<SkillAddOverlay>(page).Single(o=>o.IsOpen);
+                Check(All<TextBlock>(codexDetails).Any(item=>item.Text==TextResources.Get("localSubagents.codexHelp"))&&
+                    !All<TextBlock>(codexDetails).Any(item=>item.Text.Contains("ANTHROPIC_API_KEY")),
+                    "Codex management only shows its own setup");
                 Save(page,"local-subagent-manage-dark.png");
-                All<SkillAddOverlay>(page).Single(o=>o.IsOpen).Close();Pump();ThemeManager.Apply("light");Pump();
+                codexDetails.Close();Pump();
+                var manageClaude=All<Button>(page).Single(button=>button.Name=="ManageLocalSubagentPlugin"&&Equals(button.Tag,LocalSubagent.ClaudeId));
+                manageClaude.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();
+                var claudeDetails=All<SkillAddOverlay>(page).Single(o=>o.IsOpen);
+                Check(All<TextBlock>(claudeDetails).Any(item=>item.Text==TextResources.Get("localSubagents.claudeHelp"))&&
+                    !All<TextBlock>(claudeDetails).Any(item=>item.Text==TextResources.Get("localSubagents.codexHelp")),
+                    "Claude Code management only shows its own setup");
+                Control<CheckBox>(page,"LocalSubagentDetailEnabled").IsChecked=true;Pump();
+                localSettings=pet.Store.Load();
+                Check(localSettings.ClaudeCodeSubagentEnabled&&!localSettings.CodexSubagentEnabled,
+                    "the Claude Code management switch only changes its own plugin");
+                Control<CheckBox>(page,"LocalSubagentDetailEnabled").IsChecked=false;Pump();
+                Save(page,"claude-subagent-manage-dark.png");
+                claudeDetails.Close();Pump();ThemeManager.Apply("light");Pump();
                 Save(page,"plugins-unified-light.png");
                 if(args.Contains("--work-plugin-screenshots"))
                 {

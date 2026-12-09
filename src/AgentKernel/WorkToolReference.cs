@@ -18,8 +18,33 @@ namespace Dafeiyu
         [EnumMember] Skill
     }
 
+    [DataContract]
+    internal sealed class WorkReferenceBadge
+    {
+        [DataMember] internal string Title {get;private set;}
+        [DataMember] internal string Icon {get;private set;}
+        internal WorkReferenceBadge(string title,string icon)
+        {Title=AgentChildResult.Limit(title,180);Icon=icon;}
+    }
+
     internal static class WorkToolReferences
     {
+        internal static WorkReferenceBadge Badge(WorkToolReference reference,string skill)
+        {
+            switch(reference)
+            {
+                case WorkToolReference.PluginCreator:return new WorkReferenceBadge(TextResources.Get("plugins.work.tool"),"mcp");
+                case WorkToolReference.AskUser:return new WorkReferenceBadge(TextResources.Get("workReference.ask"),"help");
+                case WorkToolReference.FindFiles:return new WorkReferenceBadge(TextResources.Get("workReference.find"),"search");
+                case WorkToolReference.ReadRepository:return new WorkReferenceBadge(TextResources.Get("workReference.repository"),"github");
+                case WorkToolReference.BuildProject:return new WorkReferenceBadge(TextResources.Get("workReference.build"),"terminal");
+                case WorkToolReference.TestProject:return new WorkReferenceBadge(TextResources.Get("workReference.test"),"list");
+                case WorkToolReference.GenerateImage:return new WorkReferenceBadge(TextResources.Get("imageWorkspacePage.imageWorkspacePage.text.alternativeK"),"image");
+                case WorkToolReference.Skill:return new WorkReferenceBadge(skill,"book");
+                default:return null;
+            }
+        }
+
         internal static string Instruction(WorkToolReference reference, string skill, bool codex, bool readOnly)
         {
             string prefix=codex?AgentDevelopmentTools.CodexPrefix:"";

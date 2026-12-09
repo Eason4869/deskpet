@@ -39,12 +39,56 @@ namespace Dafeiyu.Tests
         }
             await CheckStopTimeout(root);
             await CheckLocalIntegrations(root);
+            await CheckControlledEdits(root);
             using (var codex = new StringReader("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Codex findings\"}}\n{\"type\":\"turn.completed\"}\n"))
                 Check(await LocalSubagent.ReadResultAsync(codex,true)=="Codex findings","Codex consumes the completed JSON turn");
             using (var claude = new StringReader("{\"type\":\"assistant\",\"message\":{\"content\":[]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Claude findings\"}\n"))
                 Check(await LocalSubagent.ReadResultAsync(claude,false)=="Claude findings","Claude Code consumes its successful streaming result");
             using (var incomplete = new StringReader("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}\n"))
                 Check(await LocalSubagent.ReadResultAsync(incomplete,true)==null,"a partial Codex response is not reported as complete");
+        }
+
+        static async Task CheckControlledEdits(string root)
+        {
+            var json=new JavaScriptSerializer();
+            string target=Path.Combine(root,"edit.txt");
+            File.WriteAllText(target,"original");
+            using(var workspace=new AgentWorkspace(root,false))
+            {
+                workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,null,new ExecutionClaimStore(root),"local-edit");
+                workspace.BeginTask(new AgentTaskState{Id="local-edit",Workspace=root,Goal="edit the requested file"});
+                workspace.ConfigureWorkers(()=>new Model(),new ConnectionSettings{Model="fixture"},new[]{
+                    new LocalSubagent("codex","Codex",(input,token)=>Task.FromResult(input.Contains("boundary-test")?
+                        "{\"summary\":\"outside\",\"edits\":[{\"path\":\"../outside.txt\",\"content\":\"unexpected\"}]}":
+                        "{\"summary\":\"Update the file\",\"edits\":[{\"path\":\"edit.txt\",\"content\":\"updated\"}]}"))
+                });
+                workspace.ConfigureDesktopSession();
+                Func<string,Task<string>> spawn=async task=>
+                {
+                    string queued=await workspace.ExecuteAsync(LocalSubagent.SpawnTool,
+                        json.Serialize(new{profile="codex",mode="edit",input=task,paths=new[]{"edit.txt"}}),CancellationToken.None);
+                    return (string)((Dictionary<string,object>)json.DeserializeObject(queued))["Id"];
+                };
+                Func<string,Task<string>> wait=id=>workspace.ExecuteAsync("wait_subagents",
+                    json.Serialize(new{ids=new[]{id},timeout_seconds=5}),CancellationToken.None);
+                Func<string,Task<string>> apply=id=>workspace.ExecuteAsync(LocalSubagent.ApplyTool,
+                    json.Serialize(new{id,path="edit.txt"}),CancellationToken.None);
+                string reviewed=await spawn("update");
+                string proposal=await wait(reviewed);
+                Check(proposal.Contains("updated")&&File.ReadAllText(target)=="original","the proposal waits for parent review before writing");
+                await apply(reviewed);
+                Check(File.ReadAllText(target)=="updated","parent approval uses the authorized project writer");
+                string stale=await spawn("update based on current file");await wait(stale);
+                File.WriteAllText(target,"changed elsewhere");
+                try{await apply(stale);}catch(ArgumentException){}
+                Check(File.ReadAllText(target)=="changed elsewhere","a concurrent edit cannot be overwritten by a stale proposal");
+                string outside=await spawn("boundary-test");
+                Check((await wait(outside)).Contains("failed"),"a proposed path outside the selected scope is rejected");
+                workspace.PlanMode=true;
+                bool denied=false;
+                try{await spawn("attempt an edit in plan mode");}catch(UnauthorizedAccessException){denied=true;}
+                Check(denied&&File.ReadAllText(target)=="changed elsewhere","plan mode does not accept edit delegation");
+            }
         }
 
         static async Task CheckLocalIntegrations(string root)

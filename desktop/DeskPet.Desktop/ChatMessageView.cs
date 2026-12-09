@@ -65,7 +65,17 @@ internal sealed class ChatMessageView : Border
         if (!IsUser) { panel.Children.Add(elapsedRow); panel.Children.Add(processArea); }
         clock.Tick += (_, _) => RefreshElapsed(); AttachedToVisualTree += (_, _) => RefreshElapsed(); DetachedFromVisualTree += (_, _) => clock.Stop();
         panel.Children.Add(sentAttachments); RefreshSentAttachments(message.Attachments);
-        if (IsUser) { userBubble = new Border { Name = "UserBubble", Background = DesktopTheme.Brush("#E8F2FF"), CornerRadius = new CornerRadius(18), Padding = new Thickness(15, 10), HorizontalAlignment = HorizontalAlignment.Right, Child = body }; panel.Children.Add(userBubble); }
+        if (IsUser)
+        {
+            Control content = body;
+            if (message.WorkReference is { Title.Length: > 0 } reference)
+            {
+                var badge = new TextBlock { Name = "SentWorkReference", Text = reference.Title, FontSize = 12 };
+                content = Ui.Column(badge, body);
+            }
+            userBubble = new Border { Name = "UserBubble", Background = DesktopTheme.Brush("#E8F2FF"), CornerRadius = new CornerRadius(18), Padding = new Thickness(15, 10), HorizontalAlignment = HorizontalAlignment.Right, Child = content };
+            panel.Children.Add(userBubble);
+        }
         else panel.Children.Add(body); if (!IsUser) { generatedImages.Name = "MessageGeneratedImages"; panel.Children.Add(generatedImages); panel.Children.Add(jobHost); panel.Children.Add(status); }
         Ui.ReadOnlyMenu(reasoning);
         var copy = IconButton("CopyReply", ()=>(TextResources.Get("chatMessageView.chatMessageView.iconButton")), "M 6,3 L 14,3 L 14,12 L 6,12 Z M 3,6 L 3,15 L 11,15", () => owner.Run(() => CopyAsync(false)));

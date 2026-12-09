@@ -143,7 +143,7 @@ namespace Dafeiyu
         void ManageBuiltInSubagent(bool codex,string name)
         {
             var body=new StackPanel();
-            var help=LocalizedUi.Text(()=>TextResources.Get("localSubagents.help"),13,Ui.PageInk);
+            var help=LocalizedUi.Text(()=>codex?TextResources.Get("localSubagents.codexHelp"):TextResources.Get("localSubagents.claudeHelp"),13,Ui.PageInk);
             help.TextWrapping=TextWrapping.Wrap;body.Children.Add(help);
             var toggle=SettingsSurface.Toggle(()=>T("enable"),BuiltInSubagentEnabled(codex),value=>
             {SetBuiltInSubagentEnabled(codex,value);Refresh();});

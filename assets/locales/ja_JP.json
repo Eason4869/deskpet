@@ -1,7 +1,8 @@
 {
   "dictationPolish.busyAction": "AI推敲中",
-  "localSubagents.description": "ローカル CLI で独立したレビュー、分析、計画を行います。",
-  "localSubagents.help": "ローカルの Codex にログインするか、Claude Code 用に ANTHROPIC_API_KEY を設定します。独立した読み取り専用レビューには、タスクと選択したプロジェクト資料だけを渡します。",
+  "localSubagents.description": "ローカル CLI で独立したレビュー、分析、変更提案を行います。",
+  "localSubagents.codexHelp": "ローカルの Codex CLI にログインします。必要に応じて、またはユーザーの指示で DeskPet が Codex を呼び出します。サブタスクと選択したプロジェクト資料を渡します。",
+  "localSubagents.claudeHelp": "公式の Claude Code CLI をインストールし、DeskPet を起動する前に ANTHROPIC_API_KEY を設定します。必要に応じて、またはユーザーの指示で DeskPet が Claude Code を呼び出します。サブタスクと選択した資料を渡します。",
   "localSubagents.disabled": "このローカルサブエージェントは無効です。",
   "localSubagents.claudeUnavailable": "Claude Code が見つかりません。公式の Windows 版をインストールしてください。",
   "localSubagents.codexFailed": "Codex サブエージェントが完了しませんでした。ローカルのインストールとログインを確認してください。",

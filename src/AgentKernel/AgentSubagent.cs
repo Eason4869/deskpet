@@ -7,6 +7,7 @@ namespace Dafeiyu
     {
         public string Id,ParentId,ProfileId,Input,Status="running",Result;public DateTime CreatedUtc=DateTime.UtcNow,UpdatedUtc=DateTime.UtcNow;
         internal string LocalInput;
+        internal IDictionary<string,string> LocalEditScope;
     }
     public sealed class AgentSubagentManager
     {
@@ -14,10 +15,10 @@ namespace Dafeiyu
         public AgentSubagentManager(ExecutionClaimStore claims){if(claims==null)throw new ArgumentNullException("claims");this.claims=claims;}
         public AgentSubagentState Spawn(string parentId,AgentProfile profile,string input)
         {return Spawn(parentId,profile,input,null);}
-        internal AgentSubagentState Spawn(string parentId,AgentProfile profile,string input,string localInput)
+        internal AgentSubagentState Spawn(string parentId,AgentProfile profile,string input,string localInput,IDictionary<string,string> editScope=null)
         {
             if(profile==null || profile.Mode!="subagent")throw new ArgumentException(TextResources.Get("agentSubagent.spawn.text"));
-            var state=new AgentSubagentState{Id=Guid.NewGuid().ToString("N"),ParentId=parentId,ProfileId=profile.Id,Input=input??"",LocalInput=localInput};lock(gate)states[state.Id]=state;claims.TryClaim(state.Id,state.Id);return state;
+            var state=new AgentSubagentState{Id=Guid.NewGuid().ToString("N"),ParentId=parentId,ProfileId=profile.Id,Input=input??"",LocalInput=localInput,LocalEditScope=editScope};lock(gate)states[state.Id]=state;claims.TryClaim(state.Id,state.Id);return state;
         }
         internal AgentSubagentState StartQueued(AgentSubagentState state)
         {

@@ -67,6 +67,13 @@ namespace Dafeiyu
             if(user)
             {
                 var content=message.QuestionPrompt==null?(FrameworkElement)Body:ChatQuestionAnswerBubble.Create(message);
+                if(message.WorkReference!=null&&!String.IsNullOrWhiteSpace(message.WorkReference.Title))
+                {
+                    var referenced=new StackPanel();
+                    var badge=MarkdownEditor.ReferenceBadge(message.WorkReference.Title,message.WorkReference.Icon);
+                    badge.Name="SentWorkReference";badge.HorizontalAlignment=HorizontalAlignment.Left;badge.Margin=new Thickness(0,0,0,5);
+                    referenced.Children.Add(badge);referenced.Children.Add(content);content=referenced;
+                }
                 var bubble=ChatUi.UserBubble(content,personal);
                 bubble.Visibility=String.IsNullOrEmpty(message.Content)?Visibility.Collapsed:Visibility.Visible;
                 panel.Children.Add(bubble);

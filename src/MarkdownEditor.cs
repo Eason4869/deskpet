@@ -49,25 +49,31 @@ namespace Dafeiyu
             var start=document.ContentStart.GetInsertionPosition(LogicalDirection.Forward);
             var first=start==null?null:start.Paragraph;
             if(first==null)return;
-            var text=Ui.InlineText(inlinePrefix,12,Ui.Blue);
+            var badge=ReferenceBadge(inlinePrefix,inlinePrefixIcon);
+            badge.Name="PluginAuthoringTool";
+            prefixContainer=new InlineUIContainer(badge){BaselineAlignment=BaselineAlignment.Center};
+            if(first.Inlines.FirstInline==null)first.Inlines.Add(prefixContainer);
+            else first.Inlines.InsertBefore(first.Inlines.FirstInline,prefixContainer);
+        }
+
+        internal static Border ReferenceBadge(string title,string referenceIcon)
+        {
+            var text=Ui.InlineText(title,12,Ui.Blue);
             text.FontWeight=FontWeights.SemiBold;
             var content=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-            if(!String.IsNullOrEmpty(inlinePrefixIcon))
+            if(!String.IsNullOrEmpty(referenceIcon))
             {
-                var icon=inlinePrefixIcon=="mcp"||inlinePrefixIcon=="book"||inlinePrefixIcon=="help"||inlinePrefixIcon=="image"?
-                    ShellIcons.Image(inlinePrefixIcon,Ui.Blue,12):UiIcons.Image(inlinePrefixIcon,Ui.Blue);
+                var icon=referenceIcon=="mcp"||referenceIcon=="book"||referenceIcon=="help"||referenceIcon=="image"?
+                    ShellIcons.Image(referenceIcon,Ui.Blue,12):UiIcons.Image(referenceIcon,Ui.Blue);
                 icon.Width=icon.Height=12;
                 icon.VerticalAlignment=VerticalAlignment.Center;
                 icon.Margin=new Thickness(0,0,4,0);
                 content.Children.Add(icon);
             }
             content.Children.Add(text);
-            var badge=new Border{Name="PluginAuthoringTool",Child=content,Background=ThemeManager.SelectedSurface,
+            return new Border{Child=content,Background=ThemeManager.SelectedSurface,
                 BorderBrush=ThemeManager.SelectedBorder,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
                 Padding=new Thickness(5,0,5,0),Margin=new Thickness(0,0,6,0),Focusable=false};
-            prefixContainer=new InlineUIContainer(badge){BaselineAlignment=BaselineAlignment.Center};
-            if(first.Inlines.FirstInline==null)first.Inlines.Add(prefixContainer);
-            else first.Inlines.InsertBefore(first.Inlines.FirstInline,prefixContainer);
         }
 
         protected override void OnPreviewKeyDown(KeyEventArgs e)

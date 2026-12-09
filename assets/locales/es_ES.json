@@ -1,7 +1,8 @@
 {
   "dictationPolish.busyAction": "Puliendo con IA",
-  "localSubagents.description": "Usa la CLI local para revisiones, análisis o planes independientes.",
-  "localSubagents.help": "Inicia sesión en Codex local o configura ANTHROPIC_API_KEY para Claude Code. Las revisiones independientes de solo lectura reciben la tarea y los materiales seleccionados.",
+  "localSubagents.description": "Usa la CLI local para revisar, analizar o proponer cambios de forma independiente.",
+  "localSubagents.codexHelp": "Inicia sesión en la CLI local de Codex. DeskPet puede llamar a Codex cuando resulte útil o cuando lo pidas. Envía la subtarea y los materiales seleccionados del proyecto.",
+  "localSubagents.claudeHelp": "Instala la CLI oficial de Claude Code y configura ANTHROPIC_API_KEY antes de iniciar DeskPet. DeskPet puede llamar a Claude Code cuando resulte útil o cuando lo pidas. Envía la subtarea y los materiales seleccionados.",
   "localSubagents.disabled": "Este subagente local está desactivado.",
   "localSubagents.claudeUnavailable": "No se ha encontrado Claude Code. Instala su versión oficial para Windows.",
   "localSubagents.codexFailed": "El subagente de Codex no ha terminado. Comprueba la instalación local y el inicio de sesión.",

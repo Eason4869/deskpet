@@ -1,7 +1,8 @@
 {
   "dictationPolish.busyAction": "AI潤色中",
-  "localSubagents.description": "呼叫本機 CLI，作為子 Agent 獨立審查、分析或規劃。",
-  "localSubagents.help": "使用本機已登入的 Codex，或為 Claude Code 設定 ANTHROPIC_API_KEY。僅傳送子任務及明確選取的專案資料，供獨立唯讀審查。",
+  "localSubagents.description": "呼叫本機 CLI，作為子 Agent 獨立審查、分析或提出修改。",
+  "localSubagents.codexHelp": "使用本機已登入的 Codex CLI。啟用後，DeskPet 可按需委派，也可依你的指示呼叫 Codex。僅傳送子任務說明和選取的專案資料。",
+  "localSubagents.claudeHelp": "安裝官方 Claude Code CLI，並在啟動 DeskPet 前設定 ANTHROPIC_API_KEY。啟用後，DeskPet 可按需委派，也可依你的指示呼叫 Claude Code。僅傳送子任務說明和選取的專案資料。",
   "localSubagents.disabled": "此本機子 Agent 尚未啟用。",
   "localSubagents.claudeUnavailable": "找不到本機 Claude Code。請安裝官方 Windows 版本。",
   "localSubagents.codexFailed": "Codex 子 Agent 未完成。請檢查本機 Codex 是否已登入且可執行。",

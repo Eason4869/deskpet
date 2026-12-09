@@ -32,6 +32,8 @@
 
 在 Windows 的「拓展 → 插件」分别启用内置的 Codex 和 Claude Code。Codex 使用本机官方 CLI 的登录。Claude Code 需要安装官方 Windows CLI，并让 DeskPet 进程能读到你自己的 `ANTHROPIC_API_KEY`。两个开关默认关闭。
 
-DeskPet 可以按任务需要自动委派独立审查、分析或规划。你也可以在工作对话中说「让 Codex 和 Claude Code 分别审查这次改动，汇总结果」，按点名的插件创建子任务。DeskPet 只传入子任务说明和按当前项目权限读取的显式选定资料。两个子任务可独立查看结果和取消。子 Agent 以只读方式运行，关闭项目命令、写入和继续委派。
+DeskPet 可以按任务需要自动委派审查、分析、规划或编辑。你也可以在工作对话中说「让 Codex 和 Claude Code 分别审查这次改动，汇总结果」，按点名的插件创建子任务。DeskPet 只传入子任务说明和按当前项目权限读取的显式选定资料。两个子任务可独立查看结果和取消。
+
+编辑模式允许子 Agent 对指定的项目文本文件提交修改提案，由主 Agent 检查内容和范围后逐文件应用。应用遵守当前工作权限，文件发生变化时会拒绝旧提案。计划模式仅支持审查。子 Agent 按任务快照运行，命令和继续委派均关闭。
 
 [Codex CLI 文档](https://learn.chatgpt.com/docs/cli/reference) · [Claude Code 非交互模式](https://code.claude.com/docs/en/headless)

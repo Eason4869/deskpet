@@ -144,6 +144,7 @@ namespace Dafeiyu
         [DataMember] public List<AgentToolEvent> ToolEvents { get; private set; }
         [DataMember] public string Status { get; private set; }
         [DataMember] public string Source { get; private set; }
+        [DataMember(EmitDefaultValue=false)] internal WorkReferenceBadge WorkReference {get;set;}
         [DataMember(EmitDefaultValue=false)] public bool SyntheticInput {get;internal set;}
         [DataMember(EmitDefaultValue=false)] public string QuestionPrompt { get; internal set; }
         [DataMember(EmitDefaultValue=false)] internal string QuestionReplyId { get; set; }
@@ -236,8 +237,11 @@ namespace Dafeiyu
             lock(gate){string turn="proactive-"+eventId;var existing=messages.Find(m=>m.TurnId==turn && m.Role=="assistant" && m.Source=="proactive");if(existing!=null)return existing.Copy();var message=new ChatMessage("assistant",text,turn,"complete","proactive");messages.Add(message);Trim();return message.Copy();}
         }
         public ChatMessage BeginTurn(string text,string source,out ChatMessage user)
+        {return BeginTurn(text,source,out user,null);}
+
+        internal ChatMessage BeginTurn(string text,string source,out ChatMessage user,WorkReferenceBadge workReference)
         {
-            lock(gate) { string turn=Guid.NewGuid().ToString("N");var u=new ChatMessage("user",text,turn,"complete",source);var a=new ChatMessage("assistant","",turn,"pending",source);messages.Add(u);messages.Add(a);Trim();user=u.Copy();return a.Copy(); }
+            lock(gate) { string turn=Guid.NewGuid().ToString("N");var u=new ChatMessage("user",text,turn,"complete",source){WorkReference=workReference};var a=new ChatMessage("assistant","",turn,"pending",source);messages.Add(u);messages.Add(a);Trim();user=u.Copy();return a.Copy(); }
         }
         internal ChatMessage MarkSyntheticInput(string id){lock(gate){var message=messages.Find(m=>m.Id==id && m.Role=="user");if(message==null)return null;message.SyntheticInput=true;return message.Copy();}}
         // Show accepted guidance immediately; its stable turn ID lets delivery reuse

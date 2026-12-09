@@ -172,6 +172,7 @@ namespace Dafeiyu
             public readonly StringBuilder Reasoning=new StringBuilder();public readonly Stopwatch ThinkingTime=Stopwatch.StartNew();public readonly Stopwatch ProcessingTime=new Stopwatch();public List<ChatAttachment> Attachments;
             public WorkPluginDraftSource PluginDraftSource;public bool PluginAuthoring;
             public WorkToolReference ToolReference;public string ToolSkill;
+            public WorkReferenceBadge WorkReference;
             public PluginActionRequest PluginRequest;public AgentWorkspace Workspace;public AgentTaskState ResumeTask;public bool AgentTaskFinished;
             public CodexWorkBinding Codex;
             public Func<DeepSeekWebTurn,Action<string>,CancellationToken,Task<string>> WebReply;
@@ -326,12 +327,26 @@ namespace Dafeiyu
         internal async Task SendQueuedTextAsync(string text,PetSettings settings,string petName,IList<ChatMessage> steeringContext,
             IList<ChatAttachment> attachments,AgentTaskState resumeTask,string kernelInputId,string guidanceId,Action onAgentStarted,
             string relationshipCompanionId,Action<bool> onImagePreprocessing,Action checkAdmission,PluginActionRequest pluginRequest=null,
-            WorkToolReference toolReference=WorkToolReference.None,string toolSkill=null)
+            WorkToolReference toolReference=WorkToolReference.None,string toolSkill=null,WorkReferenceBadge workReference=null)
         {
             pluginRequest=pluginRequest??(resumeTask==null?null:resumeTask.PluginRequest);
-            if(pluginRequest!=null){InstalledPlugin ignored;PluginActionRuntime.Resolve(pluginRequest,ImageConversationId,settings.AgentWorkspace,out ignored);if(!settings.AgentEnabled||SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");}
+            if(pluginRequest!=null)
+            {
+                InstalledPlugin ignored;
+                var action=PluginActionRuntime.Resolve(pluginRequest,ImageConversationId,settings.AgentWorkspace,out ignored);
+                if(!settings.AgentEnabled||SubscriptionBinding(true)!=null)throw new InvalidOperationException("Plugin actions require the native work agent.");
+                workReference=workReference??new WorkReferenceBadge(action.title,"mcp");
+            }
             // Operation completion must remain runnable after a host stops its UI dispatcher.
             var files=ChatAttachment.Snapshot(attachments);if(String.IsNullOrWhiteSpace(text) && files.Count>0)text=TextResources.Get("conversationSession.sendTextAsync.text");
+            WorkPluginDraftSource attachedPluginDraft=null;
+            var draftSource=WorkPluginSource;
+            if(draftSource!=null&&(toolReference==WorkToolReference.PluginCreator||
+                toolReference==WorkToolReference.None&&resumeTask!=null&&resumeTask.ToolReference==WorkToolReference.PluginCreator))
+            {
+                var attachedSource=files.FirstOrDefault(file=>file.Name==draftSource.AttachmentName&&file.SourcePath==null&&file.ImportedFile==null);
+                if(attachedSource!=null&&attachedSource.Text==draftSource.Attachment().Text)attachedPluginDraft=draftSource;
+            }
 
             text=UsesDeepSeekWeb?text??"":(text??"").Trim(); if(String.IsNullOrWhiteSpace(text) || text.Length>8000) throw new ApiException(TextResources.Get("conversationSession.sendTextAsync.text.alternativeB"));
             Operation op=Begin(settings,ConversationStage.Thinking,delegate
@@ -354,7 +369,11 @@ namespace Dafeiyu
                 op.ToolReference=toolReference;
                 op.ToolSkill=toolReference==WorkToolReference.Skill?toolSkill:null;
                 op.PluginAuthoring|=toolReference==WorkToolReference.PluginCreator&&!op.Snapshot.AgentPlanMode;
+                if(op.PluginAuthoring&&op.PluginDraftSource==null)op.PluginDraftSource=attachedPluginDraft;
+                var visibleTool=op.PluginAuthoring&&op.ToolReference==WorkToolReference.None?WorkToolReference.PluginCreator:op.ToolReference;
+                workReference=workReference??WorkToolReferences.Badge(visibleTool,op.ToolSkill);
             }
+            op.WorkReference=op.Snapshot.AgentEnabled?workReference:null;
             op.PluginRequest=pluginRequest;op.AgentStarted=onAgentStarted;op.ImagePreprocessing=onImagePreprocessing;op.KernelInputId=kernelInputId;op.DeferredKernel=BeforeUserTurnAcceptedAsync!=null||files.Any(f=>f.IsImage)||op.History.Messages.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage))||(steeringContext!=null&&steeringContext.Any(m=>m.Attachments!=null&&m.Attachments.Any(a=>a.IsImage)))||(resumeTask!=null&&resumeTask.Guidance!=null&&resumeTask.Guidance.Any(g=>g.Attachments!=null&&g.Attachments.Any(a=>a.IsImage)));op.SteeringContext=steeringContext;op.GuidanceId=guidanceId;if(guidanceId!=null)op.Source="guide";
             op.Attachments=files;op.ResumeTask=resumeTask==null?null:resumeTask.Copy();
             if(relationshipCompanionId!=null)op.RelationshipCompanionId=relationshipCompanionId;
@@ -524,7 +543,7 @@ namespace Dafeiyu
                 if(op.DeferredKernel)StartInputStep(op,text);
                 op.ProcessingTime.Restart();
                 if(op.Regenerating){op.History.MarkAgentTurn(op.ReplyId,null,0);op.History.StartProcessing(op.ReplyId,op.Snapshot.AgentEnabled,skinId:op.Snapshot.SkinId);UpdateReply(op,"","pending",false);}
-                else {ChatMessage user;var reply=op.GuidanceId==null?op.History.BeginTurn(text,op.Source,out user):op.History.BeginGuidance(op.GuidanceId,text,out user);op.History.Attach(user.Id,op.Attachments);user.SetAttachments(op.Attachments);op.ReplyId=reply.Id;reply=op.History.StartProcessing(reply.Id,op.Snapshot.AgentEnabled,skinId:op.Snapshot.SkinId);if(op.GuidanceId==null){Emit(user);Emit(reply);}else if(HistoryChanged!=null)HistoryChanged();}
+                else {ChatMessage user;var reply=op.GuidanceId==null?op.History.BeginTurn(text,op.Source,out user,op.WorkReference):op.History.BeginGuidance(op.GuidanceId,text,out user);op.History.Attach(user.Id,op.Attachments);user.SetAttachments(op.Attachments);op.ReplyId=reply.Id;reply=op.History.StartProcessing(reply.Id,op.Snapshot.AgentEnabled,skinId:op.Snapshot.SkinId);if(op.GuidanceId==null){Emit(user);Emit(reply);}else if(HistoryChanged!=null)HistoryChanged();}
                 if(!op.Regenerating)op.History.BindRelationship(op.ReplyId,op.RelationshipCompanionId,op.RelationshipEventId,op.RelationshipWork,op.RelationshipSucceeded);
                 Save(op.PersonaId,op.History);op.Checkpoint.Restart();op.ThinkingTime.Restart();if(preprocessing&&op.ImagePreprocessing!=null)op.ImagePreprocessing(false);
             }
