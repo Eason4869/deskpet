@@ -9252,6 +9252,36 @@
       "expected": "打开对话查看回复。",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "dictationPolish.action",
+      "expected": "AI 润色",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "dictationPolish.failed",
+      "expected": "未能润色，已保留识别原文。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "dictationPolish.help",
+      "expected": "语音识别后使用当前对话的文字模型润色，可能产生额外模型请求。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "dictationPolish.pending",
+      "expected": "正在润色语音输入…",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "dictationPolish.setting",
+      "expected": "自动润色语音输入",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
