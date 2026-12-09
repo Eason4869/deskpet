@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "음성 입력 자동 다듬기",
+  "dictationPolish.help": "음성 인식 후 대화의 텍스트 모델로 문장을 다듬습니다. 모델 요청이 한 번 더 발생할 수 있습니다.",
+  "dictationPolish.action": "AI로 다듬기",
+  "dictationPolish.pending": "음성 입력 다듬는 중…",
+  "dictationPolish.failed": "다듬지 못했습니다. 인식 원문은 초안에 남아 있습니다.",
   "chat.replyReconnecting": "다시 연결 중...{0}/{1}",
   "chat.questionAnswerExpand": "질문과 답변 펼치기",
   "chat.questionAnswerCollapse": "질문과 답변 접기",

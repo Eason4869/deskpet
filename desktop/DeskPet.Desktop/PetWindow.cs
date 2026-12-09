@@ -40,7 +40,7 @@ internal sealed partial class PetWindow : Window
     private Window? greetingBubble;
     private readonly List<string> recentGreetings = new();
     private bool paused;
-    internal bool CompanionSourceRefreshSafe => !dragging && !drop.Active && !holidayPlayback.Active && !holidayTransition.Active && action == "idle";
+    internal bool CompanionSourceRefreshSafe => !dragging && !drop.Active && !holidayPlayback.Active && !holidayTransition.Active && !companionSwitchMist.Active && action == "idle";
     public bool Paused { get => paused; set { if(paused!=value)DismissGreeting();paused = value; if (value) CancelHoliday(); RefreshHoliday(true); } }
     public PetWindow(DesktopController controller, SpriteAssets? spriteAssets = null)
     {
@@ -212,6 +212,11 @@ internal sealed partial class PetWindow : Window
     {
         if(owner.Settings.DesktopObservationEnabled&&owner.Observation.Service.IsBusy)owner.ObserveObservationInput();
         var now = clock.Elapsed.TotalSeconds; var gap = now - lastTime; var dt = Math.Clamp(gap, 0, .125); lastTime = now;
+        if(companionSwitchMist.Active)
+        {
+            if(CanAnimateCompanionSwitch){companionSwitchMist.Advance(dt);clouds.InvalidateVisual();}
+            else FinishCompanionSwitchMist();
+        }
         if(IsPetVisible&&now>=keepsakeFrameAt){keepsakeFrameAt=now+1;sprite.InvalidateVisual();}
         if (gap > 1 || !sessionInteractive) { owner.Observation.Invalidate();CancelHoliday(); DismissGreeting(); }
         RefreshHoliday(gap > 1);

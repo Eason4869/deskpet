@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Aprimorar ditado automaticamente",
+  "dictationPolish.help": "Use o modelo de texto da conversa para aprimorar o texto reconhecido. Isso pode gerar uma solicitação extra ao modelo.",
+  "dictationPolish.action": "Aprimorar com IA",
+  "dictationPolish.pending": "Aprimorando o ditado…",
+  "dictationPolish.failed": "Não foi possível aprimorar. A transcrição original permanece no rascunho.",
   "chat.replyReconnecting": "Reconectando...{0}/{1}",
   "chat.questionAnswerExpand": "Expandir pergunta e resposta",
   "chat.questionAnswerCollapse": "Recolher pergunta e resposta",

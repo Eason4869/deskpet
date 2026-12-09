@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Pulir el dictado automáticamente",
+  "dictationPolish.help": "Usa el modelo de texto de la conversación para pulir la transcripción. Esto puede generar una solicitud adicional al modelo.",
+  "dictationPolish.action": "Pulir con IA",
+  "dictationPolish.pending": "Puliendo el dictado…",
+  "dictationPolish.failed": "No se ha podido pulir. La transcripción original sigue en el borrador.",
   "chat.replyReconnecting": "Reconectando...{0}/{1}",
   "chat.questionAnswerExpand": "Expandir pregunta y respuesta",
   "chat.questionAnswerCollapse": "Contraer pregunta y respuesta",

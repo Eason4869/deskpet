@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -28,6 +30,9 @@ namespace Dafeiyu
         string AttachmentKey {get{return (session.KernelSession==null?session.GetHashCode().ToString():session.KernelSession.SessionId)+":"+session.PersonaId;}}
         System.Collections.Generic.List<ChatAttachment> Attachments {get{System.Collections.Generic.List<ChatAttachment> files;string id=AttachmentKey;if(!attachmentDrafts.TryGetValue(id,out files))attachmentDrafts[id]=files=new System.Collections.Generic.List<ChatAttachment>();return files;}}
         readonly DictationSession dictation;readonly Button record,finishDictation,stopDictation;readonly FrameworkElement normalSurface;readonly Border recordingSurface;readonly DictationWaveform waveform;
+        readonly Button polishDictation;
+        string dictationPrefix,dictationText;
+        CancellationTokenSource dictationPolishing;
         readonly System.Windows.Threading.DispatcherTimer meter=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(80)};
         readonly System.Diagnostics.Stopwatch recordingTime=new System.Diagnostics.Stopwatch();bool finishing;
         string signature="",editingId,lastDictationNotice="";TextBox editor;bool resumeAfterEdit,closed,subscribed;int editRevision;
@@ -94,9 +99,12 @@ namespace Dafeiyu
             rows=new StackPanel();var list=Ui.Scroll(rows);list.MaxHeight=compact?112:160;queueBody.Children.Add(list);
             reorder=new QueueReorderController(rows,list,(id,before)=>queue.MoveBefore(id,before),Error);
             Unloaded+=delegate{reorder.Cancel();};
-            IsVisibleChanged+=delegate{if(!IsVisible){webSubmissionRevision++;reorder.Cancel();CloseTrigger();}};
+            IsVisibleChanged+=delegate{if(!IsVisible){ClearDictationPolish();webSubmissionRevision++;reorder.Cancel();CloseTrigger();}};
             queueBox=new Border{Child=queueBody,BorderBrush=Ui.Line,BorderThickness=new Thickness(1,1,1,0),CornerRadius=new CornerRadius(14,14,0,0),Margin=new Thickness(10,0,10,-10),Padding=new Thickness(0,0,0,14),Background=Ui.Brush("#FAFBFD")};Children.Add(queueBox);
             var controls=new StackPanel{Orientation=Orientation.Horizontal};record.Margin=new Thickness(0);record.Width=32;record.Height=32;record.MinHeight=32;
+            polishDictation=SmallText(()=>TextResources.Get("dictationPolish.action"),"PolishDictation");
+            polishDictation.Visibility=Visibility.Collapsed;polishDictation.VerticalAlignment=VerticalAlignment.Center;
+            Hint(polishDictation,()=>TextResources.Get("dictationPolish.action"));polishDictation.Click+=async delegate{await PolishDictatedDraftAsync();};controls.Children.Add(polishDictation);
             options=UiIcons.Button("down",()=>(TextResources.Get("conversationComposer.conversationComposer.uiIcons")));options.Name="SendOptions";options.Width=22;options.MinWidth=0;options.Margin=new Thickness(0,0,3,0);options.Padding=new Thickness(2);controls.Children.Add(options);
             record.Margin=new Thickness(0,0,5,0);controls.Children.Add(record);
             var menu=ChatUi.Menu();var interrupt=LocalizedUi.With(new MenuItem{Header=TextResources.Get("conversationComposer.conversationComposer.header")},"Header",()=>(TextResources.Get("conversationComposer.conversationComposer.header")));interrupt.Click+=async delegate{await InterruptDraft();};menu.Items.Add(interrupt);var force=LocalizedUi.With(new MenuItem{Header=TextResources.Get("conversationComposer.conversationComposer.header.alternativeA")},"Header",()=>(TextResources.Get("conversationComposer.conversationComposer.header.alternativeA")));force.Click+=async delegate{await InterruptDraft(true);};menu.Items.Add(force);options.ContextMenu=menu;options.Click+=delegate{menu.PlacementTarget=options;menu.IsOpen=true;};
@@ -161,7 +169,7 @@ namespace Dafeiyu
             aiNotice=Ui.Text("",10,Ui.Brush("#969BA2"));aiNotice.Name="AiAccuracyNotice";aiNotice.TextAlignment=TextAlignment.Right;aiNotice.TextWrapping=TextWrapping.NoWrap;aiNotice.TextTrimming=TextTrimming.CharacterEllipsis;aiNotice.LineHeight=12;aiNotice.Margin=new Thickness(8,0,0,0);aiNotice.VerticalAlignment=VerticalAlignment.Center;aiNotice.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=aiNotice});Grid.SetColumn(aiNotice,1);if(!conversationOnly)footer.Children.Add(aiNotice);Children.Add(footer);
             footer.SizeChanged+=delegate{status.MaxWidth=Math.Max(80,footer.ActualWidth*(conversationOnly?1:.4));};
             Children.Add(new CopilotRuntimeProgressView());
-            Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(CanRecordVoice())Try(delegate{dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
+            Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(CanRecordVoice())Try(delegate{ClearDictationPolish();dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
             meter.Tick+=async delegate{if(!dictation.Owns(this)){meter.Stop();return;}waveform.Push(dictation.InputLevel);if(dictation.Stage==DictationStage.Recording && recordingTime.Elapsed.TotalSeconds>=60)await FinishDictation(false);};
             host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}};
             LocalizedUi.Set(input,"ToolTip",()=>(TextResources.Get("conversationComposer.conversationComposer.inputToolTip")));
@@ -220,10 +228,10 @@ namespace Dafeiyu
         internal void Rebind(ConversationSession nextSession,ConversationQueue nextQueue)
         {
             if(nextSession==null || nextQueue==null)throw new ArgumentNullException("session");
-            if(!ReferenceEquals(session,nextSession)){webSubmissionRevision++;if(attachmentRead!=null)attachmentRead.Cancel();CancelOwnedDictation();}
+            if(!ReferenceEquals(session,nextSession)){ClearDictationPolish();webSubmissionRevision++;if(attachmentRead!=null)attachmentRead.Cancel();CancelOwnedDictation();}
             CloseContextPreview();session.InputDraftChanged-=RestoreDraft;if(subscribed){queue.Changed-=Refresh;session.ContextUsageChanged-=Refresh;}session=nextSession;queue=nextQueue;session.InputDraftChanged+=RestoreDraft;if(subscribed){queue.Changed+=Refresh;session.ContextUsageChanged+=Refresh;}predictionSuggestions.Rebind(nextSession,nextQueue);if(changeStatus!=null)changeStatus.Rebind(nextSession);RestoreDraft();BindApprovals();RefreshModels();Refresh();
         }
-        void InputChanged(object sender,TextChangedEventArgs args){if(closed)return;webSubmissionRevision++;if(session.InputDraft!=input.Text)pet.NoteProactiveDraftChanged(session);session.InputDraft=input.Text;RefreshAction();RefreshTrigger();}
+        void InputChanged(object sender,TextChangedEventArgs args){if(closed)return;if(dictationText!=null && input.Text!=dictationPrefix+dictationText)ClearDictationPolish();webSubmissionRevision++;if(session.InputDraft!=input.Text)pet.NoteProactiveDraftChanged(session);session.InputDraft=input.Text;RefreshAction();RefreshTrigger();}
         void RestoreDraft()
         {
             if(closed)return;
@@ -838,7 +846,7 @@ namespace Dafeiyu
         internal void Detach()
         {
             if(pluginCompanionSlot!=null)pet.Plugins.Changed-=ReloadPluginCompanion;
-            if(closed)return;closed=true;if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;input.InlinePrefixRemoved-=RemovePluginAuthoringReference;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
+            if(closed)return;closed=true;ClearDictationPolish();if(attachmentRead!=null)attachmentRead.Cancel();input.TextChanged-=InputChanged;input.InlinePrefixRemoved-=RemovePluginAuthoringReference;session.InputDraftChanged-=RestoreDraft;meter.Stop();reorder.Cancel();CloseTrigger();DetachContextPreview();
             if(questionSurface!=null)
             {
                 host.SizeChanged-=UpdateQuestionHeight;
@@ -922,7 +930,7 @@ namespace Dafeiyu
             primary.IsEnabled=!(web && webSubmissionPending) && !loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || liveReady && !dictation.IsBusy);options.Visibility=!web && text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
             addAttachment.IsEnabled=CanAdd();
             Hint(addAttachment,()=> (TextResources.Get("conversationComposer.refreshAction.hint")+(conversationOnly || !WorkSettings.AgentPlanMode?"":TextResources.Get("conversationComposer.refreshAction.hint.alternativeA"))));
-            record.IsEnabled=CanRecordVoice();
+            record.IsEnabled=CanRecordVoice();RefreshPolishAction();
         }
         async void ReloadPluginCompanion()
         {
@@ -948,19 +956,67 @@ namespace Dafeiyu
             if(!own && !String.IsNullOrEmpty(notice) && notice!=lastDictationNotice)status.Text=notice;
             lastDictationNotice=notice;
         }
-        async System.Threading.Tasks.Task FinishDictation(bool send)
+        async Task FinishDictation(bool send)
         {
             if(finishing || !dictation.Owns(this))return;finishing=true;RefreshDictation();
-            var source=session;
+            var source=session;string persona=source.PersonaId;
+            bool autoPolish=pet.Settings.AutoPolishDictation;
             try
             {
-                string text=await dictation.FinishAsync(this);if(closed || !ReferenceEquals(source,session) || String.IsNullOrWhiteSpace(text))return;
-                input.Text=String.IsNullOrWhiteSpace(input.Text)?text:input.Text+Environment.NewLine+text;input.CaretIndex=input.Text.Length;input.Focus();
-                LocalizedUi.Set(status,"Text",()=>(input.Text.Length>8000?TextResources.Get("conversationComposer.finishDictation.statusInputLength"):TextResources.Get("conversationComposer.finishDictation.statusInputLength.alternativeA")));
-                if(send)Submit();
+                string text=await dictation.FinishAsync(this);
+                if(closed || !IsVisible || !ReferenceEquals(source,session) || source.PersonaId!=persona || String.IsNullOrWhiteSpace(text))return;
+                dictationPrefix=String.IsNullOrWhiteSpace(input.Text)?"":input.Text+Environment.NewLine;
+                dictationText=text;input.Text=dictationPrefix+text;input.CaretIndex=input.Text.Length;input.Focus();
+                RefreshPolishAction();ShowRecognizedDraft();
+                if((!autoPolish || session.UsesDeepSeekWeb || await PolishDictatedDraftAsync()) && send)Submit();
             }
             catch(OperationCanceledException){if(!closed)LocalizedUi.Set(status,"Text",()=>(TextResources.Get("conversationComposer.finishDictation.status")));}catch(Exception e){if(!closed)Error(e);}
             finally{finishing=false;RefreshAction();RefreshDictation();}
+        }
+        void ShowRecognizedDraft()
+        {
+            LocalizedUi.Set(status,"Text",()=>input.Text.Length>8000?TextResources.Get("conversationComposer.finishDictation.statusInputLength"):TextResources.Get("conversationComposer.finishDictation.statusInputLength.alternativeA"));
+        }
+        void RefreshPolishAction()
+        {
+            if(polishDictation==null)return;
+            polishDictation.Visibility=dictationText==null || session.UsesDeepSeekWeb?Visibility.Collapsed:Visibility.Visible;
+            polishDictation.IsEnabled=dictationPolishing==null;
+        }
+        ConnectionSettings CurrentPolishConnection()
+        {
+            var settings=WorkSettings;
+            return DictationSession.PolishConnection(session,settings,settings.AgentEnabled&&!conversationOnly);
+        }
+        void ClearDictationPolish()
+        {
+            dictationPrefix=dictationText=null;
+            if(dictationPolishing!=null){var pending=dictationPolishing;dictationPolishing=null;pending.Cancel();if(!closed)ShowRecognizedDraft();}
+            RefreshPolishAction();
+        }
+        async Task<bool> PolishDictatedDraftAsync()
+        {
+            if(dictationText==null || dictationPolishing!=null)return false;
+            var prefix=dictationPrefix;var text=dictationText;var source=session;string persona=source.PersonaId;
+            using(var pending=new CancellationTokenSource())
+            {
+                dictationPolishing=pending;RefreshPolishAction();LocalizedUi.Set(status,"Text",()=>TextResources.Get("dictationPolish.pending"));
+                try
+                {
+                    var connection=CurrentPolishConnection();
+                    string polished=await dictation.PolishAsync(connection,text,pending.Token);
+                    if(closed || !IsVisible || dictationPolishing!=pending || !ReferenceEquals(source,session) || source.PersonaId!=persona || input.Text!=prefix+text)return false;
+                    if(!DictationSession.SamePolishConnection(connection,CurrentPolishConnection())){ShowRecognizedDraft();return false;}
+                    if(polished==null || (prefix.Length+polished.Length>8000 && prefix.Length+text.Length<=8000))
+                    {
+                        LocalizedUi.Set(status,"Text",()=>TextResources.Get("dictationPolish.failed"));return true;
+                    }
+                    dictationText=dictationPrefix=null;input.Text=prefix+polished;input.CaretIndex=input.Text.Length;ShowRecognizedDraft();return true;
+                }
+                catch(OperationCanceledException){return false;}
+                catch(Exception error){if(!closed && dictationPolishing==pending)Error(error);return false;}
+                finally{if(dictationPolishing==pending){dictationPolishing=null;RefreshPolishAction();}}
+            }
         }
         static Button SmallText(string text,string name){var b=Ui.Button(text);b.Name=name;b.FontSize=11;b.MinHeight=26;b.Padding=new Thickness(6,2,6,2);b.Margin=new Thickness(0);b.Background=Brushes.Transparent;b.BorderBrush=Brushes.Transparent;b.Foreground=Ui.Muted;return b;}
         static void Hint(Button button,System.Func<string> text)

@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "音声入力を自動で整える",
+  "dictationPolish.help": "音声認識後、会話のテキストモデルで文章を整えます。モデルへの追加リクエストが発生することがあります。",
+  "dictationPolish.action": "AI で整える",
+  "dictationPolish.pending": "音声入力を整えています…",
+  "dictationPolish.failed": "文章を整えられませんでした。認識結果は下書きに残っています。",
   "chat.replyReconnecting": "再接続中...{0}/{1}",
   "chat.questionAnswerExpand": "質問と回答を展開",
   "chat.questionAnswerCollapse": "質問と回答を折りたたむ",

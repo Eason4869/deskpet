@@ -34,6 +34,9 @@ internal sealed partial class ChatWindow : Window
     private readonly MenuItem planMode;
     private readonly MenuItem goalMenu;
     private readonly Button primary;
+    private readonly Button polishDictation;
+    private string? dictationPrefix, dictationText;
+    private CancellationTokenSource? dictationPolishing;
     private readonly Button addAttachment;
     private readonly Button modeButton;
     private readonly MenuItem conversationMode;
@@ -62,7 +65,7 @@ internal sealed partial class ChatWindow : Window
     private string? activeDraftKey;
     private string LoadDraft(){activeDraftKey=DraftKey;if(ProactiveBinding!=null)return ProactiveBinding.Draft;if(owner.Drafts.TryGetValue(activeDraftKey,out var value))return value;value=!quick&&owner.Settings.SaveChatHistory?owner.ComposerDrafts.Get("desktop:"+activeDraftKey):"";owner.Drafts[activeDraftKey]=value;return value;}
     private void SaveDraft(){var key=activeDraftKey??DraftKey;var value=draft.Text??"";if(ProactiveBinding!=null){ProactiveBinding.Draft=value;if(ProactiveBinding.Accepted&&owner.Settings.SaveChatHistory)owner.ComposerDrafts.Set("desktop:"+key,value);return;}owner.Drafts[key]=value;if(!quick&&owner.Settings.SaveChatHistory)owner.ComposerDrafts.Set("desktop:"+key,value);}
-    private void SynchronizeDraftScope(){if(activeDraftKey==DraftKey)return;SaveDraft();draft.Text=LoadDraft();uploadEpoch++;attachmentRead?.Cancel();RefreshAttachments();}
+    private void SynchronizeDraftScope(){if(activeDraftKey==DraftKey)return;ClearDictationPolish();SaveDraft();draft.Text=LoadDraft();uploadEpoch++;attachmentRead?.Cancel();RefreshAttachments();}
     private IList<ChatAttachment> Files => ProactiveBinding?.Attachments??(attachments.TryGetValue(DraftKey, out var files) ? files : attachments[DraftKey] = new());
     private string persona;
     private sealed record ModelChoice(string Provider, string Model, string Label) { public override string ToString() => Label; }
@@ -136,7 +139,9 @@ internal sealed partial class ChatWindow : Window
         };
         modelRow.Children.Add(models); Grid.SetColumn(imageModelButton, 1); modelRow.Children.Add(imageModelButton);
         Grid.SetColumn(modelRow, 2); toolbar.Children.Add(modelRow);
-        var actions = Ui.Row(dictate, primary); Grid.SetColumn(actions, 3); toolbar.Children.Add(actions);
+        polishDictation=LocalizedUi.AsyncButton(()=>TextResources.Get("dictationPolish.action"),PolishDictatedDraftAsync,owner.Error);
+        polishDictation.Name="PolishDictation";polishDictation.IsVisible=false;polishDictation.Padding=new Thickness(6,2);
+        var actions = Ui.Row(polishDictation, dictate, primary); Grid.SetColumn(actions, 3); toolbar.Children.Add(actions);
         ComposerSurface = new Border { Name = "ComposerSurface", Background = DesktopTheme.Surface, CornerRadius = new CornerRadius(22), BorderBrush = DesktopTheme.Brush("#E3E7ED"), BorderThickness = new Thickness(1), Padding = new Thickness(8), Child = Ui.Column(attachmentChips, draft, toolbar) };
         questionPrompts = new ScrollViewer
         {
@@ -149,7 +154,7 @@ internal sealed partial class ChatWindow : Window
         };
         SizeChanged += (_, change) => questionPrompts.MaxHeight = Math.Min(240, change.NewSize.Height / 3);
         var composerArea = new StackPanel { Spacing = 8, Children = { questionPrompts, ComposerSurface } };
-        draft.TextChanged += (_, _) => RefreshAction();
+        draft.TextChanged += (_, _) => { if(dictationText!=null && draft.Text!=dictationPrefix+dictationText)ClearDictationPolish();RefreshAction(); };
         // Measure the bottom area first so a tall header cannot push the composer out of view.
         DockPanel.SetDock(composerArea, Dock.Bottom); root.Children.Add(composerArea);
         root.Children.Add(header);
@@ -217,7 +222,8 @@ internal sealed partial class ChatWindow : Window
         };
         owner.RegisterChatHost(this);
         if(ProactiveBinding!=null){ProactiveBinding.ComposerChanged+=RefreshProactiveComposer;Closed+=(_,_)=>ProactiveBinding.ComposerChanged-=RefreshProactiveComposer;}
-        owner.Changed += Refresh; Closed += (_, _) => { closed = true; DisposeCompanionRoutes(); owner.ChatHostClosed(this); imageWorkspace.Dispose(); foreach (var view in rendered.Values) view.DisposeImages(); uploadEpoch++; snapshotCancel.Cancel(); snapshotCancel.Dispose(); snapshotIcon?.Dispose(); SaveDraft(); owner.ComposerDrafts.Flush();owner.Changed -= Refresh; DisposeAttachmentImages(); avatarAssets.Dispose(); if (owner.Dictation.Owns(this)) owner.Run(() => owner.Dictation.CancelAsync(this)); };
+        PropertyChanged+=(_,change)=>{if(change.Property==IsVisibleProperty && !IsVisible)ClearDictationPolish();};
+        owner.Changed += Refresh; Closed += (_, _) => { closed = true; ClearDictationPolish(); DisposeCompanionRoutes(); owner.ChatHostClosed(this); imageWorkspace.Dispose(); foreach (var view in rendered.Values) view.DisposeImages(); uploadEpoch++; snapshotCancel.Cancel(); snapshotCancel.Dispose(); snapshotIcon?.Dispose(); SaveDraft(); owner.ComposerDrafts.Flush();owner.Changed -= Refresh; DisposeAttachmentImages(); avatarAssets.Dispose(); if (owner.Dictation.Owns(this)) owner.Run(() => owner.Dictation.CancelAsync(this)); };
         Refresh();
         history.SizeChanged += (_, _) => ResizeBubbles();
     }
@@ -241,6 +247,7 @@ internal sealed partial class ChatWindow : Window
     internal void NavigateHistory(int delta) { var next = routeIndex + delta; if (next < 0 || next >= routes.Count) return; routeIndex = next; ApplyRoute(); }
     private void ApplyRoute()
     {
+        if(CurrentPage!="chat")ClearDictationPolish();
         pageHost.Content = null;
         pageHost.Content = CompanionRouteContent();
         routeBack.IsEnabled = routeIndex > 0;
@@ -563,16 +570,64 @@ internal sealed partial class ChatWindow : Window
     private void ResizeBubbles() { foreach (var view in rendered.Values) if (view.IsUser) view.MaxWidth = Math.Max(1, history.Bounds.Width / 2); }
     private async Task DictateAsync()
     {
-        var expectedPersona = owner.Skin.Id;var expectedBinding=binding;
+        var expectedPersona = owner.Skin.Id;var expectedBinding=binding;var expectedKey=DraftKey;
         if (owner.Live.IsActive) throw new InvalidOperationException(TextResources.Get("chatWindow.dictateAsync.text"));
-        if (owner.Dictation.Owns(this)) { var text = await owner.Dictation.FinishAsync(this); if(ReferenceEquals(binding,expectedBinding))draft.Text = (draft.Text ?? "") + text; return; }
+        if (owner.Dictation.Owns(this))
+        {
+            bool autoPolish=owner.Settings.AutoPolishDictation;
+            var text=await owner.Dictation.FinishAsync(this);
+            if(closed || !IsVisible || CurrentPage!="chat" || DraftKey!=expectedKey || !ReferenceEquals(binding,expectedBinding) || string.IsNullOrWhiteSpace(text))return;
+            dictationPrefix=string.IsNullOrWhiteSpace(draft.Text)?"":draft.Text+Environment.NewLine;
+            dictationText=text;draft.Text=dictationPrefix+text;draft.CaretIndex=draft.Text.Length;draft.Focus();
+            RefreshPolishAction();if(autoPolish)await PolishDictatedDraftAsync();
+            return;
+        }
         if (BoundSession.IsBusy) throw new InvalidOperationException(TextResources.Get("chatWindow.dictateAsync.text.alternativeA"));
         var granted = await owner.RequestMicrophoneAccessAsync();
         if (!IsVisible || owner.Skin.Id != expectedPersona || !ReferenceEquals(binding,expectedBinding)) return;
         if (!granted) throw new InvalidOperationException(TextResources.Get("chatWindow.dictateAsync.text.alternativeB"));
         if (owner.Live.IsActive || BoundSession.IsBusy || owner.Dictation.IsBusy) throw new InvalidOperationException(TextResources.Get("chatWindow.dictateAsync.text.alternativeC"));
-        BoundQueue.Hold(); owner.Dictation.Start(this);
+        ClearDictationPolish();BoundQueue.Hold(); owner.Dictation.Start(this);
     }
+    private void RefreshPolishAction()
+    {
+        polishDictation.IsVisible=dictationText!=null;
+        polishDictation.IsEnabled=dictationPolishing==null;
+    }
+    private ConnectionSettings? CurrentPolishConnection()
+    {
+        var settings=EffectiveSettings();
+        return DictationSession.PolishConnection(BoundSession,settings,settings.AgentEnabled);
+    }
+    private void ClearDictationPolish()
+    {
+        dictationPrefix=dictationText=null;
+        var pending=dictationPolishing;dictationPolishing=null;pending?.Cancel();
+        RefreshPolishAction();
+        if(pending!=null && !closed)RefreshStatus();
+    }
+    private async Task PolishDictatedDraftAsync()
+    {
+        if(dictationText==null || dictationPolishing!=null)return;
+        var prefix=dictationPrefix!;var text=dictationText;var key=DraftKey;
+        using var pending=new CancellationTokenSource();
+        dictationPolishing=pending;RefreshPolishAction();LocalizedUi.Set(status,"Text",()=>TextResources.Get("dictationPolish.pending"));
+        try
+        {
+            var connection=CurrentPolishConnection();
+            var polished=await owner.Dictation.PolishAsync(connection,text,pending.Token);
+            if(closed || !IsVisible || CurrentPage!="chat" || dictationPolishing!=pending || DraftKey!=key || draft.Text!=prefix+text)return;
+            if(!DictationSession.SamePolishConnection(connection,CurrentPolishConnection())){RefreshStatus();return;}
+            if(polished==null || (prefix.Length+polished.Length>8000 && prefix.Length+text.Length<=8000))
+            {
+                LocalizedUi.Set(status,"Text",()=>TextResources.Get("dictationPolish.failed"));return;
+            }
+            dictationText=dictationPrefix=null;draft.Text=prefix+polished;draft.CaretIndex=draft.Text.Length;RefreshStatus();
+        }
+        catch(OperationCanceledException){}
+        finally{if(dictationPolishing==pending){dictationPolishing=null;RefreshPolishAction();}}
+    }
+    private void RefreshStatus() => LocalizedUi.Set(status,"Text",()=>(BoundSession.Stage + (owner.Dictation.IsBusy ? TextResources.Format("chatWindow.refresh.ownerSessionStage",owner.Dictation.Stage) : "") + " · " + BoundSession.LastNotice + " " + owner.Dictation.LastNotice + " " + BoundQueue.Notice + " " + BoundSession.HistoryWarning+" "+owner.ComposerDrafts.Warning));
     private void Refresh()
     {
         if(owner.WorkBindings.IsDraining)return;
@@ -582,10 +637,10 @@ internal sealed partial class ChatWindow : Window
         if(resumeQueue!=null)resumeQueue.IsEnabled=ProactiveBinding==null||ProactiveBinding.Accepted;
         if(holdQueue!=null)holdQueue.IsEnabled=ProactiveBinding==null||ProactiveBinding.Accepted;
         partnerAvatar.Skin = ChatCompanion; LocalizedUi.Set(partnerName,"Text",()=>(ChatCompanion.DisplayName));
-        if (ProactiveBinding==null&&binding==null && persona != owner.Skin.Id) { uploadEpoch++; SaveDraft(); persona = owner.Skin.Id; draft.Text = LoadDraft(); foreach (var oldView in rendered.Values) oldView.DisposeImages(); rendered.Clear(); messages.Children.Clear(); RefreshAttachments(); }
+        if (ProactiveBinding==null&&binding==null && persona != owner.Skin.Id) { ClearDictationPolish();uploadEpoch++; SaveDraft(); persona = owner.Skin.Id; draft.Text = LoadDraft(); foreach (var oldView in rendered.Values) oldView.DisposeImages(); rendered.Clear(); messages.Children.Clear(); RefreshAttachments(); }
         SynchronizeDraftScope();
         RefreshAgentTaskProgress();
-        LocalizedUi.Set(status,"Text",()=>(BoundSession.Stage + (owner.Dictation.IsBusy ? TextResources.Format("chatWindow.refresh.ownerSessionStage",owner.Dictation.Stage) : "") + " · " + BoundSession.LastNotice + " " + owner.Dictation.LastNotice + " " + BoundQueue.Notice + " " + BoundSession.HistoryWarning+" "+owner.ComposerDrafts.Warning));
+        if(dictationPolishing==null)RefreshStatus();
         LocalizedUi.Set(this,"Title",()=>(TextResources.Get("chatWindow.refresh.ownerSkinName") + ChatCompanion.DisplayName + (quick ? TextResources.Get("chatWindow.refresh.ownerSkinName.alternativeA") : TextResources.Get("chatWindow.refresh.ownerSkinName.alternativeB"))));
         var followBottom = history.Offset.Y + history.Viewport.Height + 80 >= history.Extent.Height;
         RefreshModels(); RefreshAction();

@@ -61,6 +61,7 @@ namespace Dafeiyu
         public bool IsActive {get{lock(gate)return running!=null;}} string rawStatus;LocalizedMessage localizedStatus;
         public string Status {get{var status=localizedStatus;return status==null?rawStatus:status.Value;}private set{rawStatus=value;localizedStatus=null;}}
         public event Action StateChanged;public event Action<string,string> PartialTranscript;public event Action<string,string> TurnCompleted;
+        public event Action EndedByVoice;
         public event Action<string,string,string> TurnCommitted;
         public Func<string> RelationshipCompanion {get;set;}
         public event Action<RelationshipLiveTurn> LogicalTurnCommitted;
@@ -96,7 +97,9 @@ namespace Dafeiyu
                 if(disposed)throw new ObjectDisposedException("GeminiLiveSession");if(running!=null)throw new InvalidOperationException(TextResources.Get("geminiLiveSession.startAsync.text"));
                 var admission=Maintenance.EnterActivity();try{
                 cancellation=new CancellationTokenSource();configured=new TaskCompletionSource<bool>();remoteClosed=new TaskCompletionSource<bool>();closeDoubao=settings.Live.Protocol=="doubao-realtime";volume=settings.Volume;
-                var snapshot=settings.Copy();string prompt=ReplyLanguagePolicy.Apply(PersonaProfiles.LocalizeDefaultPrompt(persona,language),language);running=Task.Run(async()=>{try{await Run(snapshot,prompt,cancellation.Token).ConfigureAwait(false);}finally{admission.Dispose();}});
+                var snapshot=settings.Copy();string prompt=ReplyLanguagePolicy.Apply(PersonaProfiles.LocalizeDefaultPrompt(persona,language)+
+                    "\nIn this live voice call, if the user clearly says goodbye or asks to end this call, give one short spoken farewell in your own persona. Do not ask a follow-up question. A quoted goodbye or a discussion about exiting is ordinary conversation.",language);
+                running=Task.Run(async()=>{try{await Run(snapshot,prompt,cancellation.Token).ConfigureAwait(false);}finally{admission.Dispose();}});
                 }catch{admission.Dispose();throw;}
             }
             Task timeout=Task.Delay(TimeSpan.FromSeconds(25));Task first=await Task.WhenAny(configured.Task,timeout);
@@ -126,6 +129,64 @@ namespace Dafeiyu
         }
 #endif
         static string Value(Dictionary<string,object> values,string key){object raw;return values.TryGetValue(key,out raw)?raw as string??"":"";}
+        static readonly HashSet<string> HangupPhrases=new HashSet<string>(StringComparer.OrdinalIgnoreCase){
+            "退出","退出通话","退出通話","退下","再见","再見","拜拜","挂了","掛了","我挂了","我掛了",
+            "我先挂了","我先掛了","那我先挂了","那我先掛了","挂断","掛斷","挂断通话","掛斷通話","结束通话","結束通話",
+            "bye","goodbye","hang up","end the call"
+        };
+        static bool IsHangup(string text)
+        {
+            // Only a complete, standalone command qualifies. Retain question marks and quotes.
+            return HangupPhrases.Contains(text.Trim().TrimEnd('.','!','。','！').TrimEnd());
+        }
+        sealed class GeminiHangupInput
+        {
+            string text="";
+            bool awaitingFinalTranscript;
+            long replyCompletedAt,lateTextAt;
+            static long Now {get{return System.Diagnostics.Stopwatch.GetTimestamp();}}
+            static double SecondsSince(long timestamp){return (Now-timestamp)/(double)System.Diagnostics.Stopwatch.Frequency;}
+            bool RecentReply {get{return replyCompletedAt!=0&&SecondsSince(replyCompletedAt)<2;}}
+            internal bool Observe(Dictionary<string,object> content,bool interrupted,bool replyComplete,out bool farewellComplete)
+            {
+                farewellComplete=false;
+                if(interrupted){Reset();return false;}
+                if(replyCompletedAt!=0 && !awaitingFinalTranscript && (!RecentReply ||
+                    content.ContainsKey("interimInputTranscription") || content.ContainsKey("modelTurn")))Reset();
+                object raw,finished;
+                if(content.TryGetValue("inputTranscription",out raw))
+                {
+                    var data=raw as Dictionary<string,object>;
+                    if(data!=null)
+                    {
+                        text+=Value(data,"text");
+                        if(text.Length>50000)throw new ApiException(TextResources.Get("geminiLiveSession.transcript.text"));
+                        if(data.TryGetValue("finished",out finished) && finished is bool)
+                        {
+                            if((bool)finished){farewellComplete=replyComplete||RecentReply;return Finish();}
+                            awaitingFinalTranscript=true;
+                        }
+                        if(RecentReply&&!awaitingFinalTranscript)lateTextAt=Now;
+                    }
+                }
+                if(!replyComplete)return false;
+                // A reply may finish before the input transcription arrives.
+                if(awaitingFinalTranscript || text.Length==0){replyCompletedAt=Now;return false;}
+                if(IsHangup(text)){replyCompletedAt=lateTextAt=Now;return false;}
+                return Finish();
+            }
+            internal bool TryLateCommandDelay(long lastAudibleInput,out TimeSpan delay)
+            {
+                delay=TimeSpan.Zero;
+                if(lateTextAt==0 || awaitingFinalTranscript || !RecentReply || lastAudibleInput>replyCompletedAt || !IsHangup(text))return false;
+                // Gemini can send input after turnComplete. Leave time for additional words
+                // and abandon this inference when the caller starts speaking again.
+                delay=TimeSpan.FromSeconds(Math.Max(0,.45-SecondsSince(lateTextAt)));
+                return true;
+            }
+            bool Finish(){bool hangup=IsHangup(text);Reset();return hangup;}
+            void Reset(){text="";awaitingFinalTranscript=false;replyCompletedAt=lateTextAt=0;}
+        }
         static object RealtimeSetup(PetSettings settings,string persona)
         {
             string protocol=settings.Live.Protocol;
@@ -141,6 +202,7 @@ namespace Dafeiyu
             if(protocol=="qwen-realtime"){
                 session["modalities"]=new[]{"text","audio"};session["voice"]=voice;
                 session["turn_detection"]=new {type="server_vad"};
+                session["input_audio_transcription"]=new {model="qwen3-asr-flash-realtime"};
             }else{
                 bool openai=protocol=="openai-realtime";
                 var input=new Dictionary<string,object>{{"format",new {type="audio/pcm",rate=openai?24000:16000}}};
@@ -165,6 +227,8 @@ namespace Dafeiyu
         async Task Run(PetSettings settings,string persona,CancellationToken token)
         {
             Task sending=null;var queue=new BlockingCollection<byte[]>(32);string user="",reply="",logicalTurnId=null,companionId=null;
+            bool endedByVoice=false;int muteMicrophone=0;long lastAudibleInput=0;
+            var farewellDeadline=CancellationTokenSource.CreateLinkedTokenSource(token);
             try
             {
                 SetStatus(TextResources.Message("geminiLiveSession.run.setStatus"));socket=sockets();
@@ -173,10 +237,30 @@ namespace Dafeiyu
                 bool realtime=GeminiLiveSocket.Realtime(settings.Live.Protocol);
                 if(realtime)await socket.SendTextAsync(Json(RealtimeSetup(settings,persona)),token).ConfigureAwait(false);
                 else await socket.SendTextAsync(Json(new {setup=new {model=model,generationConfig=new {responseModalities=new[]{"AUDIO"},speechConfig=new {voiceConfig=new {prebuiltVoiceConfig=new {voiceName=settings.ModelVoice("live")}}}},systemInstruction=new {parts=new[]{new {text=persona}}},inputAudioTranscription=new {},outputAudioTranscription=new {}}}),token).ConfigureAwait(false);
-                bool ready=false;
+                bool ready=false;string latestSpeechItem="";
+                bool realtimeAudioReceived=false,realtimeReplyCompleted=false;
+                var geminiHangup=new GeminiHangupInput();
                 while(!token.IsCancellationRequested)
                 {
-                    string message=await socket.ReceiveTextAsync(token).ConfigureAwait(false);token.ThrowIfCancellationRequested();
+                    string message;
+                    try
+                    {
+                        var incoming=socket.ReceiveTextAsync(farewellDeadline.Token);
+                        TimeSpan lateDelay;
+                        if(!realtime && !endedByVoice && geminiHangup.TryLateCommandDelay(Interlocked.Read(ref lastAudibleInput),out lateDelay) &&
+                            await Task.WhenAny(incoming,Task.Delay(lateDelay,token)).ConfigureAwait(false)!=incoming &&
+                            !incoming.IsCompleted && !token.IsCancellationRequested && geminiHangup.TryLateCommandDelay(Interlocked.Read(ref lastAudibleInput),out lateDelay))
+                        {
+                            ObserveLateReceive(incoming);
+                            endedByVoice=true;Volatile.Write(ref muteMicrophone,1);
+                            break;
+                        }
+                        message=await incoming.ConfigureAwait(false);
+                    }
+                    catch(OperationCanceledException){if(endedByVoice&&!token.IsCancellationRequested)break;throw;}
+                    catch(ApiException){if(endedByVoice&&!token.IsCancellationRequested)break;throw;}
+                    catch(WebSocketException){if(endedByVoice&&!token.IsCancellationRequested)break;throw;}
+                    token.ThrowIfCancellationRequested();
                     var json=new JavaScriptSerializer{MaxJsonLength=2*1024*1024}.DeserializeObject(message) as Dictionary<string,object>;
                     if(json==null)throw new ApiException(TextResources.Get("geminiLiveSession.run.text"));
                     if(realtime){
@@ -185,13 +269,29 @@ namespace Dafeiyu
                         if(type=="error"){object detail;json.TryGetValue("error",out detail);var error=detail as Dictionary<string,object>;string code=error==null?"":Value(error,"code");if(!String.IsNullOrEmpty(settings.Live.ApiKey)&&code.Contains(settings.Live.ApiKey))code="";throw new ApiException(TextResources.Format("modelSettings.media.liveRejected",System.Text.RegularExpressions.Regex.Replace(code,"[^a-zA-Z0-9_.-]","")).TrimEnd());}
                         if(type=="session.updated" || settings.Live.Protocol=="doubao-realtime" && type=="session.created")json["setupComplete"]=true;
                         else if(ready){
-                            if(type=="response.audio.delta" || type=="response.output_audio.delta")speaker.Enqueue(Convert.FromBase64String(Value(json,"delta")),24000);
-                            if(type=="input_audio_buffer.speech_started")speaker.Interrupt();
-                            if(type=="conversation.item.input_audio_transcription.completed"){user=Value(json,"transcript");if(logicalTurnId==null){logicalTurnId="live-"+Guid.NewGuid().ToString("N");companionId=RelationshipCompanion==null?null:RelationshipCompanion();}}
+                            if(type=="response.audio.delta" || type=="response.output_audio.delta"){speaker.Enqueue(Convert.FromBase64String(Value(json,"delta")),24000);realtimeAudioReceived=true;}
+                            if(type=="input_audio_buffer.speech_started" && !endedByVoice){speaker.Interrupt();latestSpeechItem=Value(json,"item_id");realtimeAudioReceived=realtimeReplyCompleted=false;}
+                            if(type=="conversation.item.input_audio_transcription.completed" && !endedByVoice){
+                                string item=Value(json,"item_id");
+                                string transcript=Value(json,"transcript");
+                                if((latestSpeechItem.Length==0 || item.Length==0 || item==latestSpeechItem) && IsHangup(transcript)){
+                                    endedByVoice=true;Volatile.Write(ref muteMicrophone,1);
+                                    if(realtimeReplyCompleted)break;
+                                    farewellDeadline.CancelAfter(TimeSpan.FromSeconds(6));
+                                    if(settings.Live.Protocol=="doubao-realtime"){
+                                        try{await socket.SendTextAsync(Json(new {type="input_audio_mute.commit"}),farewellDeadline.Token).ConfigureAwait(false);}
+                                        catch(WebSocketException){break;}catch(OperationCanceledException){if(!token.IsCancellationRequested)break;throw;}
+                                    }
+                                }else{
+                                    user=transcript;if(logicalTurnId==null){logicalTurnId="live-"+Guid.NewGuid().ToString("N");companionId=RelationshipCompanion==null?null:RelationshipCompanion();}
+                                }
+                            }
                             if(type=="response.audio_transcript.done" || type=="response.output_audio_transcript.done")reply=Value(json,"transcript");
                             if(type=="response.done"){object rawResponse;json.TryGetValue("response",out rawResponse);var response=rawResponse as Dictionary<string,object>;
-                                string state=response==null?"":Value(response,"status");
-                                Commit(user,reply,state==""||state=="completed"?"complete":state,logicalTurnId,companionId);user=reply="";logicalTurnId=companionId=null;}
+                                string state=response==null?"":Value(response,"status");bool completeReply=state==""||state=="completed";
+                                if(endedByVoice){if(completeReply)break;continue;}
+                                realtimeReplyCompleted=completeReply&&realtimeAudioReceived;realtimeAudioReceived=false;
+                                Commit(user,reply,completeReply?"complete":state,logicalTurnId,companionId);user=reply="";logicalTurnId=companionId=null;}
                             continue;
                         }
                     }
@@ -201,9 +301,15 @@ namespace Dafeiyu
                         ready=true;speaker=speakers();speaker.SetVolume(volume);microphone=microphones();
                         var failures=speaker as ILiveAudioFailureSource;
                         if(failures!=null)failures.Failed+=delegate(string failure){if(token.IsCancellationRequested)return;SetStatus(failure);cancellation.Cancel();socket.Abort();};
-                        microphone.PcmAvailable+=delegate(byte[] bytes){if(token.IsCancellationRequested)return;Volatile.Write(ref inputLevel,AudioLevel.Pcm16(bytes));Interlocked.Exchange(ref inputAt,DateTime.UtcNow.Ticks);if(!queue.TryAdd(bytes)){SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeA"));cancellation.Cancel();socket.Abort();}};
+                        microphone.PcmAvailable+=delegate(byte[] bytes){
+                            if(token.IsCancellationRequested || Volatile.Read(ref muteMicrophone)!=0)return;
+                            double level=AudioLevel.Pcm16(bytes);
+                            if(level>.025)Interlocked.Exchange(ref lastAudibleInput,System.Diagnostics.Stopwatch.GetTimestamp());
+                            Volatile.Write(ref inputLevel,level);Interlocked.Exchange(ref inputAt,DateTime.UtcNow.Ticks);
+                            if(!queue.TryAdd(bytes)){SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeA"));cancellation.Cancel();socket.Abort();}
+                        };
                         microphone.Failed+=delegate(string failure){SetStatus(failure);cancellation.Cancel();socket.Abort();};
-                        sending=Task.Run(async delegate {try{foreach(byte[] bytes in queue.GetConsumingEnumerable(token))await socket.SendTextAsync(realtime?Json(new {type="input_audio_buffer.append",audio=Convert.ToBase64String(settings.Live.Protocol=="openai-realtime"?Pcm24k(bytes):bytes)}):Json(new {realtimeInput=new {audio=new {data=Convert.ToBase64String(bytes),mimeType="audio/pcm;rate=16000"}}}),token).ConfigureAwait(false);}catch(OperationCanceledException){}catch(Exception){SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeB"));cancellation.Cancel();socket.Abort();}});
+                        sending=Task.Run(async delegate {try{foreach(byte[] bytes in queue.GetConsumingEnumerable(token)){if(Volatile.Read(ref muteMicrophone)!=0)continue;await socket.SendTextAsync(realtime?Json(new {type="input_audio_buffer.append",audio=Convert.ToBase64String(settings.Live.Protocol=="openai-realtime"?Pcm24k(bytes):bytes)}):Json(new {realtimeInput=new {audio=new {data=Convert.ToBase64String(bytes),mimeType="audio/pcm;rate=16000"}}}),token).ConfigureAwait(false);}}catch(OperationCanceledException){}catch(Exception){SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeB"));cancellation.Cancel();socket.Abort();}});
                         microphone.Start();Interlocked.Increment(ref successfulConnections);SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeC"));configured.TrySetResult(true);
                     }
                     object raw;if(!json.TryGetValue("serverContent",out raw))continue;
@@ -212,6 +318,8 @@ namespace Dafeiyu
                     bool interrupted=content.ContainsKey("interrupted") && Object.Equals(content["interrupted"],true);
                     if(logicalTurnId==null && content.ContainsKey("inputTranscription")){logicalTurnId="live-"+Guid.NewGuid().ToString("N");companionId=RelationshipCompanion==null?null:RelationshipCompanion();}
                     user=Transcript(content,"inputTranscription",user,"user");reply=Transcript(content,"outputTranscription",reply,"assistant");
+                    bool complete=!interrupted && content.ContainsKey("turnComplete") && Object.Equals(content["turnComplete"],true);
+                    bool replyComplete=complete && (!content.ContainsKey("waitingForInput") || !Object.Equals(content["waitingForInput"],true)) && Value(content,"interactionStatus")!="IN_PROGRESS";
                     if(interrupted){speaker.Interrupt();Commit(user,reply,"interrupted",logicalTurnId,companionId);user=reply="";logicalTurnId=companionId=null;}
                     if(!interrupted && content.TryGetValue("modelTurn",out raw))
                     {
@@ -228,7 +336,20 @@ namespace Dafeiyu
                             }
                         }
                     }
-                    if(!interrupted && content.ContainsKey("turnComplete") && Object.Equals(content["turnComplete"],true)){Commit(user,reply,"complete",logicalTurnId,companionId);user=reply="";logicalTurnId=companionId=null;SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeC"));}
+                    bool farewellComplete;
+                    if(!endedByVoice && geminiHangup.Observe(content,interrupted,replyComplete,out farewellComplete)){
+                        endedByVoice=true;Volatile.Write(ref muteMicrophone,1);
+                        if(farewellComplete)break;
+                        farewellDeadline.CancelAfter(TimeSpan.FromSeconds(6));
+                    }
+                    if(endedByVoice){if(replyComplete)break;continue;}
+                    if(complete){
+                        Commit(user,reply,"complete",logicalTurnId,companionId);user=reply="";logicalTurnId=companionId=null;SetStatus(TextResources.Message("geminiLiveSession.run.setStatus.alternativeC"));
+                    }
+                }
+                if(endedByVoice){
+                    await WaitForFarewellPlaybackAsync(speaker as IGuardedLiveAudioOutput,token).ConfigureAwait(false);
+                    if(settings.Live.Protocol=="doubao-realtime")await CloseDoubaoFromReceiveLoop(token).ConfigureAwait(false);
                 }
             }
             catch(OperationCanceledException){configured.TrySetCanceled();}
@@ -239,8 +360,10 @@ namespace Dafeiyu
             }
             finally
             {
-                Commit(user,reply,token.IsCancellationRequested?"cancelled":"error",logicalTurnId,companionId);
+                if(token.IsCancellationRequested)endedByVoice=false;
+                if(!endedByVoice)Commit(user,reply,token.IsCancellationRequested?"cancelled":"error",logicalTurnId,companionId);
                 if(cancellation!=null)cancellation.Cancel();if(socket!=null)socket.Abort();
+                farewellDeadline.Dispose();
                 // Dispose the native recorder off its callback thread before completing its queue.
                 if(microphone!=null)microphone.Dispose();queue.CompleteAdding();
             }
@@ -251,8 +374,43 @@ namespace Dafeiyu
             }
             finally
             {
-                lock(gate){running=null;microphone=null;speaker=null;socket=null;Volatile.Write(ref inputLevel,0);if(cancellation!=null)cancellation.Dispose();cancellation=null;}
+                lock(gate){
+                    if(endedByVoice){localizedStatus=TextResources.Message("geminiLiveSession.stopAsync.setStatus");rawStatus=null;}
+                    running=null;microphone=null;speaker=null;socket=null;Volatile.Write(ref inputLevel,0);if(cancellation!=null)cancellation.Dispose();cancellation=null;
+                }
                 if(!disposed && StateChanged!=null)StateChanged();
+                if(endedByVoice && !disposed && EndedByVoice!=null)EndedByVoice();
+            }
+        }
+        static void ObserveLateReceive(Task incoming)
+        {
+            incoming.ContinueWith(t=>{var observed=t.Exception;},CancellationToken.None,TaskContinuationOptions.OnlyOnFaulted,TaskScheduler.Default);
+        }
+        static async Task WaitForFarewellPlaybackAsync(IGuardedLiveAudioOutput output,CancellationToken token)
+        {
+            if(output==null)return;
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            while(output.HasPendingAudio && elapsed.Elapsed.TotalSeconds<8)
+                await Task.Delay(30,token).ConfigureAwait(false);
+        }
+        async Task CloseDoubaoFromReceiveLoop(CancellationToken token)
+        {
+            if(remoteClosed.Task.IsCompleted)return;
+            bool send;lock(gate){send=closeDoubao;closeDoubao=false;}
+            using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(800);
+                try
+                {
+                    if(send)await socket.SendTextAsync(Json(new {type="session.close"}),timeout.Token).ConfigureAwait(false);
+                    while(!timeout.IsCancellationRequested)
+                    {
+                        string message=await socket.ReceiveTextAsync(timeout.Token).ConfigureAwait(false);
+                        var payload=new JavaScriptSerializer{MaxJsonLength=2*1024*1024}.DeserializeObject(message) as Dictionary<string,object>;
+                        if(payload!=null && Value(payload,"type")=="session.closed"){remoteClosed.TrySetResult(true);return;}
+                    }
+                }
+                catch(OperationCanceledException){}catch(WebSocketException){}catch(ApiException){}catch(ObjectDisposedException){}
             }
         }
         string Transcript(Dictionary<string,object> content,string field,string current,string role)

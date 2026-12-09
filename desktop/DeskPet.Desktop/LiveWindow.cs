@@ -28,7 +28,7 @@ internal sealed class LiveWindow : Window
             Ui.Row(LocalizedUi.AsyncButton(()=>(TextResources.Get("liveWindow.liveWindow.asyncButton")), StartAsync, owner.Error), LocalizedUi.AsyncButton(()=>(TextResources.Get("liveWindow.liveWindow.asyncButton.alternativeA")), owner.Live.StopAsync, owner.Error), LocalizedUi.Button(()=>(TextResources.Get("liveWindow.liveWindow.text.alternativeE")), () => owner.ShowSettingsSection("live"))),
             LocalizedUi.Text(()=>(TextResources.Get("liveWindow.liveWindow.text.alternativeF")))) };
         var dialogBody=(Border)Content!;Content=null;if(dialogBody.Child is StackPanel panel&&panel.Children.Count>0)panel.Children[0].Margin=new Thickness(0,0,32,0);DialogUi.Apply(this,dialogBody);
-        owner.Live.StateChanged += Refresh; owner.Live.PartialTranscript += Transcript; owner.Changed += RefreshPartner;
+        owner.Live.StateChanged += Refresh; owner.Live.PartialTranscript += Transcript; owner.Live.EndedByVoice += CloseAfterVoiceHangup; owner.Changed += RefreshPartner;
         Closing += async (_, e) =>
         {
             if (closing) return;
@@ -36,7 +36,7 @@ internal sealed class LiveWindow : Window
             try { await owner.Live.StopAsync(); Close(); } catch (Exception error) { closing = false; owner.Error(error); }
         };
         meter = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Background, (_, _) => { input.Value = owner.Live.InputLevel; output.Value = owner.Live.OutputLevel; });
-        Closed += (_, _) => { meter.Stop(); owner.Live.StateChanged -= Refresh; owner.Live.PartialTranscript -= Transcript; owner.Changed -= RefreshPartner; avatarAssets.Dispose(); };
+        Closed += (_, _) => { meter.Stop(); owner.Live.StateChanged -= Refresh; owner.Live.PartialTranscript -= Transcript; owner.Live.EndedByVoice -= CloseAfterVoiceHangup; owner.Changed -= RefreshPartner; avatarAssets.Dispose(); };
         Refresh(); RefreshPartner();
     }
     private async Task StartAsync()
@@ -56,6 +56,7 @@ internal sealed class LiveWindow : Window
         await owner.Live.StartAsync(owner.Settings, owner.Settings.SystemPrompt+"\n"+context);
     }
     private void Refresh() => Dispatcher.UIThread.Post(() => LocalizedUi.Set(status,"Text",()=>owner.Live.Status));
+    private void CloseAfterVoiceHangup() => Dispatcher.UIThread.Post(() => { if (IsVisible && !closing && !owner.Live.IsActive) Close(); });
     private void RefreshPartner()
     {
         if (!ReferenceEquals(avatar.Skin, owner.Skin)) avatar.Skin = owner.Skin;

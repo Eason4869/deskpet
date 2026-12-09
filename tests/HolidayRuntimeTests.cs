@@ -35,6 +35,7 @@ namespace Dafeiyu.Tests
                 x.LocalTime=new DateTime(2027,11,1);c.Refresh(x);Check(!c.IsGreetingCurrent(greeting) && c.EffectiveOutfit==null,"midnight rejects stale greeting and restores preference");
                 x.LocalTime=new DateTime(2027,10,31);x.CanAnimateTransition=false;c.Refresh(x);Check(!c.TransitionRequested,"rollback and busy do not replay transition");
                 var t=new HolidayTransition();t.Start("halloween-v1");t.Advance(.249);Check(!t.CommitPending,"transition covers before commit");t.Advance(.101);Check(t.TakeCommit() && !t.TakeCommit(),"transition commit once");t.Advance(1);Check(!t.Active && !t.TakeCommit(),"transition ends");
+                CheckCompanionMist();
                 t.Start(null);t.FinishImmediately();Check(t.TakeCommit() && !t.Active && t.Clouds.Count==0,"interrupted transition commits latest target and removes clouds");
                 CheckVisibilityMist();
                 var egg=Catalog().Outfits[0].EasterEgg;
@@ -53,6 +54,25 @@ namespace Dafeiyu.Tests
                 RuntimeUnavailableDoesNotChooseAnotherOutfit();
                 Check(saves>0,"state changes saved");Console.WriteLine("Holiday runtime tests: "+passed+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL holiday runtime: "+e);return 1;}
+        }
+        static void CheckCompanionMist()
+        {
+            var mist=new CompanionSwitchMist();
+            var token=System.Threading.CancellationToken.None;
+            using(var first=new System.Threading.CancellationTokenSource())
+            {
+                var displaced=mist.CoverAsync(1,"first",first.Token);mist.Advance(.2);
+                Check(mist.Active && mist.Clouds.Count>0 && !displaced.IsCompleted,"role switch keeps the outgoing role while the holiday clouds gather");
+                first.Cancel();var replacement=mist.CoverAsync(2,"second",token);
+                mist.Finish(1);Check(mist.Active && !replacement.IsCompleted,"stale selection cannot clear a newer role's mist");
+                try{displaced.GetAwaiter().GetResult();throw new Exception("superseded role committed");}catch(OperationCanceledException){passed++;}
+                mist.Advance(.34);Check(!replacement.IsCompleted,"new role waits for the wardrobe effect's cover point");
+                mist.Advance(.03);replacement.GetAwaiter().GetResult();
+                Check(mist.Active && mist.Clouds.Count>0,"mist stays visible over the new role after the switch");
+                mist.Advance(1);Check(!mist.Active && mist.Clouds.Count==0,"the same cloud effect disperses after role change");
+                var hidden=mist.CoverAsync(3,"hidden",token);mist.Finish();hidden.GetAwaiter().GetResult();
+                Check(!mist.Active,"hiding the pet releases the cover wait immediately");
+            }
         }
         static void CheckVisibilityMist()
         {

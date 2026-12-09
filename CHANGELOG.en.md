@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.15-dev.4 · Windows preview
+
+- **Dictation.** Select **Polish with AI** after the transcript appears in the draft. Enable **Automatically polish dictation** under **Settings → Conversation & input → Input behavior** to use the conversation’s text model automatically. It is off by default, and the original transcript stays in the draft if polishing fails.
+- **Live calls.** A standalone hang-up command prompts a short farewell in character. The call ends after the farewell finishes playing.
+- **Companion switching.** The desktop companion changes under the same mist used for holiday outfits, then the mist disperses.
+
 ## 1.0.15-dev.3 · Windows preview
 
 - **Companion visibility.** The companion appears through soft mist at launch and when shown manually. When hidden manually, the companion fades into the mist before it disperses.

@@ -23,6 +23,7 @@ internal sealed partial class PetWindow
     private OutfitDefinition? committedOutfit;
     private readonly HolidayPlayback holidayPlayback = new();
     private readonly HolidayTransition holidayTransition = new();
+    private readonly CompanionSwitchMist companionSwitchMist = new();
     private readonly HolidayHoverEntry hoverEntry = new();
     private HolidayCloudView clouds = null!;
     private double holidayProbeAt;
@@ -36,7 +37,7 @@ internal sealed partial class PetWindow
     internal Func<double>? HolidayHoverRandom { get; set; }
     private double HolidaySeconds => HolidayMonotonicNow?.Invoke() ?? clock.Elapsed.TotalSeconds;
     private bool HolidayCanWaitForAnimation => sessionInteractive && IsVisible && !fullscreenHidden && !Paused && !owner.IsExiting && !owner.GuideLocked && !owner.Settings.QuietMode && !owner.Settings.ClickThrough;
-    private bool HolidayAnimationReady => HolidayCanWaitForAnimation && !dragging && !drop.Active && !owner.HolidayBusinessBusy && action == "idle";
+    private bool HolidayAnimationReady => HolidayCanWaitForAnimation && !companionSwitchMist.Active && !dragging && !drop.Active && !owner.HolidayBusinessBusy && action == "idle";
     private bool HolidaySafe => HolidayAnimationReady && !owner.HasOpenPanel;
     private bool HolidayManualSafe => HolidayAnimationReady && !owner.ObservationBlockingPanel(true);
     private bool HolidayTransitionSafe(bool manual) => manual ? HolidayManualSafe : HolidaySafe;
@@ -45,13 +46,26 @@ internal sealed partial class PetWindow
 
     private void InitializeHoliday()
     {
-        clouds = new HolidayCloudView(holidayTransition) { IsHitTestVisible = false };
+        clouds = new HolidayCloudView(() => companionSwitchMist.Active ? companionSwitchMist.Clouds : holidayTransition.Active ? holidayTransition.Clouds : null) { IsHitTestVisible = false };
         var layers = new Grid(); layers.Children.Add(sprite); layers.Children.Add(clouds); Content = layers;
         owner.Holidays.Changed += HolidayChanged;
         owner.Changed += HolidayBusinessChanged;
         sprite.FrameRendered += HolidayFrameRendered;
         sprite.HolidayFrameFailed += RejectRenderedHolidayFrame;
-        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !IsVisible) { CancelHoliday(); DismissGreeting(); } };
+        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && !IsVisible) { FinishCompanionSwitchMist(); CancelHoliday(); DismissGreeting(); } };
+    }
+    private bool CanAnimateCompanionSwitch => IsPetVisible && sessionInteractive && !Paused && !owner.IsExiting &&
+        owner.Settings.CompanionTransitionEffect!=CompanionTransitionMotion.Off && !ImageGenerationMotion.SystemReducedMotion;
+    internal Task CoverCompanionSwitchAsync(long request,string target,CancellationToken cancel)
+    {
+        if(!CanAnimateCompanionSwitch)return Task.CompletedTask;
+        CancelHoliday();
+        return companionSwitchMist.CoverAsync(request,target,cancel);
+    }
+    internal void FinishCompanionSwitchMist(long? request=null)
+    {
+        companionSwitchMist.Finish(request);
+        clouds.InvalidateVisual();
     }
     private void HolidayChanged(object? sender, EventArgs args)
     {
@@ -274,7 +288,7 @@ internal sealed partial class PetWindow
     }
 }
 
-internal sealed class HolidayCloudView(HolidayTransition transition) : Control
+internal sealed class HolidayCloudView(Func<IList<HolidayCloud>?> clouds) : Control
 {
     private readonly RadialGradientBrush brush = new()
     {
@@ -290,9 +304,10 @@ internal sealed class HolidayCloudView(HolidayTransition transition) : Control
     public override void Render(DrawingContext context)
     {
         base.Render(context);
-        if (!transition.Active) return;
+        var visible = clouds();
+        if (visible == null) return;
         var (width, height) = (Bounds.Width, Bounds.Height);
-        foreach (var cloud in transition.Clouds)
+        foreach (var cloud in visible)
         {
             using var opacity = context.PushOpacity(cloud.Opacity);
             context.DrawEllipse(brush, null, new Point(cloud.X * width, cloud.Y * height), cloud.RadiusX * width, cloud.RadiusY * height);

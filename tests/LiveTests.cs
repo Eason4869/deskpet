@@ -27,6 +27,7 @@ namespace Dafeiyu.Tests
             socket.Push("{\"serverContent\":{\"turnComplete\":true}}");await Eventually(()=>reply.Length>0);Check(user=="你好" && reply=="在呢","Live turn commits input and output subtitles together");
             socket.Push("{\"serverContent\":{\"interrupted\":true}}");await Eventually(()=>speaker.Interruptions>0);Check(speaker.Interruptions==1,"barge-in clears queued playback");
             await session.StopAsync();Check(session.InputLevel==0 && session.OutputLevel==0,"stopping clears audio meters");Check(!session.IsActive && mic.Disposed && speaker.Disposed && socket.Disposed,"stop releases socket, microphone and speaker");session.Dispose();
+            await CheckSpokenHangup(cfg);
             socket=new FakeSocket();mic=new FakeMic();speaker=new FakeOutput();session=new GeminiLiveSession(()=>socket,()=>mic,()=>speaker);socket.Push("{\"setupComplete\":{}}");await session.StartAsync(cfg,"角色");
             speaker.ReportFailure("Live 输出设备没有播放进展。");await Eventually(()=>!session.IsActive);
             Check(session.Status=="Live 输出设备没有播放进展。" && mic.Disposed && speaker.Disposed,"asynchronous output failure ends the call with its device error and releases the microphone");session.Dispose();
@@ -40,6 +41,7 @@ namespace Dafeiyu.Tests
                 var local=new PetSettings{Live=new ConnectionSettings{BaseUrl=server.Url,Model="local-fixture",Protocol=protocol,ApiKey="fixture-only"},LiveVoice="fixture-voice"};
                 await session.StartAsync(local,"local");mic.Emit(new byte[]{1,2,3,4});await Eventually(()=>speaker.Chunks==1);
                 Check(server.Setup.Contains(protocol=="doubao-realtime"?"session.create":"session.update") && server.Setup.Contains("fixture-voice") && server.Audio.Contains("input_audio_buffer.append") && server.Bearer,"authenticated realtime WebSocket setup, input and playback: "+protocol);
+                if(protocol=="qwen-realtime")Check(server.Setup.Contains("input_audio_transcription") && server.Setup.Contains("qwen3-asr-flash-realtime"),"Qwen enables final user transcription in the WebSocket setup");
                 await session.StopAsync();session.Dispose();
             }
             foreach(bool binary in new[]{false,true})
@@ -67,7 +69,109 @@ namespace Dafeiyu.Tests
             foreach(string url in new[]{"ws://example.com/live","wss://user:pass@example.com/live","wss://example.com/live?key=secret"})
             {try{GeminiLiveSocket.Endpoint(new ConnectionSettings{BaseUrl=url,Model="live",ApiKey="dummy-key"});throw new Exception("unsafe Live URL accepted");}catch(ApiException){passed++;}}
         }
-        static async Task Eventually(Func<bool> test){for(int i=0;i<100;i++){if(test())return;await Task.Delay(20);}throw new Exception("event timed out");}
+        static async Task CheckSpokenHangup(PetSettings settings)
+        {
+            foreach(string phrase in new[]{"退出", "退下", "再见！", "我先挂了。", "掛了"})
+            {
+                var socket=new FakeSocket();var mic=new FakeMic();var speaker=new FakeOutput();
+                using(var session=new GeminiLiveSession(()=>socket,()=>mic,()=>speaker))
+                {
+                    int completed=0;session.TurnCompleted+=(u,r)=>Interlocked.Increment(ref completed);
+                    socket.Push("{\"setupComplete\":{}}");await session.StartAsync(settings,"fixture");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"退出\"}}}");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"登录怎么操作\"},\"outputTranscription\":{\"text\":\"再见\"},\"turnComplete\":true}}");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"别挂了\"},\"turnComplete\":true}}");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"挂了？\"},\"turnComplete\":true}}");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"‘再见’\"},\"turnComplete\":true}}");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"退出\"},\"interrupted\":true}}");
+                    await Eventually(()=>Volatile.Read(ref completed)==4 && speaker.Interruptions>0);
+                    Check(session.IsActive,"Gemini ignores partial, quoted, negative, questioning, interrupted and assistant commands");
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\""+phrase.Substring(0,1)+"\"}}}");
+                    speaker.HasPendingAudio=true;
+                    socket.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\""+phrase.Substring(1)+"\"},\"modelTurn\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=24000\",\"data\":\"AQIDBA==\"}}]},\"turnComplete\":true}}");
+                    await Eventually(()=>speaker.Chunks==1);
+                    Check(session.IsActive && socket.Sent[0].Contains("short spoken farewell"),"Gemini queues a farewell in character before hanging up");
+                    speaker.HasPendingAudio=false;
+                    await Eventually(()=>!session.IsActive);
+                    Check(mic.Disposed && socket.Disposed && speaker.Disposed,"Gemini finishes and releases devices for "+phrase);
+                }
+            }
+            var realtime=new FakeSocket();var capture=new FakeMic();var output=new FakeOutput();
+            var cfg=settings.Copy();cfg.Live=new ConnectionSettings{BaseUrl="ws://127.0.0.1/live",Model="fixture",Protocol="openai-realtime"};
+            using(var session=new GeminiLiveSession(()=>realtime,()=>capture,()=>output))
+            {
+                realtime.Push("{\"type\":\"session.updated\"}");await session.StartAsync(cfg,"fixture");
+                realtime.Push("{\"type\":\"input_audio_buffer.speech_started\",\"item_id\":\"new\"}");
+                realtime.Push("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"item_id\":\"old\",\"transcript\":\"退下\"}");
+                realtime.Push("{\"type\":\"conversation.item.input_audio_transcription.delta\",\"item_id\":\"new\",\"delta\":\"退下\"}");
+                realtime.Push("{\"type\":\"response.output_audio_transcript.done\",\"transcript\":\"再见\"}");
+                realtime.Push("{\"type\":\"response.output_audio.delta\",\"delta\":\"AQIDBA==\"}");
+                await Eventually(()=>output.Chunks==1);Check(session.IsActive,"Realtime ignores assistant, streaming and stale transcripts");
+                realtime.Push("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"item_id\":\"new\",\"transcript\":\"挂了\"}");
+                output.HasPendingAudio=true;
+                realtime.Push("{\"type\":\"response.output_audio.delta\",\"delta\":\"AQIDBA==\"}");
+                realtime.Push("{\"type\":\"response.done\",\"response\":{\"status\":\"completed\"}}");
+                await Eventually(()=>output.Chunks==2);Check(session.IsActive,"Realtime keeps the call open during farewell playback");
+                int sent=realtime.Sent.Count;capture.Emit(new byte[]{1,2,3,4});await Task.Delay(60);
+                Check(realtime.Sent.Count==sent,"farewell playback cannot feed the microphone back into the call");
+                output.HasPendingAudio=false;
+                await Eventually(()=>!session.IsActive);Check(capture.Disposed && output.Disposed,"Realtime hangs up after the farewell drains");
+            }
+            var delayed=new FakeSocket();var delayedOutput=new FakeOutput();
+            using(var session=new GeminiLiveSession(()=>delayed,()=>new FakeMic(),()=>delayedOutput))
+            {
+                int completed=0;session.TurnCompleted+=(u,r)=>Interlocked.Increment(ref completed);
+                delayed.Push("{\"setupComplete\":{}}");await session.StartAsync(settings,"fixture");
+                delayed.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"再见\",\"finished\":false},\"turnComplete\":true}}");
+                await Eventually(()=>Volatile.Read(ref completed)==1);
+                Check(session.IsActive,"a completed Gemini reply cannot finalize an explicitly unfinished user transcript");
+                delayed.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"！\",\"finished\":true}}}");
+                await Eventually(()=>!session.IsActive);Check(delayedOutput.Disposed,"a late final Gemini transcript can hang up after the reply is already complete");
+            }
+            var late=new FakeSocket();var lateOutput=new FakeOutput();
+            using(var session=new GeminiLiveSession(()=>late,()=>new FakeMic(),()=>lateOutput))
+            {
+                late.Push("{\"setupComplete\":{}}");await session.StartAsync(settings,"fixture");
+                late.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"退出\"}}}");
+                late.Push("{\"serverContent\":{\"turnComplete\":true}}");
+                late.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"登录怎么做\"}}}");
+                await Task.Delay(530);Check(session.IsActive,"an unmarked late transcript prefix never hangs up by itself");
+                late.Push("{\"serverContent\":{\"turnComplete\":true}}");
+                late.Push("{\"serverContent\":{\"turnComplete\":true}}");
+                late.Push("{\"serverContent\":{\"inputTranscription\":{\"text\":\"再见\"}}}");
+                await Eventually(()=>!session.IsActive);Check(lateOutput.Disposed,"Gemini accepts an unmarked standalone transcript after the reply completes");
+            }
+            var silent=new FakeSocket();var silentMic=new FakeMic();
+            using(var session=new GeminiLiveSession(()=>silent,()=>silentMic,()=>new FakeOutput()))
+            {
+                silent.Push("{\"type\":\"session.updated\"}");await session.StartAsync(cfg,"fixture");
+                silent.Push("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"transcript\":\"退出\"}");
+                await Eventually(()=>!session.IsActive,450);
+                Check(silentMic.Disposed,"a silent Realtime provider cannot keep a requested call open indefinitely");
+            }
+            var closing=new FakeSocket();var buffered=new FakeOutput{HasPendingAudio=true};
+            using(var session=new GeminiLiveSession(()=>closing,()=>new FakeMic(),()=>buffered))
+            {
+                closing.Push("{\"type\":\"session.updated\"}");await session.StartAsync(cfg,"fixture");
+                closing.Push("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"transcript\":\"退出\"}");
+                closing.Push("{\"type\":\"response.output_audio.delta\",\"delta\":\"AQIDBA==\"}");closing.Push(null);
+                await Eventually(()=>buffered.Chunks==1);
+                await Task.Delay(80);Check(session.IsActive,"closing the transport early still leaves time to play buffered farewell audio");
+                buffered.HasPendingAudio=false;await Eventually(()=>!session.IsActive);
+            }
+            var doubao=new FakeSocket();var doubaoOutput=new FakeOutput();var doubaoSettings=cfg.Copy();doubaoSettings.Live.Protocol="doubao-realtime";
+            using(var session=new GeminiLiveSession(()=>doubao,()=>new FakeMic(),()=>doubaoOutput))
+            {
+                doubao.Push("{\"type\":\"session.created\"}");await session.StartAsync(doubaoSettings,"fixture");
+                doubao.Push("{\"type\":\"conversation.item.input_audio_transcription.completed\",\"transcript\":\"再见\"}");
+                await Eventually(()=>doubao.Sent.Count==2);Check(doubao.Sent[1].Contains("input_audio_mute.commit"),"Doubao receives the mute control while preparing the farewell");
+                doubao.Push("{\"type\":\"response.audio.delta\",\"delta\":\"AQIDBA==\"}");
+                doubao.Push("{\"type\":\"response.done\"}");
+                await Eventually(()=>doubao.Sent.Count==3);Check(doubaoOutput.Chunks==1 && doubao.Sent[2].Contains("session.close"),"Doubao receives a close control after farewell audio");
+                doubao.Push("{\"type\":\"session.closed\"}");await Eventually(()=>!session.IsActive);
+            }
+        }
+        static async Task Eventually(Func<bool> test,int checks=100){for(int i=0;i<checks;i++){if(test())return;await Task.Delay(20);}throw new Exception("event timed out");}
         static void Check(bool yes,string description){if(!yes)throw new Exception(description);passed++;Console.WriteLine("PASS "+description);}
         sealed class FakeSocket : ILiveSocket
         {
@@ -75,13 +179,13 @@ namespace Dafeiyu.Tests
             public void Push(string value){lock(received)received.Enqueue(value);ready.Release();}
             public Task ConnectAsync(ConnectionSettings cfg,CancellationToken token){return Task.FromResult(0);}
             public Task SendTextAsync(string text,CancellationToken token){lock(Sent)Sent.Add(text);return Task.FromResult(0);}
-            public async Task<string> ReceiveTextAsync(CancellationToken token){await ready.WaitAsync(token);lock(received)return received.Dequeue();}
+            public async Task<string> ReceiveTextAsync(CancellationToken token){await ready.WaitAsync(token);lock(received){var message=received.Dequeue();if(message==null)throw new ApiException("Fixture transport closed");return message;}}
             public void Abort(){} public void Dispose(){Disposed=true;}
         }
         sealed class FakeMic : IPcmMicrophone
         {public event Action<byte[]> PcmAvailable;public event Action<string> Failed{add{}remove{}}public bool Started,Disposed;public void Start(){Started=true;}public void Emit(byte[] bytes){PcmAvailable(bytes);}public void Dispose(){Disposed=true;}}
-        sealed class FakeOutput : ILiveAudioOutput,ILiveAudioFailureSource
-        {public event Action<string> Failed;public void ReportFailure(string message){if(Failed!=null)Failed(message);}public int Chunks,Rate,Volume,Interruptions;public bool Disposed;public void Enqueue(byte[] bytes,int rate){Chunks++;Rate=rate;}public void Interrupt(){Interruptions++;}public void SetVolume(int value){Volume=value;}public void Dispose(){Disposed=true;}}
+        sealed class FakeOutput : IGuardedLiveAudioOutput,ILiveAudioFailureSource
+        {public event Action<string> Failed;public void ReportFailure(string message){if(Failed!=null)Failed(message);}public int Chunks,Rate,Volume,Interruptions;public bool Disposed;volatile bool pending;public bool HasPendingAudio{get{return pending;}set{pending=value;}}public bool TryEnqueue(byte[] bytes,int rate,Func<bool> permit){if(permit!=null&&!permit())return false;Enqueue(bytes,rate);return true;}public void Enqueue(byte[] bytes,int rate){Rate=rate;Interlocked.Increment(ref Chunks);}public void Interrupt(){Interruptions++;}public void SetVolume(int value){Volume=value;}public void Dispose(){Disposed=true;}}
         sealed class NoopApi:IConversationApi
         {
             public Task<string> ChatAsync(ConnectionSettings c,IList<ChatMessage> messages,CancellationToken token){return Task.FromResult("unused");}

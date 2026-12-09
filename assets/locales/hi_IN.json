@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "बोले गए इनपुट को अपने आप सुधारें",
+  "dictationPolish.help": "बोली पहचानने के बाद बातचीत के टेक्स्ट मॉडल से उसे सुधारें। इसके लिए मॉडल को एक अतिरिक्त अनुरोध भेजा जा सकता है।",
+  "dictationPolish.action": "AI से सुधारें",
+  "dictationPolish.pending": "बोले गए इनपुट को सुधारा जा रहा है…",
+  "dictationPolish.failed": "सुधार नहीं हो सका। मूल प्रतिलेख ड्राफ़्ट में है।",
   "chat.replyReconnecting": "फिर से कनेक्ट हो रहा है...{0}/{1}",
   "chat.questionAnswerExpand": "सवाल और जवाब दिखाएँ",
   "chat.questionAnswerCollapse": "सवाल और जवाब समेटें",

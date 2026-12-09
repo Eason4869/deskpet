@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Automatically polish dictation",
+  "dictationPolish.help": "Use the conversation’s text model to polish recognized speech. This can make an extra model request.",
+  "dictationPolish.action": "Polish with AI",
+  "dictationPolish.pending": "Polishing dictation…",
+  "dictationPolish.failed": "Couldn’t polish. The original transcript is still in the draft.",
   "chat.replyReconnecting": "Reconnecting...{0}/{1}",
   "chat.questionAnswerExpand": "Expand question and answer",
   "chat.questionAnswerCollapse": "Collapse question and answer",

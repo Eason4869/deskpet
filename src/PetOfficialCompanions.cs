@@ -110,6 +110,7 @@ namespace Dafeiyu
         long BeginCompanionSelection(SkinDefinition target)
         {
             if(officialSelection!=null)officialSelection.Cancel();
+            if(companionSwitchMist.Active)FinishCompanionSwitchMist();
             officialRequest=OfficialDownloads.BeginSelection();deferredOfficial=null;renderedSelection=null;
             bool hadPending=!String.IsNullOrEmpty(Settings.PendingOfficialCompanionId);Settings.PendingOfficialCompanionId="";
             if(hadPending)SaveSettings();return officialRequest;
@@ -137,7 +138,7 @@ namespace Dafeiyu
             if(!Catalog.Skins.Any(s=>s.PickerKey==skin.PickerKey))return false;
             RecordPetInteraction();long token=BeginCompanionSelection(skin);selectionClocks.Clear();selectionClocks[token]=System.Diagnostics.Stopwatch.StartNew();
             using(var cancel=CancellationTokenSource.CreateLinkedTokenSource(officialLifetime.Token)) {
-                IDisposable heldPreparation=null;CompanionWindowReveal reveal=null;officialSelection=cancel;SelectionStage(token,skin,origin,"requested");
+                IDisposable heldPreparation=null;CompanionWindowReveal reveal=null;bool committed=false;officialSelection=cancel;SelectionStage(token,skin,origin,"requested");
                 try {
                     SkinDefinition ready=skin;bool cached=false,repair=false;
                     if(skin.IsOfficial) {
@@ -167,10 +168,15 @@ namespace Dafeiyu
                     if(!OwnsOfficial(token)||cancel.IsCancellationRequested)return false;
                     if(!CanRequestCompanion(origin==CompanionSelectionOrigin.Onboarding,origin==CompanionSelectionOrigin.StartupRestore)){SelectionStage(token,ready,origin,"reselect-required");return false;}
                     bool changed=Skin.PickerKey!=ready.PickerKey;
-                    if(changed&&chat!=null&&origin!=CompanionSelectionOrigin.StartupRestore&&origin!=CompanionSelectionOrigin.Onboarding)
-                        reveal=chat.PrepareCompanionReveal(token,Skin.PickerKey,ready.PickerKey);
+                    if(changed&&origin!=CompanionSelectionOrigin.StartupRestore&&origin!=CompanionSelectionOrigin.Onboarding)
+                    {
+                        await CoverCompanionSwitchAsync(token,ready.PickerKey,cancel.Token);
+                        if(!OwnsOfficial(token)||cancel.IsCancellationRequested)return false;
+                        if(!CanRequestCompanion()){SelectionStage(token,ready,origin,"reselect-required");return false;}
+                        if(chat!=null)reveal=chat.PrepareCompanionReveal(token,Skin.PickerKey,ready.PickerKey);
+                    }
                     if(!OwnsOfficial(token)||cancel.IsCancellationRequested)return false;
-                    if(!ActivateSkin(ready))return false;
+                    if(!ActivateSkin(ready))return false;committed=true;
                     WpfPreparedCompanion.Activate(ready);Catalog.PreserveActive(ready);MergeOfficialHoliday(ready);RefreshHoliday();UpdateFrame();
                     if(reveal!=null)
                     {
@@ -183,7 +189,7 @@ namespace Dafeiyu
                     return true;
                 }catch(OperationCanceledException){if(OwnsOfficial(token))SelectionStage(token,skin,origin,"cancelled");return false;}
                 catch(Exception error){if(!OfficialError(error))throw;if(OwnsOfficial(token))SelectionStage(token,skin,origin,"failed");return false;}
-                finally{if(reveal!=null)reveal.AbortPending(token);if(cancel.IsCancellationRequested&&OwnsOfficial(token)&&CurrentCompanionSelection!=null&&CurrentCompanionSelection.Request==token&&CurrentCompanionSelection.Stage!="cancelled")SelectionStage(token,skin,origin,"cancelled");if(heldPreparation!=null)heldPreparation.Dispose();if(ReferenceEquals(officialSelection,cancel))officialSelection=null;if(renderedSelection==null||renderedSelection.Request!=token)selectionClocks.Remove(token);}
+                finally{if(!committed)FinishCompanionSwitchMist(token);if(reveal!=null)reveal.AbortPending(token);if(cancel.IsCancellationRequested&&OwnsOfficial(token)&&CurrentCompanionSelection!=null&&CurrentCompanionSelection.Request==token&&CurrentCompanionSelection.Stage!="cancelled")SelectionStage(token,skin,origin,"cancelled");if(heldPreparation!=null)heldPreparation.Dispose();if(ReferenceEquals(officialSelection,cancel))officialSelection=null;if(renderedSelection==null||renderedSelection.Request!=token)selectionClocks.Remove(token);}
             }
         }
         bool OwnsOfficial(long token){return !officialStopping&&!closing&&officialDownloads!=null&&officialDownloads.OwnsSelection(token);}
@@ -277,7 +283,7 @@ namespace Dafeiyu
                 }
             }catch(Exception error){if(!OfficialError(error))throw;return "!unavailable";}
         }
-        bool OfficialSafe {get{return !closing&&!IsUpdating&&(!GuideActive||guide.AllowsCompanionPreparation)&&!HolidayBusinessBusy&&!interaction.Active&&!dragging&&!dropMotion.Active&&!walking&&!holidayPlayback.Active&&!holidayTransition.Active&&!visibilityMist.Active&&Animation!=null&&Animation.State=="idle"&&!clickTimer.IsEnabled&&(preferences==null||!preferences.HasUnsavedEdits);}}
+        bool OfficialSafe {get{return !closing&&!IsUpdating&&(!GuideActive||guide.AllowsCompanionPreparation)&&!HolidayBusinessBusy&&!interaction.Active&&!dragging&&!dropMotion.Active&&!walking&&!holidayPlayback.Active&&!holidayTransition.Active&&!visibilityMist.Active&&!companionSwitchMist.Active&&Animation!=null&&Animation.State=="idle"&&!clickTimer.IsEnabled&&(preferences==null||!preferences.HasUnsavedEdits);}}
         void TryApplyDeferredOfficial()
         {
             var pending=deferredOfficial;if(pending==null||!OfficialSafe)return;

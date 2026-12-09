@@ -34,7 +34,7 @@ namespace Dafeiyu
             var settings=UiIcons.Button("settings",()=>(TextResources.Get("liveCallWindow.liveCallView.uiIcons.alternativeD")));settings.Name="LiveCallSettings";settings.Width=44;settings.Height=36;settings.Margin=new Thickness(8,0,0,0);settings.VerticalAlignment=VerticalAlignment.Center;settings.Click+=delegate{pet.ShowLiveSettings();};buttons.Children.Add(settings);footer.Children.Add(buttons);
             var privacy=LocalizedUi.Text(()=>(TextResources.Get("liveCallWindow.liveCallView.text.alternativeE")),11,Ui.Muted);privacy.TextAlignment=TextAlignment.Center;privacy.Margin=new Thickness(0,compact?5:14,0,0);footer.Children.Add(privacy);Grid.SetRow(footer,2);root.Children.Add(footer);Content=new Border{Child=root,Background=Background,CornerRadius=new CornerRadius(compact?20:0),BorderBrush=Ui.Line,BorderThickness=new Thickness(compact?1:0)};
             meter=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};meter.Tick+=delegate{orbit.Level=Math.Max(session.InputLevel,session.OutputLevel);LocalizedUi.Set(mode,"Text",()=>(connecting?TextResources.Get("liveCallWindow.liveCallView.outputLevelSessionInputLevel"):!session.IsActive?TextResources.Get("liveCallWindow.liveCallView.outputLevelSessionInputLevel.alternativeA"):session.OutputLevel>.025?TextResources.Get("liveCallWindow.liveCallView.outputLevelSessionInputLevel.alternativeB"):session.InputLevel>.025?TextResources.Get("liveCallWindow.liveCallView.outputLevelSessionInputLevel.alternativeC"):TextResources.Get("liveCallWindow.liveCallView.outputLevelSessionInputLevel.alternativeD")));};
-            session.StateChanged+=Refresh;session.PartialTranscript+=Transcript;
+            session.StateChanged+=Refresh;session.PartialTranscript+=Transcript;session.EndedByVoice+=CloseAfterVoiceHangup;
             Loaded+=async delegate{if(started)return;started=true;meter.Start();await ConnectAsync();};
             host.Closing+=ClosingHost;host.IsVisibleChanged+=HostVisibilityChanged;
             PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Close();}};
@@ -46,6 +46,7 @@ namespace Dafeiyu
             finally{connecting=false;if(!closed){connect.Visibility=session.IsActive?Visibility.Collapsed:Visibility.Visible;connect.IsEnabled=true;}}
         }
         void Refresh(){if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(Refresh));return;}LocalizedUi.Set(status,"Text",()=>session.Status);connect.Visibility=session.IsActive || connecting?Visibility.Collapsed:Visibility.Visible;connect.IsEnabled=!connecting;}
+        void CloseAfterVoiceHangup(){Dispatcher.BeginInvoke(new Action(()=>{if(!closed && !session.IsActive)Close();}));}
         void Transcript(string role,string text){if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(()=>Transcript(role,text)));return;}LocalizedUi.Set(subtitle,"Text",()=>((role=="user"?TextResources.Get("liveCallWindow.transcript.subtitle"):pet.Skin.DisplayName+"：")+text));}
         public void Show()
         {
@@ -68,7 +69,7 @@ namespace Dafeiyu
             try{await session.StopAsync();}
             finally
             {
-                closed=true;session.StateChanged-=Refresh;session.PartialTranscript-=Transcript;
+                closed=true;session.StateChanged-=Refresh;session.PartialTranscript-=Transcript;session.EndedByVoice-=CloseAfterVoiceHangup;
                 host.Closing-=ClosingHost;host.IsVisibleChanged-=HostVisibilityChanged;
                 var main=host as ChatWindow;if(main!=null)main.UnmountLiveContent(this);else host.Content=previousContent;host.Title=previousTitle;
                 if(Closed!=null)Closed();

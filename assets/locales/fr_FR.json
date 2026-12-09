@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Reformuler automatiquement la dictée",
+  "dictationPolish.help": "Utilise le modèle de texte de la conversation pour reformuler la transcription. Une requête supplémentaire peut être envoyée au modèle.",
+  "dictationPolish.action": "Reformuler avec l’IA",
+  "dictationPolish.pending": "Reformulation de la dictée…",
+  "dictationPolish.failed": "Impossible de reformuler. La transcription originale reste dans le brouillon.",
   "chat.replyReconnecting": "Reconnexion...{0}/{1}",
   "chat.questionAnswerExpand": "Afficher la question et la réponse",
   "chat.questionAnswerCollapse": "Réduire la question et la réponse",

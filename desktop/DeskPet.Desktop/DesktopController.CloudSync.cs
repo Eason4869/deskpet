@@ -33,7 +33,7 @@ internal sealed partial class DesktopController
         if(fields.ContainsKey("UiLanguage"))TextResources.ApplyLanguage(TextResources.PrepareLanguage(Settings.UiLanguage));
         if(fields.ContainsKey("ThemeMode"))DesktopTheme.Apply(Settings.ThemeMode);
         if(fields.TryGetValue("SelectedCompanionKey",out var companion)&&Skins.FirstOrDefault(item=>item.PickerKey==companion&&!item.IsPlaceholder) is { } skin)
-            await SelectSkinAsync(skin,CompanionSelectionOrigin.Settings,cancellation);
+            await SelectSkinAsync(skin,CompanionSelectionOrigin.Settings,cancellation,animateDesktopSwitch:false);
         Notify();
     }
 }

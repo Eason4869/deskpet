@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Rapikan dikte secara otomatis",
+  "dictationPolish.help": "Gunakan model teks percakapan untuk merapikan hasil pengenalan suara. Ini dapat menambah satu permintaan ke model.",
+  "dictationPolish.action": "Rapikan dengan AI",
+  "dictationPolish.pending": "Merapikan dikte…",
+  "dictationPolish.failed": "Dikte tidak dapat dirapikan. Transkrip asli tetap ada di draf.",
   "chat.replyReconnecting": "Menghubungkan kembali...{0}/{1}",
   "chat.questionAnswerExpand": "Perluas pertanyaan dan jawaban",
   "chat.questionAnswerCollapse": "Ciutkan pertanyaan dan jawaban",

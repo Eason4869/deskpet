@@ -150,6 +150,12 @@ namespace Dafeiyu.Tests
             search.Text="DeepSeek Harness";Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
             Check(page.SelectedNavigationIndex==8&&Named<FrameworkElement>(page,"AuthorizationCenter").IsVisible,
                 "DeepSeek Harness has a direct settings search result");
+            search.Text=TextResources.Get("dictationPolish.setting");Key(search,System.Windows.Input.Key.Enter);await Task.Delay(40);
+            var conversationSettings=Named<ConversationSettingsPanel>(page,"ConversationSettingsPanel");
+            var autoPolish=Named<CheckBox>(conversationSettings,"AutoPolishDictation");
+            Check(conversationSettings.SelectedSection==1 && autoPolish.IsVisible && autoPolish.IsChecked==false,"search opens the default-off automatic dictation polish under Input behavior");
+            autoPolish.IsChecked=true;Check(conversationSettings.HasUnsavedChanges&&!pet.Settings.AutoPolishDictation,"dictation polish respects the settings draft");
+            autoPolish.IsChecked=false;
             search.Text="";page.SelectAiSection(0);if(!layoutBoundary)await Task.Delay(40);var model=Named<TextProviderEditor>(page,"GuideTextProviderSection");string modelBefore=ProviderDraftModal.Name(model,"S3 unsaved provider");
             page.SelectGeneralSection(1);await Task.Delay(40);var shortcut=Named<TextBox>(page,"Hotkeytab");string shortcutBefore=shortcut.Text;shortcut.Text="Ctrl+Alt+Shift+F12";
             string[] labels={TextResources.Get("dataManagement.title"),TextResources.Get("dataManagement.clearHistory"),TextResources.Get("dataManagement.restorePreferences")};
@@ -187,6 +193,8 @@ namespace Dafeiyu.Tests
             }
             Click(Named<Button>(chat,"ShellHome"));await Task.Delay(40);Check(ReferenceEquals(draft,Named<MarkdownEditor>(chat,"MessageInput"))&&draft.Text=="S3 unsent composer","return retains original unsent composer");
             await CheckDeepSeekWebPersonaAsync(page,root);
+            autoPolish.IsChecked=true;Check(await conversationSettings.SaveAsync() && pet.Settings.AutoPolishDictation,"saving applies automatic dictation polish");
+            autoPolish.IsChecked=false;Check(await conversationSettings.SaveAsync(),"automatic dictation polish can be turned off again");
             Console.WriteLine("Settings feature navigation: "+locale+" "+checks+" passed; captures="+root);
             Console.WriteLine("Keyboard evidence: initial cache entry uses Win32 Enter key messages to the fixture's own HWND and actual keyboard focus; remaining cases use routed WPF preview key events. No user-desktop SendInput or macOS acceptance is claimed.");
         }

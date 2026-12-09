@@ -36,6 +36,7 @@ namespace Dafeiyu
                 new SettingsFeatureDestination(6,1,"FollowUpBehavior",TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAP")),
                 new SettingsFeatureDestination(6,1,"ShowPredictedMessages",TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAH")),
                 new SettingsFeatureDestination(6,1,"PlainTextEditor",TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAJ")),
+                new SettingsFeatureDestination(6,1,"AutoPolishDictation",TextResources.Get("dictationPolish.setting")),
                 new SettingsFeatureDestination(6,2,"ReadReplies",TextResources.Get("settingsLayout.readReplies")),
                 new SettingsFeatureDestination(2,0,"AgentWorkspace",TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeC")),
                 new SettingsFeatureDestination(2,0,"AgentApprovalMode",TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeE")),

@@ -96,6 +96,7 @@ namespace Dafeiyu
         readonly HolidayPlayback holidayPlayback=new HolidayPlayback();
         readonly HolidayTransition holidayTransition=new HolidayTransition();
         readonly CompanionVisibilityMist visibilityMist=new CompanionVisibilityMist();
+        readonly CompanionSwitchMist companionSwitchMist=new CompanionSwitchMist();
         OutfitDefinition holidayCommitted,holidayTarget;
         string holidaySourceKey,holidayFailedKey,holidayWarningShown;
         bool holidayRefreshing;
@@ -121,8 +122,21 @@ namespace Dafeiyu
         bool HolidayCanWaitForAnimation
         {get{return !closing && IsPetVisible && !Paused && !Settings.QuietMode && !Settings.ClickThrough && !sessionLocked && !IsUpdating && !GuideActive && (updates==null || !updates.HasRestartCountdown) && !DesktopInterop.ForegroundIsFullScreen(handle);}}
         bool HolidayAnimationIdle
-        {get{return !visibilityMist.Active && !dragging && !walking && !dropMotion.Active && !interaction.Active && Animation.State=="idle" && !HolidayBusinessBusy && !clickTimer.IsEnabled && (ContextMenu==null || !ContextMenu.IsOpen) && (trayMenu==null || !trayMenu.Visible) && (palette==null || !palette.IsVisible);}}
+        {get{return !visibilityMist.Active && !companionSwitchMist.Active && !dragging && !walking && !dropMotion.Active && !interaction.Active && Animation.State=="idle" && !HolidayBusinessBusy && !clickTimer.IsEnabled && (ContextMenu==null || !ContextMenu.IsOpen) && (trayMenu==null || !trayMenu.Visible) && (palette==null || !palette.IsVisible);}}
         bool HolidayCanAnimate {get{return HolidayCanWaitForAnimation && HolidayAnimationIdle;}}
+        bool CanAnimateCompanionSwitch {get{return IsPetVisible && !Paused && !visibilityMist.Active && CanAnimateVisibilityMist
+            && Settings.CompanionTransitionEffect!=CompanionTransitionMotion.Off;}}
+        System.Threading.Tasks.Task CoverCompanionSwitchAsync(long request,string target,System.Threading.CancellationToken cancel)
+        {
+            if(!CanAnimateCompanionSwitch)return System.Threading.Tasks.Task.FromResult(false);
+            CancelHolidayEffects();
+            return companionSwitchMist.CoverAsync(request,target,cancel);
+        }
+        void FinishCompanionSwitchMist(long? request=null)
+        {
+            companionSwitchMist.Finish(request);
+            image.InvalidateVisual();
+        }
         internal void RefreshHoliday()
         {
             if(Holidays==null || holidayRefreshing)return;
@@ -286,9 +300,9 @@ namespace Dafeiyu
         }
         void DrawHolidayClouds(DrawingContext context)
         {
-            if(!visibilityMist.Active && !holidayTransition.Active)return;
+            if(!visibilityMist.Active && !companionSwitchMist.Active && !holidayTransition.Active)return;
             double width=image.ActualWidth,height=image.ActualHeight;
-            var clouds=visibilityMist.Active?visibilityMist.Clouds:holidayTransition.Clouds;
+            var clouds=visibilityMist.Active?visibilityMist.Clouds:companionSwitchMist.Active?companionSwitchMist.Clouds:holidayTransition.Clouds;
             foreach(var cloud in clouds) {
                 context.PushOpacity(cloud.Opacity);
                 context.DrawEllipse(holidayCloudBrush,null,new Point(cloud.X*width,cloud.Y*height),cloud.RadiusX*width,cloud.RadiusY*height);

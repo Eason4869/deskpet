@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "自動潤飾語音輸入",
+  "dictationPolish.help": "語音辨識後使用目前對話的文字模型潤飾，可能會增加模型請求。",
+  "dictationPolish.action": "AI 潤飾",
+  "dictationPolish.pending": "正在潤飾語音輸入…",
+  "dictationPolish.failed": "無法潤飾，已保留辨識原文。",
   "chat.replyReconnecting": "正在重新連線...{0}/{1}",
   "chat.questionAnswerExpand": "展開問答",
   "chat.questionAnswerCollapse": "收合問答",

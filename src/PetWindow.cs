@@ -336,7 +336,7 @@ namespace Dafeiyu
             InitializeRelationshipFeedback();InitializeHoliday();InitializeHolidayKeepsakes();if(Skin.OfficialInstallation!=null||Skin.Bundle!=null)MergeOfficialHoliday(Skin);timer.Tick+=Tick; Closing+=OnClosing; UpdateFrame();
             IsVisibleChanged+=delegate
             {
-                if(!IsVisible)FinishVisibilityMist();
+                if(!IsVisible){FinishVisibilityMist();FinishCompanionSwitchMist();}
                 if(!IsPetVisible)operationGestures.VisibilityGesture();
                 Relationships.InvalidateFeedback();RefreshRendering();RefreshBackgroundChatNoticePlacement();
                 if(IsPetVisible)Relationships.EnqueueVisit(RelationshipCompanionId,true);
@@ -460,6 +460,11 @@ namespace Dafeiyu
             nextRender+=(Math.Floor(Math.Max(0,now-nextRender)*60)+1)/60;
             double delta=Math.Min(.2,Math.Max(0,now-previousTick)); previousTick=now;
             if(visibilityMist.Active)AdvanceVisibilityMist(delta);
+            if(companionSwitchMist.Active)
+            {
+                if(CanAnimateCompanionSwitch){companionSwitchMist.Advance(delta);image.InvalidateVisual();}
+                else FinishCompanionSwitchMist();
+            }
             if(!petDisplayed)return;
             if((HolidayPlaying || holidayTransition.Active) && !HolidayCanAnimate)CancelHolidayEffects();
             if(Paused) return;
@@ -1591,6 +1596,7 @@ namespace Dafeiyu
             }
             else if(petDisplayed)
             {
+                FinishCompanionSwitchMist();
                 operationGestures.VisibilityGesture();
                 if(ContextMenu!=null)ContextMenu.IsOpen=false;
                 if(palette!=null)palette.Close();if(call!=null)call.Close();CancelInteraction();DismissGreeting();

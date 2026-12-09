@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "自动润色语音输入",
+  "dictationPolish.help": "语音识别后使用当前对话的文字模型润色，可能产生额外模型请求。",
+  "dictationPolish.action": "AI 润色",
+  "dictationPolish.pending": "正在润色语音输入…",
+  "dictationPolish.failed": "未能润色，已保留识别原文。",
   "chat.replyReconnecting": "正在重新连接...{0}/{1}",
   "chat.questionAnswerExpand": "展开问答",
   "chat.questionAnswerCollapse": "收起问答",

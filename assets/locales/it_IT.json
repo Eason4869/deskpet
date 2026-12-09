@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Rifinisci automaticamente la dettatura",
+  "dictationPolish.help": "Usa il modello di testo della conversazione per rifinire la trascrizione. Potrebbe essere necessaria una richiesta aggiuntiva al modello.",
+  "dictationPolish.action": "Rifinisci con l’IA",
+  "dictationPolish.pending": "Rifinitura della dettatura…",
+  "dictationPolish.failed": "Impossibile rifinire il testo. La trascrizione originale resta nella bozza.",
   "chat.replyReconnecting": "Riconnessione...{0}/{1}",
   "chat.questionAnswerExpand": "Espandi domanda e risposta",
   "chat.questionAnswerCollapse": "Comprimi domanda e risposta",

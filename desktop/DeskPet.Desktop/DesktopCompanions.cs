@@ -150,7 +150,7 @@ internal sealed partial class DesktopController
         Holidays.ReplaceCatalog(merged);
     }
     public Task SelectSkinAsync(PetSkin skin) => SelectSkinAsync(skin, CompanionSelectionOrigin.Settings);
-    internal async Task SelectSkinAsync(PetSkin requested, CompanionSelectionOrigin origin, CancellationToken cancellationToken=default)
+    internal async Task SelectSkinAsync(PetSkin requested, CompanionSelectionOrigin origin, CancellationToken cancellationToken=default, bool animateDesktopSwitch=true)
     {
         if(cancellationToken.IsCancellationRequested||(origin!=CompanionSelectionOrigin.Onboarding&&ExplainGuideCompanions())||exiting)return;
         if(!CanSelectCompanion()){
@@ -159,13 +159,14 @@ internal sealed partial class DesktopController
         }
         if(!Skins.Any(s=>s.PickerKey==requested.PickerKey))return;
         Observation.Invalidate();long token=officialCompanions.BeginSelection();latestCompanionToken=token;companionSelectionGeneration++;
-        companionSelection?.Cancel();awaitingCompanionFrame=null;companionClocks.Clear();companionClocks[token]=System.Diagnostics.Stopwatch.StartNew();
+        companionSelection?.Cancel();Pet.FinishCompanionSwitchMist();awaitingCompanionFrame=null;companionClocks.Clear();companionClocks[token]=System.Diagnostics.Stopwatch.StartNew();
         using var cancellation=CancellationTokenSource.CreateLinkedTokenSource(companionLifetime.Token,cancellationToken);companionSelection=cancellation;companionRequestKey=requested.PickerKey;
         Settings.PendingOfficialCompanionId="";CompanionSelectionNotice="";
         bool Owns()=>!exiting&&!cancellation.IsCancellationRequested&&officialCompanions.OwnsSelection(token);
         SelectionStage(token,requested,origin,"requested");
         IDisposable? preparedPins=null;
         CompanionWindowReveal? reveal=null;
+        bool committed=false;
         try {
             var next=requested;HolidayCatalog? nextCatalog=null;bool cached=false,repair=false;
             if(requested.OfficialCharacterId!=null){
@@ -199,19 +200,26 @@ internal sealed partial class DesktopController
             if(!CanSelectCompanion()||(GuideLocked&&guide?.AllowsCompanionPreparation!=true)){
                 CompanionSelectionNotice=TextResources.Get("petOfficialCompanions.canRequestCompanion.notice.alternativeA");SelectionStage(token,next,origin,"reselect-required");Notify();return;
             }
-            using var admission=DataMaintenance.EnterActivity();
             if(next.OfficialCharacterId!=null&&!CanPublishOfficial(next))return;
             bool changed=Skin.PickerKey!=next.PickerKey;
             if(changed&&origin is not (CompanionSelectionOrigin.StartupRestore or CompanionSelectionOrigin.Onboarding))
+            {
+                if(animateDesktopSwitch)await Pet.CoverCompanionSwitchAsync(token,next.PickerKey,cancellation.Token);
+                if(!Owns())return;
+                if(!CanSelectCompanion()||GuideLocked){
+                    CompanionSelectionNotice=TextResources.Get("petOfficialCompanions.canRequestCompanion.notice.alternativeA");SelectionStage(token,next,origin,"reselect-required");Notify();return;
+                }
                 reveal=fullChat?.PrepareCompanionReveal(token,Skin.PickerKey,next.PickerKey);
+            }
             if(!Owns())return;
+            using var admission=DataMaintenance.EnterActivity();
             Pet.CancelHolidayForSkinChange();if(next.OfficialCharacterId==null)next.PackageHolidayCatalog=nextCatalog;
             PersonaProfiles.SaveVoices(Settings);Skin=next;PersonaProfiles.Activate(Settings,next.Id,next.Prompt,next.Voices,next.OfficialCharacterId??next.BuiltinCharacterId);Session.SelectPersona(next.Id);
             Settings.SelectedCompanionKey=next.PickerKey;Settings.PendingOfficialCompanionId="";ReplaceCompanionEntry(next);
             if(next.Bundle is {HasCompleteCoverage:false})RebuildCompanionCatalog();else if(nextCatalog!=null&&next.OfficialCharacterId!=null)MergeCompanionCatalog(next.OfficialCharacterId,nextCatalog);else RebuildCompanionCatalog();
             var oldPins=activeCompanionPins;activeCompanionPins=preparedPins;preparedPins=null;
             if(changed&&origin!=CompanionSelectionOrigin.StartupRestore)awaitingCompanionFrame=new CompanionSelectionUpdate(token,next.PickerKey,origin.ToString(),"render-pending",0);
-            Pet.SelectSkin();oldPins?.Dispose();Save();if(tray!=null)tray.ToolTipText="DeskPet · "+next.Name;
+            Pet.SelectSkin();committed=true;oldPins?.Dispose();Save();if(tray!=null)tray.ToolTipText="DeskPet · "+next.Name;
             reveal?.MarkCommitted(token,Skin.PickerKey);
             // An in-flight settings write can persist the selection later. The live
             // companion and chat should still publish the applied selection now.
@@ -220,7 +228,7 @@ internal sealed partial class DesktopController
             if(next.OfficialCharacterId!=null&&origin!=CompanionSelectionOrigin.StartupRestore)Run(()=>RefreshOfficialAsync(next,token,OfficialCompanionCheckMode.Cached,origin));
         }catch(OperationCanceledException){if(officialCompanions.OwnsSelection(token))SelectionStage(token,requested,origin,"cancelled");}
         catch(Exception error) when(error is IOException or InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException or ApiException){if(Owns())SelectionStage(token,requested,origin,"failed");}
-        finally{reveal?.AbortPending(token);if(cancellation.IsCancellationRequested&&officialCompanions.OwnsSelection(token)&&CurrentCompanionSelection?.Request==token&&CurrentCompanionSelection.Stage!="cancelled")SelectionStage(token,requested,origin,"cancelled");preparedPins?.Dispose();if(ReferenceEquals(companionSelection,cancellation)){companionSelection=null;companionRequestKey=null;}if(awaitingCompanionFrame?.Request!=token)companionClocks.Remove(token);}
+        finally{if(!committed)Pet.FinishCompanionSwitchMist(token);reveal?.AbortPending(token);if(cancellation.IsCancellationRequested&&officialCompanions.OwnsSelection(token)&&CurrentCompanionSelection?.Request==token&&CurrentCompanionSelection.Stage!="cancelled")SelectionStage(token,requested,origin,"cancelled");preparedPins?.Dispose();if(ReferenceEquals(companionSelection,cancellation)){companionSelection=null;companionRequestKey=null;}if(awaitingCompanionFrame?.Request!=token)companionClocks.Remove(token);}
     }
     internal void CompanionHidden(PetSkin hidden)
     {

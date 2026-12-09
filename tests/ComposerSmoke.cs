@@ -42,7 +42,7 @@ namespace Dafeiyu.Tests
                 pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(folder,"settings.json")),null);var api=new Api();var session=new ConversationSession(api,new Speech(),()=>null);session.SelectPersona(pet.Skin.Id);typeof(PetWindow).GetField("conversation",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,session);
                 if(followOnly)for(int index=0;index<9;index++)
                     session.History.Commit("历史问题 "+index,String.Concat(Enumerable.Repeat("历史回复正文，用于构造足够长的可滚动区域。\n\n",8)));
-                cfg.Transcription=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="asr-fixture"};Recorder recorder=null;var dictation=new DictationSession(new Api(),()=>recorder=new Recorder(),()=>cfg);typeof(PetWindow).GetField("dictation",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,dictation);
+                cfg.Transcription=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="asr-fixture"};Recorder recorder=null;var dictationApi=new Api();var dictation=new DictationSession(dictationApi,()=>recorder=new Recorder(),()=>cfg);typeof(PetWindow).GetField("dictation",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,dictation);
                 pet.Show();var fixtureChat=new ChatWindow(pet);typeof(PetWindow).GetField("chat",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,fixtureChat);fixtureChat.Show();var sharedQuick=new QuickChatWindow(pet);typeof(PetWindow).GetField("quick",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,sharedQuick);sharedQuick.Closed+=delegate{typeof(PetWindow).GetField("quick",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(pet,null);};sharedQuick.Show();Pump(.2);
                 var chat=app.Windows.OfType<ChatWindow>().Single();var quick=app.Windows.OfType<QuickChatWindow>().Single();
                 if(followOnly){CheckReplyFollowing(chat,api,session);CheckReplyFollowing(quick,api,session);Console.WriteLine("Reply following: "+passed+" passed");return 0;}
@@ -92,6 +92,18 @@ namespace Dafeiyu.Tests
                     SaveHint(Find<Button>(window,"StopDictation"),small?"quick-stop-hint.png":"chat-stop-hint.png");SaveHint(finish,small?"quick-send-hint.png":"chat-send-hint.png");
                     Save(window,small?"quick-dictation.png":"chat-dictation.png");Click(Find<Button>(window,"StopDictation"));Pump(.2);
                     Check(input.Text.Contains("已有草稿") && input.Text.Contains("识别文字") && session.History.Messages.Count==history && !dictation.IsBusy,"dictation appends to draft without sending");
+                    int polishBefore=dictationApi.Requests.Count;var polish=Find<Button>(window,"PolishDictation");
+                    Check(polish.IsVisible && dictationApi.Requests.Count==polishBefore,"with automatic polishing off, the transcript exposes a manual action without a text request");
+                    Click(polish);Until(()=>dictationApi.Requests.Count==polishBefore+1);dictationApi.Complete("润色结果");
+                    Until(()=>input.Text=="已有草稿"+Environment.NewLine+"润色结果");
+                    Check(dictationApi.Texts.Last()=="识别文字" && !polish.IsVisible && session.History.Messages.Count==history,"manual polish replaces only the dictated text without sending it");
+
+                    cfg.AutoPolishDictation=true;input.Text="保留这行";Click(Find<Button>(window,"VoiceRecord"));Pump(.1);Click(Find<Button>(window,"StopDictation"));
+                    Until(()=>dictationApi.Requests.Count==polishBefore+2);
+                    Check(input.Text.Contains("识别文字"),"automatic polish keeps the transcript visible while waiting");
+                    input.Text="我已经自己改好了";dictationApi.Complete("迟到的结果");Pump(.2);
+                    Check(input.Text=="我已经自己改好了" && !polish.IsVisible,"a late automatic polish cannot overwrite a user edit");
+                    cfg.AutoPolishDictation=false;
                     input.Clear();Click(Find<Button>(window,"VoiceRecord"));Pump(.1);window.Hide();Pump(.2);window.Show();Pump(.1);
                     Check(recorder.Disposed && input.Text.Length==0 && !dictation.IsBusy,"hiding the host cancels dictation and releases microphone without filling draft");
                     input.Text="AI in progress";Click(button);Pump(.05);Click(Find<Button>(window,"VoiceRecord"));Pump(.1);

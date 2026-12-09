@@ -1,4 +1,9 @@
 {
+  "dictationPolish.setting": "Diktat automatisch überarbeiten",
+  "dictationPolish.help": "Erkannten Text mit dem Textmodell des Gesprächs überarbeiten. Dabei kann eine zusätzliche Modellanfrage entstehen.",
+  "dictationPolish.action": "Mit KI überarbeiten",
+  "dictationPolish.pending": "Diktat wird überarbeitet…",
+  "dictationPolish.failed": "Überarbeitung fehlgeschlagen. Der Originaltext bleibt im Entwurf.",
   "chat.replyReconnecting": "Verbindung wird wiederhergestellt...{0}/{1}",
   "chat.questionAnswerExpand": "Frage und Antwort ausklappen",
   "chat.questionAnswerCollapse": "Frage und Antwort einklappen",

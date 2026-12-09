@@ -9,7 +9,7 @@ namespace Dafeiyu
     public sealed class ConversationSettingsPanel : UserControl
     {
         readonly PetWindow pet;
-        readonly CheckBox predicted,plainText,showContext,readReplies,detailed;
+        readonly CheckBox predicted,plainText,autoPolish,showContext,readReplies,detailed;
         readonly ComboBox defaultMode,sendShortcut,followUp;
         readonly TextBlock notice;
         readonly SettingsPageHeader header;readonly ScrollViewer[] pages;
@@ -20,7 +20,7 @@ namespace Dafeiyu
         internal void ShowTarget(string name){SelectSection(name=="DefaultConversationMode"?0:name=="ReadReplies"||name=="ShowContextUsage"||name=="AgentDetailedProcess"?2:1);}
         public bool HasUnsavedChanges
         {
-            get{return baseline!=null&&(defaultMode.SelectedIndex!=(baseline.AgentEnabled?1:0)||predicted.IsChecked!=baseline.ShowPredictedMessages||plainText.IsChecked!=baseline.PlainTextEditor||showContext.IsChecked!=baseline.ShowContextUsage||readReplies.IsChecked!=baseline.ReadReplies||detailed.IsChecked!=baseline.AgentDetailedProcess||sendShortcut.SelectedIndex!=(baseline.SendOnEnter?0:1)||followUp.SelectedIndex!=(baseline.FollowUpBehavior=="steer"?1:0));}
+            get{return baseline!=null&&(defaultMode.SelectedIndex!=(baseline.AgentEnabled?1:0)||predicted.IsChecked!=baseline.ShowPredictedMessages||plainText.IsChecked!=baseline.PlainTextEditor||autoPolish.IsChecked!=baseline.AutoPolishDictation||showContext.IsChecked!=baseline.ShowContextUsage||readReplies.IsChecked!=baseline.ReadReplies||detailed.IsChecked!=baseline.AgentDetailedProcess||sendShortcut.SelectedIndex!=(baseline.SendOnEnter?0:1)||followUp.SelectedIndex!=(baseline.FollowUpBehavior=="steer"?1:0));}
         }
         public ConversationSettingsPanel(PetWindow companion)
         {
@@ -38,7 +38,9 @@ namespace Dafeiyu
             var defaults=new StackPanel();defaultMode=Options("DefaultConversationMode",()=>new[]{TextResources.Get("settingsLayout.chatMode"),TextResources.Get("settingsLayout.workMode")});defaults.Children.Add(Ui.SettingRow(()=>TextResources.Get("settingsLayout.defaultMode"),()=>TextResources.Get("settingsLayout.defaultModeHelp"),defaultMode));AddGroup(defaultContent,()=>TextResources.Get("settingsLayout.modeGroup"),defaults);
             var input=new StackPanel();sendShortcut=Options("SendShortcut",()=>new[]{TextResources.Get("workSettingsPanel.workSettingsPanel.itemsSource.alternativeF"),TextResources.Get("workSettingsPanel.workSettingsPanel.itemsSource.alternativeG")});input.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAN"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAO"),sendShortcut));
             followUp=Options("FollowUpBehavior",()=>new[]{TextResources.Get("workSettingsPanel.workSettingsPanel.itemsSource.alternativeH"),TextResources.Get("workSettingsPanel.workSettingsPanel.itemsSource.alternativeI")});input.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAP"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAQ"),followUp));
-            predicted=Toggle("ShowPredictedMessages");input.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAH"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAI"),predicted));plainText=Toggle("PlainTextEditor");input.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAJ"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAK"),plainText));AddGroup(inputContent,()=>TextResources.Get("settingsLayout.inputGroup"),input);
+            predicted=Toggle("ShowPredictedMessages");input.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAH"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAI"),predicted));plainText=Toggle("PlainTextEditor");input.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAJ"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAK"),plainText));
+            autoPolish=Toggle("AutoPolishDictation");input.Children.Add(Ui.SettingRow(()=>TextResources.Get("dictationPolish.setting"),()=>TextResources.Get("dictationPolish.help"),autoPolish));
+            AddGroup(inputContent,()=>TextResources.Get("settingsLayout.inputGroup"),input);
             var display=new StackPanel();showContext=Toggle("ShowContextUsage");display.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAL"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAM"),showContext));readReplies=Toggle("ReadReplies");display.Children.Add(Ui.SettingRow(()=>TextResources.Get("settingsLayout.readReplies"),()=>TextResources.Get("settingsLayout.readRepliesHelp"),readReplies));detailed=Toggle("AgentDetailedProcess");display.Children.Add(Ui.SettingRow(()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAF"),()=>TextResources.Get("workSettingsPanel.workSettingsPanel.settingRow.alternativeAG"),detailed));AddGroup(displayContent,()=>TextResources.Get("settingsLayout.displayGroup"),display);
             pages=new[]{SettingsSurface.Scroll(defaultContent,24),SettingsSurface.Scroll(inputContent,24),SettingsSurface.Scroll(displayContent,24)};var bodyHost=new Grid();for(int index=0;index<pages.Length;index++){pages[index].Name="ConversationSettingsScroll"+index;pages[index].Visibility=index==0?Visibility.Visible:Visibility.Collapsed;bodyHost.Children.Add(pages[index]);}shell.Children.Add(bodyHost);Content=shell;
             header.SelectionChanged+=index=>{for(int page=0;page<pages.Length;page++)pages[page].Visibility=page==index?Visibility.Visible:Visibility.Collapsed;if(SelectionChanged!=null)SelectionChanged();};
@@ -66,7 +68,7 @@ namespace Dafeiyu
         public void RefreshState()
         {
             if(HasUnsavedChanges)return;refreshing=true;
-            try{baseline=pet.Settings.Copy();defaultMode.SelectedIndex=baseline.AgentEnabled?1:0;predicted.IsChecked=baseline.ShowPredictedMessages;plainText.IsChecked=baseline.PlainTextEditor;showContext.IsChecked=baseline.ShowContextUsage;readReplies.IsChecked=baseline.ReadReplies;detailed.IsChecked=baseline.AgentDetailedProcess;sendShortcut.SelectedIndex=baseline.SendOnEnter?0:1;followUp.SelectedIndex=baseline.FollowUpBehavior=="steer"?1:0;}
+            try{baseline=pet.Settings.Copy();defaultMode.SelectedIndex=baseline.AgentEnabled?1:0;predicted.IsChecked=baseline.ShowPredictedMessages;plainText.IsChecked=baseline.PlainTextEditor;autoPolish.IsChecked=baseline.AutoPolishDictation;showContext.IsChecked=baseline.ShowContextUsage;readReplies.IsChecked=baseline.ReadReplies;detailed.IsChecked=baseline.AgentDetailedProcess;sendShortcut.SelectedIndex=baseline.SendOnEnter?0:1;followUp.SelectedIndex=baseline.FollowUpBehavior=="steer"?1:0;}
             finally{refreshing=false;}DraftChanged();
         }
         public void RefreshRestoredPreferences()
@@ -75,6 +77,7 @@ namespace Dafeiyu
             try{
                 predicted.IsChecked=pet.Settings.ShowPredictedMessages;plainText.IsChecked=pet.Settings.PlainTextEditor;showContext.IsChecked=pet.Settings.ShowContextUsage;sendShortcut.SelectedIndex=pet.Settings.SendOnEnter?0:1;followUp.SelectedIndex=pet.Settings.FollowUpBehavior=="steer"?1:0;
                 baseline.ShowPredictedMessages=pet.Settings.ShowPredictedMessages;baseline.PlainTextEditor=pet.Settings.PlainTextEditor;baseline.ShowContextUsage=pet.Settings.ShowContextUsage;baseline.SendOnEnter=pet.Settings.SendOnEnter;baseline.FollowUpBehavior=pet.Settings.FollowUpBehavior;
+                baseline.AutoPolishDictation=pet.Settings.AutoPolishDictation;autoPolish.IsChecked=baseline.AutoPolishDictation;
             }finally{refreshing=false;}DraftChanged();
         }
         public bool Save(){return SaveCoreAsync(change=>Task.FromResult(pet.CommitSettingsNow(change))).GetAwaiter().GetResult();}
@@ -82,11 +85,13 @@ namespace Dafeiyu
         async Task<bool> SaveCoreAsync(Func<Action<PetSettings>,Task<bool>> commit)
         {
             var original=baseline.Copy();var submitted=baseline.Copy();submitted.AgentEnabled=defaultMode.SelectedIndex==1;submitted.ShowPredictedMessages=predicted.IsChecked==true;submitted.PlainTextEditor=plainText.IsChecked==true;submitted.ShowContextUsage=showContext.IsChecked==true;submitted.ReadReplies=readReplies.IsChecked==true;submitted.AgentDetailedProcess=detailed.IsChecked==true;submitted.SendOnEnter=sendShortcut.SelectedIndex==0;submitted.FollowUpBehavior=followUp.SelectedIndex==1?"steer":"queue";
+            submitted.AutoPolishDictation=autoPolish.IsChecked==true;
             bool previousReadReplies=pet.Settings.ReadReplies;
             if(!await commit(target=>{
                 if(submitted.AgentEnabled!=original.AgentEnabled)target.AgentEnabled=submitted.AgentEnabled;
                 if(submitted.ShowPredictedMessages!=original.ShowPredictedMessages)target.ShowPredictedMessages=submitted.ShowPredictedMessages;
                 if(submitted.PlainTextEditor!=original.PlainTextEditor)target.PlainTextEditor=submitted.PlainTextEditor;
+                if(submitted.AutoPolishDictation!=original.AutoPolishDictation)target.AutoPolishDictation=submitted.AutoPolishDictation;
                 if(submitted.ShowContextUsage!=original.ShowContextUsage)target.ShowContextUsage=submitted.ShowContextUsage;
                 if(submitted.ReadReplies!=original.ReadReplies)target.ReadReplies=submitted.ReadReplies;
                 if(submitted.AgentDetailedProcess!=original.AgentDetailedProcess)target.AgentDetailedProcess=submitted.AgentDetailedProcess;
@@ -98,6 +103,7 @@ namespace Dafeiyu
                 if((defaultMode.SelectedIndex==1)==submitted.AgentEnabled)defaultMode.SelectedIndex=saved.AgentEnabled?1:0;
                 if(predicted.IsChecked==submitted.ShowPredictedMessages)predicted.IsChecked=saved.ShowPredictedMessages;
                 if(plainText.IsChecked==submitted.PlainTextEditor)plainText.IsChecked=saved.PlainTextEditor;
+                if(autoPolish.IsChecked==submitted.AutoPolishDictation)autoPolish.IsChecked=saved.AutoPolishDictation;
                 if(showContext.IsChecked==submitted.ShowContextUsage)showContext.IsChecked=saved.ShowContextUsage;
                 if(readReplies.IsChecked==submitted.ReadReplies)readReplies.IsChecked=saved.ReadReplies;
                 if(detailed.IsChecked==submitted.AgentDetailedProcess)detailed.IsChecked=saved.AgentDetailedProcess;

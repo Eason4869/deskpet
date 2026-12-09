@@ -20,19 +20,19 @@ namespace Dafeiyu.Tests
         static readonly string[] CompanionLabels={"桌面伙伴","桌面夥伴","Desktop Companion","デスクトップコンパニオン","데스크톱 동반자","Compagnon de bureau","Desktopbegleiter","डेस्कटॉप साथी","Teman desktop","Compagno desktop","Companhia de desktop","Compañía de escritorio","Compañero de escritorio"};
         // Embedded catalog snapshot; technical provenance is recorded separately.
         static readonly string[] Hashes = {
-            "0c0e34f392384adb053a9bce65abd6697de059bc941c07828ae78468debfd2c1",
-            "283a0facfaffc0e024cf377d0abe9bdfdd9f159f040f832970245beb02d53241",
-            "7d02fbae20156f690c3920c016f2347d851a5b2d5290f9934deb945e602aea76",
-            "3c953586e7efbb8063b15ee738dec71f1cb7a8adf5148bf2712bbb56e9136e99",
-            "36b7276f6d064006c261e85f762172522b27cf4ae53a6bd47d3af83f213b53c5",
-            "2cb11fa9418df5d5de9dc9eeae09892bc5fbff97bd9aa8103a4b7178a091eb04",
-            "e3dab77beeebb451496ed3857cc7b18db05f4335ceb2fc9e0d511dec4c8e4087",
-            "106b69799781ce1a2b1bee13da1aef0f0752db276ceec6700811250632d548a8",
-            "ea9cedc33f7f97531f2cb2e7f3e52e5b81484333237676c90690e490d6c04091",
-            "38984d7174e3bfb90ee91604ea12897c0cb555e2eb08efabdfcb5635b43dd3b3",
-            "4e4e64df2650afa9aaaf8bc63aa1005b816017ad5965e406c8eec5e1ecd69dc5",
-            "8abd4d5cb053aafa6e67cdfb7d94b9443f2ab6c5a67aada8880865535dbc100f",
-            "fe6fc110e0f35641e30c2d1199d9807ab47a6d56cbef694019f5f8e696592039"
+            "c859d3a9aaeb632bbde6c810ba8f04ce1aad7928d2f6e58d7fbcc28942582047",
+            "c5bafe0dca154ec9ebde7009035126dd56ad4f631c4dd0a1f06d384bf64aa417",
+            "77cbabcdaa5d4e22ed5b7ed6bd9858acabb0d317cdcccc2bfc5ec39507d76f37",
+            "f7483b10a9fee8de3a34ebb728146922473a7defd2614aa91f7c00708a1d1b5f",
+            "45a731f0f08262d3109c165859ab43248cbe8389ef7bfd4f7bfdd672c3ba4967",
+            "f6110821ee5d5a3bed13bab6414a36089c8569470225160149fadd0f29eeea7d",
+            "ef455c5e8756be555b17c4558f37415340af75e40dce6b509061d08ac61a2ed6",
+            "1ed52cb74fcbe0943158ae997e5e8dbfca6efbb41e601e4c7b799a9e0db14886",
+            "d22bb44d3b5fff7efa4279a3e010ffa54abed247e079bffb47e707ca8e2093a2",
+            "d7691126add812dd67534a4f116f9cab4ff1786da8d9f1a20ccbdda6d0ad1db7",
+            "ee73d651fec0287ddc3a2a36214f82e727a16cdf9010035fbd73541add764031",
+            "39bac110183c6191a09d3892ab5afdf1f7194107963ffd95d386f468b3337f0f",
+            "5c1c1e95e6340215c81329aeebf9d0ab9fd2fd718b42d7b0d06b6e739becc7d8"
         };
         static void Check(bool yes,string why){if(!yes)throw new Exception(why);checks++;Console.WriteLine("PASS "+why);}
         static object Call(Type type,string method,params object[] args)
