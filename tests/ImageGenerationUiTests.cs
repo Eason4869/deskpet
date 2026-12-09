@@ -172,7 +172,21 @@ namespace Dafeiyu.Tests
             handler.Reset();int imageCount=pet.ImageStore.List().Count;var testDispatch=imageEditor.Dispatcher.BeginInvoke(new Action(delegate{var options=app.Windows.OfType<Window>().Single(w=>w.Name=="ImageModelOptionsDialog");Click(Button(options,"TestImageGeneration"));options.DialogResult=false;}),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Click(All<Button>(imageEditor).First(b=>b.Name=="EditImageModel"));await testDispatch.Task;await handler.Entered.Task;var providerList=All<ListBox>(imageEditor).Single(l=>l.Name=="ImageProviderPicker");while(providerList.Items.OfType<ListBoxItem>().Any(item=>item.Tag is ImageGenerationProvider)){var confirmationDispatch=app.Dispatcher.BeginInvoke(new Action(delegate{var confirm=app.Windows.OfType<Window>().Single(w=>w.Name=="RemoveImageProviderDialog");Click(Button(confirm,"ConfirmRemoveImageProvider"));}));Click(Button(imageEditor,"RemoveImageProvider"));await Task.Delay(30);}await Task.Delay(100);Check(handler.Release.Task.IsCanceled&&pet.ImageStore.List().Count==imageCount,"removing providers cancels in-flight test before hiding its controls");Check(await imageEditor.SaveAsync(),"empty provider list can be saved without creating a phantom draft");
             using(var questions=new AgentQuestionController())using(var questionSurface=new AgentQuestionSurface(questions,r=>r.SessionId=="original")){var wait=questions.AskAsync(new AgentQuestionRequest{SessionId="original",TaskId="task",CallId="call",Question="Choose a target",Options=new[]{"Windows","Mac"}},CancellationToken.None);questionSurface.Refresh();var card=All<AgentQuestionCard>(questionSurface);Check(questionSurface.Visibility==Visibility.Visible,"question card waits for answer");Check(questions.Submit("original","task","call",new AgentQuestionAnswer{OptionIndex=0})&&(await wait).Text=="Windows","question answer resumes original request");}
-            var waiting=pet.QuestionController.AskAsync(new AgentQuestionRequest{SessionId="closing-session",TaskId="closing-task",CallId="closing-call",Question="Wait before continuing",Options=new[]{"One","Two"}},CancellationToken.None);chat.Close();bool closedCanceled=false;try{await waiting;}catch(OperationCanceledException){closedCanceled=true;}Check(closedCanceled&&pet.QuestionController.Requests.Count==0,"closing final WPF question host cancels pending wait");Console.WriteLine("Image generation UI tests: "+checks+" passed");pet.Close();pet=null;
+            var questionsAfterClose=pet.QuestionController;
+            var waiting=questionsAfterClose.AskAsync(new AgentQuestionRequest
+            {
+                SessionId="closing-session",TaskId="closing-task",CallId="closing-call",
+                Question="Wait before continuing",Options=new[]{"One","Two"}
+            },CancellationToken.None);
+            chat.Close();
+            Check(!waiting.IsCompleted&&questionsAfterClose.Requests.Count==1,
+                "closing the final WPF chat keeps its question pending");
+            pet.Close();
+            Check(await Task.WhenAny(waiting,Task.Delay(TimeSpan.FromSeconds(10)))==waiting&&
+                waiting.IsCanceled&&questionsAfterClose.Requests.Count==0,
+                "exiting DeskPet cancels the pending question");
+            pet=null;
+            Console.WriteLine("Image generation UI tests: "+checks+" passed");
         }
         static byte[] LayoutPicture(int width,int height,int hue)
         {
