@@ -528,6 +528,7 @@ namespace Dafeiyu.Tests
                 typeof(DeepSeekWebAccount).GetField("root",hidden).SetValue(account,root);
                 var owner=new Window{Width=300,Height=220,ShowInTaskbar=false};
                 owner.Show();
+                TaskCompletionSource<bool> cleanupCompleting=null;
                 try
                 {
                     using(var lease=new FileStream(locked,FileMode.Open,FileAccess.Read,FileShare.Read))
@@ -547,14 +548,24 @@ namespace Dafeiyu.Tests
                         try{account.RequireCurrentTopicProfile(previousMapping);}
                         catch(ApiException error){rejected=error.Message==TextResources.Get("deepSeekWeb.newTopic");}
                         Check(rejected,"a conversation bound to the previous login must start a fresh website topic");
+                        if(interruptedDisconnect)
+                        {
+                            var cleanupField=typeof(DeepSeekWebAccount).GetField("retiredProfileCleanup",hidden);
+                            var cleanup=(Task)cleanupField.GetValue(account);
+                            WaitForWebFixture(()=>cleanup.IsCompleted,"the first cleanup exhausts its retries while the retired profile is locked");
+                            // Let the next sign-in request cleanup before the previous task reports completion.
+                            cleanupCompleting=new TaskCompletionSource<bool>();
+                            cleanupField.SetValue(account,cleanupCompleting.Task);
+                        }
                     }
                     string active=Path.Combine(root,"profile-"+File.ReadAllText(Path.Combine(root,"profile-id")));
                     Directory.CreateDirectory(active);
                     CancelDeepSeekWebReconnection(account,owner);
+                    if(cleanupCompleting!=null)cleanupCompleting.SetResult(true);
                     WaitForWebFixture(()=>!Directory.Exists(profile),"a later login reclaims the unlocked retired profile");
                     Check(Directory.Exists(active),"cleanup preserves the active browser profile");
                 }
-                finally{owner.Close();}
+                finally{if(cleanupCompleting!=null)cleanupCompleting.TrySetResult(true);owner.Close();}
             }
         }
 

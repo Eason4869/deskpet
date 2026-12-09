@@ -42,6 +42,7 @@ namespace Dafeiyu
         private Task<DeepSeekWebReply> generation;
         private Task websiteObserver;
         private Task retiredProfileCleanup;
+        private bool retiredProfileCleanupQueued;
         private CancellationTokenSource signInCancellation;
         private CancellationTokenSource generationCancellation;
         private string profileId, mappingId, uncertainId, uncertainTopic;
@@ -695,7 +696,14 @@ namespace Dafeiyu
 
         private void ScheduleRetiredProfileCleanup()
         {
-            if(retiredProfileCleanup!=null && !retiredProfileCleanup.IsCompleted)return;
+            if(retiredProfileCleanupQueued)return;
+            if(retiredProfileCleanup!=null && !retiredProfileCleanup.IsCompleted)
+            {
+                // A new request can arrive after this pass has used its last retry.
+                retiredProfileCleanupQueued=true;
+                ObserveFault(ResumeRetiredProfileCleanupAsync(retiredProfileCleanup));
+                return;
+            }
             var pending=new List<string>();
             try
             {
@@ -724,6 +732,19 @@ namespace Dafeiyu
                 }
             });
             ObserveFault(retiredProfileCleanup);
+        }
+
+        private async Task ResumeRetiredProfileCleanupAsync(Task previous)
+        {
+            try { await previous.ConfigureAwait(false); }
+            finally
+            {
+                if(!dispatcher.HasShutdownStarted)
+                    ObserveFault(dispatcher.InvokeAsync(()=>{
+                        retiredProfileCleanupQueued=false;
+                        if(!disposed)ScheduleRetiredProfileCleanup();
+                    },DispatcherPriority.Background).Task);
+            }
         }
 
         private bool DeleteProfile(string profile)
