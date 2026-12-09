@@ -88,7 +88,7 @@ namespace Dafeiyu.Tests
    var local=reloaded.AudioProviders["speech"].Providers.Find(p=>p.Id==reloaded.AudioProviders["speech"].ActiveProviderId);
    local.ModelVoices["system-default"]="fixture-installed-voice";
    store.Save(reloaded);
-   Check(SpeechOutput.ConfiguredSystemVoice(store.Load())=="fixture-installed-voice","an explicit Windows voice survives normalization");
+   Check(store.Load().ModelVoice("speech")=="fixture-installed-voice","an explicit Windows voice survives normalization");
   }
   static void CheckSystemSpeech(PetSettings settings,string message)
   {
@@ -98,7 +98,7 @@ namespace Dafeiyu.Tests
      speech.BaseUrl=="" && speech.ApiKey=="" && settings.AudioProviders.TryGetValue("speech",out group) &&
      group.Providers.FindAll(p=>p.Connection.Protocol=="system-speech").Count==1 &&
      group.Providers.Exists(p=>p.Id==group.ActiveProviderId && p.Connection.Protocol=="system-speech" &&
-       p.Models.Contains("system-default")) && SpeechOutput.ConfiguredSystemVoice(settings)=="",message);
+       p.Models.Contains("system-default") && !p.ModelVoices.ContainsKey("system-default")),message);
   }
   static void CheckRemovedModels(SettingsStore store,string path)
   {
