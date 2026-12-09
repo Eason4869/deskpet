@@ -21,6 +21,7 @@ on:
         options:
           - windows-latest
           - windows-2022
+          - windows-2025
       publish:
         description: Publish after verification (default is build only)
         default: false
