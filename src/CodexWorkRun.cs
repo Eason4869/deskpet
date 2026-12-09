@@ -15,7 +15,7 @@ namespace Dafeiyu
     internal sealed class CodexWorkRun
     {
         const string TokenVariable = "DESKPET_CODEX_ACCESS_TOKEN";
-        internal const int ToolsetVersion = 265;
+        internal const int ToolsetVersion = 393;
         internal static int ToolsetVersionFor(AgentWorkspace workspace)
         {
             int version=(workspace.HasWorkMailTools?ToolsetVersion:ToolsetVersion-1)+(workspace.HasWorkPluginDraftTool?2:0);

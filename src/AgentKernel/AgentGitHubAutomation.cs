@@ -37,11 +37,17 @@ namespace Dafeiyu
             return IsGitHubAutomationTool(name) && githubAutomation && githubHumanApproval && !readOnly && PluginAllows(name);
         }
 
-        async Task<string> ConnectGitHubForInvocationAsync(AgentToolInvocation invocation,CancellationToken token)
+        static bool OpensGitHubLogin(Dictionary<string,object> args)
         {
-            if(githubConnectionRequest==null || !githubOfficialSetupRequired ||
-                (invocation.ToolName!="github_login" && invocation.ToolName!="github_create_pull_request" &&
-                    !IsGitHubPushTool(invocation.ToolName)))return null;
+            object value;
+            return !args.TryGetValue("open_browser",out value) || !(value is bool) || (bool)value;
+        }
+
+        async Task<string> ConnectGitHubForInvocationAsync(AgentToolInvocation invocation,Dictionary<string,object> args,CancellationToken token)
+        {
+            string tool=invocation.ToolName;
+            if(githubConnectionRequest==null || !githubOfficialSetupRequired || !GitHubAutomationAvailable(tool) ||
+                !(tool=="github_login" && OpensGitHubLogin(args) || tool=="github_create_pull_request" || IsGitHubPushTool(tool)))return null;
 
             await githubConnectionGate.WaitAsync(token).ConfigureAwait(false);
             try {
@@ -187,9 +193,7 @@ namespace Dafeiyu
                 switch (name)
                 {
                     case "github_login":
-                        object openValue;
-                        bool openBrowser = !args.TryGetValue("open_browser", out openValue) || !(openValue is bool) || (bool)openValue;
-                        return await ConnectGitHubForAgentAsync(local, openBrowser, token, begin).ConfigureAwait(false);
+                        return await ConnectGitHubForAgentAsync(local, OpensGitHubLogin(args), token, begin).ConfigureAwait(false);
                     case "github_create_repository":
                         string created=await github.CreateRepositoryAsync(args,token,beginRemote,capture).ConfigureAwait(false);
                         PublishGitHubWrite(target,"complete",created);

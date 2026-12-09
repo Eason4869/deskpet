@@ -6,6 +6,7 @@
 
 - **Voice in DeepSeek Web.** Quick Chat and the main conversation can use configured speech recognition and Live models. Dictation turns audio into draft text, and Live uses the configured realtime voice service.
 - **Windows speech.** System speech follows the default Windows voice and works without a cloud API key.
+- **GitHub delivery.** The agent prefers the built-in commit tool for new commits, preserving co-author attribution. When the default GitHub connection needs sign-in, the conversation shows the device authorization link and copies the code.
 - **Holiday outfits.** On the first launch during a holiday, the companion keeps its previous outfit for about 30 seconds, then switches with a soft mist animation. Busy interactions can delay the swap until 45 seconds. Wardrobe choices and returning to the default outfit save automatically.
 - **DeepSeek Web sign-out recovery.** Signing in again queues a cleanup pass when the previous browser profile is still being retired.
 

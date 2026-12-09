@@ -620,7 +620,15 @@ namespace Dafeiyu.Tests
                     string dynamicTools=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(workspace.DevelopmentToolsForCodex());
                     Check(new[]{"github_create_repository","github_push","github_create_pull_request","github_check_ci"}.All(name=>dynamicTools.Contains(AgentDevelopmentTools.CodexPrefix+name)),
                         "Codex work receives repository creation, push, pull request and CI tools");
+                    Check(workspace.RepositoryGuidance(false).Contains("prefer DeskPet's built-in github_commit") &&
+                        workspace.RepositoryGuidance(true).Contains("prefer DeskPet's built-in deskpet_github_commit") &&
+                        workspace.RepositoryGuidance(false).Contains("If the tool is unavailable") &&
+                        workspace.RepositoryGuidance(false).Contains("github_login with open_browser=true") &&
+                        workspace.RepositoryGuidance(true).Contains("deskpet_github_login with open_browser=true"),
+                        "Git commit guidance prefers the approval-aware tool in native and prefixed work sessions");
                     workspace.PlanMode = true;
+                    Check(!workspace.RepositoryGuidance(false).Contains("prefer DeskPet's built-in github_commit"),
+                        "read-only plans do not receive commit execution guidance");
                     Check(!workspace.AvailableToolNames.Contains("github_create_repository") &&
                         TextResources.IsToolError(invoke("github_create_repository", "{\"name\":\"new-repo\"}")) &&
                         handler.Requests.Count == 0, "Plan mode hides GitHub mutations and refuses direct requests");
@@ -949,6 +957,9 @@ namespace Dafeiyu.Tests
                         signIns++;
                         return Task.FromResult(completeSignIn ? GitHubClient.ForApp(null, "fixture-token", handler) : null);
                     });
+                    workspace.ExecuteAsync("github_login", "{\"open_browser\":false}", CancellationToken.None).GetAwaiter().GetResult();
+                    Check(signIns==0,"a GitHub login status probe does not show a device authorization card");
+                    pushApproval.Requests.Clear();
                     Check(TextResources.IsToolError(workspace.ExecuteAsync("git_push", "{}", CancellationToken.None).GetAwaiter().GetResult()) &&
                         signIns == 1 && pushApproval.Requests.Count == 0,
                         "Canceling GitHub connection stops before push approval");
