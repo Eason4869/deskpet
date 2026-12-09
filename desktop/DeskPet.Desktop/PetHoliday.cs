@@ -276,15 +276,26 @@ internal sealed partial class PetWindow
 
 internal sealed class HolidayCloudView(HolidayTransition transition) : Control
 {
+    private readonly RadialGradientBrush brush = new()
+    {
+        GradientStops = new GradientStops
+        {
+            new(Color.FromArgb(255, 246, 248, 255), 0),
+            new(Color.FromArgb(208, 246, 248, 255), .28),
+            new(Color.FromArgb(76, 246, 248, 255), .63),
+            new(Color.FromArgb(0, 246, 248, 255), 1)
+        }
+    };
+
     public override void Render(DrawingContext context)
     {
         base.Render(context);
         if (!transition.Active) return;
+        var (width, height) = (Bounds.Width, Bounds.Height);
         foreach (var cloud in transition.Clouds)
         {
-            var brush = new RadialGradientBrush { GradientStops = new GradientStops { new(Colors.White, 0), new(Color.FromArgb(225, 221, 231, 244), .65), new(Colors.Transparent, 1) } };
             using var opacity = context.PushOpacity(cloud.Opacity);
-            context.DrawEllipse(brush, null, new Point(cloud.X * Bounds.Width, cloud.Y * Bounds.Height), cloud.Radius * Bounds.Width, cloud.Radius * Bounds.Height);
+            context.DrawEllipse(brush, null, new Point(cloud.X * width, cloud.Y * height), cloud.RadiusX * width, cloud.RadiusY * height);
         }
     }
 }

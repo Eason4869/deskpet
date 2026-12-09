@@ -56,6 +56,7 @@ namespace Dafeiyu.Tests
                 Check(Object.ReferenceEquals(character,pet.Skin) && Object.ReferenceEquals(animation,pet.Animation) && Math.Abs(animation.Elapsed-phase)<1e-9,"outfit swap preserves persona and ordinary action phase");
                 controller.SetEnabled(false);Check(controller.EffectiveOutfit==null && Math.Abs(animation.Elapsed-phase)<1e-9,"disabling wardrobe restores visual without restarting action");
                 state=new HolidayState();controller=new HolidayController(new HolidayCalendar(),new HolidayCatalog(new[]{outfit}),state,s=>{});pet.HolidayLocalTime=()=>new DateTime(2026,10,30,23,59,59);pet.PlayAction("waiting",0);pet.InitializeHoliday(controller,spec=>new MemoryStream(png,false));pet.Show();Pump(.12);
+                VerifyFogEdges(pet);
                 pet.PlayAction("waiting",0);pet.HolidayLocalTime=()=>new DateTime(2026,10,31,0,0,0);pet.RefreshHoliday();
                 var transition=(HolidayTransition)typeof(PetWindow).GetField("holidayTransition",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(pet);
                 Check(controller.EffectiveOutfit!=null && pet.Animation.State=="waiting" && !transition.Active,"midnight during ordinary busy action applies outfit without cloud or action reset");pet.PlayAction("idle",0);
@@ -73,6 +74,31 @@ namespace Dafeiyu.Tests
                 Check((bool)begin.Invoke(pet,null),"fresh fixture starts complete egg");WaitVisual(pet,()=>!pet.HolidayPlaying,"complete egg playback");Check(!pet.HolidayPlaying && controller.WardrobeVisible,"only full WPF playback unlocks the wardrobe");
                 VerifyUnavailable(pet,png,root);
             }finally {if(pet!=null)pet.Close();var frame=new DispatcherFrame();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);app.Shutdown();}
+        }
+        static void VerifyFogEdges(PetWindow pet)
+        {
+            var image=(FrameworkElement)pet.Content;
+            int width=(int)Math.Ceiling(image.ActualWidth),height=(int)Math.Ceiling(image.ActualHeight);
+            var transition=(HolidayTransition)Field(pet,"holidayTransition");
+            transition.Start("fog-test");transition.Advance(.35);
+            try {
+                var clouds=new DrawingVisual();
+                using(var drawing=clouds.RenderOpen())
+                    typeof(PetWindow).GetMethod("DrawHolidayClouds",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(pet,new object[]{drawing});
+                var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(clouds);
+                var pixels=new byte[width*height*4];bitmap.CopyPixels(pixels,width*4,0);
+                Func<int,int,byte> alpha=(x,y)=>pixels[(y*width+x)*4+3];
+                bool clearHorizontal=Enumerable.Range(0,width).All(x=>alpha(x,1)==0 && alpha(x,height-2)==0);
+                bool clearVertical=Enumerable.Range(0,height).All(y=>alpha(1,y)==0 && alpha(width-2,y)==0);
+                Check(clearHorizontal && clearVertical,"peak mist keeps all four window edges transparent");
+                int center=alpha(width/2,height*56/100),edge=alpha(width/4,height*56/100);
+                Check(center>=150 && center<255 && edge>0 && edge<center,"peak mist has a visible center and fades out toward its sides");
+                var peak=transition.Clouds;
+                transition.Advance(.25);
+                var dispersing=transition.Clouds;
+                Check(dispersing.Min(c=>c.X)<peak.Min(c=>c.X) && dispersing.Max(c=>c.X)>peak.Max(c=>c.X) &&
+                    dispersing.Max(c=>c.Opacity)<peak.Max(c=>c.Opacity),"mist moves outward while fading after the swap");
+            }finally{transition.FinishImmediately();transition.TakeCommit();}
         }
         static void WaitVisual(PetWindow pet,Func<bool> completed,string phase)
         {

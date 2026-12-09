@@ -261,14 +261,25 @@ namespace Dafeiyu
             try{var clip=holidayAssets.Get(outfit.FindClip(action,variant));return clip.Frame(clip.Count/2);}
             catch(Exception error){if(!HolidayAssetError(error))throw;RejectHolidayOutfit(outfit);return null;}
         }
+        static readonly RadialGradientBrush holidayCloudBrush=CreateHolidayCloudBrush();
+        static RadialGradientBrush CreateHolidayCloudBrush()
+        {
+            var brush=new RadialGradientBrush();
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(255,246,248,255),0));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(208,246,248,255),.28));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(76,246,248,255),.63));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(0,246,248,255),1));
+            brush.Freeze();
+            return brush;
+        }
         void DrawHolidayClouds(DrawingContext context)
         {
             if(!holidayTransition.Active)return;
+            double width=image.ActualWidth,height=image.ActualHeight;
             foreach(var cloud in holidayTransition.Clouds) {
-                var color=Color.FromArgb((byte)(255*Math.Max(0,Math.Min(1,cloud.Opacity))),246,248,255);
-                var brush=new RadialGradientBrush();brush.GradientStops.Add(new GradientStop(color,0));brush.GradientStops.Add(new GradientStop(color,.7));brush.GradientStops.Add(new GradientStop(Color.FromArgb(0,246,248,255),1));
-                double radius=cloud.Radius*(1+cloud.Opacity);
-                context.DrawEllipse(brush,null,new Point(cloud.X*image.ActualWidth,cloud.Y*image.ActualHeight),radius*image.ActualWidth,radius*image.ActualHeight);
+                context.PushOpacity(cloud.Opacity);
+                context.DrawEllipse(holidayCloudBrush,null,new Point(cloud.X*width,cloud.Y*height),cloud.RadiusX*width,cloud.RadiusY*height);
+                context.Pop();
             }
         }
         void ShowHolidayNotice(string line)
