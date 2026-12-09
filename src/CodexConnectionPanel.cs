@@ -152,8 +152,7 @@ namespace Dafeiyu
         {
             if(AuthorizationAccounts.IsBound(provider,account))return;
             AuthorizationAccounts.Bind(provider,account);
-            provider.Models.Clear();provider.ModelDisplayNames.Clear();provider.ModelContextWindows.Clear();provider.Connection.Model="";
-            RefreshModels();changed();
+            changed();
         }
         async Task LoadModelsAsync(CancellationToken token)
         {
@@ -177,8 +176,8 @@ namespace Dafeiyu
                 SetRegistration(entry);
                 if(saveAccountAsync!=null)await saveAccountAsync(this,provider,entry);
                 RefreshAccounts();
-                await LoadModelsAsync(token);
-            },"authorizing","modelsOK");
+                status.Text=AuthorizationAccounts.Text("signedIn");
+            },"authorizing",null);
         }
         Task DisconnectAsync()
         {

@@ -31,7 +31,7 @@ namespace Dafeiyu
         {
             SettingsConstructionTrace.Mark("panel.ctor.enter");
             pet=companion;Margin=new Thickness(24,22,24,20);RowDefinitions.Add(new RowDefinition());RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});Children.Add(page);
-            foreach(var account in pet.Settings.TextProviders.Where(p=>IsAccount(p.Connection)))accounts[account.Id]=account.Copy();
+            foreach(var account in pet.Settings.TextProviders.Where(p=>IsAccount(p.Connection)))accounts[account.Id]=TextProviderEditor.SharedProviderWithoutModels(account);
             sections=new UIElement[5];SettingsConstructionTrace.Mark("panel.section.before");ShowSection(initialSection);SettingsConstructionTrace.Mark("panel.section.after");
             var footer=new StackPanel{Margin=new Thickness(0,10,0,0)};
             changeActions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
@@ -48,7 +48,7 @@ namespace Dafeiyu
             DisposeImageGeneration();Array.Clear(sections,0,sections.Length);Array.Clear(sectionScrolls,0,sectionScrolls.Length);
             text=recognition=synthesis=live=null;images=null;draftVoiceMode=null;accounts.Clear();removedAccounts.Clear();editedAccounts.Clear();accountsChanged=false;
             subscriptionRemovals.Clear();
-            foreach(var account in pet.Settings.TextProviders.Where(p=>IsAccount(p.Connection)))accounts[account.Id]=account.Copy();
+            foreach(var account in pet.Settings.TextProviders.Where(p=>IsAccount(p.Connection)))accounts[account.Id]=TextProviderEditor.SharedProviderWithoutModels(account);
             ShowSection(currentSection);notice.Text="";RefreshChangeActions();
         }
         readonly HashSet<string> removedAccounts=new HashSet<string>();
@@ -126,10 +126,18 @@ namespace Dafeiyu
             if(!String.IsNullOrEmpty(account.Connection.AccountProviderId) && account.Connection.AccountProviderId!=account.Id){
                 account=account.Copy();account.Id=account.Connection.AccountProviderId;
             }
+            var shared=TextProviderEditor.SharedProviderWithoutModels(account);
+            if(remove){
+                accounts.Remove(shared.Id);removedAccounts.Add(shared.Id);editedAccounts.Remove(shared.Id);
+            }else{
+                TextProviderSettings current;
+                if(accounts.TryGetValue(shared.Id,out current) &&
+                    TextProviderEditor.AccountFingerprint(current)==TextProviderEditor.AccountFingerprint(shared))return;
+                accounts[shared.Id]=shared;removedAccounts.Remove(shared.Id);editedAccounts.Add(shared.Id);
+            }
             accountsChanged=true;
-            if(remove){accounts.Remove(account.Id);removedAccounts.Add(account.Id);editedAccounts.Remove(account.Id);}else{accounts[account.Id]=account.Copy();removedAccounts.Remove(account.Id);editedAccounts.Add(account.Id);}
             foreach(var editor in new[]{text,recognition,synthesis,live})
-                if(editor!=null && editor!=source)editor.SyncSharedAccount(account,remove);
+                if(editor!=null && editor!=source)editor.SyncSharedAccount(shared,remove);
             if(images!=null)images.SetSharedAccounts(accounts.Values);RefreshChangeActions();
         }
         TextProviderSettings CreateImageAccount(ServicePreset preset)
@@ -155,10 +163,11 @@ namespace Dafeiyu
                 editor.ReuseSubscriptionAccountAsync=(owner,provider)=>BindAvailableSubscriptionAsync(pet,owner,provider);
                 editor.SaveSubscriptionAccountAsync=async (owner,provider,account)=>{
                     string protocol=provider.Connection.Protocol;
-                    var saved=pet.Settings.TextProviders.Find(item=>item.Id==provider.Id && item.Connection.Protocol==protocol);
+                    string sharedId=provider.Connection.AccountProviderId??provider.Id;
+                    var saved=pet.Settings.TextProviders.Find(item=>item.Id==sharedId && item.Connection.Protocol==protocol);
                     if(saved!=null && AuthorizationAccounts.IsBound(provider,account) && !AuthorizationAccounts.IsBound(saved,account))
-                        await PersistSubscriptionBindingAsync(pet,owner,protocol,account,provider.Id);
-                    await BindAuthorizedSubscriptionAsync(pet,owner,protocol,account);
+                        await PersistSubscriptionBindingAsync(pet,owner,protocol,account,saved.Id);
+                    await BindAuthorizedSubscriptionAsync(pet,owner,protocol,account,provider);
                 };
                 editor.DisconnectSubscriptionAccountAsync=(owner,provider,account,token)=>DisconnectSubscriptionAsync(pet,owner,provider,account,token);
                 editor.ConfirmSubscriptionRemoval=ConfirmSubscriptionRemoval;
@@ -216,18 +225,25 @@ namespace Dafeiyu
         internal void DisposeImageGeneration(){if(images!=null)images.Dispose();foreach(var editor in new[]{text,recognition,synthesis,live})if(editor!=null)editor.DisposeCodexDrafts();}
         public void RefreshTextProviders()
         {
-            bool authorizationChanged=false;
+            var changedAccounts=new List<TextProviderSettings>();
             foreach(var provider in pet.Settings.TextProviders.Where(p=>IsAccount(p.Connection))){
+                if(removedAccounts.Contains(provider.Id))continue;
                 TextProviderSettings cached;
-                if(!accounts.TryGetValue(provider.Id,out cached) || cached.Connection.Protocol!=provider.Connection.Protocol ||
-                    AuthorizationAccounts.SameBinding(cached.Connection,provider.Connection))continue;
-                if(editedAccounts.Contains(provider.Id) && !String.IsNullOrEmpty(cached.Connection.OAuthRegistrationId))continue;
-                AuthorizationAccounts.CopyBinding(cached.Connection,provider.Connection);
-                authorizationChanged=true;
+                if(!accounts.TryGetValue(provider.Id,out cached)){
+                    cached=TextProviderEditor.SharedProviderWithoutModels(provider);
+                    accounts.Add(provider.Id,cached);
+                }else{
+                    if(cached.Connection.Protocol!=provider.Connection.Protocol || AuthorizationAccounts.SameBinding(cached.Connection,provider.Connection))continue;
+                    if(editedAccounts.Contains(provider.Id) && !String.IsNullOrEmpty(cached.Connection.OAuthRegistrationId))continue;
+                    AuthorizationAccounts.CopyBinding(cached.Connection,provider.Connection);
+                }
+                changedAccounts.Add(cached);
             }
-            if(authorizationChanged){
-                if(images!=null)images.SetSharedAccounts(accounts.Values);
+            if(changedAccounts.Count>0){
                 RefreshCreatedEditors();
+                foreach(var editor in new[]{recognition,synthesis,live})
+                    if(editor!=null)foreach(var account in changedAccounts)editor.SyncSharedAccount(account,false);
+                if(images!=null)images.SetSharedAccounts(accounts.Values);
             }else if(text!=null)text.RefreshSaved(pet.Settings);
             RefreshChangeActions();
         }
@@ -386,11 +402,19 @@ namespace Dafeiyu
             var account=AuthorizationAccounts.OnlyEligibleAccount(AuthorizationAccounts.Default.Accounts(provider));
             return account==null?Task.CompletedTask:PersistSubscriptionBindingAsync(pet,owner,protocol,account);
         }
-        internal static Task BindAuthorizedSubscriptionAsync(PetWindow pet,FrameworkElement owner,string protocol,AuthorizationAccount account)
+        internal static Task BindAuthorizedSubscriptionAsync(PetWindow pet,FrameworkElement owner,string protocol,AuthorizationAccount account,
+            TextProviderSettings authorizedProvider=null)
         {
-            if(!account.SignedIn || !account.PlanAllowed || !pet.Settings.TextProviders.Any(item=>AuthorizationAccounts.NeedsAccount(item,protocol,true)))
-                return Task.CompletedTask;
-            return PersistSubscriptionBindingAsync(pet,owner,protocol,account,authorized:true);
+            if(!account.SignedIn || !account.PlanAllowed)return Task.CompletedTask;
+            var providers=pet.Settings.TextProviders;
+            if(providers.Any(item=>item.Connection.Protocol==protocol && AuthorizationAccounts.IsBound(item,account)) &&
+                !providers.Any(item=>AuthorizationAccounts.NeedsAccount(item,protocol,true)))return Task.CompletedTask;
+            var fallback=TextProviderEditor.SharedProviderWithoutModels(authorizedProvider??AuthorizationAccounts.DefaultProvider(protocol));
+            if(providers.Any(item=>item.Id==fallback.Id)){
+                fallback.Id=Guid.NewGuid().ToString("N");
+                fallback.Connection.AccountProviderId=fallback.Id;
+            }
+            return PersistSubscriptionBindingAsync(pet,owner,protocol,account,authorized:true,authorizedProvider:fallback);
         }
         internal static async Task DisconnectSubscriptionAsync(PetWindow pet,FrameworkElement owner,TextProviderSettings provider,
             AuthorizationAccount account,System.Threading.CancellationToken token)
@@ -403,7 +427,7 @@ namespace Dafeiyu
             if(!confirmed)throw new ApiException(AuthorizationAccounts.LocalDisconnectNotice(protocol));
         }
         internal static async Task PersistSubscriptionBindingAsync(PetWindow pet,FrameworkElement owner,string protocol,AuthorizationAccount account,
-            string providerId=null,bool remove=false,bool authorized=false)
+            string providerId=null,bool remove=false,bool authorized=false,TextProviderSettings authorizedProvider=null)
         {
             if(remove && !AuthorizationAccounts.RemoveBindings(pet.Settings.Copy(),protocol,account)){
                 pet.RefreshSubscriptionRemoval(protocol,account);
@@ -417,6 +441,15 @@ namespace Dafeiyu
                 TextProviderSettings[] targets;
                 if(providerId==null){
                     targets=settings.TextProviders.Where(item=>AuthorizationAccounts.TryBindUnassigned(item,protocol,account,authorized)).ToArray();
+                    if(targets.Length==0 && authorizedProvider!=null &&
+                        !settings.TextProviders.Any(item=>item.Connection.Protocol==protocol && AuthorizationAccounts.IsBound(item,account))){
+                        settings.EnsureTextProviders();
+                        if(settings.TextProviders.Count>=32)throw new InvalidOperationException(TextResources.Get("textProviderEditor.addProvider.feedback"));
+                        var entry=authorizedProvider.Copy();
+                        entry.Name=ProviderIdentity.UniqueName(entry.Name,settings.TextProviders);
+                        AuthorizationAccounts.Bind(entry,account);
+                        settings.TextProviders.Add(entry);
+                    }
                 }else{
                     var target=settings.TextProviders.Find(item=>item.Id==providerId && item.Connection.Protocol==protocol);
                     if(target==null)throw new InvalidOperationException(AuthorizationAccounts.Text("signedOut"));

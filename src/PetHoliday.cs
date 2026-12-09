@@ -75,8 +75,19 @@ namespace Dafeiyu
     {
         internal Action<DrawingContext> DrawClouds;
         internal Action FrameRendered;
+        internal double SpriteOpacity=1;
         protected override void OnRender(DrawingContext context)
-        {base.OnRender(context);if(DrawClouds!=null)DrawClouds(context);if(FrameRendered!=null)FrameRendered();}
+        {
+            if(SpriteOpacity==1)base.OnRender(context);
+            else if(SpriteOpacity>0)
+            {
+                context.PushOpacity(SpriteOpacity);
+                base.OnRender(context);
+                context.Pop();
+            }
+            if(DrawClouds!=null)DrawClouds(context);
+            if(SpriteOpacity>0 && FrameRendered!=null)FrameRendered();
+        }
     }
     public sealed partial class PetWindow
     {
@@ -84,6 +95,7 @@ namespace Dafeiyu
         HolidayVisualAssets holidayAssets;
         readonly HolidayPlayback holidayPlayback=new HolidayPlayback();
         readonly HolidayTransition holidayTransition=new HolidayTransition();
+        readonly CompanionVisibilityMist visibilityMist=new CompanionVisibilityMist();
         OutfitDefinition holidayCommitted,holidayTarget;
         string holidaySourceKey,holidayFailedKey,holidayWarningShown;
         bool holidayRefreshing;
@@ -97,7 +109,7 @@ namespace Dafeiyu
             holidayAssets=new HolidayVisualAssets(open);
             Holidays=controller??new HolidayController(new HolidayCalendar(),Skin.PackageHolidayCatalog??(Skin.Bundle==null?new HolidayCatalog():Skin.Bundle.CreateHolidayCatalog()),new HolidayStateStore(Path.Combine(Store.DirectoryPath,"holiday-state.json")),delayStartupTransition:true);
             Holidays.Changed+=HolidayChanged;
-            var surface=image as HolidayPetImage;if(surface!=null){surface.DrawClouds=DrawHolidayClouds;surface.FrameRendered=HolidayFrameRendered;}
+            image.DrawClouds=DrawHolidayClouds;image.FrameRendered=HolidayFrameRendered;
             RefreshHoliday();if(!Skin.IsOfficial){var restore=RestoreLocalOutfitsAsync();}
         }
         // Explicit companion selection can interrupt completed-result feedback.
@@ -109,7 +121,7 @@ namespace Dafeiyu
         bool HolidayCanWaitForAnimation
         {get{return !closing && IsPetVisible && !Paused && !Settings.QuietMode && !Settings.ClickThrough && !sessionLocked && !IsUpdating && !GuideActive && (updates==null || !updates.HasRestartCountdown) && !DesktopInterop.ForegroundIsFullScreen(handle);}}
         bool HolidayAnimationIdle
-        {get{return !dragging && !walking && !dropMotion.Active && !interaction.Active && Animation.State=="idle" && !HolidayBusinessBusy && !clickTimer.IsEnabled && (ContextMenu==null || !ContextMenu.IsOpen) && (trayMenu==null || !trayMenu.Visible) && (palette==null || !palette.IsVisible);}}
+        {get{return !visibilityMist.Active && !dragging && !walking && !dropMotion.Active && !interaction.Active && Animation.State=="idle" && !HolidayBusinessBusy && !clickTimer.IsEnabled && (ContextMenu==null || !ContextMenu.IsOpen) && (trayMenu==null || !trayMenu.Visible) && (palette==null || !palette.IsVisible);}}
         bool HolidayCanAnimate {get{return HolidayCanWaitForAnimation && HolidayAnimationIdle;}}
         internal void RefreshHoliday()
         {
@@ -274,9 +286,10 @@ namespace Dafeiyu
         }
         void DrawHolidayClouds(DrawingContext context)
         {
-            if(!holidayTransition.Active)return;
+            if(!visibilityMist.Active && !holidayTransition.Active)return;
             double width=image.ActualWidth,height=image.ActualHeight;
-            foreach(var cloud in holidayTransition.Clouds) {
+            var clouds=visibilityMist.Active?visibilityMist.Clouds:holidayTransition.Clouds;
+            foreach(var cloud in clouds) {
                 context.PushOpacity(cloud.Opacity);
                 context.DrawEllipse(holidayCloudBrush,null,new Point(cloud.X*width,cloud.Y*height),cloud.RadiusX*width,cloud.RadiusY*height);
                 context.Pop();

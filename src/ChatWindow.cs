@@ -271,7 +271,7 @@ namespace Dafeiyu
         private void RefreshState()
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(RefreshState));return;}
-            RefreshAppearance();RefreshWorkStatus();if(pet.DictationActive)return;
+            RefreshHistoryJumpIndicator();RefreshAppearance();RefreshWorkStatus();if(pet.DictationActive)return;
             if(pet.LiveActive){ShowStatus(()=>pet.Live.Status);return;}
             ShowStatus(()=>(session.Stage==ConversationStage.Recognizing?TextResources.Get("chatWindow.refreshState.showStatus"):session.Stage==ConversationStage.Thinking?TextResources.Get("chatWindow.refreshState.showStatus.alternativeA"):session.Stage==ConversationStage.Speaking?TextResources.Get("chatWindow.refreshState.showStatus.alternativeB"):String.IsNullOrEmpty(session.AgentTaskWarning)?String.IsNullOrEmpty(session.HistoryWarning)?(String.IsNullOrEmpty(session.LastNotice)?ChatUi.SendHint(pet.Settings):session.LastNotice):session.HistoryWarning:session.AgentTaskWarning));
         }

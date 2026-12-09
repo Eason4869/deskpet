@@ -277,7 +277,7 @@ namespace Dafeiyu
                 }
             }catch(Exception error){if(!OfficialError(error))throw;return "!unavailable";}
         }
-        bool OfficialSafe {get{return !closing&&!IsUpdating&&(!GuideActive||guide.AllowsCompanionPreparation)&&!HolidayBusinessBusy&&!interaction.Active&&!dragging&&!dropMotion.Active&&!walking&&!holidayPlayback.Active&&!holidayTransition.Active&&Animation!=null&&Animation.State=="idle"&&!clickTimer.IsEnabled&&(preferences==null||!preferences.HasUnsavedEdits);}}
+        bool OfficialSafe {get{return !closing&&!IsUpdating&&(!GuideActive||guide.AllowsCompanionPreparation)&&!HolidayBusinessBusy&&!interaction.Active&&!dragging&&!dropMotion.Active&&!walking&&!holidayPlayback.Active&&!holidayTransition.Active&&!visibilityMist.Active&&Animation!=null&&Animation.State=="idle"&&!clickTimer.IsEnabled&&(preferences==null||!preferences.HasUnsavedEdits);}}
         void TryApplyDeferredOfficial()
         {
             var pending=deferredOfficial;if(pending==null||!OfficialSafe)return;

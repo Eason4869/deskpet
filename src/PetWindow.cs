@@ -34,7 +34,7 @@ namespace Dafeiyu
         private readonly DispatcherTimer clickTimer;
         private bool pendingHeadClick;
         private string fallbackInteraction="";
-        private readonly Image image;
+        private readonly HolidayPetImage image;
         private readonly DispatcherTimer timer;
         private readonly Stopwatch watch=Stopwatch.StartNew();
         private readonly EventWaitHandle wake;
@@ -316,6 +316,7 @@ namespace Dafeiyu
                 if(Settings.X.HasValue && Settings.Y.HasValue) DesktopInterop.Move(handle,new Point(Settings.X.Value,Settings.Y.Value));
                 else ReturnHome();
                 DesktopInterop.ClampWindow(handle); lastCursor=DesktopInterop.Cursor(); previousTick=watch.Elapsed.TotalSeconds;
+                if(visibilityMist.Active)PollVisibility();
                 UpdateFrame(); timer.Start();RestoreImChannels();StartCloudSync();
             };
             using(Stream stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Dafeiyu.Icon")) trayIcon=(System.Drawing.Icon)new System.Drawing.Icon(stream).Clone();
@@ -333,14 +334,20 @@ namespace Dafeiyu
             tray.MouseDoubleClick+=delegate(object sender,Forms.MouseEventArgs args){if(args.Button==Forms.MouseButtons.Left)HandleTrayDoubleClick();};
             timer=new DispatcherTimer(DispatcherPriority.Background) { Interval=TimeSpan.FromMilliseconds(250) };
             InitializeRelationshipFeedback();InitializeHoliday();InitializeHolidayKeepsakes();if(Skin.OfficialInstallation!=null||Skin.Bundle!=null)MergeOfficialHoliday(Skin);timer.Tick+=Tick; Closing+=OnClosing; UpdateFrame();
-            IsVisibleChanged+=delegate { if(!IsPetVisible)operationGestures.VisibilityGesture();Relationships.InvalidateFeedback();RefreshRendering();if(IsPetVisible)Relationships.EnqueueVisit(RelationshipCompanionId,true); };
+            IsVisibleChanged+=delegate
+            {
+                if(!IsVisible)FinishVisibilityMist();
+                if(!IsPetVisible)operationGestures.VisibilityGesture();
+                Relationships.InvalidateFeedback();RefreshRendering();
+                if(IsPetVisible)Relationships.EnqueueVisit(RelationshipCompanionId,true);
+            };
             InitializeScheduledTasks();
             Microsoft.Win32.SystemEvents.PowerModeChanged+=PowerChanged;
         }
         private void RefreshRendering()
         {
             CompositionTarget.Rendering-=RenderFrame;
-            if(IsPetVisible && !closing) { previousTick=watch.Elapsed.TotalSeconds;nextRender=previousTick;CompositionTarget.Rendering+=RenderFrame; }
+            if(IsVisible && (petDisplayed || visibilityMist.Active) && !closing) { previousTick=watch.Elapsed.TotalSeconds;nextRender=previousTick;CompositionTarget.Rendering+=RenderFrame; }
             else CancelInteraction();
         }
         private void AddTray(System.Func<string> text,Action action,string name,string icon)
@@ -446,12 +453,14 @@ namespace Dafeiyu
         private static bool WindowInUse(Window window){return window!=null && window.IsVisible && window.WindowState!=WindowState.Minimized;}
         private void RenderFrame(object sender,EventArgs args)
         {
-            if(closing || !IsPetVisible) return;
+            if(closing || !IsVisible || (!petDisplayed && !visibilityMist.Active))return;
             double now=watch.Elapsed.TotalSeconds;
             if(now+.002<nextRender) return;
             // Fixed deadlines avoid falling to 48 Hz on a 144 Hz monitor.
             nextRender+=(Math.Floor(Math.Max(0,now-nextRender)*60)+1)/60;
             double delta=Math.Min(.2,Math.Max(0,now-previousTick)); previousTick=now;
+            if(visibilityMist.Active)AdvanceVisibilityMist(delta);
+            if(!petDisplayed)return;
             if((HolidayPlaying || holidayTransition.Active) && !HolidayCanAnimate)CancelHolidayEffects();
             if(Paused) return;
             if(HolidayPlaying)UpdateHover(DesktopInterop.Cursor());
@@ -626,7 +635,7 @@ namespace Dafeiyu
             if(message==0x21) { handled=true; return new IntPtr(3); }
             if(message==0x84 && !dragging)
             {
-                if(!IsPetVisible){handled=true;return new IntPtr(-1);}
+                if(!IsPetVisible || visibilityMist.SpriteOpacity==0){handled=true;return new IntPtr(-1);}
                 long p=lParam.ToInt64(); int x=(short)(p&0xffff),y=(short)((p>>16)&0xffff); Rect b=DesktopInterop.Bounds(hwnd);
                 if(b.Width<=0 || b.Height<=0)return IntPtr.Zero;
                 int width=shownMotion!=null?shownMotion.Width:shownSupplemental ? interactionAtlas.FrameWidth : atlas.CellWidth,height=shownMotion!=null?shownMotion.Height:shownSupplemental ? interactionAtlas.FrameHeight : atlas.CellHeight;
@@ -1428,7 +1437,8 @@ namespace Dafeiyu
             if(closing)return;if(args.Reason==Microsoft.Win32.SessionSwitchReason.SessionLock)InvalidateObservation(true);Relationships.InvalidateFeedback();Dispatcher.BeginInvoke(new Action(delegate
             {
                 if(closing)return;if(args.Reason==Microsoft.Win32.SessionSwitchReason.SessionLock)sessionLocked=true;
-                if(args.Reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)sessionLocked=false;CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);
+                if(args.Reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)sessionLocked=false;
+                FinishVisibilityMist();CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);
             }));
         }
         private void PowerChanged(object sender,Microsoft.Win32.PowerModeChangedEventArgs args)
@@ -1441,7 +1451,7 @@ namespace Dafeiyu
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if(closing)return;
-                CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);
+                FinishVisibilityMist();CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);
                 TickScheduledTasks();
             }));
         }
@@ -1500,10 +1510,31 @@ namespace Dafeiyu
             SaveSettings();
             NotifyReplySpeechChanged();
         }
-        public void HidePet() { bool wasVisible=IsPetVisible;operationGestures.VisibilityGesture();operationLaunchObserved=true; if(ContextMenu!=null)ContextMenu.IsOpen=false;if(palette!=null)palette.Close();if(call!=null)call.Close();CancelInteraction();visibility.UserVisible=false;visibility.OverrideFullscreen=false;DismissGreeting();walking=false;Animation.Play("idle",0);SavePosition();if(quick!=null)quick.Hide();ApplyVisibility();if(wasVisible&&!IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Hide); }
+        public void HidePet()
+        {
+            if(closing)return;
+            bool wasVisible=IsPetVisible;
+            operationGestures.VisibilityGesture();operationLaunchObserved=true;
+            if(ContextMenu!=null)ContextMenu.IsOpen=false;
+            if(palette!=null)palette.Close();if(call!=null)call.Close();CancelInteraction();
+            visibility.UserVisible=false;visibility.OverrideFullscreen=false;
+            DismissGreeting();walking=false;Animation.Play("idle",0);
+            SavePosition();if(quick!=null)quick.Hide();
+            ApplyVisibilityTarget(true);
+            if(wasVisible&&!IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Hide);
+        }
         public void RestorePet(){RestorePet(true);}
-        void RestorePet(bool userInitiated) {bool wasVisible=IsPetVisible;if(!wasVisible){operationGestures.VisibilityGesture();operationLaunchObserved=true;}RecordPetInteraction();visibility.UserVisible=true;PollVisibility();DesktopInterop.ClampWindow(handle);previousTick=watch.Elapsed.TotalSeconds;if(userInitiated&&!wasVisible&&IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Appear);}
-        private void PollVisibility()
+        void RestorePet(bool userInitiated)
+        {
+            if(closing)return;
+            bool wasVisible=IsPetVisible;
+            if(!wasVisible){operationGestures.VisibilityGesture();operationLaunchObserved=true;}
+            RecordPetInteraction();visibility.UserVisible=true;UpdateVisibilityFromForeground(userInitiated);
+            DesktopInterop.ClampWindow(handle);previousTick=watch.Elapsed.TotalSeconds;
+            if(userInitiated&&!wasVisible&&IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Appear);
+        }
+        private void PollVisibility(){UpdateVisibilityFromForeground(false);}
+        private void UpdateVisibilityFromForeground(bool animate)
         {
             if(handle==IntPtr.Zero || closing)return;
             if(!DesktopInterop.ForegroundBelongsToPet())ObserveRelationshipFullscreen(DesktopInterop.ForegroundIsFullScreen(handle));
@@ -1511,9 +1542,10 @@ namespace Dafeiyu
             // Keep the last fullscreen state while a companion-owned panel has focus.
             if(!DesktopInterop.ForegroundBelongsToPet())visibility.Fullscreen=Settings.HideOnFullscreen && DesktopInterop.ForegroundIsFullScreen(handle);
             else if(!Settings.HideOnFullscreen)visibility.Fullscreen=false;
-            ApplyVisibility();
+            ApplyVisibilityTarget(animate);
         }
-        private void ApplyVisibility()
+        private void ApplyVisibility(){ApplyVisibilityTarget(false);}
+        private void ApplyVisibilityTarget(bool animate)
         {
             if(!visibility.Visible&&petDisplayed)Relationships.InvalidateFeedback();
             // Keep the per-pixel surface attached. On Windows 11, hiding and
@@ -1525,7 +1557,7 @@ namespace Dafeiyu
                 if(!petDisplayed)
                 {
                     ResetGreetingSchedule();petDisplayed=true;IsHitTestVisible=true;
-                    Opacity=1;DesktopInterop.SetClickThrough(handle,Settings.ClickThrough);
+                    SetVisibilityMist(true,animate);DesktopInterop.SetClickThrough(handle,Settings.ClickThrough);
                     UpdateFrame();RefreshRendering();Relationships.EnqueueVisit(RelationshipCompanionId,IsPetVisible);
                 }
             }
@@ -1535,9 +1567,45 @@ namespace Dafeiyu
                 if(ContextMenu!=null)ContextMenu.IsOpen=false;
                 if(palette!=null)palette.Close();if(call!=null)call.Close();CancelInteraction();DismissGreeting();
                 walking=false;Animation.Play("idle",0);petDisplayed=false;IsHitTestVisible=false;
-                Opacity=0;if(handle!=IntPtr.Zero)DesktopInterop.SetClickThrough(handle,true);RefreshRendering();
+                SetVisibilityMist(false,animate);if(handle!=IntPtr.Zero)DesktopInterop.SetClickThrough(handle,true);RefreshRendering();
             }
+            else if(visibility.Fullscreen)FinishVisibilityMist();
             if(visibilityItem!=null)visibilityItem.IsChecked=visibility.UserVisible;
+        }
+        bool CanAnimateVisibilityMist {get{return !closing && !sessionLocked && SystemParameters.ClientAreaAnimation;}}
+        internal void PrepareStartupVisibilityMist()
+        {
+            if(!CanAnimateVisibilityMist)return;
+            visibilityMist.Reset(false);
+            visibilityMist.Retarget(true);
+            UpdateVisibilityMistVisual();
+        }
+        void SetVisibilityMist(bool visible,bool animate)
+        {
+            if(animate && IsVisible && CanAnimateVisibilityMist && (!visibility.Fullscreen || visibility.OverrideFullscreen))
+                visibilityMist.Retarget(visible);
+            else visibilityMist.Reset(visible);
+            UpdateVisibilityMistVisual();
+        }
+        void AdvanceVisibilityMist(double delta)
+        {
+            if(CanAnimateVisibilityMist)visibilityMist.Advance(delta);
+            else visibilityMist.Reset(petDisplayed);
+            UpdateVisibilityMistVisual();
+            if(!petDisplayed && !visibilityMist.Active)CompositionTarget.Rendering-=RenderFrame;
+        }
+        void FinishVisibilityMist()
+        {
+            if(!visibilityMist.Active)return;
+            visibilityMist.Reset(petDisplayed);
+            UpdateVisibilityMistVisual();
+            if(!petDisplayed)CompositionTarget.Rendering-=RenderFrame;
+        }
+        void UpdateVisibilityMistVisual()
+        {
+            image.SpriteOpacity=visibilityMist.SpriteOpacity;
+            image.InvalidateVisual();
+            Opacity=petDisplayed || visibilityMist.Active ? 1 : 0;
         }
         public void SetQuietMode(bool enabled)
         {if(Settings.QuietMode!=enabled)Relationships.InvalidateFeedback();Settings.QuietMode=enabled;CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);if(enabled){DiscardScheduledTaskNotifications();StopNotificationSounds();if(trayNotification!=null)trayNotification.Close();StopReplySpeech();walking=false;if(!interaction.Active)Animation.Play("idle",0);}SaveSettings();if(quietItem!=null)quietItem.IsChecked=enabled;if(preferences!=null)preferences.RefreshState();}
@@ -1605,7 +1673,7 @@ namespace Dafeiyu
             if(!exitPrepared)
             {
                 args.Cancel=true;if(closing||!AdmitMaintenanceExit())return;
-                closing=true;InvalidateObservation(true);CancelPendingGreeting(false);
+                closing=true;FinishVisibilityMist();InvalidateObservation(true);CancelPendingGreeting(false);
                 // Close can be requested before Application.Run or from a host with
                 // no SynchronizationContext. Enter the dispatcher before any await.
                 Dispatcher.BeginInvoke(new Action(PrepareCloseOnDispatcherAsync));return;

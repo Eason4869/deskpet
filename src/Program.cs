@@ -108,7 +108,7 @@ namespace Dafeiyu
                         var releaseNotes=IsIndependentPreview?null:PrepareReleaseNotes(store.DirectoryPath,hasPreviousInstall);
                         var onboarding = OnboardingUpgrade.Prepare(settings, ReleaseInfo.DisplayVersion);
                         if(onboarding.Changed)store.Save(settings);
-                        var pet = new PetWindow(null, settings, store, wake);pet.EnableNotificationAudio();
+                        var pet = new PetWindow(null, settings, store, wake);pet.EnableNotificationAudio();pet.PrepareStartupVisibilityMist();
                         bool resume=Array.IndexOf(startupArgs,ApplicationRestart.ResumeArgument)>=0;
                         pet.Loaded+=delegate {
                             if(releaseNotes==null&&!IsIndependentPreview)pet.Updates.StartAutomaticChecks();

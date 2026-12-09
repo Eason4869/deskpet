@@ -32,12 +32,13 @@ namespace Dafeiyu
         readonly StackPanel result=new StackPanel{Name="ImageTestResult",Margin=new Thickness(17,0,17,0),HorizontalAlignment=HorizontalAlignment.Stretch,Visibility=Visibility.Collapsed};
         readonly TextBlock testStatus=Ui.Text("",11,Ui.Muted);
         bool testing;
-        IEnumerable<TextProviderSettings> sharedAccounts;
+        List<TextProviderSettings> sharedAccounts;
         public Action<TextProviderSettings> EditSharedAccount {get;set;}
         public Action<TextProviderSettings> RemoveSharedAccount {get;set;}
         public Func<ServicePreset,TextProviderSettings> CreateSharedAccount {get;set;}
+        static bool IsSubscription(TextProviderSettings provider){return AuthorizationAccounts.Protocols.Contains(provider.Connection.Protocol);}
         public void SetSharedAccounts(IEnumerable<TextProviderSettings> accounts){
-            sharedAccounts=(accounts??Enumerable.Empty<TextProviderSettings>()).ToList();
+            sharedAccounts=(accounts??Enumerable.Empty<TextProviderSettings>()).Where(IsSubscription).ToList();
             foreach(var entry in draft.Where(p=>!String.IsNullOrEmpty(p.Connection.AccountProviderId)).ToList()){
                 var account=sharedAccounts.FirstOrDefault(a=>a.Id==entry.Connection.AccountProviderId);
                 if(account==null){draft.Remove(entry);continue;}
@@ -61,7 +62,7 @@ namespace Dafeiyu
         internal ImageGenerationSettings(PetWindow owner)
         {
             pet=owner;pet.Settings.EnsureImageProviders();activeId=pet.Settings.ActiveImageProviderId;draft=pet.Settings.ImageProviders.Select(p=>p.Copy()).ToList();Name="ImageGenerationSettings";
-            sharedAccounts=pet.Settings.TextProviders??new List<TextProviderSettings>();
+            sharedAccounts=pet.Settings.TextProviders.FindAll(IsSubscription);
             ColumnDefinitions.Add(new ColumnDefinition());ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(218)});
             for(int i=0;i<3;i++)RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             applied.Name="ImageAppliedModel";applied.FontSize=14;applied.Foreground=Ui.Ink;applied.FontWeight=FontWeights.SemiBold;
@@ -137,7 +138,7 @@ namespace Dafeiyu
             loading=true;
             try{
                 providers.Items.Clear();
-                providerCount.Text=TextResources.Format("modelSettings.count",draft.Where(p=>String.IsNullOrEmpty(p.Connection.AccountProviderId)).Select(p=>p.GroupId).Distinct().Count()+sharedAccounts.Count(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol)));
+                providerCount.Text=TextResources.Format("modelSettings.count",draft.Where(p=>String.IsNullOrEmpty(p.Connection.AccountProviderId)).Select(p=>p.GroupId).Distinct().Count()+sharedAccounts.Count);
                 foreach(var group in draft.Where(p=>String.IsNullOrEmpty(p.Connection.AccountProviderId)).GroupBy(p=>p.GroupId)){
                     var first=group.First();var row=new DockPanel();
                     var minus=Icon("trash",TextResources.Get("textProviderEditor.textProviderEditor.text.alternativeC"),"RemoveImageProvider");
@@ -149,8 +150,8 @@ namespace Dafeiyu
                     DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(minus);var logo=ProviderLogo.Create(first.Connection.BaseUrl,first.Name,22);DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);string status=group.Any(p=>p.Id==pet.Settings.ActiveImageProviderId)?TextResources.Get("modelSettings.inUse"):group.Any(p=>p.Id==activeId)?TextResources.Get("modelSettings.pending"):String.IsNullOrEmpty(first.Connection.EncryptedKey)?TextResources.Get("modelSettings.media.pendingConnection"):"";
                     row.Children.Add(ProviderLabel(first.Name,status));var item=ProviderRow(row,first,first.Name);providers.Items.Add(item);if(selected!=null && selected.GroupId==group.Key)item.IsSelected=true;
                 }
-                if(sharedAccounts.Any(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol)))providers.Items.Add(new ListBoxItem{Content=new Border{BorderThickness=new Thickness(0,1,0,0),BorderBrush=Ui.Line,Padding=new Thickness(0,9,0,5),Child=LocalizedUi.Text(()=>TextResources.Get("modelSettings.subscriptions"),12,Ui.Muted)},IsEnabled=false,Focusable=false});
-                foreach(var account in sharedAccounts.Where(a=>CodexOAuth.IsCodex(a.Connection)||SubscriptionCli.IsCli(a.Connection.Protocol))){
+                if(sharedAccounts.Count>0)providers.Items.Add(new ListBoxItem{Content=new Border{BorderThickness=new Thickness(0,1,0,0),BorderBrush=Ui.Line,Padding=new Thickness(0,9,0,5),Child=LocalizedUi.Text(()=>TextResources.Get("modelSettings.subscriptions"),12,Ui.Muted)},IsEnabled=false,Focusable=false});
+                foreach(var account in sharedAccounts){
                     var row=new DockPanel();var remove=Icon("trash",TextResources.Get("modelSettings.media.removeAccount"),"RemoveImageAccount");
                     remove.Click+=delegate{if(ConfirmRemoveProvider(0)&&RemoveSharedAccount!=null)RemoveSharedAccount(account);};
                     DockPanel.SetDock(remove,Dock.Right);var edit=Icon("settings",TextResources.Get("modelSettings.media.accountSettings"),"EditImageAccount");edit.Click+=delegate{if(EditSharedAccount!=null)EditSharedAccount(account);};

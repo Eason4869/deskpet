@@ -184,6 +184,90 @@ namespace Dafeiyu.Tests
                     services.All(old=>all.Any(current=>current.Id==old.Id)) && all.Count==33,"32 existing user providers and the active built-in system voice survive reopen");
             }finally{panel.DisposeImageGeneration();pet.Close();}
         }
+        static void VerifySubscriptionDoesNotConfigureModels()
+        {
+            var codex=Provider("codex","Codex","chat-only","codex-oauth");
+            codex.Connection.AccountProviderId=codex.Id;
+            codex.ModelDisplayNames["chat-only"]="Chat model";
+            codex.ModelContextWindows["chat-only"]=42000;
+            var gemini=Provider("gemini","Gemini Live","gemini-live-fixture","gemini-live");
+            gemini.Connection.BaseUrl="wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+            var settings=new PetSettings{AutoUpdate=false,GreetingEnabled=false,UseCloudVoice=true};
+            settings.ApplyProviders("text",new List<TextProviderSettings>{codex},codex.Id,codex.Connection.Copy());
+            settings.ApplyProviders("live",new List<TextProviderSettings>{gemini},gemini.Id,gemini.Connection.Copy());
+            foreach(var kind in new[]{"asr","speech","live"}){
+                var editor=new TextProviderEditor(settings,kind);
+                string active=editor.SelectedProviderId;
+                editor.SyncSharedAccount(codex,false);
+                var visible=editor.ReadProviders().Single(item=>item.Id==codex.Id);
+                Check(visible.Models.Count==0 && visible.ModelDisplayNames.Count==0 &&
+                    visible.ModelContextWindows.Count==0 && visible.Connection.Model=="",
+                    "a shared Codex account has no copied chat models in "+kind);
+                Check(editor.SelectedProviderId==active && !editor.HasDraftChanges(),
+                    "showing a shared account keeps the existing selection and leaves "+kind+" clean");
+            }
+            const string harness=DeepSeekHarnessAuth.Protocol;
+            var preset=AuthorizationAccounts.DefaultProvider(harness);
+            var account=new AuthorizationAccount{ProviderId=preset.Id,Id="manual-subscription-fixture",SignedIn=true,PlanAllowed=true};
+            var store=new SettingsStore(Path.Combine(folder,"subscription-models-"+Guid.NewGuid().ToString("N"),"settings.json"));
+            store.Save(settings);
+            var pet=new PetWindow(null,store.Load(),store,null);
+            var panel=new ConnectionSettingsPanel(pet,4);
+            try{
+                var rowNames=new[]{"TextProviderList","AsrProviderList","SpeechProviderList","LiveProviderList","ImageProviderPicker"};
+                for(int index=0;index<rowNames.Length;index++)panel.ShowSection(index);
+                Action authorize=()=>{
+                    var operation=ConnectionSettingsPanel.BindAuthorizedSubscriptionAsync(pet,panel,harness,account);
+                    Check(WaitForSave(Complete(operation)),"subscription binding completes");
+                    panel.RefreshTextProviders();
+                };
+                authorize();
+                authorize();
+                var saved=store.Load();
+                var bound=saved.TextProviders.Single(item=>item.Connection.Protocol==harness);
+                Check(AuthorizationAccounts.IsBound(bound,account) && bound.Models.Count==0 && bound.Connection.Model=="",
+                    "authorization creates one reusable provider row with credentials and no models");
+                Check(saved.ActiveTextProviderId==codex.Id && saved.Text.Model=="chat-only" &&
+                    saved.AudioProviders["live"].ActiveProviderId==gemini.Id && saved.Live.Model=="gemini-live-fixture" &&
+                    saved.ImageProviders.Count==0 && String.IsNullOrEmpty(saved.ActiveImageProviderId),
+                    "authorization preserves active models and leaves the image catalog empty");
+                for(int index=0;index<rowNames.Length;index++){
+                    panel.ShowSection(index);panel.Measure(new Size(900,700));panel.Arrange(new Rect(0,0,900,700));
+                    var row=Find<ListBox>(panel,rowNames[index]).Items.OfType<ListBoxItem>()
+                        .Single(item=>item.Tag is TextProviderSettings && ((TextProviderSettings)item.Tag).Id==bound.Id);
+                    var provider=(TextProviderSettings)row.Tag;
+                    Check(AuthorizationAccounts.IsBound(provider,account) && provider.Models.Count==0 && provider.Connection.Model=="",
+                        "the open "+rowNames[index]+" shows the authorized account with no models");
+                    Check(!row.IsSelected,"authorization does not switch the browsed provider in "+rowNames[index]);
+                }
+                Check(!panel.HasUnsavedChanges,"authorizing a provider does not create unsaved model changes");
+            }finally{panel.DisposeImageGeneration();pet.Close();}
+        }
+        static void VerifySubscriptionWithNoActiveModel()
+        {
+            var settings=new PetSettings{AutoUpdate=false,GreetingEnabled=false};
+            settings.EnsureTextProviders();
+            string previous=settings.ActiveTextProviderId;
+            var codex=AuthorizationAccounts.DefaultProvider("codex-oauth");
+            var account=new AuthorizationAccount{ProviderId=codex.Id,Id="first-codex-fixture",SignedIn=true,PlanAllowed=true};
+            var store=new SettingsStore(Path.Combine(folder,"first-subscription-"+Guid.NewGuid().ToString("N"),"settings.json"));
+            store.Save(settings);
+            var pet=new PetWindow(null,store.Load(),store,null);
+            var panel=new ConnectionSettingsPanel(pet,0);
+            try{
+                var operation=ConnectionSettingsPanel.BindAuthorizedSubscriptionAsync(pet,panel,codex.Connection.Protocol,account,codex);
+                Check(WaitForSave(Complete(operation)),"the first subscription account is saved");
+                panel.RefreshTextProviders();
+                Check(pet.Settings.ActiveTextProviderId==previous && !panel.HasUnsavedChanges,
+                    "the first subscription keeps the blank chat selection");
+                var saved=store.Load();
+                Check(saved.ActiveTextProviderId==previous && saved.Text.Model=="" &&
+                    saved.TextProviders.Single(item=>item.Id==codex.Id).Models.Count==0,
+                    "reloading preserves a blank active model and the new subscription provider");
+            }finally{panel.DisposeImageGeneration();pet.Close();}
+        }
+        static async Task<bool> Complete(Task operation)
+        {await operation;return true;}
         static void VerifySharedAccountsOnReopen()
         {
             var canonical=Provider("grok","Grok Build","grok-chat","grok-cli");canonical.Connection.AccountProviderId=canonical.Id;
@@ -438,6 +522,7 @@ namespace Dafeiyu.Tests
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             Window host=null;PetWindow pet=null;
             try{
+                if(args.Contains("--subscription-models")){VerifySubscriptionDoesNotConfigureModels();VerifySubscriptionWithNoActiveModel();Console.WriteLine("Subscription models: "+checks+" passed");return 0;}
                 if(args.Contains("--subscription-bindings")){VerifySubscriptionBinding();Console.WriteLine("Subscription bindings: "+checks+" passed");return 0;}
                 if(args.Contains("--subscription-removal")){VerifySubscriptionRemoval();Console.WriteLine("Subscription removal: "+checks+" passed");return 0;}
                 if(args.Contains("--cli-dialogs")){SubscriptionDialogs();Console.WriteLine("CLI dialogs: "+checks+" passed");return 0;}

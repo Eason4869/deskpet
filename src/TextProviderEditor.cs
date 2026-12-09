@@ -411,10 +411,14 @@ namespace Dafeiyu
             }
             var added=CreateProviderDraft(preset);
             if(added==null)return;
-            bool first=drafts.TrueForAll(IsEmptyInitial);
-            drafts.RemoveAll(IsEmptyInitial);
-            drafts.Add(added);unsavedProviders.Add(added.Id);
-            if(first)activeId=added.Id;
+            if(!IsSubscription(added)){
+                bool first=drafts.TrueForAll(p=>IsEmptyInitial(p)||IsSubscription(p)&&p.Models.Count==0);
+                drafts.RemoveAll(p=>IsEmptyInitial(p)&&(first||p.Id!=activeId));
+                if(first)activeId=added.Id;
+            }
+            int existing=drafts.FindIndex(p=>p.Id==added.Id);
+            if(existing>=0)drafts[existing]=added;
+            else{drafts.Add(added);unsavedProviders.Add(added.Id);}
             if(!String.IsNullOrEmpty(added.Connection.Model)&&!added.Models.Contains(added.Connection.Model))added.Models.Add(added.Connection.Model);
             Show(added);if(IsSubscription(added) && SharedAccountChanged!=null)SharedAccountChanged(added,false);RaiseChanged();
         }
@@ -512,7 +516,7 @@ namespace Dafeiyu
         {
             Capture();var result=new List<TextProviderSettings>();
             foreach(var provider in drafts){
-                if(IsEmptyInitial(provider) && !drafts.Exists(p=>CodexOAuth.IsCodex(p.Connection)))continue;
+                if(IsEmptyInitial(provider) && (provider.Id!=activeId || !drafts.Exists(IsSubscription)))continue;
                 if(String.IsNullOrWhiteSpace(provider.Name))throw new InvalidOperationException(TextResources.Get("textProviderEditor.readProviders.text"));
                 if(provider.Models.Count>TextProviderSettings.MaximumModels || provider.Models.Exists(m=>m.Length>256))throw new InvalidOperationException(TextResources.Format("textProviderEditor.readProviders.template",TextProviderSettings.MaximumModels));
                 if(CodexOAuth.IsCodex(provider.Connection)){if(CodexOAuth.Mode(provider.Connection)=="manual")ProxyConfiguration.Endpoint(provider.Connection.ProxyAddress);var oauth=provider.Copy();oauth.Normalize();result.Add(oauth);continue;}
@@ -523,7 +527,7 @@ namespace Dafeiyu
             }return result;
         }
         internal bool HasDraftChanges(){return !MatchesProviders(baseline.Providers,baseline.ActiveProviderId);}
-        string ProviderBytes(ServiceProviderSettings value){var copy=value.Copy();using(var stream=new System.IO.MemoryStream()){new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ServiceProviderSettings)).WriteObject(stream,copy);return Convert.ToBase64String(stream.ToArray());}}
+        static string ProviderBytes(ServiceProviderSettings value){var copy=value.Copy();using(var stream=new System.IO.MemoryStream()){new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ServiceProviderSettings)).WriteObject(stream,copy);return Convert.ToBase64String(stream.ToArray());}}
         public bool Matches(PetSettings settings)
         {
             return MatchesView(ViewForEditor(settings));
@@ -570,6 +574,15 @@ namespace Dafeiyu
                     changed=true;
                 }
                 AuthorizationAccounts.CopyBinding(original.Connection,saved.Connection);
+            }
+            if(kind=="text"){
+                foreach(var saved in settings.TextProviders.FindAll(IsSubscription)){
+                    if(baseline.Providers.Exists(provider=>provider.Id==saved.Id))continue;
+                    if(!drafts.Exists(provider=>provider.Id==saved.Id))drafts.Add(saved.Copy());
+                    baseline.Providers.Add(saved.Copy());
+                    unsavedProviders.Remove(saved.Id);
+                    changed=true;
+                }
             }
             if(changed)RefreshProviders();
         }

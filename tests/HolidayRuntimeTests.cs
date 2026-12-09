@@ -36,6 +36,7 @@ namespace Dafeiyu.Tests
                 x.LocalTime=new DateTime(2027,10,31);x.CanAnimateTransition=false;c.Refresh(x);Check(!c.TransitionRequested,"rollback and busy do not replay transition");
                 var t=new HolidayTransition();t.Start("halloween-v1");t.Advance(.249);Check(!t.CommitPending,"transition covers before commit");t.Advance(.101);Check(t.TakeCommit() && !t.TakeCommit(),"transition commit once");t.Advance(1);Check(!t.Active && !t.TakeCommit(),"transition ends");
                 t.Start(null);t.FinishImmediately();Check(t.TakeCommit() && !t.Active && t.Clouds.Count==0,"interrupted transition commits latest target and removes clouds");
+                CheckVisibilityMist();
                 var egg=Catalog().Outfits[0].EasterEgg;
                 var multiCatalog=new HolidayCatalog(new[]{new OutfitDefinition("e-bao","national","national-day","国庆","1",true,true,new[]{egg},null,egg,null,"动作"),new OutfitDefinition("e-bao","autumn","mid-autumn","中秋","1",true,true,new[]{egg},null,egg,null,"动作")});
                 var multi=new HolidayController(new HolidayCalendar(),multiCatalog,new HolidayState(),s=>{});
@@ -53,6 +54,45 @@ namespace Dafeiyu.Tests
                 Check(saves>0,"state changes saved");Console.WriteLine("Holiday runtime tests: "+passed+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL holiday runtime: "+e);return 1;}
         }
+        static void CheckVisibilityMist()
+        {
+            var mist=new CompanionVisibilityMist();
+            mist.Reset(false);mist.Retarget(true);
+            Check(mist.Active && mist.SpriteOpacity==0 && mist.Clouds.Count==0,"startup has no one-frame flash before the mist");
+            mist.Advance(.12);
+            Check(mist.SpriteOpacity==0 && mist.Clouds.Count>0,"mist gathers before the companion appears");
+            mist.Advance(.23);
+            var outfitMist=new HolidayTransition();
+            outfitMist.Start("outfit");outfitMist.Advance(.12+.23);
+            var peak=mist.Clouds;var reference=outfitMist.Clouds;
+            Check(peak.Count==reference.Count && peak.Count>0 && peak[0].X==reference[0].X &&
+                peak[0].RadiusX==reference[0].RadiusX && peak[0].Opacity==reference[0].Opacity &&
+                mist.SpriteOpacity>0 && mist.SpriteOpacity<1,"reveal uses the approved outfit mist with a partially visible sprite");
+            mist.Advance(.27);
+            var dispersing=mist.Clouds;
+            Check(dispersing[0].X<peak[0].X && dispersing[0].Opacity<peak[0].Opacity,"the reveal mist drifts outward as it fades");
+
+            mist.Retarget(false);
+            Check(mist.SpriteOpacity==1 && mist.Clouds[0].X==dispersing[0].X &&
+                mist.Clouds[0].Opacity==dispersing[0].Opacity,"a late reversal keeps the last painted sprite and fog frame");
+            mist.Advance(.53);
+            double fading=mist.SpriteOpacity;
+            Check(fading>0 && fading<1 && mist.Clouds.Count>0,"hide fades the sprite under the mist");
+            mist.Retarget(false);
+            Check(mist.SpriteOpacity==fading,"a repeated hide keeps its current frame");
+            mist.Retarget(true);mist.Advance(0);
+            Check(mist.SpriteOpacity==fading,"show during a fade resumes from the painted opacity");
+            mist.Advance(1);
+            Check(!mist.Active && mist.SpriteOpacity==1 && mist.Clouds.Count==0,"a cancelled hide cannot remove the newly shown companion");
+
+            mist.Retarget(false);mist.Advance(.62);
+            Check(mist.Active && mist.SpriteOpacity==0 && mist.Clouds.Count>0,"hide leaves the dispersing fog after the sprite is gone");
+            mist.Advance(.2);
+            Check(!mist.Active && mist.SpriteOpacity==0 && mist.Clouds.Count==0,"hide completes with both sprite and fog gone");
+            mist.Retarget(true);mist.Advance(.35);mist.Reset(false);mist.Advance(1);
+            Check(!mist.Active && mist.SpriteOpacity==0 && mist.Clouds.Count==0,"immediate system hide cancels the active reveal");
+        }
+
         static void ManualSelectionPublishesAnimation()
         {
             var catalog=Catalog();var state=new HolidayState();

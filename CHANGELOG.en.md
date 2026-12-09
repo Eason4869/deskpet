@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.15-dev.3 · Windows preview
+
+- **Companion visibility.** The companion appears through soft mist at launch and when shown manually. When hidden manually, the companion fades into the mist before it disperses.
+- **Subscription models.** Signed-in accounts are shared across all five model categories. Add models in each category manually. Existing models and active selections are preserved.
+- **Jump to latest.** During a conversation, the visible button shows three gently moving dots. Hover to see the down arrow. The arrow returns when the conversation finishes.
+
 ## 1.0.15-dev.2 · Windows preview
 
 - **Voice in DeepSeek Web.** Quick Chat and the main conversation can use configured speech recognition and Live models. Dictation turns audio into draft text, and Live uses the configured realtime voice service.

@@ -35,7 +35,7 @@ namespace Dafeiyu
         }
 
         readonly Dictionary<string,string> sharedViews=new Dictionary<string,string>();
-        string AccountFingerprint(TextProviderSettings value)
+        internal static string AccountFingerprint(TextProviderSettings value)
         {
             return ProviderBytes(new ServiceProviderSettings{Providers=new List<TextProviderSettings>{value}});
         }
@@ -44,7 +44,7 @@ namespace Dafeiyu
             var existing=drafts.Find(p=>p.Id==shared.Id||p.Connection.AccountProviderId==shared.Id);
             if(existing==null){
                 if(remove)return;
-                var copy=shared.Copy();copy.Connection.AccountProviderId=shared.Id;
+                var copy=SharedProviderWithoutModels(shared);
                 drafts.Add(copy);sharedViews[copy.Id]=AccountFingerprint(copy);RefreshProviders();return;
             }
             if(remove){
@@ -53,11 +53,24 @@ namespace Dafeiyu
                 if(activeId==existing.Id)activeId=drafts[0].Id;
                 if(selected==existing)Show(drafts[0]);else RefreshProviders();
             }else{
+                string original;
+                bool unmodified=sharedViews.TryGetValue(existing.Id,out original) && original==AccountFingerprint(existing);
                 existing.Name=shared.Name;
                 CopySharedAuthentication(shared,existing.Connection);
+                if(unmodified)sharedViews[existing.Id]=AccountFingerprint(existing);
                 if(selected==existing)Show(existing);else RefreshProviders();
             }
             RefreshApplied();
+        }
+
+        internal static TextProviderSettings SharedProviderWithoutModels(TextProviderSettings shared)
+        {
+            var source=shared.Connection;
+            var provider=new TextProviderSettings{Id=shared.Id,Name=shared.Name,BrandId=shared.BrandId,
+                Connection=new ConnectionSettings{BaseUrl=source.BaseUrl,Protocol=source.Protocol,EncryptedKey=source.EncryptedKey}};
+            CopySharedAuthentication(shared,provider.Connection);
+            provider.Normalize();
+            return provider;
         }
 
         internal static void CopySharedAuthentication(TextProviderSettings shared,ConnectionSettings destination)

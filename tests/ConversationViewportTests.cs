@@ -2,6 +2,7 @@
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Windows;
@@ -9,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Ellipse=System.Windows.Shapes.Ellipse;
 
 namespace Dafeiyu.Tests
 {
@@ -55,6 +57,66 @@ namespace Dafeiyu.Tests
             Check(history.ScrollableHeight-history.VerticalOffset<2&&!jump.IsVisible,label+" jump button scrolls to the latest reply and hides");
             Check(editor.Text==draft,label+" jump button preserves the unsent draft");
         }
+        static async Task CheckBusyJump(ScrollViewer history,ConversationSession session,PetSettings settings)
+        {
+            var jump=All<Button>(full).Single(b=>b.Name=="JumpToLatestMessage");
+            bool hitTestVisible=jump.IsHitTestVisible;
+            jump.IsHitTestVisible=false;
+            var apiField=typeof(ConversationSession).GetField("api",BindingFlags.Instance|BindingFlags.NonPublic);
+            var previous=apiField.GetValue(session);
+            using(var model=new PendingReply())
+            {
+                apiField.SetValue(session,model);
+                try
+                {
+                    var request=settings.Copy();
+                    request.AgentEnabled=false;
+                    request.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1",Model="fixture",StreamReplies=true};
+                    var reply=session.SendTextAsync("Keep reading an older part of the conversation.",request,pet.Skin.Name);
+                    await Settle();
+                    history.ScrollToEnd();await Settle();
+                    Check(session.IsBusy&&!jump.IsVisible,"a pending reply keeps the jump button hidden at the bottom");
+                    history.ScrollToVerticalOffset(0);await Settle();
+                    var dots=All<Ellipse>(jump).Where(dot=>dot.IsVisible).ToArray();
+                    Check(jump.IsVisible&&dots.Length==3&&!All<System.Windows.Shapes.Path>(jump).Any(arrow=>arrow.IsVisible),
+                        "a pending reply shows three dots in the jump button when reading older history");
+                    Check(dots.All(dot=>((TranslateTransform)dot.RenderTransform).HasAnimatedProperties==SystemParameters.ClientAreaAnimation),
+                        "jump dots follow the Windows animation setting");
+                    history.ScrollToEnd();await Settle();
+                    Check(dots.All(dot=>!((TranslateTransform)dot.RenderTransform).HasAnimatedProperties),
+                        "jump dot animation stops when the button leaves view");
+                    history.ScrollToVerticalOffset(0);await Settle();
+                    model.Reply.TrySetResult("The fixture reply is complete.");
+                    await reply;await Settle();
+                    Check(jump.IsVisible&&dots.All(dot=>!dot.IsVisible)&&All<System.Windows.Shapes.Path>(jump).Any(arrow=>arrow.IsVisible),
+                        "completion restores the down arrow while the reader remains above the bottom");
+                }
+                finally
+                {
+                    model.Reply.TrySetResult("Done");
+                    apiField.SetValue(session,previous);
+                    jump.IsHitTestVisible=hitTestVisible;
+                }
+            }
+        }
+
+        sealed class PendingReply:IConversationApi,IStreamingConversationApi
+        {
+            internal readonly TaskCompletionSource<string> Reply=new TaskCompletionSource<string>();
+            public async Task<string> ChatStreamAsync(ConnectionSettings settings,IList<ChatMessage> messages,Action<string> onDelta,CancellationToken cancel)
+            {
+                using(cancel.Register(()=>Reply.TrySetCanceled()))
+                {
+                    onDelta("The fixture reply is ");
+                    return await Reply.Task.ConfigureAwait(false);
+                }
+            }
+            public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken cancel){throw new InvalidOperationException("Expected a streamed reply");}
+            public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] wav,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string text,CancellationToken cancel){throw new NotSupportedException();}
+            public void Dispose(){}
+        }
+
         static void Capture(string name)
         {
             full.UpdateLayout();var content=(FrameworkElement)full.Content;var bounds=new Rect(0,0,content.ActualWidth,content.ActualHeight);var visual=new DrawingVisual();using(var drawing=visual.RenderOpen()){drawing.DrawRectangle(Brushes.White,null,bounds);drawing.DrawRectangle(new VisualBrush(content),null,bounds);}var bitmap=new RenderTargetBitmap((int)Math.Ceiling(bounds.Width),(int)Math.Ceiling(bounds.Height),96,96,PixelFormats.Pbgra32);bitmap.Render(visual);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using(var file=File.Create(Path.Combine("work","permissions",name)))encoder.Save(file);
@@ -70,7 +132,7 @@ namespace Dafeiyu.Tests
             var cfg=new PetSettings{AgentEnabled=true,AgentWorkspace=root,AutoUpdate=false,GreetingEnabled=false,ReadReplies=false,SaveChatHistory=false,ShowPredictedMessages=false,OnboardingState="completed"};foreach(string key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"data","settings.json")),null);
             var project=new ProjectDefinition{Id="viewport-fixture",Name="视口布局",Workspace=root};var definition=new ConversationDefinition{Id=Guid.NewGuid().ToString("N"),Name="检查滚动条、阅读宽度与摘要",Mode="work"};var workspace=pet.Workspaces.CreateWorkspace(project,definition);var session=workspace.Session;
             for(int i=1;i<=12;i++)session.History.Commit("第 "+i+" 个问题：整理今天的工作。","这是第 "+i+" 条本地历史回复。正文保持独立的阅读宽度，滚动条位于整个主区域最右侧。\n\n即使摘要面板显示，滚动条也应靠近右侧工具分隔线；靠近底部的按钮可随时返回最新回复。\n\n```csharp\nvar message = "+i+";\nConsole.WriteLine(message);\n```");
-            int historyCount=session.History.Messages.Count;full=new ChatWindow(pet,workspace){Width=1780,Height=920};double normalMinWidth=full.MinWidth;
+            int historyCount=session.History.Messages.Count;full=new ChatWindow(pet,workspace){Width=1780,Height=920,ShowActivated=false};double normalMinWidth=full.MinWidth;
             // Keep this wide-layout fixture independent of the CI desktop's native maximum tracking width.
             full.MinWidth=1780;full.Show();await Settle();Check(Math.Abs(full.ActualWidth-1780)<1,"split viewport fixture reaches the actual requested window width");full.OpenFilePreview(path);await Settle();
             var history=All<ScrollViewer>(full).Single(s=>s.Name=="ChatHistoryScroll");var inspector=All<Border>(full).Single(b=>b.Name=="AgentWorkspaceInspector");var editor=(MarkdownEditor)Field("input");var composer=(FrameworkElement)Field("composer");var area=(PreviewWorkspace)Field("filePreview");var markdown=(FilePreviewPane)area.Selected;await markdown.Ready;const string draft="这是保留在主聊天里的未发送草稿。";editor.Text=draft;
@@ -88,6 +150,7 @@ namespace Dafeiyu.Tests
             history.ScrollToVerticalOffset(offset);await Settle();Click("ToggleFullTabView");await Settle();Check(!area.HasConversation&&ReferenceEquals(area.Selected,markdown),"returning from full tabs restores the original split tool");Check(Math.Abs(history.VerticalOffset-offset)<2,"returning to split preserves the history reading position");CheckRightEdge(history,"split restored from full tabs");
             full.MinWidth=normalMinWidth;full.Width=850;await Settle();Check(Math.Abs(full.ActualWidth-850)<1,"narrow viewport fixture reaches the actual width that selects full tabs");area.SelectConversation();await Settle();Check(area.HasConversation&&!full.OwnedWindows.OfType<Window>().Any(),"narrow viewport keeps main conversation and tools in the same window");CheckRetained(history,session,editor,draft,historyCount);
             full.MinWidth=1780;full.Width=1780;await Settle();Check(Math.Abs(full.ActualWidth-1780)<1,"viewport recovery reaches the actual wide split-layout width");Check(!area.HasConversation&&!inspector.IsVisible&&ReferenceEquals(area.Selected,markdown),"recovering width restores split while respecting the hidden-summary preference");CheckRightEdge(history,"split restored after resize");CheckRetained(history,session,editor,draft,historyCount);
+            await CheckBusyJump(history,session,cfg);
             full.MinWidth=normalMinWidth;full.Close();full=null;Console.WriteLine("Conversation viewport tests: "+checks+" passed; screenshots: viewport-split.png, viewport-wide.png");
         }
         [STAThread]public static int Main(){app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};int result=1;app.Dispatcher.BeginInvoke(new Action(async delegate{try{await Run();result=0;}catch(Exception error){Console.Error.WriteLine(error);}finally{if(full!=null)full.Close();if(pet!=null)pet.Close();app.Shutdown();}}));app.Run();return result;}

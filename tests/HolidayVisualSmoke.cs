@@ -37,7 +37,7 @@ namespace Dafeiyu.Tests
         {
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"holiday-visual-"+Guid.NewGuid().ToString("N"));var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};PetWindow pet=null;
             try {
-                var settings=new PetSettings{SkinId="e-bao",FollowCursor=false,Wander=false,GreetingEnabled=false,AutoUpdate=false,SaveChatHistory=false};foreach(string key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
+                var settings=new PetSettings{SkinId="e-bao",FollowCursor=false,Wander=false,GreetingEnabled=false,AutoUpdate=false,SaveChatHistory=false,HideOnFullscreen=false};foreach(string key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
                 pet=new PetWindow(null,settings,new SettingsStore(Path.Combine(root,"settings.json")),null);
                 // This test owns an artificial holiday catalog. Keep its embedded
                 // role fixed; startup acquisition/hot reload has dedicated coverage.
@@ -55,7 +55,8 @@ namespace Dafeiyu.Tests
                 Check(shown!=null && Object.ReferenceEquals(image.Source,shown.Frame(sample)),"PetWindow commits outfit bitmap and hit mask together");
                 Check(Object.ReferenceEquals(character,pet.Skin) && Object.ReferenceEquals(animation,pet.Animation) && Math.Abs(animation.Elapsed-phase)<1e-9,"outfit swap preserves persona and ordinary action phase");
                 controller.SetEnabled(false);Check(controller.EffectiveOutfit==null && Math.Abs(animation.Elapsed-phase)<1e-9,"disabling wardrobe restores visual without restarting action");
-                state=new HolidayState();controller=new HolidayController(new HolidayCalendar(),new HolidayCatalog(new[]{outfit}),state,s=>{});pet.HolidayLocalTime=()=>new DateTime(2026,10,30,23,59,59);pet.PlayAction("waiting",0);pet.InitializeHoliday(controller,spec=>new MemoryStream(png,false));pet.Show();Pump(.12);
+                state=new HolidayState();controller=new HolidayController(new HolidayCalendar(),new HolidayCatalog(new[]{outfit}),state,s=>{});pet.HolidayLocalTime=()=>new DateTime(2026,10,30,23,59,59);pet.PlayAction("waiting",0);pet.InitializeHoliday(controller,spec=>new MemoryStream(png,false));
+                VerifyVisibilityMist(pet);
                 VerifyFogEdges(pet);
                 pet.PlayAction("waiting",0);pet.HolidayLocalTime=()=>new DateTime(2026,10,31,0,0,0);pet.RefreshHoliday();
                 var transition=(HolidayTransition)typeof(PetWindow).GetField("holidayTransition",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(pet);
@@ -75,6 +76,70 @@ namespace Dafeiyu.Tests
                 VerifyUnavailable(pet,png,root);
             }finally {if(pet!=null)pet.Close();var frame=new DispatcherFrame();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);app.Shutdown();}
         }
+        static void VerifyVisibilityMist(PetWindow pet)
+        {
+            var mist=(CompanionVisibilityMist)Field(pet,"visibilityMist");
+            var image=(HolidayPetImage)pet.Content;
+            pet.PrepareStartupVisibilityMist();
+            if(!SystemParameters.ClientAreaAnimation)
+            {
+                Check(!mist.Active && image.SpriteOpacity==1,"reduced motion skips startup fog");
+                pet.Show();Pump(.12);pet.HidePet();
+                Check(!mist.Active && pet.Opacity==0,"reduced motion hides immediately");
+                pet.RestorePet();
+                Check(!mist.Active && pet.Opacity==1,"reduced motion restores immediately");
+                return;
+            }
+
+            Check(mist.Active && image.SpriteOpacity==0,"startup prepares a transparent sprite before showing the HWND");
+            pet.Show();
+            WaitVisual(pet,()=>!mist.Active,"startup mist");
+            Check(pet.IsPetVisible && image.SpriteOpacity==1,"startup settles on the ordinary sprite");
+
+            pet.SetPaused(true);
+            pet.HidePet();
+            Check(mist.Active && !pet.IsPetVisible && !pet.IsHitTestVisible && pet.IsVisible && pet.Opacity==1,
+                "manual hide stops hit testing while the native surface finishes drawing mist");
+            WaitVisual(pet,()=>!mist.Active,"paused companion hide");
+            Check(pet.IsVisible && pet.Opacity==0,"paused companion hide finishes without detaching its HWND");
+            pet.SetPaused(false);
+
+            pet.RestorePet();
+            Check(mist.Active && pet.IsPetVisible && image.SpriteOpacity==0,"manual show starts behind the mist");
+            var advance=typeof(PetWindow).GetMethod("AdvanceVisibilityMist",BindingFlags.Instance|BindingFlags.NonPublic);
+            advance.Invoke(pet,new object[]{.35});
+            int width=(int)Math.Ceiling(image.ActualWidth),height=(int)Math.Ceiling(image.ActualHeight);
+            var clouds=new DrawingVisual();
+            using(var drawing=clouds.RenderOpen())
+                typeof(PetWindow).GetMethod("DrawHolidayClouds",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(pet,new object[]{drawing});
+            var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(clouds);
+            var pixels=new byte[width*height*4];bitmap.CopyPixels(pixels,width*4,0);
+            Func<int,int,byte> alpha=(x,y)=>pixels[(y*width+x)*4+3];
+            Check(Enumerable.Range(0,width).All(x=>alpha(x,1)==0 && alpha(x,height-2)==0) &&
+                Enumerable.Range(0,height).All(y=>alpha(1,y)==0 && alpha(width-2,y)==0) &&
+                alpha(width/2,height*20/100)>=38 && alpha(width*43/100,height*95/100)>=38 &&
+                alpha(width*62/100,height*95/100)>=38,"show mist reaches the head and feet with no rectangular edge");
+
+            var partiallyVisible=image.SpriteOpacity;
+            pet.HidePet();pet.RestorePet();
+            Check(pet.IsPetVisible && image.SpriteOpacity==partiallyVisible,"immediate hide and show preserve the painted sprite");
+            WaitVisual(pet,()=>!mist.Active,"reversed manual hide");
+            Check(pet.IsPetVisible && pet.Opacity==1 && image.SpriteOpacity==1,"the latest show remains visible after the old hide would finish");
+
+            pet.HidePet();
+            var policy=(VisibilityPolicy)Field(pet,"visibility");
+            var apply=typeof(PetWindow).GetMethod("ApplyVisibility",BindingFlags.Instance|BindingFlags.NonPublic);
+            policy.Fullscreen=true;apply.Invoke(pet,null);
+            Check(!mist.Active && pet.Opacity==0,"fullscreen cancels outgoing fog immediately");
+            policy.Fullscreen=false;apply.Invoke(pet,null);
+            Check(!pet.IsPetVisible && pet.Opacity==0,"leaving fullscreen preserves the manual hide");
+            pet.RestorePet();
+            policy.Fullscreen=true;apply.Invoke(pet,null);
+            Check(!mist.Active && pet.AutoHidden && pet.Opacity==0,"fullscreen cancels an incoming reveal immediately");
+            policy.Fullscreen=false;apply.Invoke(pet,null);
+            Check(!mist.Active && pet.IsPetVisible && image.SpriteOpacity==1,"leaving fullscreen restores without replaying a user gesture");
+        }
+
         static void VerifyFogEdges(PetWindow pet)
         {
             var image=(FrameworkElement)pet.Content;
