@@ -60,6 +60,16 @@ namespace Dafeiyu
             return (session!=null&&(session.IsBusy||session.NeedsExecutionReconciliation))||
                 (queue!=null&&(queue.IsRunning||queue.HasPending));
         }
+        void MarkConversationRead(string id)
+        {
+            if(String.IsNullOrEmpty(id))return;
+            var conversation=ProjectCatalogStore.AllConversations(Projects)
+                .FirstOrDefault(item=>item.Id==id&&item.HasUnreadCompletion);
+            if(conversation==null)return;
+            conversation.HasUnreadCompletion=false;
+            SaveConversationCompletionState();
+        }
+
         internal void ShowAppWindow(ChatWindow window){if(!window.IsVisible)window.Show();if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;window.Activate();}
         internal void ShowMcpPage(bool edit=false){var window=EnsureAppWindow();window.ShowMcpPage(edit);ShowAppWindow(window);}
         internal void NewShellConversation(){NewActiveConversation();}
@@ -68,5 +78,6 @@ namespace Dafeiyu
     public sealed partial class ChatWindow
     {
         internal bool OwnsPet(PetWindow value){return ReferenceEquals(pet,value);}
+        internal bool ShowsConversationHome {get{return shellPage=="home"&&conversationSurface.IsVisible;}}
     }
 }

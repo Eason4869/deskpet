@@ -1320,6 +1320,7 @@ namespace Dafeiyu
             MountAppWindow();
             chat.ShowHomePage();
             chat.WindowMotion.ShowExpanded(expansion);
+            if(WindowInUse(chat)&&chat.ShowsConversationHome)MarkConversationRead(chat.ConversationId);
         }
         bool IsConversationVisible(string id){return (WindowInUse(chat)&&chat.ConversationId==id)||(WindowInUse(quick)&&quickWorkspace!=null&&quickWorkspace.Id==id);}
         void NotifyProjectsChanged(){var changed=ProjectsChanged;if(changed!=null)changed();}
@@ -1351,7 +1352,12 @@ namespace Dafeiyu
                 AttachQuickChat(CanRestoreConversation(previous)?previous:CreateQuickChatDraft(Settings.DeepSeekWebEnabled&&
                     (Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat())));
             }
-            if(!quick.IsVisible)quick.Show();quick.FollowPet();quick.SetGuidePreview(preview);quick.Activate();if(!preview)quick.FocusInput();
+            if(!quick.IsVisible)quick.Show();quick.FollowPet();quick.SetGuidePreview(preview);quick.Activate();
+            if(!preview)
+            {
+                quick.FocusInput();
+                if(WindowInUse(quick)&&quickWorkspace!=null)MarkConversationRead(quickWorkspace.Id);
+            }
         }
         ConversationWorkspace CreateQuickChatDraft(bool useWeb)
         {

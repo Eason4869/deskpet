@@ -302,6 +302,8 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
                     session.History.Messages.Any(message=>message.Content.EndsWith("Follow-up completed while closed.",StringComparison.Ordinal)&&message.Status=="complete"),
                     "reopening still shows the follow-up that finished with the window closed");
                 if(isWork)Check(session.CurrentAgentTask.Status=="complete","the background work task reaches complete");
+                Check(!ProjectCatalogStore.AllConversations(pet.Projects).Single(item=>item.Id==workspace.Id).HasUnreadCompletion,
+                    "the reopened visible conversation acknowledges the completed reply");
                 CaptureBackground(reopened,kind+"-completed");
             }
             finally

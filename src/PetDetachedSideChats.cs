@@ -72,11 +72,7 @@ namespace Dafeiyu
             window.ShowHomePage();
             window.OpenSummarySideChat(pane);
             ShowAppWindow(window);
-            if(parent!=null&&parent.HasUnreadCompletion)
-            {
-                parent.HasUnreadCompletion=false;
-                SaveConversationCompletionState();
-            }
+            if(WindowInUse(window)&&pane.IsVisible)MarkConversationRead(workspace.Id);
         }
 
         void PruneDetachedSideChats()
