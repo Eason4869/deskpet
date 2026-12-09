@@ -113,12 +113,15 @@ namespace Dafeiyu.Tests
         {
             window.UpdateLayout();
             var transcript=All<StackPanel>(window).Single(panel=>panel.Name=="ReplyTranscript");
+            Until(()=>All<MarkdownView>(transcript).Any(markdown=>markdown.Text=="确认完成。"),
+                "the final streamed text reaches the transcript in "+window.GetType().Name);
             var visible=transcript.Children.OfType<FrameworkElement>().Where(child=>child.Visibility==Visibility.Visible)
                 .Select(child=>child is MarkdownView?((MarkdownView)child).Text:
                     All<TextBlock>(child).Where(line=>line.Name=="SubmittedAnswer"||line.Name=="TranscriptToolSummary")
                     .Select(line=>line.Text).SingleOrDefault()).ToArray();
             Check(visible.SequenceEqual(new[]{"先确认版本。","已读取版本","Windows","接下来确认格式。","ZIP","确认完成。"}),
-                "answers are inserted between the original narration and the continuation in "+window.GetType().Name);
+                "answers are inserted between the original narration and the continuation in "+window.GetType().Name+
+                " (observed: "+String.Join(" | ",visible)+")");
             Check(All<TextBlock>(window).Count(line=>line.Name=="SubmittedAnswer")==2,"each submitted answer appears once");
         }
         sealed class InlineQuestionApi : IConversationApi, IAgentConversationApi
