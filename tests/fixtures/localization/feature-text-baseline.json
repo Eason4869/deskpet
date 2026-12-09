@@ -9240,6 +9240,18 @@
       "expected": "核对 GitHub 结果",
       "format": false,
       "argument_count": 0
+    },
+    {
+      "key": "completionNotification.conversationTitle",
+      "expected": "对话已完成",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "completionNotification.conversationFallback",
+      "expected": "打开对话查看回复。",
+      "format": false,
+      "argument_count": 0
     }
   ]
 }
