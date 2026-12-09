@@ -57,7 +57,7 @@ namespace Dafeiyu.Tests
    CheckSystemSpeech(fresh,"a fresh install selects the built-in Windows voice without a key");
    Check(fresh.ReadReplies,"a fresh install retains the default reply-reading preference");
 
-   var old=new PetSettings{ReadReplies=false,UseCloudVoice=true};
+   var old=new PetSettings{ReadReplies=false};
    var blank=new TextProviderSettings();
    old.AudioProviders["speech"]=new ServiceProviderSettings{Providers=new List<TextProviderSettings>{blank},ActiveProviderId=blank.Id};
    using(var stream=File.Create(path))new DataContractJsonSerializer(typeof(PetSettings)).WriteObject(stream,old);
@@ -89,6 +89,15 @@ namespace Dafeiyu.Tests
    local.ModelVoices["system-default"]="fixture-installed-voice";
    store.Save(reloaded);
    Check(store.Load().ModelVoice("speech")=="fixture-installed-voice","an explicit Windows voice survives normalization");
+
+   var removed=store.Load();
+   removed.UseCloudVoice=true;
+   removed.ApplyProviders("speech",new List<TextProviderSettings>(),"",new ConnectionSettings());
+   store.Save(removed);
+   var afterRemoval=store.Load();
+   Check(afterRemoval.UseCloudVoice && afterRemoval.SpeechConnection().Model=="" &&
+     !afterRemoval.AudioProviders["speech"].Providers.Exists(provider=>provider.Connection.Protocol=="system-speech"),
+     "a deliberately removed speech provider stays removed after saving and reopening");
   }
   static void CheckSystemSpeech(PetSettings settings,string message)
   {

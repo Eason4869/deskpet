@@ -614,8 +614,8 @@ namespace Dafeiyu
             if(HasSpeechSelection(Speech))return;
 
             ServiceProviderSettings group;
-            if(!AudioProviders.TryGetValue("speech",out group) || group==null)
-                AudioProviders["speech"]=group=new ServiceProviderSettings();
+            bool hasProviderGroup=AudioProviders.TryGetValue("speech",out group) && group!=null;
+            if(!hasProviderGroup)AudioProviders["speech"]=group=new ServiceProviderSettings();
             var providers=group.Providers??(group.Providers=new List<TextProviderSettings>());
             var active=providers.Find(provider=>provider!=null && provider.Id==group.ActiveProviderId);
             if(active!=null && (HasSpeechSelection(active.Connection) || active.Models!=null && active.Models.Exists(model=>!String.IsNullOrWhiteSpace(model))))
@@ -624,6 +624,8 @@ namespace Dafeiyu
                 Speech=active.Connection.Copy();
                 return;
             }
+            // Removing the last voice leaves a saved provider group and selects cloud mode with no model.
+            if(hasProviderGroup && UseCloudVoice)return;
 
             var local=providers.Find(provider=>provider!=null && provider.Connection!=null && provider.Connection.Protocol==TextProviderSettings.SystemSpeechProtocol);
             if(local==null)
