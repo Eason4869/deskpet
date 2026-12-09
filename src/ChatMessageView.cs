@@ -22,7 +22,7 @@ namespace Dafeiyu
         readonly Border activityIcon=new Border{Name="ProcessActivityIcon",Width=14,Height=14,Margin=new Thickness(0,0,7,0),VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
         readonly StackPanel transcript=new StackPanel{Name="ReplyTranscript"};
         readonly Dictionary<string,MarkdownView> transcriptText=new Dictionary<string,MarkdownView>();
-        readonly Dictionary<string,Expander> transcriptResults=new Dictionary<string,Expander>();
+        readonly Dictionary<string,FrameworkElement> transcriptRows=new Dictionary<string,FrameworkElement>();
         LinearGradientBrush shimmerBrush;System.Windows.Media.Animation.DoubleAnimation shimmerAnimation;
         readonly System.Windows.Threading.DispatcherTimer clock=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
         readonly TextBox details;
@@ -33,14 +33,16 @@ namespace Dafeiyu
 
         bool inspectThinking;bool detailedProcess;readonly PetWindow pet;
         AgentToolEvent runningActivity;
-        readonly bool user;readonly ConversationSession session;readonly ConversationQueue queue;readonly Window host;
+        readonly bool user,personal;readonly ConversationSession session;readonly ConversationQueue queue;readonly Window host;
+        IList<ChatMessage> questionAnswers=new ChatMessage[0];
         readonly StackPanel actions;ChatMessage current;
         public ChatMessageView(ChatMessage message,FrameworkElement history,PetWindow pet,Window host,ConversationSession sessionOverride=null,ConversationQueue queueOverride=null)
         {
             this.pet=pet;this.host=host;session=sessionOverride??pet.Conversation;queue=queueOverride??pet.InputQueue;detailedProcess=pet.Settings.AgentDetailedProcess;user=message.Role=="user";Name=user?"UserMessage":"AssistantMessage";Tag=message.Id;
             HorizontalAlignment=user?HorizontalAlignment.Right:HorizontalAlignment.Stretch;
             Background=Brushes.Transparent;BorderThickness=new Thickness(0);
-            bool personal=host is ChatWindow && ((ChatWindow)host).IsPersonalConversation;
+            personal=host is ChatWindow && ((ChatWindow)host).IsPersonalConversation;
+            if(!user)questionAnswers=session.History.QuestionAnswersFor(message.Id);
             Padding=user?new Thickness(0):new Thickness(2,8,2,4);Margin=new Thickness(0,0,0,(user?24:28)+(personal?3:0));
             if(user)SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=history,Converter=new ChatWidthConverter(.5,0)});
             var panel=new StackPanel();Child=panel;
@@ -218,7 +220,7 @@ namespace Dafeiyu
             else if(!active && (processWasPending || firstSnapshot))thinking.IsExpanded=false;
             else if(active && detailChanged)thinking.IsExpanded=detailedProcess;
             processWasPending=active;
-            var recordEvents=events.Where(item=>!transcriptResults.ContainsKey(item.Id)).ToArray();
+            var recordEvents=events.Where(item=>!transcriptRows.ContainsKey("tool:"+item.Id)).ToArray();
             foreach(var id in toolRows.Keys.Where(id=>!recordEvents.Any(e=>e.Id==id)).ToArray()){toolLog.Children.Remove(toolRows[id]);toolRows.Remove(id);}
             foreach(var item in recordEvents)
             {
@@ -298,46 +300,56 @@ namespace Dafeiyu
             switch(name){case "write_file":case "edit_file":case "apply_patch":return "edit";case "run_command":case "exec_command":case "codex.commandExecution":case "build_project":case "test_project":return "terminal";case "open_directory":return "folder-open";case "create_directory":return "folder";case "find_files":case "search_files":case "github_search_code":return "search";case "update_plan":case "list_commands":case AgentRepositoryTools.CheckCi:return "list";case "fetch_url":case "web_search":case "codex.webSearch":case AgentRepositoryTools.Clone:
                 case "github_create_repository":case "git_push":case "github_push":case "github_create_pull_request":return "globe";case "codex.fileChange":return "edit";case "restore_file":return "back";default:return "file";}
         }
+        internal void RefreshQuestionAnswers()
+        {
+            questionAnswers=session.History.QuestionAnswersFor(current.Id);
+            Update(current);
+        }
         void UpdateTranscript(string content,List<AgentToolEvent> events)
         {
             content=content??"";
-            var results=events.Where(item=>item.TranscriptOffset.HasValue && !AgentTurnRecording.IsUnfinished(item))
-                .OrderBy(item=>item.TranscriptOffset).ThenBy(item=>item.TranscriptOrder).ToArray();
+            var tools=events.Where(item=>item.TranscriptOffset.HasValue && !AgentTurnRecording.IsUnfinished(item) &&
+                !(item.Name=="ask_user" && questionAnswers.Any(answer=>answer.QuestionCallId==item.Id)));
+            var results=tools.Select(item=>new{Key="tool:"+item.Id,Offset=item.TranscriptOffset.Value,
+                    Order=item.TranscriptOrder,Tool=item,Answer=(ChatMessage)null})
+                .Concat(questionAnswers.Select(answer=>
+                {
+                    var previousAnchor=answer.QuestionTranscriptOffset.HasValue?null:
+                        events.FirstOrDefault(item=>item.Id==answer.QuestionCallId && item.Name=="ask_user" && item.TranscriptOffset.HasValue);
+                    return new{Key="answer:"+answer.Id,
+                        Offset=answer.QuestionTranscriptOffset??(previousAnchor==null?content.Length:previousAnchor.TranscriptOffset.Value),
+                        Order=answer.QuestionTranscriptOffset.HasValue?answer.QuestionTranscriptOrder:
+                            previousAnchor==null?long.MaxValue:previousAnchor.TranscriptOrder,
+                        Tool=(AgentToolEvent)null,Answer=answer};
+                }))
+                .OrderBy(item=>item.Offset).ThenBy(item=>item.Order);
             var ordered=new List<UIElement>();
             var markdown=Body;
             int start=0;
             foreach(var item in results)
             {
-                int end=Math.Max(start,Math.Min(content.Length,item.TranscriptOffset.Value));
+                int end=Math.Max(start,Math.Min(content.Length,item.Offset));
                 if(end>0 && end<content.Length && Char.IsLowSurrogate(content[end]) && Char.IsHighSurrogate(content[end-1]))end++;
                 SetTranscriptText(markdown,content.Substring(start,end-start));
                 ordered.Add(markdown);
-                Expander row;
-                if(!transcriptResults.TryGetValue(item.Id,out row))
+                FrameworkElement row;
+                if(!transcriptRows.TryGetValue(item.Key,out row))
                 {
-                    var label=Ui.InlineText("",12,AgentUi.Muted);
-                    label.Name="TranscriptToolSummary";
-                    label.VerticalAlignment=VerticalAlignment.Bottom;
-                    label.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(1,52)});
-                    var icon=UiIcons.Image(ActivityIcon(item.Name),AgentUi.Muted);
-                    icon.Width=icon.Height=14;icon.Margin=new Thickness(0,0,7,0);
-                    icon.VerticalAlignment=VerticalAlignment.Bottom;
-                    var header=new StackPanel{Orientation=Orientation.Horizontal};
-                    header.Children.Add(icon);header.Children.Add(label);
-                    var full=TextBox("",12,AgentUi.Muted);
-                    full.MaxHeight=200;full.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
-                    row=new Expander{Name="TranscriptToolResult",Header=header,Content=full,Margin=new Thickness(0,4,0,4)};
-                    ChatUi.ProcessExpander(row);
-                    transcriptResults.Add(item.Id,row);
+                    row=item.Answer==null?(FrameworkElement)CreateTranscriptToolResult(item.Tool):CreateInlineQuestionAnswer(item.Answer);
+                    transcriptRows.Add(item.Key,row);
                 }
-                var caption=(TextBlock)((StackPanel)row.Header).Children[1];
-                LocalizedUi.Set(caption,"Text",()=>CompletedActivityLabel(item));
-                ((TextBox)row.Content).Text=item.Summary??"";
+                if(item.Tool!=null)
+                {
+                    var tool=(Expander)row;
+                    var caption=(TextBlock)((StackPanel)tool.Header).Children[1];
+                    LocalizedUi.Set(caption,"Text",()=>CompletedActivityLabel(item.Tool));
+                    ((TextBox)tool.Content).Text=item.Tool.Summary??"";
+                }
                 ordered.Add(row);
-                if(!transcriptText.TryGetValue(item.Id,out markdown))
+                if(!transcriptText.TryGetValue(item.Key,out markdown))
                 {
                     markdown=new MarkdownView();
-                    transcriptText.Add(item.Id,markdown);
+                    transcriptText.Add(item.Key,markdown);
                 }
                 start=end;
             }
@@ -346,9 +358,9 @@ namespace Dafeiyu
             var keep=new HashSet<UIElement>(ordered);
             for(int i=transcript.Children.Count-1;i>=0;i--)
                 if(!keep.Contains(transcript.Children[i]))transcript.Children.RemoveAt(i);
-            foreach(var id in transcriptResults.Keys.Where(id=>!keep.Contains(transcriptResults[id])).ToArray())
+            foreach(var id in transcriptRows.Keys.Where(id=>!keep.Contains(transcriptRows[id])).ToArray())
             {
-                transcriptResults.Remove(id);
+                transcriptRows.Remove(id);
                 transcriptText.Remove(id);
             }
             for(int i=0;i<ordered.Count;i++)
@@ -358,6 +370,33 @@ namespace Dafeiyu
                 if(transcript.Children.Contains(child))transcript.Children.Remove(child);
                 transcript.Children.Insert(i,child);
             }
+        }
+
+        Border CreateInlineQuestionAnswer(ChatMessage answer)
+        {
+            var bubble=ChatUi.UserBubble(ChatQuestionAnswerBubble.Create(answer),personal);
+            bubble.Name="InlineQuestionAnswer";
+            bubble.Margin=new Thickness(0,8,0,8);
+            bubble.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(.5,0)});
+            return bubble;
+        }
+
+        Expander CreateTranscriptToolResult(AgentToolEvent item)
+        {
+            var label=Ui.InlineText("",12,AgentUi.Muted);
+            label.Name="TranscriptToolSummary";
+            label.VerticalAlignment=VerticalAlignment.Bottom;
+            label.SetBinding(MaxWidthProperty,new Binding("ActualWidth"){Source=this,Converter=new ChatWidthConverter(1,52)});
+            var icon=UiIcons.Image(ActivityIcon(item.Name),AgentUi.Muted);
+            icon.Width=icon.Height=14;icon.Margin=new Thickness(0,0,7,0);
+            icon.VerticalAlignment=VerticalAlignment.Bottom;
+            var header=new StackPanel{Orientation=Orientation.Horizontal};
+            header.Children.Add(icon);header.Children.Add(label);
+            var full=TextBox("",12,AgentUi.Muted);
+            full.MaxHeight=200;full.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+            var row=new Expander{Name="TranscriptToolResult",Header=header,Content=full,Margin=new Thickness(0,4,0,4)};
+            ChatUi.ProcessExpander(row);
+            return row;
         }
 
         static void SetTranscriptText(MarkdownView markdown,string content)

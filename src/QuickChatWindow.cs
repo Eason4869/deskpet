@@ -83,7 +83,9 @@ namespace Dafeiyu
         {
             messages.Children.Clear();rendered.Clear();
             reply=LocalizedUi.With(new MarkdownView{Name="QuickReply",Text=TextResources.Get("quickChatWindow.reloadHistory.text"),Margin=new Thickness(3,14,3,12)},"Text",()=>(TextResources.Get("quickChatWindow.reloadHistory.text")));
-            var history=session.History.Messages;foreach(var message in history.Skip(Math.Max(0,history.Count-20)))RenderMessage(message,false);
+            var history=session.History.Messages;
+            var visible=history.Where(message=>message.QuestionReplyId==null || !history.Any(origin=>origin.Id==message.QuestionReplyId)).ToArray();
+            foreach(var message in visible.Skip(Math.Max(0,visible.Length-20)))RenderMessage(message,false);
             if(rendered.Count==0)messages.Children.Add(reply);
             Dispatcher.BeginInvoke(new Action(delegate{if(!closed)scroll.ScrollToEnd();}));
         }
@@ -92,9 +94,14 @@ namespace Dafeiyu
         void RenderMessage(ChatMessage message,bool liveMessage)
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(()=>RenderMessage(message,liveMessage)));return;}
-            if(!session.History.Messages.Any(m=>m.Id==message.Id))return;
+            var history=session.History.Messages;
+            if(!history.Any(m=>m.Id==message.Id))return;
             bool follow=ChatUi.AtLatestMessage(scroll),sent=false;ChatMessageView view;
-            if(rendered.TryGetValue(message.Id,out view))view.Update(message);
+            if(message.QuestionReplyId!=null && history.Any(m=>m.Id==message.QuestionReplyId))
+            {
+                if(rendered.TryGetValue(message.QuestionReplyId,out view))view.RefreshQuestionAnswers();
+            }
+            else if(rendered.TryGetValue(message.Id,out view))view.Update(message);
             else
             {
                 sent=liveMessage&&ChatUi.IsSentMessage(message);

@@ -11,9 +11,10 @@ namespace Dafeiyu
         bool runtimeOwnsAnimation,runtimeWasBusy;
         private void ConversationChanged()
         {
-            RefreshProactiveGreetingSpeech();RefreshNotificationSounds();
-            if(closing)return;
+            if(closing || Dispatcher.HasShutdownStarted)return;
             if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(ConversationChanged));return;}
+            RefreshProactiveGreetingSpeech();
+            RefreshNotificationSounds();
             bool busy=DialogueBusy;
             if(busy&&!runtimeWasBusy&&interaction.IsSleeping)CancelInteraction();runtimeWasBusy=busy;
             if(busy || DictationActive)DismissGreeting();

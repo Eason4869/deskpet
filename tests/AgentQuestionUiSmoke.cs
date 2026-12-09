@@ -58,6 +58,100 @@ namespace Dafeiyu.Tests
             }
             finally{host.Close();}
         }
+        static void CheckAnswersInTranscript()
+        {
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"inline-answers-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var settings=new PetSettings{AgentEnabled=true,AgentWorkspace=root,AutoUpdate=false,GreetingEnabled=false,
+                ReadReplies=false,SaveChatHistory=false,ShowPredictedMessages=false,ThemeMode="dark"};
+            settings.Text.BaseUrl="http://127.0.0.1:1/v1";
+            settings.Text.Model="fixture";
+            settings.Text.ApiKey="fixture-key";
+            settings.Text.ToolSupport=CapabilitySupport.Supported;
+            foreach(string key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
+            string oldTemp=Environment.GetEnvironmentVariable("TEMP"),oldTmp=Environment.GetEnvironmentVariable("TMP");
+            Environment.SetEnvironmentVariable("TEMP",root);
+            Environment.SetEnvironmentVariable("TMP",root);
+            var pet=new PetWindow(null,settings,new SettingsStore(Path.Combine(root,"settings.json")),null);
+            var api=new InlineQuestionApi();
+            using(var session=new ConversationSession(api,new SilentSpeech(),()=>null))
+            {
+                session.SelectPersona(pet.Skin.Id);
+                session.QuestionProvider=pet.QuestionController;
+                typeof(PetWindow).GetField("conversation",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,session);
+                var chat=new ChatWindow(pet);
+                var quick=new QuickChatWindow(pet);
+                try
+                {
+                    chat.Show();quick.Show();
+                    var sending=session.SendTextAsync("请分两次确认。",settings,"fixture");
+                    foreach(string expected in new[]{"first","second"})
+                    {
+                        Until(()=>sending.IsCompleted||pet.QuestionController.Requests.Any(question=>question.CallId==expected),
+                            "the tool asks question "+expected);
+                        if(sending.IsCompleted)sending.GetAwaiter().GetResult();
+                        var pending=pet.QuestionController.Requests.Single(question=>question.CallId==expected);
+                        Check(pet.QuestionController.Submit(pending.SessionId,pending.TaskId,pending.CallId,
+                            new AgentQuestionAnswer{OptionIndex=0}),"submits the answer for "+expected);
+                    }
+                    Until(()=>sending.IsCompleted);
+                    sending.GetAwaiter().GetResult();
+                    foreach(Window window in new Window[]{chat,quick})CheckInlineAnswerOrder(window);
+                    Capture(chat,"question-answer-inline-dark.png");
+                    chat.ReloadHistory();
+                    CheckInlineAnswerOrder(chat);
+                }
+                finally
+                {
+                    quick.Close();chat.Close();pet.Close();
+                    Environment.SetEnvironmentVariable("TEMP",oldTemp);
+                    Environment.SetEnvironmentVariable("TMP",oldTmp);
+                }
+            }
+        }
+        static void CheckInlineAnswerOrder(Window window)
+        {
+            window.UpdateLayout();
+            var transcript=All<StackPanel>(window).Single(panel=>panel.Name=="ReplyTranscript");
+            var visible=transcript.Children.OfType<FrameworkElement>().Where(child=>child.Visibility==Visibility.Visible)
+                .Select(child=>child is MarkdownView?((MarkdownView)child).Text:
+                    All<TextBlock>(child).Where(line=>line.Name=="SubmittedAnswer"||line.Name=="TranscriptToolSummary")
+                    .Select(line=>line.Text).SingleOrDefault()).ToArray();
+            Check(visible.SequenceEqual(new[]{"先确认版本。","已读取版本","Windows","接下来确认格式。","ZIP","确认完成。"}),
+                "answers are inserted between the original narration and the continuation in "+window.GetType().Name);
+            Check(All<TextBlock>(window).Count(line=>line.Name=="SubmittedAnswer")==2,"each submitted answer appears once");
+        }
+        sealed class InlineQuestionApi : IConversationApi, IAgentConversationApi
+        {
+            public async Task<string> ChatAgentAsync(ConnectionSettings connection,IList<ChatMessage> messages,AgentWorkspace workspace,
+                Action<string> delta,Action<string> reasoning,Action<AgentToolEvent> tool,bool stream,CancellationToken cancel)
+            {
+                delta("先确认版本。");
+                tool(new AgentToolEvent{Id="read",Name="read_file",Summary="已读取版本",Status="complete"});
+                await Ask("first","使用哪个系统？","Windows",workspace,cancel);
+                delta("接下来确认格式。");
+                await Ask("second","使用哪个格式？","ZIP",workspace,cancel);
+                delta("确认完成。");
+                return "先确认版本。接下来确认格式。确认完成。";
+            }
+            static Task<string> Ask(string id,string question,string option,AgentWorkspace workspace,CancellationToken cancel)
+            {
+                string arguments=new System.Web.Script.Serialization.JavaScriptSerializer()
+                    .Serialize(new{question=question,options=new[]{option,"其他"}});
+                return workspace.ExecuteAsync("ask_user",arguments,id,cancel);
+            }
+            public Task<string> ChatAsync(ConnectionSettings connection,IList<ChatMessage> messages,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<string> TranscribeAsync(ConnectionSettings connection,byte[] bytes,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<byte[]> SpeechAsync(ConnectionSettings connection,string voice,string text,CancellationToken cancel){throw new NotSupportedException();}
+            public void Dispose(){}
+        }
+        sealed class SilentSpeech : IReplySpeech
+        {
+            public Task SpeakAsync(string text,PetSettings settings,CancellationToken cancel){return Task.FromResult(0);}
+            public void Stop(){}
+            public void SetVolume(int value){}
+            public void Dispose(){}
+        }
         static void CheckProjectRepositoryLink(PetWindow pet,ChatWindow chat,ConversationWorkspace workspace,AgentTaskState task)
         {
             foreach(int selected in new[]{-1,1,0})
@@ -371,6 +465,7 @@ namespace Dafeiyu.Tests
                 Until(()=>githubAnswer.IsCompleted&&!first.IsVisible);
                 Check(githubAnswer.Result.Skipped,"the GitHub card dismisses only its pending authorization");
                 var closing=controller.AskAsync(Request("first","closing"),CancellationToken.None);Until(()=>first.IsVisible);owner.Close();controller.Dispose();Until(()=>closing.IsCanceled);Check(controller.Requests.Count==0,"closing owner cancels all pending question waits");
+                CheckAnswersInTranscript();
                 ThemeManager.Apply("light");CaptureWorkConversation();Console.WriteLine("AgentQuestionUiSmoke: "+count+" passed");return 0;
             }
             catch(Exception e){Console.Error.WriteLine(e);return 1;}

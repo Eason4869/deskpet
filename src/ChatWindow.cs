@@ -235,15 +235,20 @@ namespace Dafeiyu
         private void AddMessage(ChatMessage message)
         {
             if(closed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(delegate {AddMessage(message);}));return;}
-            if(!session.History.Messages.Any(m=>m.Id==message.Id))return;if(rendered.ContainsKey(message.Id)){UpdateMessage(message);return;}bool follow=ChatUi.AtLatestMessage(scroll);
+            var history=session.History.Messages;
+            if(!history.Any(m=>m.Id==message.Id))return;if(rendered.ContainsKey(message.Id)){UpdateMessage(message);return;}bool follow=ChatUi.AtLatestMessage(scroll);
+            if(message.QuestionReplyId!=null && history.Any(m=>m.Id==message.QuestionReplyId))
+            {
+                ChatMessageView origin;
+                if(rendered.TryGetValue(message.QuestionReplyId,out origin))origin.RefreshQuestionAnswers();
+                if(!reloading && follow)QueueHistoryFollow();
+                return;
+            }
             if(showingWelcome){messages.Children.Clear();showingWelcome=false;}bool user=message.Role=="user";if(!reloading && !follow && user && message.QuestionPrompt==null)visibleTurns=Math.Min(200,visibleTurns+1);displayed[message.Id]=message;
             if(WorkSummarySource.MayContribute(message))summarySources=null;
             var view=new ChatMessageView(message,messages,pet,this,session,queue);
             rendered[message.Id]=view;
-            ChatMessageView origin;
-            if(message.QuestionReplyId!=null && rendered.TryGetValue(message.QuestionReplyId,out origin))
-                messages.Children.Insert(messages.Children.IndexOf(origin),view);
-            else messages.Children.Add(view);
+            messages.Children.Add(view);
             RefreshSummary();
             if(!reloading)
             {

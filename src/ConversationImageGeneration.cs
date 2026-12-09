@@ -26,22 +26,46 @@ namespace Dafeiyu
 
         sealed class ConversationQuestionProvider : IAgentQuestionProvider
         {
+            readonly ConversationSession session;
+            readonly Operation operation;
             readonly IAgentQuestionProvider provider;
-            readonly Action<AgentQuestionRequest,AgentQuestionAnswer> submitted;
-            readonly Action<bool> waiting;
 
-            internal ConversationQuestionProvider(IAgentQuestionProvider provider,Action<bool> waiting,Action<AgentQuestionRequest,AgentQuestionAnswer> submitted)
-            { this.provider=provider;this.waiting=waiting;this.submitted=submitted; }
+            internal ConversationQuestionProvider(ConversationSession session,Operation operation,IAgentQuestionProvider provider)
+            { this.session=session;this.operation=operation;this.provider=provider; }
 
             public async Task<AgentQuestionAnswer> AskAsync(AgentQuestionRequest request,CancellationToken cancel)
             {
-                waiting(true);
-                AgentQuestionAnswer answer;
-                try{answer=await provider.AskAsync(request,cancel).ConfigureAwait(false);}
-                finally{waiting(false);}
-                if(answer!=null && !answer.Skipped && !request.IsSecret && String.IsNullOrEmpty(request.GitHubDeviceCode))
-                    submitted(request,answer);
-                return answer;
+                string replyId;
+                int offset;
+                long order;
+                lock(session.gate)
+                {
+                    replyId=operation.ReplyId;
+                    offset=operation.Partial.Length;
+                    order=++operation.ToolResultOrder;
+                    session.SetWorkAttention(operation,WorkAttention.Answer,true);
+                }
+                try
+                {
+                    var answer=await provider.AskAsync(request,cancel).ConfigureAwait(false);
+                    if(answer!=null && !answer.Skipped && !request.IsSecret && String.IsNullOrEmpty(request.GitHubDeviceCode))
+                    {
+                        lock(session.gate)
+                        {
+                            if(!session.disposed && session.active==operation && !operation.Cancel.IsCancellationRequested && !cancel.IsCancellationRequested)
+                            {
+                                var message=operation.History.InsertQuestionAnswer(replyId,request.CallId,request.Question,answer.Text,offset,order);
+                                if(message!=null)
+                                {
+                                    session.Save(operation.PersonaId,operation.History);
+                                    if(operation.PersonaId==session.personaId)session.Emit(message);
+                                }
+                            }
+                        }
+                    }
+                    return answer;
+                }
+                finally{session.SetWorkAttention(operation,WorkAttention.Answer,false);}
             }
         }
 
@@ -49,17 +73,7 @@ namespace Dafeiyu
         {
             var provider=QuestionProvider;
             if(provider==null)return null;
-            return new ConversationQuestionProvider(provider,waiting=>SetWorkAttention(op,WorkAttention.Answer,waiting),(request,answer)=>
-            {
-                lock(gate)
-                {
-                    if(disposed || active!=op || op.Cancel.IsCancellationRequested)return;
-                    var message=op.History.InsertQuestionAnswer(op.ReplyId,request.CallId,request.Question,answer.Text);
-                    if(message==null)return;
-                    Save(op.PersonaId,op.History);
-                    if(op.PersonaId==personaId)Emit(message);
-                }
-            });
+            return new ConversationQuestionProvider(this,op,provider);
         }
 
         void ConfigureInteractiveTools(Operation op)

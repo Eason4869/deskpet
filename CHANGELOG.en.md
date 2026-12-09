@@ -10,6 +10,8 @@
 - **Companion switching.** The desktop companion changes under the same mist used for holiday outfits, then the mist disperses.
 - **Local subagents.** Enable the built-in Codex or Claude Code plugin independently in **Extensions → Plugins**. DeskPet can delegate automatically or launch the subagent you name. The main agent reviews and applies proposed changes to selected project text files and rejects edits based on stale file contents. View results or cancel from the subagent panel.
 - **Work references.** Plugin, tool, and skill references travel with the message and appear in the queue and sent history. Submitting the draft clears its reference.
+- **Work questions.** Submitted answers appear with the question at its original position in the reply. The rest of the reply follows below, and reopening the conversation preserves the order.
+- **Work UI stability.** Fixed a deadlock between conversations and workspaces that could freeze the main window and desktop companion during a task.
 
 ## 1.0.15-dev.3 · Windows preview
 

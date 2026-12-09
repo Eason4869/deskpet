@@ -69,7 +69,20 @@ namespace Dafeiyu
         void NotifyState(){var changed=StateChanged;if(!disposed && changed!=null)changed();}
         public IList<ConversationWorkspace> OpenWorkspaces {get{lock(gate)return workspaces.Where(w=>!closing.ContainsKey(w.Id)).ToArray();}}
         internal IList<ConversationWorkspace> AllOwnedWorkspaces {get{lock(gate)return workspaces.ToArray();}}
-        public bool Busy {get{lock(gate)return closing.Count>0||workspaces.Any(w=>w.Session.IsBusy || w.Queue.IsRunning);}}
+        public bool Busy
+        {
+            get
+            {
+                ConversationWorkspace[] owners;
+                lock(gate)
+                {
+                    if(closing.Count>0)return true;
+                    owners=workspaces.ToArray();
+                }
+                // Session notifications can read workspace ownership from another thread.
+                return owners.Any(workspace=>workspace.Session.IsBusy || workspace.Queue.IsRunning);
+            }
+        }
         public ConversationWorkspace CreateWorkspace(ProjectDefinition project,ConversationDefinition conversation,Func<PetSettings> settingsOverride=null,bool transient=false,Func<bool> ownerAllowed=null,Func<string> requestName=null)
         {
             if(project==null||conversation==null)throw new ArgumentNullException("conversation");

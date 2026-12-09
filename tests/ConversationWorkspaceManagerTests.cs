@@ -21,6 +21,32 @@ namespace Dafeiyu.Tests
         sealed class Speech:IReplySpeech{public Task SpeakAsync(string t,PetSettings s,CancellationToken c){return Task.FromResult(0);}public void SetVolume(int n){}public void Stop(){}public void Dispose(){}}
         static PetSettings Settings(){var s=new PetSettings{ReadReplies=false};s.Text.BaseUrl="http://127.0.0.1:1";s.Text.Model="fixture";return s;}
         static bool Rejected(Func<Task<ConversationWorkspace>> open){try{open().GetAwaiter().GetResult();return false;}catch(InvalidOperationException){return true;}}
+        static void BusyDoesNotHoldWorkspaceLock(string root,ProjectDefinition project)
+        {
+            using(var manager=new ConversationWorkspaceManager(root,"pet",()=>new HeldApi(),()=>new Speech(),()=>null,Settings,()=>false))
+            {
+                var workspace=manager.CreateWorkspace(project,new ConversationDefinition{Id="monitor-lock-order",Name="Lock order"});
+                bool busy=false;
+                var polling=new Thread(()=>busy=manager.Busy){IsBackground=true};
+                var publishing=new Thread(()=>
+                {
+                    var owners=manager.AllOwnedWorkspaces;
+                    if(owners.Count!=1||!ReferenceEquals(owners[0],workspace))throw new InvalidOperationException("Unexpected workspace ownership.");
+                }){IsBackground=true};
+                bool canReadOwners;
+                lock(workspace.Session.SynchronizationRoot)
+                {
+                    polling.Start();
+                    if(!SpinWait.SpinUntil(()=>(polling.ThreadState&ThreadState.WaitSleepJoin)!=0,TimeSpan.FromSeconds(3)))
+                        throw new TimeoutException("Busy did not reach the held session lock.");
+                    publishing.Start();
+                    canReadOwners=publishing.Join(TimeSpan.FromSeconds(2));
+                }
+                polling.Join();
+                publishing.Join();
+                Check(canReadOwners&&!busy,"busy polling does not hold the workspace lock while waiting for a session");
+            }
+        }
         static void DraftOwnership(string root)
         {
             var catalog=new ProjectCatalog();var settings=Settings();var project=ProjectCatalogStore.QuickProject(catalog,settings);var api=new HeldApi{HoldAfterCancellation=true};
@@ -52,6 +78,7 @@ namespace Dafeiyu.Tests
                     var save=manager.SaveAllAsync();Task.Delay(100).ContinueWith(delegate{apiA.Release.SetResult(true);});send.GetAwaiter().GetResult();save.GetAwaiter().GetResult();Check(!manager.Busy,"SaveAllAsync waits for active work to finish");
                 }
                 DraftOwnership(root);
+                BusyDoesNotHoldWorkspaceLock(root,project);
                 Console.WriteLine("Conversation workspace manager tests: "+checks+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
         }

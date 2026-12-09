@@ -149,6 +149,8 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)] public string QuestionPrompt { get; internal set; }
         [DataMember(EmitDefaultValue=false)] internal string QuestionReplyId { get; set; }
         [DataMember(EmitDefaultValue=false)] internal string QuestionCallId { get; set; }
+        [DataMember(EmitDefaultValue=false)] internal int? QuestionTranscriptOffset { get; set; }
+        [DataMember(EmitDefaultValue=false)] internal long QuestionTranscriptOrder { get; set; }
         public int ReplyRetryAttempt { get; internal set; }
         internal WorkAttention ReplyAttention { get; set; }
         [DataMember] public DateTime Timestamp { get; private set; }
@@ -266,7 +268,14 @@ namespace Dafeiyu
             }
         }
         internal void RetainImageReply(string id,bool retain){lock(gate){if(retain)retainedImageReplies.Add(id);else retainedImageReplies.Remove(id);}}
-        internal void RemoveEmptyReply(string id){lock(gate)messages.RemoveAll(m=>m.Id==id&&!retainedImageReplies.Contains(id)&&m.Role=="assistant"&&String.IsNullOrEmpty(m.Content)&&String.IsNullOrEmpty(m.Reasoning)&&(m.ImageGenerationTaskIds==null||m.ImageGenerationTaskIds.Count==0)&&(m.GeneratedImages==null||m.GeneratedImages.Count==0)&&(m.ToolEvents==null||m.ToolEvents.Count==0)&&(m.AgentChildren==null||m.AgentChildren.Count==0));}
+        internal void RemoveEmptyReply(string id)
+        {
+            lock(gate)
+            {
+                if(messages.Any(m=>m.QuestionReplyId==id))return;
+                messages.RemoveAll(m=>m.Id==id&&!retainedImageReplies.Contains(id)&&m.Role=="assistant"&&String.IsNullOrEmpty(m.Content)&&String.IsNullOrEmpty(m.Reasoning)&&(m.ImageGenerationTaskIds==null||m.ImageGenerationTaskIds.Count==0)&&(m.GeneratedImages==null||m.GeneratedImages.Count==0)&&(m.ToolEvents==null||m.ToolEvents.Count==0)&&(m.AgentChildren==null||m.AgentChildren.Count==0));
+            }
+        }
         internal void PersistGeneratedImages(GeneratedImageStore assets)
         {
             lock(gate)foreach(var message in messages.Where(m=>m.GeneratedImages!=null&&m.GeneratedImages.Any(i=>i.Temporary)))
@@ -345,16 +354,22 @@ namespace Dafeiyu
         {
             lock(gate) { var message=messages.Find(m=>m.Id==id);if(message==null)return null;if(message.Source=="proactive")return message.Copy();message.Update(content,status);message.IsGeneratedPlan=generatedPlan;message.ReplyRetryAttempt=retryAttempt;message.ReplyAttention=replyAttention;if(reasoning!=null)message.SetReasoning(reasoning,reasoningMilliseconds);if(tools!=null)message.SetTools(tools);if(processingMilliseconds.HasValue)message.SetProcessingTime(processingMilliseconds.Value);Trim();return message.Copy(); }
         }
-        internal ChatMessage InsertQuestionAnswer(string replyId,string callId,string question,string answer)
+        internal IList<ChatMessage> QuestionAnswersFor(string replyId)
+        {
+            lock(gate)return messages.Where(message=>message.QuestionReplyId==replyId).Select(message=>message.Copy()).ToArray();
+        }
+        internal ChatMessage InsertQuestionAnswer(string replyId,string callId,string question,string answer,int? transcriptOffset=null,long transcriptOrder=0)
         {
             lock(gate)
             {
-                int index=messages.FindIndex(m=>m.Id==replyId && m.Role=="assistant" && m.Status=="pending");
+                int index=messages.FindIndex(m=>m.Id==replyId && m.Role=="assistant" &&
+                    (m.Status=="pending" || transcriptOffset.HasValue && m.Status=="complete"));
                 if(index<0 || String.IsNullOrWhiteSpace(question) || String.IsNullOrWhiteSpace(answer) ||
                     messages.Any(m=>m.QuestionReplyId==replyId && m.QuestionCallId==callId))return null;
                 var entry=new ChatMessage("user",answer,messages[index].TurnId,"complete","question-answer")
                 {
-                    QuestionPrompt=question,QuestionReplyId=replyId,QuestionCallId=callId,SyntheticInput=true
+                    QuestionPrompt=question,QuestionReplyId=replyId,QuestionCallId=callId,SyntheticInput=true,
+                    QuestionTranscriptOffset=transcriptOffset,QuestionTranscriptOrder=transcriptOrder
                 };
                 messages.Insert(index,entry);
                 Trim();

@@ -309,7 +309,7 @@ namespace Dafeiyu
             // cancellation token and in-flight tool continue unchanged.
             FinishAgentTurnSegment(op,op.Partial.ToString(),"complete",false,op.ToolEvents.Where(AgentTurnRecording.IsUnfinished));
             op.History.Update(op.ReplyId,op.Partial.ToString(),"complete",op.Reasoning.ToString(),op.ThinkingTime.ElapsedMilliseconds,op.ToolEvents.Where(e=>!AgentTurnRecording.IsUnfinished(e)),op.ProcessingTime.ElapsedMilliseconds);
-            op.History.RemoveEmptyReply(op.ReplyId);
+            if(op.PendingAnswers==0)op.History.RemoveEmptyReply(op.ReplyId);
             op.Partial.Clear();op.Reasoning.Clear();op.ToolEvents.RemoveAll(e=>!AgentTurnRecording.IsUnfinished(e));
             ChatMessage user;var reply=op.History.BeginGuidance(id,text,out user);op.History.Attach(user.Id,files);op.ReplyId=reply.Id;
             op.History.StartProcessing(reply.Id,op.Snapshot.AgentEnabled,previous==null?null:previous.ProcessingStartedAt,op.Snapshot.SkinId);

@@ -131,10 +131,10 @@ namespace Dafeiyu.Tests
                 var log=new ConversationLog();
                 ChatMessage input;
                 var reply=log.BeginTurn("work request","text",out input);
-                var first=log.InsertQuestionAnswer(reply.Id,"one","Which option?","Option A");
+                var first=log.InsertQuestionAnswer(reply.Id,"one","Which option?","Option A",0,3);
                 Check(first!=null && log.InsertQuestionAnswer(reply.Id,"one","Which option?","Option A")==null,
                     "the same submitted call is stored once");
-                log.InsertQuestionAnswer(reply.Id,"two","Any details?","Second answer");
+                log.InsertQuestionAnswer(reply.Id,"two","Any details?","Second answer",5,7);
                 log.Update(reply.Id,"Finished.","complete");
                 var serializer=new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(ChatMessage[]));
                 using(var stream=new System.IO.MemoryStream())
@@ -142,8 +142,11 @@ namespace Dafeiyu.Tests
                     serializer.WriteObject(stream,log.Messages.ToArray());stream.Position=0;
                     var restored=new ConversationLog();
                     restored.Replace((ChatMessage[])serializer.ReadObject(stream));
-                    Check(restored.Messages.Count==4 && restored.Messages[1].QuestionPrompt=="Which option?" &&
-                        restored.Messages[2].Content=="Second answer" && restored.Messages.Last().Id==reply.Id,"question bubbles stay before the reply");
+                    var answers=restored.QuestionAnswersFor(reply.Id);
+                    Check(restored.Messages.Count==4 && answers[0].QuestionPrompt=="Which option?" &&
+                        answers[1].Content=="Second answer" && restored.Messages.Last().Id==reply.Id,"the question history stays linked to the originating reply");
+                    Check(answers.Select(answer=>answer.QuestionTranscriptOffset).SequenceEqual(new int?[]{0,5}) &&
+                        answers.Select(answer=>answer.QuestionTranscriptOrder).SequenceEqual(new long[]{3,7}),"inline positions survive a history round trip");
                     var request=restored.ForRequest("","Follow-up");
                     Check(String.Join("|",request.Select(m=>m.Content))==
                         "work request|Which option?|Option A|Any details?|Second answer|Finished.|Follow-up","model context preserves each question and answer");
