@@ -66,26 +66,6 @@ namespace Dafeiyu
         internal void ShowImageConfiguration()
         {ShowSettings(true);if(preferences!=null)preferences.SelectImageConfiguration();}
         internal void OpenImageWorkspace(GeneratedImage previous){ShowChat();if(chat!=null)chat.ShowImagesPage(previous);}
-        internal void CancelQuestionsWithoutHost(System.Windows.Window closingHost)
-        {
-            if(questionController==null)return;
-            var windows=System.Windows.Application.Current==null?new System.Windows.Window[0]:
-                System.Windows.Application.Current.Windows.Cast<System.Windows.Window>()
-                    .Where(window=>!ReferenceEquals(window,closingHost)&&window.IsVisible).ToArray();
-            // The main conversation can reopen its background questions even
-            // when a separate quick-chat window has just been closed.
-            if(windows.OfType<ChatWindow>().Any())return;
-            foreach(var request in questionController.Requests)
-            {
-                bool visible=false;
-                foreach(var window in windows)
-                {
-                    var small=window as QuickChatWindow;
-                    if(small!=null&&small.CanAnswerQuestion(request)){visible=true;break;}
-                }
-                if(!visible)questionController.CancelSession(request.SessionId);
-            }
-        }
         async Task DrainApplicationForExitAsync()
         {
             var owners=ConversationSessions.ToArray();
@@ -95,6 +75,9 @@ namespace Dafeiyu
                 var pending=new System.Collections.Generic.List<Task>{imageRepairExitDrain};
                 if(observationService!=null)pending.Add(observationService.WaitForIdleAsync());
                 if(imageTasks!=null)pending.Add(imageTasks.StopAsync(CancellationToken.None));
+                if(workspaces!=null)
+                    foreach(var workspace in workspaces.OpenWorkspaces)
+                        if(workspace.Queue!=null)pending.Add(workspace.Queue.PauseAsync());
                 foreach(var session in owners)pending.Add(Task.Run(()=>session.StopAsync()));
                 pending.Add(CloseCallForExitAsync());
                 if(dictation!=null)pending.Add(dictation.CancelAsync());

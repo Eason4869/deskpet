@@ -45,9 +45,16 @@ namespace Dafeiyu
         {
             if(Dispatcher.HasShutdownStarted)return;Dispatcher.BeginInvoke(new Action(delegate
             {
-                if(closing)return;Notice=TextResources.Format("agent.jobs.ui.finishedNotice",job.Spec.Title,AgentJobUiText.State(job.State));
+                if(closing||uninstallPreparing||job.StopReason==AgentJobStopReason.ApplicationExit)return;
+                Notice=TextResources.Format("agent.jobs.ui.finishedNotice",job.Spec.Title,AgentJobUiText.State(job.State));
                 if(workspaces!=null){var owner=workspaces.OpenWorkspaces.FirstOrDefault(w=>w.Id==job.Owner.ConversationId&&w.ProjectId==job.Owner.ProjectId);if(owner!=null)owner.Session.ReportNotice(Notice);}
-                if(tray!=null)ShowTrayNotification(()=>TextResources.Get("agent.jobs.ui.title"),()=>TextResources.Format("agent.jobs.ui.finishedNotice",job.Spec.Title,AgentJobUiText.State(job.State)),()=>TextResources.Get("agent.jobs.ui.openLog"),()=>ShowAgentJobs(job.Owner.ProjectId,job.Owner.ConversationId));if(job.State==AgentJobState.Succeeded)PlayNotificationCue(NotificationCue.Complete,"job:"+job.Id);else if(job.State!=AgentJobState.Stopped)PlayNotificationCue(NotificationCue.Failure,"job:"+job.Id);
+                var conversation=ProjectCatalogStore.AllConversations(Projects).FirstOrDefault(item=>item.Id==job.Owner.ConversationId&&!item.Archived);
+                if(RouteChatCompletion(conversation,()=>TextResources.Get("agent.jobs.ui.title"),
+                    ()=>TextResources.Format("agent.jobs.ui.finishedNotice",BackgroundChatSummary(job.Spec.Title),AgentJobUiText.State(job.State)),
+                    ()=>TextResources.Get("agent.jobs.ui.openLog"),()=>ShowAgentJobs(job.Owner.ProjectId,job.Owner.ConversationId)))
+                    SaveConversationCompletionState();
+                if(job.State==AgentJobState.Succeeded)PlayNotificationCue(NotificationCue.Complete,"job:"+job.Id);
+                else if(job.State!=AgentJobState.Stopped)PlayNotificationCue(NotificationCue.Failure,"job:"+job.Id);
             }));
         }
         internal bool TryChangeWorkBindings(string[] projects,string conversationId,Action change)

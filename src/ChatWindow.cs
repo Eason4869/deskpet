@@ -73,7 +73,7 @@ namespace Dafeiyu
             inspector=new Border{Name="AgentWorkspaceInspector",Child=inspectorBody,Effect=new System.Windows.Media.Effects.DropShadowEffect{BlurRadius=20,ShadowDepth=3,Opacity=.08,Color=Colors.Black},BorderBrush=Ui.Brush("#E6E7EA"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Margin=new Thickness(0,48,12,6),VerticalAlignment=VerticalAlignment.Top,Background=ThemeManager.Surface,Visibility=Visibility.Collapsed};Grid.SetColumn(inspector,4);Panel.SetZIndex(inspector,2);workspaceShell.Children.Add(inspector);Grid.SetColumn(filePreviewDock,6);workspaceShell.Children.Add(filePreviewDock);Content=workspaceShell;InitializeWorkspaceTools();
             inspector.PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e){SummaryPreview.ScrollContentsFromWheel(inspectorSummaryScroll,e);};
             StateChanged+=delegate{RefreshWorkspaceLayout();};SizeChanged+=delegate{RefreshWorkspaceLayout();};workspaceShell.SizeChanged+=delegate{RefreshWorkspaceLayout();};
-            MountWorkspace();pet.ObserveNotificationSession(session);InitializeAppShell();questionSurface=new AgentQuestionSurface(pet.QuestionController,r=>AgentQuestionSurface.Matches(session,r));composer.MountQuestionSurface(questionSurface);Closed+=delegate{questionSurface.Dispose();pet.CancelQuestionsWithoutHost(this);};
+            MountWorkspace();pet.ObserveNotificationSession(session);InitializeAppShell();questionSurface=new AgentQuestionSurface(pet.QuestionController,r=>AgentQuestionSurface.Matches(session,r));composer.MountQuestionSurface(questionSurface);Closed+=delegate{questionSurface.Dispose();};
             ObserveQuestionVisibility();
             pet.Workspaces.StateChanged+=PruneConversationPreviews;
             Activated+=delegate{if(!closed)pet.SelectReplySpeechSession(this,session);};
@@ -144,7 +144,7 @@ namespace Dafeiyu
             composer.PrepareSubmission=delegate{return pet.PrepareConversationSubmission(workspace);};composer.Submitted=delegate{pet.FinishConversationSubmission(workspace);RefreshProjectPicker();QueueHistoryFollow(true);};RefreshProjectPicker();
             navigation=new AgentWorkspaceNavigation(pet,delegate{if(!inspectorLayout&&(transientSummary==null||!transientSummary.IsOpen))ToggleSummary();taskPanel.IsExpanded=true;if(inspectorLayout)taskPanel.Focus();else if(transientSummaryView!=null)transientSummaryView.Focus();},session,workspace==null?null:workspace.Id,SwitchEntry);navigation.Visibility=workspaceLayout?Visibility.Visible:Visibility.Collapsed;Grid.SetColumn(navigation,0);workspaceShell.Children.Add(navigation);
             messagePump=new MessageUpdatePump(session,UpdateMessage);session.AgentTaskChanged+=RefreshSummary;session.MessageAdded+=AddMessage;session.HistoryChanged+=HistoryChanged;session.StateChanged+=RefreshState;pet.Live.StateChanged+=RefreshState;
-            ReloadHistory();RefreshAppearance();RefreshState();RefreshEntryControls();
+            ReloadHistory();RefreshAppearance();RefreshState();RefreshEntryControls();RestoreDetachedSideChats();
         }
         void AttachWorkMail()
         {

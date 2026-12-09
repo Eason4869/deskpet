@@ -32,6 +32,7 @@ namespace Dafeiyu
         readonly HashSet<Tuple<string,string>> sessionGrants=new HashSet<Tuple<string,string>>();
         readonly Window owner;readonly List<Pending> pending=new List<Pending>();bool ownerClosed;
         internal event Action Changed;
+        internal bool RequiresForeground {get{return owner is PetWindow;}}
         internal IList<Pending> Requests{get{return pending.Where(p=>!p.Result.Task.IsCompleted).ToArray();}}
         internal AgentApprovalController(Window owner){this.owner=owner;owner.Closed+=delegate{ownerClosed=true;sessionGrants.Clear();foreach(var item in pending.ToArray())item.Result.TrySetCanceled();};}
         void Announce(){if(Changed!=null)Changed();}
@@ -55,7 +56,7 @@ namespace Dafeiyu
             {
                 if(cancel.IsCancellationRequested||ownerClosed){item.Result.TrySetCanceled();return;}
                 if(item.SessionScope!=null&&sessionGrants.Contains(item.SessionScope)){item.Decide(true);return;}
-                pending.Add(item);var pet=owner as PetWindow;if(pet!=null)pet.PlayNotificationCue(NotificationCue.Review,"approval:"+snapshot.SessionId+":"+snapshot.TaskId+":"+snapshot.CallId+":"+snapshot.Id);Announce();
+                pending.Add(item);var pet=owner as PetWindow;if(pet!=null)pet.NotifyPendingApproval(this,item);Announce();
             }));
             try{using(cancel.Register(()=>item.Result.TrySetCanceled()))return await item.Result.Task.ConfigureAwait(false);}
             finally

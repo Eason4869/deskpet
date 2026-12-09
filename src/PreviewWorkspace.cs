@@ -109,9 +109,29 @@ namespace Dafeiyu
             tab.Title.Foreground=active?Ui.Brush("#25282D"):Ui.Brush("#85898F");tab.Glyph.Opacity=active?1:.65;if(tab.Close!=null)tab.Close.Opacity=hover?1:active?.85:.55;
         }
 
-        internal void Close(FrameworkElement view)
+        internal void Close(FrameworkElement view){RemovePage(view,false);}
+        internal void DetachSideChat(SideChatPane view){RemovePage(view,true);}
+
+        void RemovePage(FrameworkElement view,bool detach)
         {
-            var tab=tabs.FirstOrDefault(t=>ReferenceEquals(t.View,view));if(tab==null||tab.Pinned)return;int index=tabs.IndexOf(tab);bool selected=ReferenceEquals(Selected,view);tabs.Remove(tab);headers.Children.Remove(tab.Header);body.Children.Remove(view);Release(view,tab.SideChatChanged,closingTab:true);FitTabWidths();if(tabs.Count==0){Selected=null;empty();}else if(selected)Select(tabs[Math.Min(index,tabs.Count-1)]);
+            var tab=tabs.FirstOrDefault(item=>ReferenceEquals(item.View,view));
+            if(tab==null||tab.Pinned)return;
+            int index=tabs.IndexOf(tab);
+            bool selected=ReferenceEquals(Selected,view);
+            tabs.Remove(tab);headers.Children.Remove(tab.Header);body.Children.Remove(view);
+            if(detach)
+            {
+                var side=(SideChatPane)view;
+                if(tab.SideChatChanged!=null)side.SummaryChanged-=tab.SideChatChanged;
+            }
+            else Release(view,tab.SideChatChanged,closingTab:true);
+            FitTabWidths();
+            if(tabs.Count==0)
+            {
+                Selected=null;
+                if(!detach)empty();
+            }
+            else if(selected)Select(tabs[Math.Min(index,tabs.Count-1)]);
         }
         void Release(FrameworkElement view,Action sideChatChanged=null,bool closingTab=false)
         {

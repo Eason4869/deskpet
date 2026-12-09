@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 namespace Dafeiyu
@@ -33,8 +34,37 @@ namespace Dafeiyu
         }
         void CloseConversationPreviews()
         {
+            foreach(var state in conversationPreviews.Values)KeepRunningSideChats(state);
             CloseFilePreview();foreach(var state in conversationPreviews.Values)ReleaseConversationPreview(state);conversationPreviews.Clear();
         }
+        void KeepRunningSideChats(ConversationPreviewState state)
+        {
+            var running=state.SideChats.Where(side=>side.Session.IsBusy).ToArray();
+            if(running.Length==0||!pet.KeepDetachedSideChats(state.Owner,running))return;
+            foreach(var side in running)
+            {
+                if(state.Pane!=null)state.Pane.DetachSideChat(side);
+                state.SideChats.Remove(side);
+                side.SummaryChanged-=RefreshWorkSummaryOverviews;
+                side.AttachHost(null);
+            }
+        }
+
+        void RestoreDetachedSideChats()
+        {
+            var retained=pet.TakeDetachedSideChats(workspace);
+            if(retained.Length==0)return;
+            EnsurePreviewWorkspace();
+            var state=conversationPreviews[session];
+            foreach(var side in retained)
+            {
+                side.AttachHost(this);
+                state.SideChats.Add(side);
+                side.SummaryChanged+=RefreshWorkSummaryOverviews;
+                ShowSideChat(side);
+            }
+        }
+
         void PruneConversationPreviews()
         {
             if(closed||Dispatcher.HasShutdownStarted)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(PruneConversationPreviews));return;}
@@ -86,7 +116,10 @@ namespace Dafeiyu
             EnsurePreviewWorkspace();
             string name=workspace==null?TextResources.Get("chatFilePreview.openSideChat.workspaceProjectName"):workspace.Project.Name;
             bool projectBound=workspace!=null&&workspace.ProjectId!=ProjectCatalogStore.UnassignedProjectId&&workspace.ProjectId!=ProjectCatalogStore.QuickProjectId;
-            var chat=new SideChatPane(pet,this,TaskSettings(),name,parent:session,allowProjectRead:projectBound);
+            var app=pet;
+            var owner=workspace;
+            var chat=new SideChatPane(pet,this,TaskSettings(),name,parent:session,allowProjectRead:projectBound,
+                replyCompleted:(side,reply)=>app.SideChatReplyCompleted(owner,side,reply));
             conversationPreviews[session].SideChats.Add(chat);chat.SummaryChanged+=RefreshWorkSummaryOverviews;
             ShowSideChat(chat);
             RefreshWorkSummaryOverviews();

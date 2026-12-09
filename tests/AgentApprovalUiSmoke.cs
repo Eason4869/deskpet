@@ -68,6 +68,21 @@ namespace Dafeiyu.Tests
                 var queuedFirst=provider.ApproveAsync(new AgentApprovalRequest{SessionId="session-A",CallId="queue-first",Arguments="{}"});var queuedSecond=provider.ApproveAsync(new AgentApprovalRequest{SessionId="session-A",CallId="queue-second",Arguments="{}"});Until(()=>a.Presentation!=null);Click(a.Presentation,"CloseDialog");Until(()=>queuedFirst.IsCompleted&&a.Presentation!=null&&Equals(a.Presentation.Tag,"queue-second"));Check(!queuedFirst.Result&&!queuedSecond.IsCompleted,"closing one approval leaves concurrent requests pending and presents the next");Click(a.Presentation,"RejectAgentOperation");Until(()=>queuedSecond.IsCompleted);Check(!queuedSecond.Result,"queued approval still requires its own explicit decision");Until(()=>a.Presentation==null);
                 var alternate=new Window{Width=700,Height=500};alternate.Show();alternate.Activate();Until(()=>alternate.IsActive);using(var alternateView=new AgentApprovalSurface(provider,r=>r.SessionId=="session-A",alternate)){var activeRequest=provider.ApproveAsync(new AgentApprovalRequest{SessionId="session-A",CallId="active-host",Arguments="{}"});Until(()=>alternateView.Presentation!=null);Check(a.Presentation==null&&alternateView.Presentation.Owner==alternate,"shared conversation approval chooses its active operation host");Click(alternateView.Presentation,"CloseDialog");Until(()=>activeRequest.IsCompleted);Check(!activeRequest.Result,"closing active-host approval keeps default denial");}alternate.Close();owner.Activate();
                 CheckSessionApproval(provider,a,b);
+                var chatView=new Window{Width=600,Height=500};chatView.Show();chatView.Activate();
+                var waiting=provider.ApproveAsync(new AgentApprovalRequest{SessionId="retained",CallId="host-close",Arguments="{}"});
+                using(var view=new AgentApprovalSurface(provider,r=>r.SessionId=="retained",chatView))
+                {
+                    Until(()=>view.Presentation!=null);
+                    chatView.Close();
+                    Check(!waiting.IsCompleted,"closing the chat view leaves application-owned approval pending");
+                }
+                using(var rebound=new AgentApprovalSurface(provider,r=>r.SessionId=="retained",owner))
+                {
+                    Until(()=>rebound.Presentation!=null);
+                    Click(rebound.Presentation,"RejectAgentOperation");
+                    Until(()=>waiting.IsCompleted);
+                    Check(!waiting.Result,"reopened presenter resolves only its retained approval after explicit reject");
+                }
                 var closing=provider.ApproveAsync(new AgentApprovalRequest{SessionId="session-A",CallId="close",Arguments="{}"});Until(()=>a.Presentation!=null);owner.Close();Until(()=>closing.IsCompleted);Check(closing.IsCanceled,"closing the owner cancels pending approval without executing it");
                 Console.WriteLine("Agent approval UI tests: "+count+" passed");return 0;
             }

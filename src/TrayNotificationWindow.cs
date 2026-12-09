@@ -19,6 +19,9 @@ namespace Dafeiyu
         bool closed;
 
         public TrayNotificationWindow(Func<string> title,Func<string> message,Func<string> actionLabel,Action open)
+            : this(title,message,actionLabel,open,null,null){}
+        internal TrayNotificationWindow(Func<string> title,Func<string> message,Func<string> actionLabel,Action open,
+            Func<string> secondaryActionLabel,Action secondaryAction)
         {
             Name="TrayNotification";LocalizedUi.Set(this,"Title",title);
             Width=360;MinWidth=280;MinHeight=0;SizeToContent=SizeToContent.Height;
@@ -30,12 +33,31 @@ namespace Dafeiyu
             var heading=LocalizedUi.Text(title,15,Ui.Ink);heading.Name="TrayNotificationTitle";heading.FontWeight=FontWeights.SemiBold;heading.TextWrapping=TextWrapping.NoWrap;heading.TextTrimming=TextTrimming.CharacterEllipsis;heading.Margin=new Thickness(10,0,0,0);heading.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(heading,1);header.Children.Add(heading);root.Children.Add(header);
             var copy=LocalizedUi.Text(message,13,Ui.Muted);copy.Name="TrayNotificationMessage";copy.TextWrapping=TextWrapping.Wrap;copy.Margin=new Thickness(0);
             body=new ScrollViewer{Content=copy,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Margin=new Thickness(0,12,0,0),MaxHeight=240};Grid.SetRow(body,1);root.Children.Add(body);
-            var action=LocalizedUi.Button(actionLabel,true);action.Name="OpenTrayNotification";action.HorizontalAlignment=HorizontalAlignment.Right;action.Margin=new Thickness(0,16,0,0);action.Click+=delegate{if(closed)return;Close();if(open!=null)open();};Grid.SetRow(action,2);root.Children.Add(action);
+            var action=LocalizedUi.Button(actionLabel,true);action.Name="OpenTrayNotification";action.HorizontalAlignment=HorizontalAlignment.Right;action.Margin=new Thickness(0,16,0,0);
+            action.Click+=delegate{InvokeAction(open);};
+            if(secondaryActionLabel!=null&&secondaryAction!=null)
+            {
+                var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=action.Margin};
+                action.Margin=new Thickness(0);
+                var secondary=LocalizedUi.Button(secondaryActionLabel);
+                secondary.Name="TrayNotificationSecondaryAction";secondary.Margin=new Thickness(0,0,8,0);
+                secondary.Click+=delegate{InvokeAction(secondaryAction);};
+                actions.Children.Add(secondary);actions.Children.Add(action);
+                Grid.SetRow(actions,2);root.Children.Add(actions);
+            }
+            else{Grid.SetRow(action,2);root.Children.Add(action);}
             DialogUi.Apply(this,root);Owner=null;WindowStartupLocation=WindowStartupLocation.Manual;
             lifetime.Tick+=Dismiss;
             MouseEnter+=delegate{UpdateLifetime();};MouseLeave+=delegate{UpdateLifetime();};IsKeyboardFocusWithinChanged+=delegate{UpdateLifetime();};
             SizeChanged+=delegate{if(IsVisible)Place();};
             Closed+=delegate{closed=true;lifetime.Stop();lifetime.Tick-=Dismiss;elapsed.Stop();};
+        }
+
+        void InvokeAction(Action action)
+        {
+            if(closed)return;
+            Close();
+            if(action!=null)action();
         }
 
         public void ShowNearTray(IntPtr anchor)

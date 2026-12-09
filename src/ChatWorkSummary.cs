@@ -58,7 +58,7 @@ namespace Dafeiyu
             foreach (var overview in overviews) overview.Refresh(changes, chats, summarySources, workers, plan, goal);
         }
 
-        void OpenSummarySideChat(SideChatPane chat)
+        internal void OpenSummarySideChat(SideChatPane chat)
         {
             ConversationPreviewState state;
             if (closed || (workspace != null && workspace.IsDisposed) || !conversationPreviews.TryGetValue(session, out state) || !state.SideChats.Contains(chat)) return;

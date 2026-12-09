@@ -8,22 +8,23 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 namespace Dafeiyu.Tests
 {
     public static class DraftConversationTests
     {
-        static int passed,failed;static string root;static readonly BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
+        static int passed,failed;static string root,backgroundCaptures;static readonly BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
         static extern int DwmGetWindowAttribute(IntPtr handle,int attribute,out int value,int size);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern IntPtr SendMessage(IntPtr handle,uint message,IntPtr wParam,
             [System.Runtime.InteropServices.In,System.Runtime.InteropServices.Out] int[] data);
         static void Check(bool ok,string text){if(!ok)throw new Exception(text);}
-        static void Run(string name,Action action){try{action();passed++;Console.WriteLine("PASS "+name);}catch(Exception e){failed++;Console.WriteLine("FAIL "+name+": "+e.Message);}}
+        static void Run(string name,Action action){try{action();passed++;Console.WriteLine("PASS "+name);}catch(Exception e){failed++;Console.WriteLine("FAIL "+name+": "+e);}}
         static IEnumerable<T> All<T>(DependencyObject root)where T:DependencyObject{if(root is T)yield return(T)root;for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var x in All<T>(VisualTreeHelper.GetChild(root,i)))yield return x;}
         static void Pump(){var frame=new DispatcherFrame();var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};timer.Tick+=delegate{timer.Stop();frame.Continue=false;};timer.Start();Dispatcher.PushFrame(frame);}
-        static PetWindow Pet(string existing=null,bool restoreSettings=false)
+        static PetWindow Pet(string existing=null,bool restoreSettings=false,Func<IConversationApi> makeApi=null)
         {
             var store=new SettingsStore(Path.Combine(existing??Path.Combine(root,Guid.NewGuid().ToString("N")),"settings.json"));
             var settings=restoreSettings?store.Load():new PetSettings
@@ -33,7 +34,7 @@ namespace Dafeiyu.Tests
             foreach(var key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
             var pet=new PetWindow(null,settings,store,null);
             typeof(PetWindow).GetField("workspaces",hidden).SetValue(pet,
-                new ConversationWorkspaceManager(store.DirectoryPath,pet.Skin.Id,()=>new Api(),()=>new Silent(),()=>null,()=>settings,()=>true));
+                new ConversationWorkspaceManager(store.DirectoryPath,pet.Skin.Id,makeApi??(()=>new Api()),()=>new Silent(),()=>null,()=>settings,()=>true));
             return pet;
         }
         static int Count(PetWindow p){return p.Projects.Projects.Sum(x=>x.Conversations.Count)+p.Projects.UnassignedConversations.Count+p.Projects.QuickConversations.Count;}
@@ -43,13 +44,26 @@ namespace Dafeiyu.Tests
         {
             root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"drafts-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
+            var capture=args.FirstOrDefault(arg=>arg.StartsWith("--background-capture=",StringComparison.Ordinal));
+            if(capture!=null){backgroundCaptures=capture.Substring("--background-capture=".Length);Directory.CreateDirectory(backgroundCaptures);}
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             if(args.Contains("--restored-quick-expansion-only"))
                 Run("quick expansion restores a saved maximized window after restart",QuickExpansionAfterRestart);
+            else if(args.Contains("--background-close-only"))
+            {
+                Run("main chat close keeps streaming and queued replies",()=>BackgroundClose(false));
+                Run("quick chat close keeps streaming and queued replies",()=>BackgroundClose(true));
+                Run("work chat close keeps the running work task and queue",()=>BackgroundClose(false,true));
+                Run("closing the shell lets a running side chat finish",BackgroundSideClose);
+            }
             else if(args.Contains("--quick-expansion-only"))
                 Run("expanding quick chat does not activate its destination early",QuickExpansion);
             else
             {
+                Run("main chat close keeps streaming and queued replies",()=>BackgroundClose(false));
+                Run("quick chat close keeps streaming and queued replies",()=>BackgroundClose(true));
+                Run("work chat close keeps the running work task and queue",()=>BackgroundClose(false,true));
+                Run("closing the shell lets a running side chat finish",BackgroundSideClose);
                 Run("new draft survives window close and application recreation",DurableDraft);
                 Run("project selection saves and restores the matching persistent draft scope",ProjectDraftScope);
                 Run("quick opening stays unlisted until accepted submission",QuickSubmission);
@@ -231,6 +245,163 @@ var restored=Pet(directory);try{restored.NewActiveConversation();Pump();var inpu
         static void ProjectChoice(){var p=Pet();try{var project=ProjectCatalogStore.CreateProject(p.Projects,"chosen",root);int count=project.Conversations.Count;p.NewProjectConversation(project);Pump();Check(project.Conversations.Count==count,"choosing a project eagerly saved an empty chat");Send(Chat());Check(project.Conversations.Count==count+1,"first send did not add chat to selected project");var saved=p.ProjectStore.Load();Check(saved.Projects.Single(x=>x.Id==project.Id).Conversations.Count==count+1,"project membership not persisted");}finally{foreach(var w in Application.Current.Windows.OfType<ChatWindow>().ToArray())w.Close();p.Close();Pump();}}
         static void Unassigned(){var p=Pet();try{p.Settings.AgentEnabled=true;var project=ProjectCatalogStore.CreateProject(p.Projects,"target",root);p.NewActiveConversation();Pump();Send(Chat());Check(p.Projects.UnassignedConversations.Count==1,"unassigned chat was not saved independently");var c=p.Projects.UnassignedConversations[0];Check(p.MoveConversation(ProjectCatalogStore.UnassignedProject(p.Projects,p.Settings),project,c),"moving unassigned chat failed");Check(!p.Projects.UnassignedConversations.Any()&&project.Conversations.Any(x=>x.Id==c.Id),"unassigned drag changed or lost chat identity");var workspace=p.Workspaces.OpenWorkspaces.Single(x=>x.Id==c.Id);Check(workspace.Session.History.Messages.Any(x=>x.Content=="draft input"),"move lost conversation history");}finally{foreach(var w in Application.Current.Windows.OfType<ChatWindow>().ToArray())w.Close();p.Close();Pump();}}
         static void RecentFilter(){var catalog=new ProjectCatalog();var project=ProjectCatalogStore.CreateProject(catalog,"project",root);catalog.UnassignedConversations.Add(new ConversationDefinition{Id="unassignedtest",Name="Loose"});var store=new ProjectCatalogStore(Path.Combine(root,"recent.json"));var sidebar=new ProjectSidebar(store,catalog,delegate{},delegate{},delegate{},delegate{},delegate{});var toggle=All<Button>(sidebar).Single(b=>b.Name=="ToggleSection_recent");Check(All<Button>(sidebar).Any(b=>b.Name=="RecentConversation_unassignedtest")&&!All<Button>(sidebar).Any(b=>b.Name=="RecentConversation_"+project.Conversations[0].Id),"recent defaults to conversations without a project");var arrow=((StackPanel)toggle.Content).Children.OfType<FrameworkElement>().Single(x=>x.Name=="SidebarSectionArrow");Check(arrow.Opacity==0,"section arrow starts hidden");var option=toggle.ContextMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="RecentShowProjects");Check(!option.IsChecked,"project display starts disabled");option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Check(All<Button>(sidebar).Any(b=>b.Name=="RecentConversation_"+project.Conversations[0].Id),"project conversations appear when enabled");var reloaded=new ProjectSidebar(store,store.Load(),delegate{},delegate{},delegate{},delegate{},delegate{});Check(All<Button>(reloaded).Any(b=>b.Name=="RecentConversation_"+project.Conversations[0].Id),"project visibility survives reload");toggle=All<Button>(reloaded).Single(b=>b.Name=="ToggleSection_recent");option=toggle.ContextMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="RecentShowProjects");option.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Check(All<Button>(reloaded).Any(b=>b.Name=="RecentConversation_unassignedtest")&&!All<Button>(reloaded).Any(b=>b.Name=="RecentConversation_"+project.Conversations[0].Id),"disabling retains unassigned chats");sidebar.Dispose();reloaded.Dispose();}
+        static void WaitFor(Func<bool> predicate,string message)
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(6);
+            while(!predicate()&&DateTime.UtcNow<deadline)Pump();
+            Check(predicate(),message);
+        }
+
+        static void BackgroundClose(bool isQuick,bool isWork=false)
+        {
+            var model=new DelayedReplies();
+            string kind=isQuick?"quick":isWork?"work":"main";
+            var pet=Pet(Path.Combine(root,"bg-"+kind),makeApi:()=>model);
+            try
+            {
+                pet.Settings.Text.StreamReplies=true;
+                pet.Settings.AgentEnabled=isWork;
+                if(isWork){pet.Settings.AgentWorkspace=root;pet.Settings.Text.ToolSupport=CapabilitySupport.Supported;}
+                Action show=isQuick?(Action)pet.ShowQuickChat:pet.ShowChat;
+                Func<Window> host=()=>isQuick?(Window)Application.Current.Windows.OfType<QuickChatWindow>().Single():Chat();
+                show();Pump();
+                var original=host();
+                var workspace=pet.Workspaces.OpenWorkspaces.Single();
+                var session=workspace.Session;
+                var editor=All<MarkdownEditor>(original).Single(editorView=>editorView.Name==(isQuick?"QuickMessageInput":"MessageInput"));
+                editor.Text="background first";
+                All<Button>(original).Single(button=>button.Name==(isQuick?"SendQuickMessage":"SendMessage"))
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitFor(()=>model.FirstEntered.Task.IsCompleted&&session.IsBusy&&!workspace.IsDraft,"the first reply is streaming in the opened conversation");
+                if(isWork)Check(session.CurrentAgentTask!=null&&session.CurrentAgentTask.Status=="running","the work fixture owns a live agent task");
+                workspace.Queue.Enqueue("background follow-up",conversationOnly:!isWork);
+
+                original.Close();Pump();
+                Check(!original.IsVisible&&pet.Workspaces.OpenWorkspaces.Contains(workspace)&&session.IsBusy,
+                    "closing the host leaves the same active workspace owned by the application");
+                Check(!model.FirstEntered.Task.Result.IsCancellationRequested,"closing does not cancel the model call");
+                model.FirstReply.SetResult("First reply completed in the background.");
+                WaitFor(()=>model.SecondEntered.Task.IsCompleted||workspace.Queue.IsPaused,"the queued follow-up starts while the chat is closed");
+                Check(model.SecondEntered.Task.IsCompleted,"queued follow-up did not start. Queue: "+workspace.Queue.Notice+" History: "+session.HistoryWarning+" Task: "+session.AgentTaskWarning);
+
+                show();Pump();
+                var reopened=host();
+                var reopenedSession=(ConversationSession)reopened.GetType().GetField("session",hidden).GetValue(reopened);
+                Check(!ReferenceEquals(reopened,original)&&ReferenceEquals(session,reopenedSession)&&session.IsBusy,
+                    "reopening mounts a new window on the same streaming session");
+                Check(session.History.Messages.Any(message=>message.Content.EndsWith("First reply completed in the background.",StringComparison.Ordinal)&&message.Status=="complete"),
+                    "the first reply is complete in the reopened conversation");
+                CaptureBackground(reopened,kind+"-pending");
+
+                reopened.Close();Pump();
+                model.SecondReply.SetResult("Follow-up completed while closed.");
+                WaitFor(()=>!session.IsBusy&&!workspace.Queue.IsRunning&&!workspace.Queue.HasPending,"the background queue drains");
+                show();Pump();
+                reopened=host();
+                Check(ReferenceEquals(session,reopened.GetType().GetField("session",hidden).GetValue(reopened))&&
+                    session.History.Messages.Any(message=>message.Content.EndsWith("Follow-up completed while closed.",StringComparison.Ordinal)&&message.Status=="complete"),
+                    "reopening still shows the follow-up that finished with the window closed");
+                if(isWork)Check(session.CurrentAgentTask.Status=="complete","the background work task reaches complete");
+                CaptureBackground(reopened,kind+"-completed");
+            }
+            finally
+            {
+                model.FirstReply.TrySetResult("cleanup");
+                model.SecondReply.TrySetResult("cleanup");
+                foreach(var window in Application.Current.Windows.OfType<Window>().Where(window=>window is QuickChatWindow||window is ChatWindow).ToArray())
+                    window.Close();
+                pet.Close();Pump();
+            }
+        }
+
+        static void BackgroundSideClose()
+        {
+            var model=new DelayedReplies();
+            var pet=Pet();
+            try
+            {
+                pet.Settings.Text.StreamReplies=true;
+                pet.ShowChat();Pump();
+                var original=Chat();
+                original.OpenSideChat();Pump();
+                var pane=((PreviewWorkspace)typeof(ChatWindow).GetField("filePreview",hidden).GetValue(original)).Pages<SideChatPane>().Single();
+                var session=pane.Session;
+                typeof(ConversationSession).GetField("api",hidden).SetValue(session,model);
+                var reply=pane.SendAsync("background first");
+                WaitFor(()=>model.FirstEntered.Task.IsCompleted,"the side chat starts streaming");
+                original.Close();Pump();
+                Check(!original.IsVisible&&session.IsBusy&&!model.FirstEntered.Task.Result.IsCancellationRequested,
+                    "closing the host leaves the separate side chat request running");
+                model.FirstReply.SetResult("Side chat replied while closed.");
+                WaitFor(()=>reply.IsCompleted,"side chat completes with no open host");
+                reply.GetAwaiter().GetResult();
+                Func<TrayNotificationWindow[]> notices=()=>Application.Current.Windows.OfType<TrayNotificationWindow>().Where(window=>
+                    window.IsVisible&&All<TextBlock>(window).Any(label=>label.Name=="TrayNotificationMessage"&&
+                        label.Text=="Side chat replied while closed.")).ToArray();
+                WaitFor(()=>notices().Length>0,"the closed side chat publishes its completion notice");
+                var notice=notices().Single();
+                CaptureBackground(notice,"side-notice");
+                All<Button>(notice).Single(button=>button.Name=="OpenTrayNotification").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitFor(()=>Application.Current.Windows.OfType<ChatWindow>().Any(window=>window.IsVisible),"the side notification opens its parent");
+                var reopened=Chat();
+                var preview=(PreviewWorkspace)typeof(ChatWindow).GetField("filePreview",hidden).GetValue(reopened);
+                Check(preview!=null&&ReferenceEquals(preview.Selected,pane)&&
+                    session.History.Messages.Any(message=>message.Content=="Side chat replied while closed."&&message.Status=="complete"),
+                    "reopening reattaches the same side chat and its background reply");
+                CaptureBackground(reopened,"side-completed");
+            }
+            finally
+            {
+                model.FirstReply.TrySetResult("cleanup");
+                foreach(var window in Application.Current.Windows.OfType<ChatWindow>().ToArray())window.Close();
+                pet.Close();Pump();
+            }
+        }
+
+        static void CaptureBackground(Window window,string name)
+        {
+            if(String.IsNullOrEmpty(backgroundCaptures))return;
+            window.UpdateLayout();
+            var content=(FrameworkElement)window.Content;
+            var bounds=new Rect(0,0,content.ActualWidth,content.ActualHeight);
+            var visual=new DrawingVisual();
+            using(var dc=visual.RenderOpen())dc.DrawRectangle(new VisualBrush(content),null,bounds);
+            var view=new RenderTargetBitmap((int)Math.Ceiling(bounds.Width),(int)Math.Ceiling(bounds.Height),96,96,PixelFormats.Pbgra32);
+            view.Render(visual);
+            var encoder=new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(view));
+            using(var file=File.Create(Path.Combine(backgroundCaptures,"lifecycle-"+name+".png")))encoder.Save(file);
+        }
+
+        sealed class DelayedReplies:IConversationApi,IStreamingConversationApi,IAgentConversationApi
+        {
+            internal readonly TaskCompletionSource<CancellationToken> FirstEntered=new TaskCompletionSource<CancellationToken>();
+            internal readonly TaskCompletionSource<CancellationToken> SecondEntered=new TaskCompletionSource<CancellationToken>();
+            internal readonly TaskCompletionSource<string> FirstReply=new TaskCompletionSource<string>();
+            internal readonly TaskCompletionSource<string> SecondReply=new TaskCompletionSource<string>();
+            public async Task<string> ChatStreamAsync(ConnectionSettings settings,IList<ChatMessage> messages,Action<string> onDelta,CancellationToken cancel)
+            {
+                bool first=!FirstEntered.Task.IsCompleted;
+                var reply=first?FirstReply:SecondReply;
+                using(cancel.Register(()=>reply.TrySetCanceled()))
+                {
+                    onDelta("Streaming in the background.");
+                    (first?FirstEntered:SecondEntered).TrySetResult(cancel);
+                    return await reply.Task.ConfigureAwait(false);
+                }
+            }
+            public Task<string> ChatAgentAsync(ConnectionSettings settings,IList<ChatMessage> messages,AgentWorkspace workspace,
+                Action<string> delta,Action<string> reasoning,Action<AgentToolEvent> tool,bool stream,CancellationToken cancel)
+            {
+                return ChatStreamAsync(settings,messages,delta,cancel);
+            }
+
+            public Task<string> ChatAsync(ConnectionSettings settings,IList<ChatMessage> messages,CancellationToken cancel){return Task.FromResult("Background conversation");}
+            public Task<string> TranscribeAsync(ConnectionSettings settings,byte[] wave,CancellationToken cancel){throw new NotSupportedException();}
+            public Task<byte[]> SpeechAsync(ConnectionSettings settings,string voice,string text,CancellationToken cancel){throw new NotSupportedException();}
+            public void Dispose(){}
+        }
+
         sealed class Api:IConversationApi{public Task<string> ChatAsync(ConnectionSettings s,IList<ChatMessage> m,CancellationToken t){return Task.FromResult("reply");}public Task<string> TranscribeAsync(ConnectionSettings s,byte[] b,CancellationToken t){return Task.FromResult("");}public Task<byte[]> SpeechAsync(ConnectionSettings s,string v,string text,CancellationToken t){return Task.FromResult(new byte[0]);}public void Dispose(){}}
         sealed class Silent:IReplySpeech{public Task SpeakAsync(string s,PetSettings p,CancellationToken t){return Task.FromResult(0);}public void Stop(){}public void SetVolume(int n){}public void Dispose(){}}
     }

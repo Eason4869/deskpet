@@ -46,10 +46,12 @@ namespace Dafeiyu
         {
             if(Application.Current==null)return;var pet=Application.Current.Windows.OfType<PetWindow>().FirstOrDefault();if(pet!=null)pet.PlayNotificationCue(cue,eventId);
         }
-        internal void ShowTrayNotification(Func<string> title,Func<string> message,Func<string> actionLabel,Action open)
+        internal TrayNotificationWindow ShowTrayNotification(Func<string> title,Func<string> message,Func<string> actionLabel,Action open,
+            Func<string> secondaryActionLabel=null,Action secondaryAction=null)
         {
-            if(closing||Settings.QuietMode)return;if(trayNotification!=null)trayNotification.Close();
-            var notice=new TrayNotificationWindow(title,message,actionLabel,open);trayNotification=notice;notice.Closed+=delegate{if(ReferenceEquals(trayNotification,notice))trayNotification=null;};notice.ShowNearTray(new WindowInteropHelper(this).Handle);
+            if(closing||Settings.QuietMode)return null;if(trayNotification!=null)trayNotification.Close();
+            var notice=new TrayNotificationWindow(title,message,actionLabel,open,secondaryActionLabel,secondaryAction);trayNotification=notice;notice.Closed+=delegate{if(ReferenceEquals(trayNotification,notice))trayNotification=null;};notice.ShowNearTray(new WindowInteropHelper(this).Handle);
+            return notice;
         }
         internal void ObserveNotificationSession(ConversationSession session)
         {
@@ -63,7 +65,7 @@ namespace Dafeiyu
         }
         AgentQuestionController CreateNotificationQuestions()
         {
-            var controller=new AgentQuestionController();controller.Changed+=delegate{
+            var controller=new AgentQuestionController();ObservePendingQuestions(controller);controller.Changed+=delegate{
                 if(closing||Dispatcher.HasShutdownStarted)return;Dispatcher.BeginInvoke(new Action(delegate{if(closing)return;foreach(var request in controller.Requests)PlayNotificationCue(NotificationCue.Review,"question:"+request.SessionId+":"+request.TaskId+":"+request.CallId);}));
             };return controller;
         }
@@ -75,6 +77,6 @@ namespace Dafeiyu
                 if(cue.HasValue)PlayNotificationCue(cue.Value,"preparation:"+id);
             };return service;
         }
-        void DisposeNotificationServices(){notificationAudioReady=false;if(trayNotification!=null)trayNotification.Close();if(notificationSounds!=null)notificationSounds.Dispose();}
+        void DisposeNotificationServices(){notificationAudioReady=false;CloseBackgroundChatNotice();if(trayNotification!=null)trayNotification.Close();if(notificationSounds!=null)notificationSounds.Dispose();}
     }
 }

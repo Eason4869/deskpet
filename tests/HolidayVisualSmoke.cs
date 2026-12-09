@@ -15,9 +15,11 @@ namespace Dafeiyu.Tests
     public static class HolidayVisualSmoke
     {
         static void Check(bool value,string message){if(!value)throw new Exception(message);Console.WriteLine("PASS "+message);}
-        [STAThread]public static int Main()
+        static string captureDirectory;
+        [STAThread]public static int Main(string[] args)
         {
             try {
+                if(args.Length==2&&args[0]=="--capture-mist")captureDirectory=args[1];
                 var type=typeof(PetWindow).Assembly.GetType("Dafeiyu.HolidayVisualAssets");Check(type!=null,"outfit frame resolver exists");
                 byte[] pixels=new byte[3840*520*4];for(int pose=0;pose<8;pose++)pixels[(120*3840+pose*480+80)*4+3]=255;
                 var bitmap=BitmapSource.Create(3840,520,96,96,PixelFormats.Bgra32,null,pixels,3840*4);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));byte[] png;using(var output=new MemoryStream()){encoder.Save(output);png=output.ToArray();}
@@ -93,6 +95,14 @@ namespace Dafeiyu.Tests
 
             Check(mist.Active && image.SpriteOpacity==0,"startup prepares a transparent sprite before showing the HWND");
             pet.Show();
+            if(captureDirectory!=null)
+            {
+                pet.UpdateLayout();
+                var startupAdvance=typeof(PetWindow).GetMethod("AdvanceVisibilityMist",BindingFlags.Instance|BindingFlags.NonPublic);
+                startupAdvance.Invoke(pet,new object[]{.12});CaptureMist(image,"mist-startup-gathering");
+                startupAdvance.Invoke(pet,new object[]{.23});CaptureMist(image,"mist-startup-reveal");
+                startupAdvance.Invoke(pet,new object[]{.27});CaptureMist(image,"mist-startup-dispersing");
+            }
             WaitVisual(pet,()=>!mist.Active,"startup mist");
             Check(pet.IsPetVisible && image.SpriteOpacity==1,"startup settles on the ordinary sprite");
 
@@ -100,6 +110,13 @@ namespace Dafeiyu.Tests
             pet.HidePet();
             Check(mist.Active && !pet.IsPetVisible && !pet.IsHitTestVisible && pet.IsVisible && pet.Opacity==1,
                 "manual hide stops hit testing while the native surface finishes drawing mist");
+            if(captureDirectory!=null)
+            {
+                var hideAdvance=typeof(PetWindow).GetMethod("AdvanceVisibilityMist",BindingFlags.Instance|BindingFlags.NonPublic);
+                hideAdvance.Invoke(pet,new object[]{.12});CaptureMist(image,"mist-hide-gathering");
+                hideAdvance.Invoke(pet,new object[]{.23});CaptureMist(image,"mist-hide-fading");
+                hideAdvance.Invoke(pet,new object[]{.27});CaptureMist(image,"mist-hide-dispersing");
+            }
             WaitVisual(pet,()=>!mist.Active,"paused companion hide");
             Check(pet.IsVisible && pet.Opacity==0,"paused companion hide finishes without detaching its HWND");
             pet.SetPaused(false);
@@ -108,6 +125,7 @@ namespace Dafeiyu.Tests
             Check(mist.Active && pet.IsPetVisible && image.SpriteOpacity==0,"manual show starts behind the mist");
             var advance=typeof(PetWindow).GetMethod("AdvanceVisibilityMist",BindingFlags.Instance|BindingFlags.NonPublic);
             advance.Invoke(pet,new object[]{.35});
+            CaptureMist(image,"mist-show-reveal");
             int width=(int)Math.Ceiling(image.ActualWidth),height=(int)Math.Ceiling(image.ActualHeight);
             var clouds=new DrawingVisual();
             using(var drawing=clouds.RenderOpen())
@@ -138,6 +156,20 @@ namespace Dafeiyu.Tests
             Check(!mist.Active && pet.AutoHidden && pet.Opacity==0,"fullscreen cancels an incoming reveal immediately");
             policy.Fullscreen=false;apply.Invoke(pet,null);
             Check(!mist.Active && pet.IsPetVisible && image.SpriteOpacity==1,"leaving fullscreen restores without replaying a user gesture");
+        }
+
+        static void CaptureMist(HolidayPetImage image,string fileName)
+        {
+            if(captureDirectory==null)return;
+            var visual=new DrawingVisual();
+            using(var drawing=visual.RenderOpen())
+                typeof(HolidayPetImage).GetMethod("OnRender",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(image,new object[]{drawing});
+            var bitmap=new RenderTargetBitmap((int)Math.Ceiling(image.ActualWidth),(int)Math.Ceiling(image.ActualHeight),
+                96,96,PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            Directory.CreateDirectory(captureDirectory);
+            using(var output=File.Create(Path.Combine(captureDirectory,fileName+".png")))encoder.Save(output);
         }
 
         static void VerifyFogEdges(PetWindow pet)

@@ -18,7 +18,7 @@ namespace Dafeiyu.Tests
         static int count;
         static void Check(bool ok,string message){if(!ok)throw new Exception(message);count++;Console.WriteLine("PASS "+message);}
         static IEnumerable<T> All<T>(DependencyObject node) where T:DependencyObject{if(node is T)yield return (T)node;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)foreach(var item in All<T>(VisualTreeHelper.GetChild(node,i)))yield return item;}
-        static void Until(Func<bool> done){var end=DateTime.UtcNow.AddSeconds(5);while(!done()&&DateTime.UtcNow<end){Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(delegate{}));Thread.Sleep(5);}Check(done(),"UI operation completes");}
+        static void Until(Func<bool> done,string state="UI operation completes"){var end=DateTime.UtcNow.AddSeconds(5);while(!done()&&DateTime.UtcNow<end){Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(delegate{}));Thread.Sleep(5);}Check(done(),state);}
         static AgentQuestionRequest Request(string session,string call){return new AgentQuestionRequest{SessionId=session,TaskId="task",CallId=call,Question="需要修改哪个项目？",Options=new[]{"当前工作区","另一个项目"},AllowFreeInput=true};}
         static void Capture(Window owner,string name){owner.UpdateLayout();var image=new RenderTargetBitmap((int)owner.ActualWidth,(int)owner.ActualHeight,96,96,PixelFormats.Pbgra32);image.Render(owner);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));Directory.CreateDirectory("work/question-evidence");using(var file=File.Create("work/question-evidence/"+name))encoder.Save(file);}
         static void CheckPlaceholder(Window host,string inputName,string hintName)
@@ -86,6 +86,106 @@ namespace Dafeiyu.Tests
                     "the current conversation and saved project agree after explicit repository confirmation");
             }
         }
+        static Window ActiveNotice(string name)
+        {
+            return Application.Current.Windows.Cast<Window>().FirstOrDefault(window=>window.IsVisible&&window.Name==name);
+        }
+        static void CaptureReview(Window window,string name)
+        {
+            var directory=Environment.GetEnvironmentVariable("DESKPET_REVIEW_MEDIA");
+            if(String.IsNullOrWhiteSpace(directory))return;
+            window.UpdateLayout();
+            var image=new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth),(int)Math.Ceiling(window.ActualHeight),96,96,PixelFormats.Pbgra32);
+            image.Render(window);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+            Directory.CreateDirectory(directory);
+            using(var file=File.Create(Path.Combine(directory,name)))encoder.Save(file);
+        }
+        static void Press(Window window,string button)
+        {All<Button>(window).Single(element=>element.Name==button&&element.IsVisible).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+        static void CheckBackgroundPrompts(PetWindow pet,ChatWindow chat,ConversationWorkspace origin,AgentTaskState task)
+        {
+            pet.Show();
+            pet.ShowChat();
+            chat.Activate();
+            var ready=DateTime.UtcNow.AddMilliseconds(350);
+            while(DateTime.UtcNow<ready){Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle,new Action(delegate{}));Thread.Sleep(10);}
+            typeof(PetWindow).GetMethod("CloseBackgroundChatNotice",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(pet,null);
+            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45)))
+            {
+                var foreground=new Window{Width=300,Height=170,Title="DeskPet QA"};
+                try
+                {
+                    foreground.Show();foreground.Activate();
+                    Until(()=>foreground.IsActive&&!chat.IsActive&&pet.IsPetVisible);
+                    var approvals=(AgentApprovalController)origin.Session.ApprovalProvider;
+                    var approval=approvals.ApproveAsync(new AgentApprovalRequest
+                    {
+                        SessionId=origin.Session.KernelSession.SessionId,TaskId=task.Id,CallId="background-review",
+                        ToolName="exec_command",Action="shell",Resource="本地验收工作区",Arguments="{\"command\":\"git status --short\"}"
+                    },timeout.Token);
+                    Func<Window> bubble=()=>Application.Current.Windows.OfType<GreetingBubbleWindow>()
+                        .FirstOrDefault(window=>window.IsVisible&&All<Button>(window).Any(button=>button.Name=="BackgroundChatNoticeSecondaryAction"&&button.IsVisible));
+                    Until(()=>bubble()!=null,"unfocused approval shows the companion bubble with two actions");
+                    Check(foreground.IsActive&&!approval.IsCompleted&&ActiveNotice("AgentApprovalWindow")==null,
+                        "an unfocused approval leaves the foreground window and operation untouched");
+                    CaptureReview(bubble(),"pending-approval-bubble.png");
+                    Press(bubble(),"BackgroundChatNoticeSecondaryAction");
+                    Until(()=>ActiveNotice("AgentApprovalWindow")!=null);
+                    var floating=ActiveNotice("AgentApprovalWindow");
+                    CaptureReview(floating,"pending-approval-popup.png");
+                    Check(floating.Owner==null&&!approval.IsCompleted,"opening the review popup never makes the approval decision");
+                    floating.Close();
+                    Check(!approval.IsCompleted,"closing the independent review popup leaves its exact approval pending");
+                    floating=AgentApprovalSurface.ShowStandalone(approvals,approvals.Requests.Single(),pet);
+                    Press(floating,"AllowAgentOperation");
+                    Until(()=>approval.IsCompleted);
+                    Check(approval.Result,"only explicit Allow in the detached popup resolves the approval");
+
+                    pet.HidePet();
+                    foreground.Activate();
+                    var question=pet.QuestionController.AskAsync(new AgentQuestionRequest
+                    {
+                        SessionId=origin.Session.KernelSession.SessionId,TaskId=task.Id,CallId="background-answer",
+                        Question="预览版测试报告需要保留哪些内容？",
+                        Options=new[]{"仅保留验证摘要","保留验证摘要与详细清单"},AllowFreeInput=true
+                    },timeout.Token);
+                    Until(()=>ActiveNotice("TrayNotification")!=null,"hidden companion sends the pending question to a tray alert");
+                    chat.Close();
+                    Until(()=>!chat.IsVisible);
+                    Check(!question.IsCompleted,"closing the main chat preserves the pending question");
+                    var tray=ActiveNotice("TrayNotification");
+                    CaptureReview(tray,"pending-question-tray.png");
+                    Press(tray,"TrayNotificationSecondaryAction");
+                    Until(()=>ActiveNotice("BackgroundAgentQuestionWindow")!=null);
+                    var questionWindow=ActiveNotice("BackgroundAgentQuestionWindow");
+                    CaptureReview(questionWindow,"pending-question-popup.png");
+                    Press(questionWindow,"AgentQuestionOption1");
+                    Check(!question.IsCompleted,"selecting a popup option waits for explicit submission");
+                    Press(questionWindow,"SubmitAgentQuestion");
+                    Until(()=>question.IsCompleted&&ActiveNotice("BackgroundAgentQuestionWindow")==null);
+                    Check(question.Result.OptionIndex==1,"the popup submits to its original question");
+
+                    var reopen=pet.QuestionController.AskAsync(new AgentQuestionRequest
+                    {
+                        SessionId=origin.Session.KernelSession.SessionId,TaskId=task.Id,CallId="background-reopen",
+                        Question="还需要补充一条验收备注吗？",Options=new[]{"需要","不用"}
+                    },timeout.Token);
+                    Until(()=>ActiveNotice("TrayNotification")!=null);
+                    Press(ActiveNotice("TrayNotification"),"OpenTrayNotification");
+                    Func<ChatWindow> current=()=>Application.Current.Windows.OfType<ChatWindow>()
+                        .FirstOrDefault(window=>window.IsVisible&&window.ConversationId==origin.Id);
+                    Until(()=>current()!=null&&All<AgentQuestionCard>(current()).Any(card=>card.IsVisible));
+                    CaptureReview(current(),"pending-question-return.png");
+                    Check(!reopen.IsCompleted,"returning via a tray alert opens the original question and does not answer it");
+                    Press(current(),"SkipAgentQuestion");
+                    Until(()=>reopen.IsCompleted);
+                    current().Close();
+                }
+                finally{foreground.Close();}
+            }
+        }
+
         static void CaptureWorkConversation()
         {
             string root=Path.Combine(Directory.GetCurrentDirectory(),"work","question-evidence","fixture-"+Guid.NewGuid().ToString("N"));
@@ -212,6 +312,7 @@ namespace Dafeiyu.Tests
                 Check(editor.Text=="这段工作草稿必须保留"&&chat.SnapshotPendingAttachments(origin.Session).Single().Name=="draft-context.txt",
                     "answering or skipping restores the original conversation's draft and attachment");
                 CheckProjectRepositoryLink(pet,chat,origin,task);
+                CheckBackgroundPrompts(pet,chat,origin,task);
             }
             finally
             {

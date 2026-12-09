@@ -7,6 +7,7 @@
 - **Companion visibility.** The companion appears through soft mist at launch and when shown manually. When hidden manually, the companion fades into the mist before it disperses.
 - **Subscription models.** Signed-in accounts are shared across all five model categories. Add models in each category manually. Existing models and active selections are preserved.
 - **Jump to latest.** During a conversation, the visible button shows three gently moving dots. Hover to see the down arrow. The arrow returns when the conversation finishes.
+- **Background chats and tasks.** Chats and tasks continue after their windows close. When chat loses focus, the companion bubble shows completion summaries, pending approvals, and questions. When the companion is hidden, the desktop toast shows them. Review or answer in a popup or return to the original conversation. The sidebar shows a blue dot for other conversations that finish while chat has focus.
 
 ## 1.0.15-dev.2 · Windows preview
 

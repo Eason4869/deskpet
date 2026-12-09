@@ -12,15 +12,17 @@ namespace Dafeiyu
     {
         readonly PetWindow pet;
         readonly TextBlock name,message;
-        readonly Button talk;
+        readonly Button talk,secondaryNotice;
         readonly Grid root=new Grid();
         readonly Path outline;
         double tailCenter=double.NaN;
         string eventId;
+        Action openNotice,openSecondaryNotice;
         readonly DispatcherTimer lifetime;
-        public GreetingBubbleWindow(PetWindow companion)
+        public GreetingBubbleWindow(PetWindow companion) : this(companion,false){}
+        internal GreetingBubbleWindow(PetWindow companion,bool isNotice)
         {
-            pet=companion;LocalizedUi.Set(this,"Title",()=>(TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.title")));Icon=Ui.ApplicationIcon();Width=320;Height=166;
+            pet=companion;LocalizedUi.Set(this,"Title",()=>(TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.title")));Icon=Ui.ApplicationIcon();Width=320;Height=isNotice?206:166;
             AllowsTransparency=true;WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
             ShowInTaskbar=false;ShowActivated=false;Topmost=pet.Settings.Topmost;Background=Brushes.Transparent;
             FontFamily=new FontFamily("Microsoft YaHei UI");Foreground=Ui.Ink;
@@ -29,19 +31,67 @@ namespace Dafeiyu
             var header=new DockPanel();var close=Ui.Button("×");close.Name="DismissGreeting";close.MinHeight=24;close.Padding=new Thickness(7,0,7,0);close.Margin=new Thickness(0);LocalizedUi.Set(close,"ToolTip",()=>(TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.closeToolTip")));close.Click+=delegate {Hide();};DockPanel.SetDock(close,Dock.Right);header.Children.Add(close);
             CloseButtonFeedback.Apply(close);
             name=Ui.Text("",12,Ui.Blue);name.FontWeight=FontWeights.SemiBold;header.Children.Add(name);body.Children.Add(header);
-            message=Ui.Text("",13);message.Name="GreetingMessage";message.VerticalAlignment=VerticalAlignment.Center;message.Margin=new Thickness(0,3,0,3);Grid.SetRow(message,1);body.Children.Add(message);
-            talk=LocalizedUi.Button(()=>eventId==null?TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.text"):TextResources.Get("desktopObservation.reply"));talk.Name="GreetingQuickChat";talk.MinHeight=25;talk.FontSize=11;talk.Padding=new Thickness(10,2,10,2);talk.Margin=new Thickness(0);talk.HorizontalAlignment=HorizontalAlignment.Left;talk.Click+=delegate {Hide();if(eventId==null)pet.ShowQuickChat();else pet.OpenProactiveReply(eventId);};Grid.SetRow(talk,2);body.Children.Add(talk);
+            if(isNotice){name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;}
+            message=Ui.Text("",13);message.Name="GreetingMessage";
+            if(isNotice)message.TextTrimming=TextTrimming.CharacterEllipsis;message.VerticalAlignment=VerticalAlignment.Center;message.Margin=new Thickness(0,3,0,3);Grid.SetRow(message,1);body.Children.Add(message);
+            talk=LocalizedUi.Button(()=>eventId==null?TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.text"):TextResources.Get("desktopObservation.reply"));talk.Name="GreetingQuickChat";talk.MinHeight=25;talk.FontSize=11;talk.Padding=new Thickness(10,2,10,2);talk.Margin=new Thickness(0);talk.HorizontalAlignment=HorizontalAlignment.Left;talk.Click+=delegate
+            {
+                if(!IsVisible)return;
+                Action open=openNotice;
+                Hide();
+                if(isNotice){if(open!=null)open();return;}
+                if(eventId==null)pet.ShowQuickChat();else pet.OpenProactiveReply(eventId);
+            };
+            if(isNotice)
+            {
+                var actions=new WrapPanel();
+                actions.Children.Add(talk);
+                secondaryNotice=Ui.Button("");
+                secondaryNotice.Name="BackgroundChatNoticeSecondaryAction";
+                secondaryNotice.MinHeight=25;secondaryNotice.FontSize=11;secondaryNotice.Padding=new Thickness(10,2,10,2);secondaryNotice.Margin=new Thickness(8,0,0,0);
+                secondaryNotice.Visibility=Visibility.Collapsed;
+                secondaryNotice.Click+=delegate
+                {
+                    if(!IsVisible)return;
+                    var open=openSecondaryNotice;
+                    Hide();
+                    if(open!=null)open();
+                };
+                actions.Children.Add(secondaryNotice);
+                Grid.SetRow(actions,2);body.Children.Add(actions);
+            }
+            else{Grid.SetRow(talk,2);body.Children.Add(talk);}
             outline=new Path{Name="GreetingOutline",Fill=ThemeManager.Surface,Stroke=ThemeManager.CardBorder,StrokeThickness=1};
             var chrome=new Canvas();chrome.Children.Add(outline);Grid.SetRowSpan(chrome,2);root.Children.Add(chrome);
             root.SizeChanged+=delegate{DrawOutline();};
             root.Children.Add(new Border{Child=body,Padding=new Thickness(1)});Content=root;
-            lifetime=new DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};lifetime.Tick+=delegate {if(pet.ProactiveGreetingSpeechActive){lifetime.Interval=TimeSpan.FromMilliseconds(250);return;}Hide();};
+            lifetime=new DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};lifetime.Tick+=delegate {if(!isNotice&&pet.ProactiveGreetingSpeechActive){lifetime.Interval=TimeSpan.FromMilliseconds(250);return;}Hide();};
             SourceInitialized+=delegate {DesktopInterop.MakeToolWindow(new WindowInteropHelper(this).Handle);};
-            IsVisibleChanged+=delegate {if(!IsVisible){lifetime.Stop();pet.StopProactiveGreetingSpeech();}};Closed+=delegate {lifetime.Stop();pet.StopProactiveGreetingSpeech();};
+            IsVisibleChanged+=delegate {if(!IsVisible){lifetime.Stop();openNotice=openSecondaryNotice=null;if(!isNotice)pet.StopProactiveGreetingSpeech();}};
+            Closed+=delegate {lifetime.Stop();openNotice=openSecondaryNotice=null;if(!isNotice)pet.StopProactiveGreetingSpeech();};
         }
         public void ShowGreeting(string text,string shownEventId=null)
         {
-            eventId=shownEventId;talk.Content=eventId==null?TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.text"):TextResources.Get("desktopObservation.reply");LocalizedUi.Set(name,"Text",()=>(TextResources.Format("greetingBubbleWindow.showGreeting.petSkinName",pet.Skin.DisplayName)));message.Text=text;Topmost=pet.Settings.Topmost;
+            eventId=shownEventId;talk.Content=eventId==null?TextResources.Get("greetingBubbleWindow.greetingBubbleWindow.text"):TextResources.Get("desktopObservation.reply");LocalizedUi.Set(name,"Text",()=>(TextResources.Format("greetingBubbleWindow.showGreeting.petSkinName",pet.Skin.DisplayName)));message.Text=text;
+            ShowBubble();
+        }
+        internal void ShowNotice(Func<string> title,Func<string> summary,Func<string> actionLabel,Action open,
+            Func<string> secondaryActionLabel,Action secondaryAction)
+        {
+            openNotice=open;
+            openSecondaryNotice=secondaryAction;
+            LocalizedUi.Set(this,"Title",title);
+            LocalizedUi.Set(name,"Text",title);
+            LocalizedUi.Set(message,"Text",summary);
+            LocalizedUi.Set(talk,"Content",actionLabel);
+            bool hasSecondaryAction=secondaryActionLabel!=null&&secondaryAction!=null;
+            secondaryNotice.Visibility=hasSecondaryAction?Visibility.Visible:Visibility.Collapsed;
+            if(hasSecondaryAction)LocalizedUi.Set(secondaryNotice,"Content",secondaryActionLabel);
+            ShowBubble();
+        }
+        void ShowBubble()
+        {
+            Topmost=pet.Settings.Topmost;
             if(!IsVisible)Show();FollowPet();lifetime.Stop();lifetime.Interval=TimeSpan.FromSeconds(12);lifetime.Start();
         }
         public void FollowPet()

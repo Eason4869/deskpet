@@ -29,7 +29,8 @@ namespace Dafeiyu
         readonly PetSettings snapshot;
         readonly string projectPrompt;
         readonly ConversationSession parent;
-        readonly Window host;
+        readonly Action<SideChatPane,ChatMessage> replyCompleted;
+        Window host;
         readonly string companionName;
         readonly ImageSource avatar;
         readonly StackPanel messages=new StackPanel{Margin=new Thickness(26,18,26,12),MaxWidth=900};
@@ -47,13 +48,16 @@ namespace Dafeiyu
         string firstQuestion="",generatedTitle="",attemptedTitleTurn;
         internal ConversationSession Session{get;private set;}
         internal event Action SummaryChanged;
+        internal bool IsDisposed {get{return disposed;}}
         internal string SummaryTitle {get{return generatedTitle.Length==0?firstQuestion:generatedTitle;}}
 
-        internal SideChatPane(PetWindow pet,Window host,PetSettings settings,string projectName,IConversationApi api=null,ConversationSession parent=null,bool allowProjectRead=true)
+        internal SideChatPane(PetWindow pet,Window host,PetSettings settings,string projectName,IConversationApi api=null,ConversationSession parent=null,bool allowProjectRead=true,
+            Action<SideChatPane,ChatMessage> replyCompleted=null)
         {
             if(pet==null)throw new ArgumentNullException("pet");if(host==null)throw new ArgumentNullException("host");if(settings==null)throw new ArgumentNullException("settings");
-            this.host=host;companionName=pet.Skin==null?TextResources.Get("sideChatPane.sideChatPane.petSkinName"):pet.Skin.Name;
+            companionName=pet.Skin==null?TextResources.Get("sideChatPane.sideChatPane.petSkinName"):pet.Skin.Name;
             this.parent=parent??pet.Conversation;
+            this.replyCompleted=replyCompleted;
             snapshot=settings.Copy();snapshot.AgentEnabled=allowProjectRead&&Directory.Exists(snapshot.AgentWorkspace)&&AgentCapabilityResolver.Resolve(snapshot,null).SupportsTools;snapshot.SaveChatHistory=false;snapshot.ReadReplies=false;snapshot.ShowPredictedMessages=false;
             snapshot.AgentGoal="";snapshot.AgentPlanMode=true;snapshot.AgentFullAccess=false;snapshot.AgentApprovalMode=AgentApprovalMode.Ask;snapshot.AgentSandboxEnabled=true;snapshot.AgentSandboxReadDirectories="";snapshot.AgentBackupFiles=false;
             string project=String.IsNullOrWhiteSpace(projectName)?TextResources.Get("sideChatPane.sideChatPane.projectStringIsNullOrWhiteSpace"):projectName;
@@ -96,7 +100,7 @@ namespace Dafeiyu
             Grid.SetRow(footer,2);Children.Add(footer);
             send.Click+=async delegate{await SendDraftAsync();};stop.Click+=async delegate{try{await Session.StopAsync();}catch(Exception error){ShowError(error);}};
             input.TextChanged+=delegate{RefreshState();};input.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key!=Key.Enter||input.IsComposing||(Keyboard.Modifiers&ModifierKeys.Shift)!=0)return;e.Handled=true;if(!Session.IsBusy)await SendDraftAsync();};
-            Session.MessageAdded+=MessageAdded;Session.StateChanged+=StateChanged;updates=new MessageUpdatePump(Session,MessageAdded);host.Closed+=HostClosed;RefreshState();
+            Session.MessageAdded+=MessageAdded;Session.StateChanged+=StateChanged;updates=new MessageUpdatePump(Session,MessageAdded);AttachHost(host);RefreshState();
         }
 
         internal async Task SendAsync(string text)
@@ -106,7 +110,10 @@ namespace Dafeiyu
             var request=snapshot.Copy();
             request.SystemPrompt=request.AgentSystemPrompt=PromptForRequest(TextResources.CaptureLanguage());
             await Session.SendTextAsync(text,request,companionName,steeringContext:parent.SnapshotPublicContext());
-            if(revision==requestRevision)GenerateTitle();
+            if(disposed||revision!=requestRevision)return;
+            var reply=Session.History.Messages.LastOrDefault(message=>message.Role=="assistant");
+            if(replyCompleted!=null&&reply!=null&&reply.Status=="complete")replyCompleted(this,reply);
+            GenerateTitle();
         }
         internal string PromptForRequest(LanguageSelection language)
         {return PersonaProfiles.LocalizeDefaultPrompt(snapshot.AgentSystemPrompt??PetSettings.DefaultAgentSystemPrompt,language)+projectPrompt;}
@@ -179,7 +186,17 @@ namespace Dafeiyu
         void RefreshState()
         {if(disposed)return;bool busy=Session.IsBusy;send.IsEnabled=!busy&&!String.IsNullOrWhiteSpace(input.Text);send.Visibility=busy?Visibility.Collapsed:Visibility.Visible;stop.Visibility=busy?Visibility.Visible:Visibility.Collapsed;status.Text=busy?TextResources.Get("sideChatPane.refreshState.busyStringIsNullOrEmpty"):String.IsNullOrEmpty(Session.LastNotice)?TextResources.Get("sideChatPane.refreshState.busyStringIsNullOrEmpty.alternativeA"):Session.LastNotice;}
         void ShowError(Exception error){if(disposed)return;LocalizedUi.Set(status,"Text",()=>(error is OperationCanceledException?TextResources.Get("sideChatPane.showError.invalidOperationExceptionErrorMessage"):error is ApiException||error is InvalidOperationException?error.Message:TextResources.Get("sideChatPane.showError.invalidOperationExceptionErrorMessage.alternativeA")));}
-        void HostClosed(object sender,EventArgs args){Dispose();}
+        internal void AttachHost(Window owner)
+        {
+            if(host!=null)host.Closed-=HostClosed;
+            host=owner;
+            if(host!=null)host.Closed+=HostClosed;
+        }
+
+        void HostClosed(object sender,EventArgs args)
+        {
+            if(ReferenceEquals(host,sender))Dispose();
+        }
         static async void ObserveStop(Task task){try{await task.ConfigureAwait(false);}catch(Exception error){System.Diagnostics.Trace.WriteLine("Temporary chat shutdown: "+error.GetType().Name);}}
         internal void CancelPendingRequests()
         {
@@ -191,7 +208,7 @@ namespace Dafeiyu
         }
         public void Dispose()
         {
-            if(disposed)return;disposed=true;host.Closed-=HostClosed;Session.MessageAdded-=MessageAdded;Session.StateChanged-=StateChanged;updates.Dispose();
+            if(disposed)return;disposed=true;AttachHost(null);Session.MessageAdded-=MessageAdded;Session.StateChanged-=StateChanged;updates.Dispose();
             try{CancelPendingRequests();}finally{Session.Dispose();}
         }
     }

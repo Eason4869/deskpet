@@ -124,7 +124,8 @@ namespace Dafeiyu
         async void CloseProactiveIfUnowned(ReplyBinding binding)
         {
             if(closing || binding.Quick!=null || binding.Full!=null || binding.Workspace==null)return;
-            var workspace=binding.Workspace;binding.Workspace=null;try{await Workspaces.CloseWorkspaceAsync(workspace.Id);}catch(Exception){binding.Workspace=workspace;}
+            var workspace=binding.Workspace;if(HasBackgroundConversationWork(workspace)||HasDetachedSideChats(workspace))return;
+            binding.Workspace=null;try{await Workspaces.CloseWorkspaceAsync(workspace.Id);}catch(Exception){binding.Workspace=workspace;}
         }
         string LastProactiveEvent(){string id;return lastProactiveByCompanion.TryGetValue(Skin.Id,out id)?id:null;}
         static void ClearEventCopy(ProactiveEvent item){if(item!=null && item.Png!=null)Array.Clear(item.Png,0,item.Png.Length);}

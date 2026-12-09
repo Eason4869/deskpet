@@ -103,7 +103,7 @@ namespace Dafeiyu
         private UpdateCoordinator updates;
         private UpdateNoticeWindow updateNotice;
         public bool IsUpdating {get{return updates!=null && updates.IsApplying;}}
-        IEnumerable<ConversationSession> ConversationSessions {get{if(conversation!=null)yield return conversation;if(workspaces!=null)foreach(var workspace in workspaces.AllOwnedWorkspaces){var session=workspace.Session;if(session!=null&&!Object.ReferenceEquals(session,conversation))yield return session;}}}
+        IEnumerable<ConversationSession> ConversationSessions {get{if(conversation!=null)yield return conversation;if(workspaces!=null)foreach(var workspace in workspaces.AllOwnedWorkspaces){var session=workspace.Session;if(session!=null&&!Object.ReferenceEquals(session,conversation))yield return session;}foreach(var side in DetachedSideSessions())yield return side;}}
         public bool HasHistorySaveWarning {get{return ConversationSessions.Any(session=>(Settings.SaveChatHistory&&!String.IsNullOrEmpty(session.HistoryWarning))||!String.IsNullOrEmpty(session.AgentTaskWarning));}}
         public string PendingSaveWarning {get{var session=ConversationSessions.FirstOrDefault(s=>!String.IsNullOrEmpty(s.AgentTaskWarning));return session!=null?session.AgentTaskWarning:TextResources.Get("petWindow.pendingSaveWarning.text");}}
         public UpdateCoordinator Updates {get{return updates ?? (updates=new UpdateCoordinator(this));}}
@@ -301,7 +301,7 @@ namespace Dafeiyu
             };
             ContextMenu.Opened+=delegate{if(GuideActive){guideMenuScope=GuideFocusScope.BlockMenuActions(ContextMenu);NotifyGuideInteraction("menu");}};
             ContextMenu.Closed+=delegate{if(guideMenuScope!=null){guideMenuScope.Dispose();guideMenuScope=null;}};
-            LocationChanged+=delegate {if(quick!=null && quick.IsVisible)quick.FollowPet();if(greeting!=null && greeting.IsVisible)greeting.FollowPet();if(updateNotice!=null && updateNotice.IsVisible)updateNotice.FollowPet();};
+            LocationChanged+=delegate {if(quick!=null && quick.IsVisible)quick.FollowPet();if(greeting!=null && greeting.IsVisible)greeting.FollowPet();if(updateNotice!=null && updateNotice.IsVisible)updateNotice.FollowPet();RefreshBackgroundChatNoticePlacement();};
             SourceInitialized+=delegate
             {
                 handle=new WindowInteropHelper(this).Handle;
@@ -338,7 +338,7 @@ namespace Dafeiyu
             {
                 if(!IsVisible)FinishVisibilityMist();
                 if(!IsPetVisible)operationGestures.VisibilityGesture();
-                Relationships.InvalidateFeedback();RefreshRendering();
+                Relationships.InvalidateFeedback();RefreshRendering();RefreshBackgroundChatNoticePlacement();
                 if(IsPetVisible)Relationships.EnqueueVisit(RelationshipCompanionId,true);
             };
             InitializeScheduledTasks();
@@ -1101,7 +1101,10 @@ namespace Dafeiyu
             if(workspace.UiObserved)return;workspace.UiObserved=true;
             // Background close clears the workspace properties; queued UI refreshes keep their original owners.
             var observedSession=workspace.Session;var observedQueue=workspace.Queue;
-            var previous=observedSession.History.Messages.LastOrDefault(m=>m.Role=="assistant"&&m.Status=="complete");string lastComplete=previous==null?"":previous.Id;bool wasBusy=false;
+            var previous=observedSession.History.Messages.LastOrDefault(m=>m.Role=="assistant"&&m.Status=="complete");
+            string lastComplete=previous==null?"":previous.Id;
+            bool wasBusy=observedSession.IsBusy||observedQueue.IsRunning;
+            int lastTerminal=observedSession.TerminalRevision;
             Action refresh=delegate
             {
                 if(workspace.IsDisposed || closing)return;
@@ -1113,8 +1116,17 @@ namespace Dafeiyu
                     if(workspace.UsesDeepSeekWeb)QueueDeepSeekWebTitle(workspace,conversation,observedSession);
                     else QueueConversationTitle(project,conversation,observedSession);
                     bool busy=observedSession.IsBusy||observedQueue.IsRunning;string status=busy?"running":"idle";var reply=observedSession.History.Messages.LastOrDefault(m=>m.Role=="assistant"&&m.Status=="complete");bool changed=conversation.Status!=status;conversation.Status=status;
-                    if(wasBusy&&!busy&&reply!=null&&reply.Id!=lastComplete){lastComplete=reply.Id;conversation.HasUnreadCompletion=!IsConversationVisible(conversation.Id);changed=true;}wasBusy=busy;
-                    if(changed){try{ProjectStore.Save(Projects);}catch(Exception){Notice=TextResources.Get("petWindow.watchConversationTitle.notice");}NotifyProjectsChanged();}
+                    int terminal=observedSession.TerminalRevision;
+                    bool completed=!busy&&(wasBusy||terminal!=lastTerminal)&&reply!=null&&reply.Id!=lastComplete;
+                    wasBusy=busy;
+                    if(!busy)lastTerminal=terminal;
+                    if(completed)
+                    {
+                        lastComplete=reply.Id;
+                        RouteConversationReplyCompletion(conversation,reply,observedSession);
+                        changed=true;
+                    }
+                    if(changed)SaveConversationCompletionState();
                 };
                 if(Dispatcher.CheckAccess())update();else Dispatcher.BeginInvoke(update);
             };
@@ -1182,12 +1194,7 @@ namespace Dafeiyu
             if(navigation!=conversationNavigationRevision||closing)return;
             project=workspace.Project;conversation=workspace.Definition;
             if(!ProjectCatalogStore.VisibleForPet(conversation,Skin.Id))return;
-            WatchConversationTitle(project,conversation,workspace);if(chat==null){chat=(Application.Current==null?null:Application.Current.Windows.OfType<ChatWindow>().FirstOrDefault(w=>w.IsVisible && !IsProactiveWindow(w)))??new ChatWindow(this,workspace);chat.Closed+=delegate{chat=null;var ignored=CloseConversationWorkspacesAsync();};}else chat.SwitchWorkspace(workspace);chat.WindowMotion.ShowExpanded(expansion);
-        }
-        async Task CloseConversationWorkspacesAsync()
-        {
-            if(closing)return;
-            var open=Workspaces.OpenWorkspaces.Where(w=>!Object.ReferenceEquals(w,quickWorkspace) && !IsProactiveWorkspace(w)).ToArray();foreach(var workspace in open){foreach(var project in Projects.Projects){var conversation=project.Conversations.FirstOrDefault(c=>c.Id==workspace.Id);if(conversation!=null){conversation.Status="idle";break;}}}try{ProjectStore.Save(Projects);}catch(Exception){ }foreach(var workspace in open)try{await Workspaces.CloseWorkspaceAsync(workspace.Id).ConfigureAwait(false);}catch(Exception){Notice=TextResources.Get("petWindow.closeConversationWorkspacesAsync.notice");}
+            WatchConversationTitle(project,conversation,workspace);MountAppWindow(workspace).WindowMotion.ShowExpanded(expansion);
         }
         // New chats remain drafts until the first submission; their project is chosen in the composer.
         public void NewActiveConversation(){BeginDraftConversation(null,chat==null?Settings.AgentEnabled:chat.WorkEntry);}
@@ -1226,7 +1233,7 @@ namespace Dafeiyu
         void ShowDraftConversation(ConversationWorkspace workspace)
         {
             conversationNavigationRevision++;
-            if(chat==null){chat=(Application.Current==null?null:Application.Current.Windows.OfType<ChatWindow>().FirstOrDefault(w=>w.IsVisible && !IsProactiveWindow(w)))??new ChatWindow(this,workspace);chat.SwitchWorkspace(workspace);chat.Closed+=delegate{chat=null;var ignored=CloseConversationWorkspacesAsync();};}else chat.SwitchWorkspace(workspace);
+            MountAppWindow(workspace);
             if(!chat.IsVisible)chat.Show();chat.Activate();
         }
         internal void OpenPluginAuthoring(InstalledPlugin selected)
@@ -1310,20 +1317,23 @@ namespace Dafeiyu
             }
             if(quick!=null&&expansion==null)quick.Hide();
             DismissGreeting();
-            if(chat==null)
-            {
-                chat=(Application.Current==null?null:Application.Current.Windows.OfType<ChatWindow>().FirstOrDefault(w=>w.IsVisible&&!IsProactiveWindow(w)))??
-                    new ChatWindow(this,CreateDraftConversation(null,Settings.AgentEnabled));
-                chat.Closed+=delegate{chat=null;var ignored=CloseConversationWorkspacesAsync();};
-            }
+            MountAppWindow();
             chat.ShowHomePage();
             chat.WindowMotion.ShowExpanded(expansion);
         }
-        bool IsConversationVisible(string id){return (chat!=null&&chat.IsVisible&&chat.ConversationId==id)||(quick!=null&&quick.IsVisible&&quickWorkspace!=null&&quickWorkspace.Id==id);}
+        bool IsConversationVisible(string id){return (WindowInUse(chat)&&chat.ConversationId==id)||(WindowInUse(quick)&&quickWorkspace!=null&&quickWorkspace.Id==id);}
         void NotifyProjectsChanged(){var changed=ProjectsChanged;if(changed!=null)changed();}
+        readonly Dictionary<string,ConversationWorkspace> detachedQuickWorkspaces=new Dictionary<string,ConversationWorkspace>(StringComparer.Ordinal);
+
         async Task ReleaseQuickWorkspaceAsync(ConversationWorkspace workspace)
         {
-            try{if(workspace.Session==null)return;await workspace.Session.WaitForIdleAsync();if(workspace.Queue!=null)await workspace.Queue.FlushAsync();if(!closing && (chat==null || chat.ConversationId!=workspace.Id)&&(quickWorkspace==null||quickWorkspace.Id!=workspace.Id))await Workspaces.CloseWorkspaceAsync(workspace.Id);}catch(Exception){Notice=TextResources.Get("petWindow.releaseQuickWorkspaceAsync.notice");}
+            try
+            {
+                if(closing||workspace.IsDisposed||HasBackgroundConversationWork(workspace)||
+                    (chat!=null&&chat.ConversationId==workspace.Id)||ReferenceEquals(quickWorkspace,workspace))return;
+                await Workspaces.CloseWorkspaceAsync(workspace.Id);
+            }
+            catch(Exception){Notice=TextResources.Get("petWindow.releaseQuickWorkspaceAsync.notice");}
         }
         public void ShowQuickChat()
         {
@@ -1333,8 +1343,14 @@ namespace Dafeiyu
             if(quick!=null&&!quick.IsVisible&&quickWorkspace!=null&&quickWorkspace.UsesDeepSeekWeb&&
                 chat!=null&&chat.ConversationId==quickWorkspace.Id)quick.Close();
             CancelInteraction();UpdateFrame();DismissGreeting();visibility.OverrideFullscreen=true;visibility.UserVisible=true;ApplyVisibility();
-            if(quick==null)AttachQuickChat(CreateQuickChatDraft(Settings.DeepSeekWebEnabled&&
-                (Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat())));
+            if(quick==null)
+            {
+                ConversationWorkspace previous;
+                detachedQuickWorkspaces.TryGetValue(Skin.Id,out previous);
+                detachedQuickWorkspaces.Remove(Skin.Id);
+                AttachQuickChat(CanRestoreConversation(previous)?previous:CreateQuickChatDraft(Settings.DeepSeekWebEnabled&&
+                    (Settings.QuickChatUsesDeepSeekWeb||UseDeepSeekWebForNewChat())));
+            }
             if(!quick.IsVisible)quick.Show();quick.FollowPet();quick.SetGuidePreview(preview);quick.Activate();if(!preview)quick.FocusInput();
         }
         ConversationWorkspace CreateQuickChatDraft(bool useWeb)
@@ -1352,8 +1368,14 @@ namespace Dafeiyu
             quick=new QuickChatWindow(this,workspace);
             quick.Closed+=delegate
             {
-                quick=null;quickWorkspace=null;visibility.OverrideFullscreen=false;PollVisibility();
-                var ignored=ReleaseQuickWorkspaceAsync(workspace);
+                quick=null;quickWorkspace=null;
+                if(!closing && HasBackgroundConversationWork(workspace))
+                    detachedQuickWorkspaces[workspace.Definition.PetId]=workspace;
+                else if(!closing)
+                {
+                    var ignored=ReleaseQuickWorkspaceAsync(workspace);
+                }
+                visibility.OverrideFullscreen=false;PollVisibility();
             };
             NotifyProjectsChanged();
         }
@@ -1533,7 +1555,7 @@ namespace Dafeiyu
             DesktopInterop.ClampWindow(handle);previousTick=watch.Elapsed.TotalSeconds;
             if(userInitiated&&!wasVisible&&IsPetVisible)PlayCompanionOperation(CompanionOperationCue.Appear);
         }
-        private void PollVisibility(){UpdateVisibilityFromForeground(false);}
+        private void PollVisibility(){UpdateVisibilityFromForeground(false);RefreshPendingWorkNotices();}
         private void UpdateVisibilityFromForeground(bool animate)
         {
             if(handle==IntPtr.Zero || closing)return;
@@ -1571,6 +1593,7 @@ namespace Dafeiyu
             }
             else if(visibility.Fullscreen)FinishVisibilityMist();
             if(visibilityItem!=null)visibilityItem.IsChecked=visibility.UserVisible;
+            RefreshBackgroundChatNoticePlacement();
         }
         bool CanAnimateVisibilityMist {get{return !closing && !sessionLocked && SystemParameters.ClientAreaAnimation;}}
         internal void PrepareStartupVisibilityMist()
@@ -1608,7 +1631,7 @@ namespace Dafeiyu
             Opacity=petDisplayed || visibilityMist.Active ? 1 : 0;
         }
         public void SetQuietMode(bool enabled)
-        {if(Settings.QuietMode!=enabled)Relationships.InvalidateFeedback();Settings.QuietMode=enabled;CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);if(enabled){DiscardScheduledTaskNotifications();StopNotificationSounds();if(trayNotification!=null)trayNotification.Close();StopReplySpeech();walking=false;if(!interaction.Active)Animation.Play("idle",0);}SaveSettings();if(quietItem!=null)quietItem.IsChecked=enabled;if(preferences!=null)preferences.RefreshState();}
+        {if(Settings.QuietMode!=enabled)Relationships.InvalidateFeedback();Settings.QuietMode=enabled;CancelHolidayEffects();RefreshHoliday();DismissGreeting(true);if(enabled){DiscardScheduledTaskNotifications();StopNotificationSounds();CloseBackgroundChatNotice();if(trayNotification!=null)trayNotification.Close();StopReplySpeech();walking=false;if(!interaction.Active)Animation.Play("idle",0);}SaveSettings();if(quietItem!=null)quietItem.IsChecked=enabled;if(preferences!=null)preferences.RefreshState();}
         public void SetClickThrough(bool enabled)
         {RecordPetInteraction();Settings.ClickThrough=enabled;if(enabled){CancelInteraction();UpdateFrame();}if(handle!=IntPtr.Zero)DesktopInterop.SetClickThrough(handle,enabled || !petDisplayed);SaveSettings();if(clickThroughItem!=null)clickThroughItem.IsChecked=enabled;if(preferences!=null)preferences.RefreshState();}
         public bool UpdateHotkey(string action,string value,out string error)
@@ -1673,7 +1696,7 @@ namespace Dafeiyu
             if(!exitPrepared)
             {
                 args.Cancel=true;if(closing||!AdmitMaintenanceExit())return;
-                closing=true;FinishVisibilityMist();InvalidateObservation(true);CancelPendingGreeting(false);
+                closing=true;FinishVisibilityMist();CloseBackgroundChatNotice();InvalidateObservation(true);CancelPendingGreeting(false);
                 // Close can be requested before Application.Run or from a host with
                 // no SynchronizationContext. Enter the dispatcher before any await.
                 Dispatcher.BeginInvoke(new Action(PrepareCloseOnDispatcherAsync));return;
@@ -1689,7 +1712,7 @@ namespace Dafeiyu
             DisposeGmailApp();
             DisposePersonalMail();
             foreach(var binding in proactiveReplies.Values.ToArray()){if(binding.Full!=null)binding.Full.Close();if(binding.Quick!=null)binding.Quick.Close();}
-            if(quick!=null)quick.Close();if(chat!=null)chat.Close();if(deepSeekWeb!=null)deepSeekWeb.Dispose();if(conversation!=null){conversation.StateChanged-=ConversationChanged;conversation.HistoryChanged-=ConversationMemoryChanged;}if(preferences!=null)preferences.Dispose();
+            if(quick!=null)quick.Close();if(chat!=null)chat.Close();DisposeDetachedSideChats();if(deepSeekWeb!=null)deepSeekWeb.Dispose();if(conversation!=null){conversation.StateChanged-=ConversationChanged;conversation.HistoryChanged-=ConversationMemoryChanged;}if(preferences!=null)preferences.Dispose();
             Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;if(greeting!=null)greeting.Close();if(updateNotice!=null)updateNotice.Close();
             Microsoft.Win32.SystemEvents.TimeChanged-=HolidayTimeChanged;
             InvalidateObservation(true);if(observationMaintenance!=null)observationMaintenance.Dispose();observationEvents.Dispose();DisposeAgentJobs();DisposeImageServices();DisposeNotificationServices();DisposeProactiveGreetingSpeech();tray.Visible=false;tray.Dispose();trayMenu.Dispose();trayIcon.Dispose();ReleaseMaintenanceExit();

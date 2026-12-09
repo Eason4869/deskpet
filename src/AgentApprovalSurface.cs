@@ -18,35 +18,43 @@ namespace Dafeiyu
         static readonly Dictionary<AgentApprovalController.Pending,AgentApprovalSurface> claims=new Dictionary<AgentApprovalController.Pending,AgentApprovalSurface>();
         readonly AgentApprovalController controller;readonly Func<AgentApprovalRequest,bool> accepts;readonly Window operationHost;
         readonly FrameworkElement inputAnchor;
-        AgentApprovalController.Pending shown;Window dialog;bool disposed,suppressClose;
+        readonly bool standalone;
+        AgentApprovalController.Pending shown;Window dialog;bool disposed,suppressClose,hostClosing;
         internal Window Presentation {get{return dialog;}}
-        internal AgentApprovalSurface(AgentApprovalController controller,Func<AgentApprovalRequest,bool> accepts,Window operationHost,FrameworkElement inputAnchor=null)
+        internal AgentApprovalSurface(AgentApprovalController controller,Func<AgentApprovalRequest,bool> accepts,Window operationHost,FrameworkElement inputAnchor=null,bool standalone=false)
         {
-            this.controller=controller;this.accepts=accepts;this.operationHost=operationHost;this.inputAnchor=inputAnchor;
-            operationHost.IsVisibleChanged+=HostVisibilityChanged;operationHost.Closed+=HostClosed;presenters.Add(this);
+            this.controller=controller;this.accepts=accepts;this.operationHost=operationHost;this.inputAnchor=inputAnchor;this.standalone=standalone;
+            operationHost.IsVisibleChanged+=HostVisibilityChanged;operationHost.Activated+=HostActivated;
+            operationHost.Closing+=HostClosing;operationHost.Closed+=HostClosed;presenters.Add(this);
             if(controller!=null)controller.Changed+=Refresh;Refresh();
         }
         internal static bool Matches(ConversationSession session,AgentApprovalRequest request)
         {
+            if(session==null)return false;
             var kernel=session.KernelSession;
             if(!String.IsNullOrEmpty(request.SessionId))return kernel!=null&&request.SessionId==kernel.SessionId;
             var task=session.CurrentAgentTask;return task!=null&&!String.IsNullOrEmpty(request.TaskId)&&request.TaskId==task.Id;
         }
         void Refresh()
         {
-            if(disposed)return;
-            var requests=controller==null?new AgentApprovalController.Pending[0]:controller.Requests.Where(p=>accepts(p.Request)).ToArray();
-            if(dialog!=null&&(!operationHost.IsVisible||!requests.Contains(shown)))ClosePresentation();
-            if(dialog!=null||!operationHost.IsVisible)return;
+            if(disposed||hostClosing||controller==null)return;
+            var requests=controller.Requests.Where(p=>accepts(p.Request)).ToArray();
+            bool isVisible=standalone||(operationHost.IsVisible&&operationHost.WindowState!=WindowState.Minimized);
+            if(dialog!=null&&(!isVisible||!requests.Contains(shown)))ClosePresentation();
+            if(disposed||dialog!=null||!isVisible)return;
+            bool foreground=operationHost.IsActive||presenters.Any(p=>p.operationHost==operationHost&&p.dialog!=null&&p.dialog.IsActive);
+            if(!standalone&&controller.RequiresForeground&&!foreground)return;
             var pending=requests.FirstOrDefault(p=>!claims.ContainsKey(p)&&!presenters.Any(other=>other!=this&&!other.disposed&&ReferenceEquals(other.controller,controller)&&other.operationHost.IsActive&&!operationHost.IsActive&&other.accepts(p.Request)));if(pending==null)return;
             claims.Add(pending,this);shown=pending;
-            var window=new Window{Name="AgentApprovalWindow",Tag=pending.Request.CallId,Owner=operationHost,SizeToContent=SizeToContent.Height};dialog=window;
+            var window=new Window{Name="AgentApprovalWindow",Tag=pending.Request.CallId,SizeToContent=SizeToContent.Height};dialog=window;
+            if(!standalone)window.Owner=operationHost;
             LocalizedUi.Window(window,()=>TextResources.Get("agentApprovalSurface.card.text"),560,460);window.MinWidth=300;window.MinHeight=0;window.Height=Double.NaN;
             var source=PresentationSource.FromVisual(operationHost);double scale=source==null?1:source.CompositionTarget.TransformToDevice.M11;
             var area=DesktopInterop.WorkArea(new System.Windows.Interop.WindowInteropHelper(operationHost).Handle);double available=Math.Max(1,area.Height/scale-24),availableWidth=Math.Max(1,area.Width/scale-24);
             window.MinWidth=Math.Min(300,availableWidth);window.Width=Math.Min(560,availableWidth);window.MaxWidth=availableWidth;window.MaxHeight=available;
             var content=Card(pending,Math.Max(1,available-110));DialogUi.Apply(window,new AdornerDecorator{Child=content});
-            window.WindowStartupLocation=WindowStartupLocation.CenterOwner;
+            if(standalone)window.Owner=null;
+            window.WindowStartupLocation=standalone?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner;
             if(AlignToInput(window))
             {
                 window.WindowStartupLocation=WindowStartupLocation.Manual;
@@ -61,8 +69,10 @@ namespace Dafeiyu
             }
             window.Closed+=delegate{
                 if(inputAnchor!=null){inputAnchor.LayoutUpdated-=align;operationHost.LocationChanged-=align;}
-                if(!suppressClose&&!pending.Result.Task.IsCompleted)pending.Decide(false);
-                if(ReferenceEquals(dialog,window)){dialog=null;shown=null;claims.Remove(pending);}RefreshPresenters();
+                if(!standalone&&!suppressClose&&!hostClosing&&!pending.Result.Task.IsCompleted)pending.Decide(false);
+                if(ReferenceEquals(dialog,window)){dialog=null;shown=null;claims.Remove(pending);}
+                if(standalone)Dispose();
+                RefreshPresenters();
             };
             window.Loaded+=delegate{AlignToInput(window);window.Opacity=1;var reject=FindReject(content);if(reject!=null)reject.Focus();};window.Show();
         }
@@ -99,7 +109,27 @@ namespace Dafeiyu
         static void RefreshPresenters(){var app=Application.Current;if(app!=null&&!app.Dispatcher.HasShutdownStarted)app.Dispatcher.BeginInvoke(new Action(delegate{foreach(var presenter in presenters.ToArray())presenter.Refresh();}));}
         void ClosePresentation(){var window=dialog;var pending=shown;dialog=null;shown=null;if(pending!=null)claims.Remove(pending);if(window!=null){suppressClose=true;try{window.Close();}finally{suppressClose=false;}}}
         void HostVisibilityChanged(object sender,DependencyPropertyChangedEventArgs args){Refresh();RefreshPresenters();}
-        void HostClosed(object sender,EventArgs args){if(shown!=null)shown.Decide(false);Dispose();}
+        void HostActivated(object sender,EventArgs args){Refresh();}
+        void HostClosing(object sender,System.ComponentModel.CancelEventArgs args)
+        {
+            hostClosing=true;
+            ClosePresentation();
+            operationHost.Dispatcher.BeginInvoke(new Action(delegate{hostClosing=false;Refresh();}));
+        }
+        void HostClosed(object sender,EventArgs args){Dispose();}
+        internal static Window ShowStandalone(AgentApprovalController controller,AgentApprovalController.Pending pending,Window appOwner)
+        {
+            if(!controller.Requests.Contains(pending))return null;
+            AgentApprovalSurface current;
+            if(claims.TryGetValue(pending,out current))
+            {
+                if(current.standalone){current.dialog.Activate();return current.dialog;}
+                current.ClosePresentation();
+            }
+            var surface=new AgentApprovalSurface(controller,r=>ReferenceEquals(r,pending.Request),appOwner,standalone:true);
+            if(surface.dialog==null)surface.Dispose();
+            return surface.dialog;
+        }
         FrameworkElement Card(AgentApprovalController.Pending pending,double maxBodyHeight)
         {
             var request=pending.Request;var body=new StackPanel();
@@ -152,6 +182,6 @@ namespace Dafeiyu
         }
         static string Bounded(string value){return value.Length<=24000?value:TextResources.Format("agentApprovalSurface.bounded.template",value.Substring(0,24000));}
         static string OperationLabel(AgentApprovalRequest request){return request.ToolName=="capture_screen"?TextResources.Get("workDevice.development.screenTitle"):request.Action=="shell"?TextResources.Get("agentApprovalSurface.operationLabel.text"):request.Action=="network"?TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeA"):request.Action=="write"?TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeB"):request.ToolName??TextResources.Get("agentApprovalSurface.operationLabel.text.alternativeC");}
-        public void Dispose(){if(disposed)return;disposed=true;if(controller!=null)controller.Changed-=Refresh;operationHost.IsVisibleChanged-=HostVisibilityChanged;operationHost.Closed-=HostClosed;presenters.Remove(this);ClosePresentation();RefreshPresenters();}
+        public void Dispose(){if(disposed)return;disposed=true;if(controller!=null)controller.Changed-=Refresh;operationHost.IsVisibleChanged-=HostVisibilityChanged;operationHost.Activated-=HostActivated;operationHost.Closing-=HostClosing;operationHost.Closed-=HostClosed;presenters.Remove(this);ClosePresentation();RefreshPresenters();}
     }
 }
