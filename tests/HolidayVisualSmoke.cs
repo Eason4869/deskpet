@@ -93,6 +93,8 @@ namespace Dafeiyu.Tests
                 Check(clearHorizontal && clearVertical,"peak mist keeps all four window edges transparent");
                 int center=alpha(width/2,height*56/100),edge=alpha(width/4,height*56/100);
                 Check(center>=150 && center<255 && edge>0 && edge<center,"peak mist has a visible center and fades out toward its sides");
+                Check(alpha(width/2,height*20/100)>=38 && alpha(width*43/100,height*95/100)>=38 &&
+                    alpha(width*62/100,height*95/100)>=38,"peak mist reaches the head and both feet");
                 var peak=transition.Clouds;
                 transition.Advance(.25);
                 var dispersing=transition.Clouds;
