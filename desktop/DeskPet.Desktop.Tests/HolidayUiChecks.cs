@@ -166,6 +166,35 @@ internal static class HolidayUiChecks
         var hidden = new HolidayController(new HolidayCalendar(), new HolidayCatalog(), new HolidayState(), _ => { });
         hidden.Refresh(new HolidayContext { PersonaId = "e-bao", CharacterId = "e-bao", LocalTime = new DateTime(2026, 10, 31), ResourceVersion = "test" });
         using (var panel = new HolidayOutfitPanel(hidden)) Check(!panel.IsVisible, "detected holiday without unlock never reveals wardrobe");
+        using var fixture = new HolidayReviewChecks.Fixture(Path.Combine(directory, "manual"), "e-bao", null, true);
+        var owner = fixture.Owner;
+        owner.Skin.PackageHolidayCatalog = new HolidayCatalog(fixture.Root);
+        owner.Holidays.ReplaceCatalog(owner.Skin.PackageHolidayCatalog);
+        fixture.Date = new DateTime(2026, 11, 2, 10, 0, 0);
+        fixture.EnterHoliday();
+        owner.ShowSettingsSection("partner");
+        var settings = (SettingsWindow)owner.GuideMainWindow!;
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var pet = owner.Pet;
+            pet.ProbeHolidayForTest();
+            var wardrobe = settings.GetLogicalDescendants().OfType<ComboBox>().Distinct().Single(c => c.Name == "HolidayOutfitPicker");
+            var ownedOutfit = owner.Holidays.OwnedOutfits.Single();
+            var transition = (HolidayTransition)typeof(PetWindow).GetField("holidayTransition", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(pet)!;
+            var advance = typeof(PetWindow).GetMethod("AdvanceHoliday", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            wardrobe.SelectedIndex = 1;
+            Check(owner.HasOpenPanel && transition.Active && transition.IsManual && pet.CommittedHolidayOutfit == null, "manual selection animates over the original while Settings stays open");
+            Check(fixture.HolidayStore.Load().ForCharacter(owner.Skin.PickerKey).PreferredOutfitId == ownedOutfit.OutfitId, "manual choice autosaves before cloud commit");
+            pet.ProbeHolidayForTest();
+            advance.Invoke(pet, new object[] { .85 });
+            Check(pet.CommittedHolidayOutfit == ownedOutfit, "manual animation takes effect with Settings still open");
+            wardrobe.SelectedIndex = 0;
+            Check(transition.Active && transition.IsManual && pet.CommittedHolidayOutfit == ownedOutfit, "default selection reuses the same cloud transition");
+            advance.Invoke(pet, new object[] { .85 });
+            Check(pet.CommittedHolidayOutfit == null && fixture.HolidayStore.Load().ForCharacter(owner.Skin.PickerKey).PreferredOutfitId == null, "default takes effect and autosaves without Settings Save");
+        }
+        finally { settings.Close(); }
         return checks;
     }
 }

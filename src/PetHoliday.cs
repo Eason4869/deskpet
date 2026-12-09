@@ -95,7 +95,7 @@ namespace Dafeiyu
             holidayPlayback.Cancel();holidayTransition.FinishImmediately();holidayTransition.TakeCommit();
             holidayCommitted=holidayTarget=null;holidaySourceKey=holidayFailedKey=null;
             holidayAssets=new HolidayVisualAssets(open);
-            Holidays=controller??new HolidayController(new HolidayCalendar(),Skin.PackageHolidayCatalog??(Skin.Bundle==null?new HolidayCatalog():Skin.Bundle.CreateHolidayCatalog()),new HolidayStateStore(Path.Combine(Store.DirectoryPath,"holiday-state.json")));
+            Holidays=controller??new HolidayController(new HolidayCalendar(),Skin.PackageHolidayCatalog??(Skin.Bundle==null?new HolidayCatalog():Skin.Bundle.CreateHolidayCatalog()),new HolidayStateStore(Path.Combine(Store.DirectoryPath,"holiday-state.json")),delayStartupTransition:true);
             Holidays.Changed+=HolidayChanged;
             var surface=image as HolidayPetImage;if(surface!=null){surface.DrawClouds=DrawHolidayClouds;surface.FrameRendered=HolidayFrameRendered;}
             RefreshHoliday();if(!Skin.IsOfficial){var restore=RestoreLocalOutfitsAsync();}
@@ -106,16 +106,20 @@ namespace Dafeiyu
         {get{return DialogueBusy || DictationActive || LiveActive || HasActiveAgentJobs || questionController!=null&&questionController.Requests.Count!=0 || HasQueuedMessages || ConversationSessions.Any(s=>s.IsBusy || s.NeedsExecutionReconciliation);}}
         bool HolidayBusinessBusy
         {get{return CompanionBusinessBusy || watch.Elapsed.TotalSeconds<completionUntil;}}
-        bool HolidayCanAnimate
-        {get{return !closing && IsPetVisible && !Paused && !dragging && !walking && !dropMotion.Active && !interaction.Active && Animation.State=="idle" && !Settings.QuietMode && !Settings.ClickThrough && !sessionLocked && !IsUpdating && !GuideActive && !HolidayBusinessBusy && !clickTimer.IsEnabled && (updates==null || !updates.HasRestartCountdown) && (ContextMenu==null || !ContextMenu.IsOpen) && (trayMenu==null || !trayMenu.Visible) && (palette==null || !palette.IsVisible) && !DesktopInterop.ForegroundIsFullScreen(handle);}}
+        bool HolidayCanWaitForAnimation
+        {get{return !closing && IsPetVisible && !Paused && !Settings.QuietMode && !Settings.ClickThrough && !sessionLocked && !IsUpdating && !GuideActive && (updates==null || !updates.HasRestartCountdown) && !DesktopInterop.ForegroundIsFullScreen(handle);}}
+        bool HolidayAnimationIdle
+        {get{return !dragging && !walking && !dropMotion.Active && !interaction.Active && Animation.State=="idle" && !HolidayBusinessBusy && !clickTimer.IsEnabled && (ContextMenu==null || !ContextMenu.IsOpen) && (trayMenu==null || !trayMenu.Visible) && (palette==null || !palette.IsVisible);}}
+        bool HolidayCanAnimate {get{return HolidayCanWaitForAnimation && HolidayAnimationIdle;}}
         internal void RefreshHoliday()
         {
             if(Holidays==null || holidayRefreshing)return;
             Animation.ClipOverride=ResolveHolidayActionClip;
             holidayRefreshing=true;
             try {
-                bool can=HolidayCanAnimate;
-                Holidays.Refresh(new HolidayContext{PersonaId=Skin.Id,CharacterId=Skin.OutfitCharacterId,StateKey=Skin.PickerKey,LocalTime=HolidayLocalTime(),MonotonicSeconds=watch.Elapsed.TotalSeconds,CanPlayEasterEgg=can && Animation.State=="idle" && !holidayTransition.Active && holidayFailedKey==null,CanAnimateTransition=can,ResourceVersion=Skin.BuiltinCharacterId+":"+Skin.NativeSourceKey});
+                bool canWait=HolidayCanWaitForAnimation;
+                bool can=canWait && HolidayAnimationIdle;
+                Holidays.Refresh(new HolidayContext{PersonaId=Skin.Id,CharacterId=Skin.OutfitCharacterId,StateKey=Skin.PickerKey,LocalTime=HolidayLocalTime(),MonotonicSeconds=watch.Elapsed.TotalSeconds,CanPlayEasterEgg=can && Animation.State=="idle" && !holidayTransition.Active && holidayFailedKey==null,CanAnimateTransition=can,CanWaitForStartupTransition=canWait,ResourceVersion=Skin.BuiltinCharacterId+":"+Skin.NativeSourceKey});
                 if(!can || (holidayPlayback.Active && (holidayPlayback.Ticket==null || holidayPlayback.Ticket.Revision!=Holidays.Revision)))CancelHolidayPlayback();
                 RefreshHolidayAppearance(can);
                 if(!String.IsNullOrEmpty(Holidays.PersistenceWarning) && Holidays.PersistenceWarning!=holidayWarningShown){holidayWarningShown=Holidays.PersistenceWarning;Notice=TextResources.Format("petHoliday.refreshHoliday.noticeHolidaysPersistenceWarning",Holidays.PersistenceWarning);if(preferences!=null)preferences.ShowNotice(Notice);}
@@ -136,7 +140,7 @@ namespace Dafeiyu
             if(HolidayKey(holidayTarget)!=desiredKey) {
                 CancelHolidayPlayback();holidayTarget=desired;
                 if(holidayFailedKey!=desiredKey)holidayFailedKey=null;
-                if(animate && Holidays.TransitionRequested && holidayCommitted!=desired){holidayTransition.Start(desiredKey);}
+                if(animate && Holidays.TransitionRequested && holidayCommitted!=desired){holidayTransition.Start(desiredKey,Holidays.ManualTransitionRequested);}
                 else {holidayTransition.FinishImmediately();holidayTransition.TakeCommit();CommitHolidayAppearance();}
                 Holidays.AcknowledgeTransition();
             }

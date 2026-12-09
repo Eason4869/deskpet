@@ -35,7 +35,11 @@ internal sealed partial class PetWindow
     internal Func<double>? HolidayMonotonicNow { get; set; }
     internal Func<double>? HolidayHoverRandom { get; set; }
     private double HolidaySeconds => HolidayMonotonicNow?.Invoke() ?? clock.Elapsed.TotalSeconds;
-    private bool HolidaySafe => sessionInteractive && IsVisible && !fullscreenHidden && !Paused && !dragging && !drop.Active && !owner.Settings.QuietMode && !owner.Settings.ClickThrough && !owner.HasOpenPanel && !owner.HolidayBusinessBusy && action == "idle";
+    private bool HolidayCanWaitForAnimation => sessionInteractive && IsVisible && !fullscreenHidden && !Paused && !owner.IsExiting && !owner.GuideLocked && !owner.Settings.QuietMode && !owner.Settings.ClickThrough;
+    private bool HolidayAnimationReady => HolidayCanWaitForAnimation && !dragging && !drop.Active && !owner.HolidayBusinessBusy && action == "idle";
+    private bool HolidaySafe => HolidayAnimationReady && !owner.HasOpenPanel;
+    private bool HolidayManualSafe => HolidayAnimationReady && !owner.ObservationBlockingPanel(true);
+    private bool HolidayTransitionSafe(bool manual) => manual ? HolidayManualSafe : HolidaySafe;
     private string ResourceVersion => owner.Skin.PackVersion ?? "builtin-1";
     private static string? OutfitKey(OutfitDefinition? outfit) => outfit == null ? null : outfit.CharacterId + ":" + outfit.OutfitId + ":" + outfit.Version + ":" + outfit.SourceKey;
 
@@ -61,7 +65,7 @@ internal sealed partial class PetWindow
     {
         if (disposedHoliday || !ReferenceEquals(sprite.Skin, owner.Skin)) return;
         ApplyHolidayBusinessAction();
-        if (!HolidaySafe) CancelHoliday();
+        if (!HolidayTransitionSafe(holidayTransition.Active && holidayTransition.IsManual)) CancelHoliday();
         RefreshHoliday(true);
     }
     private void ApplyHolidayBusinessAction()
@@ -81,7 +85,7 @@ internal sealed partial class PetWindow
     private void RefreshHoliday(bool force = false)
     {
         if (disposedHoliday || refreshingHoliday) return;
-        if ((holidayPlayback.Active || holidayTransition.Active) && !HolidaySafe) CancelHoliday();
+        if (holidayPlayback.Active && !HolidaySafe || holidayTransition.Active && !HolidayTransitionSafe(holidayTransition.IsManual)) CancelHoliday();
         var now = HolidaySeconds;
         if (!force && now < holidayProbeAt) return;
         holidayProbeAt = now + 1;
@@ -92,7 +96,9 @@ internal sealed partial class PetWindow
                 PersonaId = owner.Skin.Id, CharacterId = owner.Skin.OutfitCharacterId, StateKey = owner.Skin.PickerKey,
                 LocalTime = HolidayLocalNow(), MonotonicSeconds = now, ResourceVersion = ResourceVersion,
                 CanPlayEasterEgg = HolidaySafe && OutfitKey(committedOutfit) == OutfitKey(owner.Holidays.EffectiveOutfit) && committedOutfit != null && rejectedOutfit != OutfitKey(committedOutfit),
-                CanAnimateTransition = HolidaySafe
+                CanAnimateTransition = HolidaySafe,
+                CanAnimateManualTransition = HolidayManualSafe,
+                CanWaitForStartupTransition = HolidayCanWaitForAnimation
             });
             SynchronizeHolidayAppearance();
             if (HolidaySafe)
@@ -116,14 +122,17 @@ internal sealed partial class PetWindow
         if (OutfitKey(desired) == OutfitKey(committedOutfit))
         {
             if (holidayTransition.Active && holidayTransition.TargetOutfitId != desired?.OutfitId) { holidayTransition.FinishImmediately(); clouds.InvalidateVisual(); }
+            owner.Holidays.AcknowledgeTransition();
             return;
         }
-        if (owner.Holidays.TransitionRequested && HolidaySafe)
+        bool manual = owner.Holidays.ManualTransitionRequested;
+        if (owner.Holidays.TransitionRequested && HolidayTransitionSafe(manual))
         {
-            if (!holidayTransition.Active || holidayTransition.TargetOutfitId != desired?.OutfitId) holidayTransition.Start(desired?.OutfitId);
+            if (!holidayTransition.Active || holidayTransition.TargetOutfitId != desired?.OutfitId || holidayTransition.IsManual != manual)
+                holidayTransition.Start(desired?.OutfitId, manual);
             owner.Holidays.AcknowledgeTransition();
         }
-        else if (!holidayTransition.Active || !HolidaySafe)
+        else if (!holidayTransition.Active || !HolidayTransitionSafe(holidayTransition.IsManual))
         {
             holidayTransition.FinishImmediately(); owner.Holidays.AcknowledgeTransition(); CommitHolidayAppearance();
         }

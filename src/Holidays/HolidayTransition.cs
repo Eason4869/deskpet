@@ -10,6 +10,7 @@ namespace Dafeiyu
     public sealed class HolidayTransition
     {
         double elapsed;bool committed;
+        public bool IsManual {get;private set;}
         public string TargetOutfitId {get;private set;} public bool Active {get;private set;} public bool CommitPending {get;private set;}
         public double Progress {get{return Math.Min(1,elapsed/.8);}}
         public double Opacity {get{return !Active?0:elapsed<.25?elapsed/.25:elapsed<=.45?1:Math.Max(0,(.8-elapsed)/.35);}}
@@ -22,7 +23,7 @@ namespace Dafeiyu
                 }return new ReadOnlyCollection<HolidayCloud>(clouds);
             }
         }
-        public void Start(string targetOutfitId){TargetOutfitId=targetOutfitId;elapsed=0;committed=false;CommitPending=false;Active=true;}
+        public void Start(string targetOutfitId,bool manual=false){IsManual=manual;TargetOutfitId=targetOutfitId;elapsed=0;committed=false;CommitPending=false;Active=true;}
         public void Advance(double deltaSeconds)
         {if(!Active || Double.IsNaN(deltaSeconds) || Double.IsInfinity(deltaSeconds) || deltaSeconds<=0)return;elapsed+=deltaSeconds;if(elapsed>=.35 && !committed){committed=true;CommitPending=true;}if(elapsed>=.8){elapsed=.8;Active=false;}}
         public bool TakeCommit(){if(!CommitPending)return false;CommitPending=false;return true;}

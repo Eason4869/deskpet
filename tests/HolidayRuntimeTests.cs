@@ -46,10 +46,95 @@ namespace Dafeiyu.Tests
                 var noArt=new HolidayController(new HolidayCalendar(),new HolidayCatalog(new[]{new OutfitDefinition("e-bao","halloween-v1","halloween","missing","1",false,false,new[]{egg},null,egg,null,"动作")}),state,s=>{});noArt.Refresh(Context(new DateTime(2026,10,31),0));
                 Check(noArt.EffectiveOutfit==null && noArt.OwnedOutfits.Count==1 && !noArt.OwnedOutfits[0].Ready,"missing artwork preserves unavailable ownership");
                 var trusted=Context(new DateTime(2026,10,31),0);trusted.CharacterId=null;c.Refresh(trusted);Check(c.EffectiveOutfit==null && c.OwnedOutfits.Count==0 && !c.Enabled,"untrusted custom character cannot wear builtin outfit");
+                ManualSelectionPublishesAnimation();
+                StartupTransitionWaitsForIdle();
                 RuntimeUnavailablePreservesOwnership();
                 RuntimeUnavailableDoesNotChooseAnotherOutfit();
                 Check(saves>0,"state changes saved");Console.WriteLine("Holiday runtime tests: "+passed+" passed");return 0;
             }catch(Exception e){Console.WriteLine("FAIL holiday runtime: "+e);return 1;}
+        }
+        static void ManualSelectionPublishesAnimation()
+        {
+            var catalog=Catalog();var state=new HolidayState();
+            state.Unlock("e-bao","halloween-v1");
+            var input=Context(new DateTime(2026,11,2,10,0,0),0);
+            input.CanAnimateTransition=false;input.CanAnimateManualTransition=true;
+            int saves=0,notifications=0;bool requestAtFirstNotification=false,savedAtFirstNotification=false;
+            var controller=new HolidayController(new HolidayCalendar(),catalog,state,s=>saves++);
+            controller.Refresh(input);
+            controller.Changed+=(sender,args)=>{
+                if(++notifications!=1)return;
+                requestAtFirstNotification=controller.TransitionRequested && controller.ManualTransitionRequested;
+                savedAtFirstNotification=saves==1;
+                controller.Refresh(input);
+                controller.AcknowledgeTransition();
+            };
+            Check(controller.SelectOwnedOutfit("halloween-v1"),"owned wardrobe selection succeeds");
+            Check(requestAtFirstNotification && savedAtFirstNotification,"manual selection saves and requests animation before the view sees the new outfit");
+            Check(notifications==1 && saves==1 && !controller.TransitionRequested && controller.EffectiveOutfit.OutfitId=="halloween-v1","manual selection publishes once and preserves the view acknowledgment");
+            notifications=0;saves=0;
+            controller.SelectOwnedOutfit("halloween-v1");
+            Check(!requestAtFirstNotification && controller.EffectiveOutfit.OutfitId=="halloween-v1","reselecting the same outfit does not replay the animation");
+            notifications=0;saves=0;
+            controller.SelectOwnedOutfit(null);
+            Check(requestAtFirstNotification && savedAtFirstNotification && controller.EffectiveOutfit==null,"returning to original uses the same animation and autosave");
+            input.CanAnimateManualTransition=false;controller.Refresh(input);notifications=0;saves=0;
+            controller.SelectOwnedOutfit("halloween-v1");
+            Check(!requestAtFirstNotification && savedAtFirstNotification && controller.EffectiveOutfit!=null,"manual choice applies and saves even when animation is unsafe");
+        }
+        static void StartupTransitionWaitsForIdle()
+        {
+            var holiday=Catalog().Find("e-bao","halloween-v1");
+            var preferred=new OutfitDefinition("e-bao","preferred","christmas","preferred","1",true,true,holiday.Clips,null,holiday.EasterEgg,null,"action");
+            var catalog=new HolidayCatalog(new[]{holiday,preferred});
+            var state=new HolidayState();
+            state.Unlock("e-bao",preferred.OutfitId);state.ForCharacter("e-bao").PreferredOutfitId=preferred.OutfitId;
+            var input=Context(new DateTime(2026,10,31,10,0,0),5);
+            input.CanAnimateTransition=false;input.CanWaitForStartupTransition=true;
+            int saves=0;
+            var controller=new HolidayController(new HolidayCalendar(),catalog,state,s=>saves++,delayStartupTransition:true);
+            controller.Refresh(input);
+            Check(controller.EffectiveOutfit==preferred && !controller.TransitionRequested && saves==0,"cold startup shows preferred appearance and leaves event unconsumed");
+            input.MonotonicSeconds=34.99;input.CanAnimateTransition=true;controller.Refresh(input);
+            Check(controller.EffectiveOutfit==preferred && !controller.TransitionRequested && saves==0,"idle before thirty seconds cannot switch early");
+            input.MonotonicSeconds=35;input.CanAnimateTransition=false;controller.Refresh(input);
+            Check(controller.EffectiveOutfit==preferred && !controller.TransitionRequested && saves==0,"busy at thirty seconds waits without consuming the transition");
+            input.MonotonicSeconds=42;input.CanAnimateTransition=true;controller.Refresh(input);
+            Check(controller.EffectiveOutfit==holiday && controller.TransitionRequested && !controller.ManualTransitionRequested && saves==1,"first idle frame during grace requests the automatic transition");
+            controller.AcknowledgeTransition();controller.Refresh(input);
+            Check(!controller.TransitionRequested && saves==1,"acknowledged startup animation does not replay");
+            var restarted=new HolidayController(new HolidayCalendar(),catalog,state,s=>{},delayStartupTransition:true);
+            input.MonotonicSeconds=0;restarted.Refresh(input);
+            Check(restarted.EffectiveOutfit==holiday && !restarted.TransitionRequested,"restart after transition shows holiday outfit immediately");
+
+            var busy=new HolidayController(new HolidayCalendar(),catalog,new HolidayState(),s=>{},delayStartupTransition:true);
+            input.CanAnimateTransition=false;busy.Refresh(input);
+            input.MonotonicSeconds=44.99;busy.Refresh(input);
+            Check(busy.EffectiveOutfit==null && !busy.TransitionRequested,"busy startup holds the original until the grace deadline");
+            input.MonotonicSeconds=45;busy.Refresh(input);
+            input.CanAnimateTransition=true;busy.Refresh(input);
+            Check(busy.EffectiveOutfit==holiday && !busy.TransitionRequested,"busy after forty-five seconds switches silently without replay");
+
+            var hidden=new HolidayController(new HolidayCalendar(),catalog,new HolidayState(),s=>{},delayStartupTransition:true);
+            input.MonotonicSeconds=0;input.CanAnimateTransition=false;input.CanWaitForStartupTransition=false;hidden.Refresh(input);
+            input.MonotonicSeconds=30;hidden.Refresh(input);
+            Check(hidden.EffectiveOutfit==holiday && !hidden.TransitionRequested,"hidden or quiet startup switches silently at thirty seconds");
+
+            var manual=new HolidayController(new HolidayCalendar(),catalog,new HolidayState(),s=>{},delayStartupTransition:true);
+            input.MonotonicSeconds=0;input.CanAnimateTransition=true;manual.Refresh(input);
+            manual.SelectOwnedOutfit(null);
+            input.MonotonicSeconds=30;manual.Refresh(input);
+            Check(manual.EffectiveOutfit==null && !manual.TransitionRequested,"manual choice wins during the startup delay");
+
+            var midnight=new HolidayController(new HolidayCalendar(),catalog,new HolidayState(),s=>{},delayStartupTransition:true);
+            input.LocalTime=new DateTime(2026,10,30,23,59,55);input.MonotonicSeconds=0;midnight.Refresh(input);
+            input.LocalTime=input.LocalTime.AddSeconds(5);input.MonotonicSeconds=5;midnight.Refresh(input);
+            Check(midnight.EffectiveOutfit==holiday && midnight.TransitionRequested,"live midnight keeps the immediate event transition");
+
+            var expired=new HolidayController(new HolidayCalendar(),catalog,new HolidayState(),s=>{},delayStartupTransition:true);
+            input.LocalTime=new DateTime(2026,10,31,23,59,55);input.MonotonicSeconds=0;expired.Refresh(input);
+            input.LocalTime=input.LocalTime.AddSeconds(5);input.MonotonicSeconds=5;expired.Refresh(input);
+            Check(expired.EffectiveOutfit==null && !expired.TransitionRequested,"an expired holiday discards the startup transition");
         }
         static void RuntimeUnavailablePreservesOwnership()
         {

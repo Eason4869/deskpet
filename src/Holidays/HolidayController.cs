@@ -10,6 +10,7 @@ namespace Dafeiyu
     {
         public string PersonaId {get;set;} public string CharacterId {get;set;} public DateTime LocalTime {get;set;}
         public double MonotonicSeconds {get;set;} public bool CanPlayEasterEgg {get;set;} public bool CanAnimateTransition {get;set;}
+        public bool CanAnimateManualTransition {get;set;} public bool CanWaitForStartupTransition {get;set;}
         public string ResourceVersion {get;set;}
         public string StateKey {get;set;}
         internal HolidayContext Copy(){return (HolidayContext)MemberwiseClone();}
@@ -35,7 +36,11 @@ namespace Dafeiyu
     }
     public sealed class HolidayController
     {
+        const double StartupTransitionDelaySeconds=30;
+        const double StartupTransitionGraceSeconds=15;
         readonly HolidayCalendar calendar;HolidayCatalog catalog;readonly HolidayState state;readonly Action<HolidayState> save;
+        readonly bool delayStartupTransition;
+        double? startupTransitionAt;
         readonly Dictionary<string,double> cooldowns=new Dictionary<string,double>(StringComparer.Ordinal);
         HolidayContext context;IList<HolidayOccurrence> events=new List<HolidayOccurrence>();HolidayPlaybackTicket ticket;
         bool hoverConsumed;bool runtimeOriginalFallback;string fingerprint;string pendingUnlockNotice;
@@ -44,6 +49,7 @@ namespace Dafeiyu
         public HolidayCatalog Catalog {get{return catalog;}}
         public OutfitDefinition EffectiveOutfit {get;private set;} public HolidayOccurrence ActiveOccurrence {get;private set;}
         public long Revision {get;private set;} public bool TransitionRequested {get;private set;}
+        public bool ManualTransitionRequested {get;private set;}
         public bool PersistencePending {get;private set;} public string PersistenceWarning {get;private set;} public string UnlockNotice {get;private set;}
         public bool WardrobeVisible {get{return state.WardrobeDiscovered;}}
         public bool Enabled {get{return context!=null && ValidCharacter(context.CharacterId) && Role().Enabled;}}
@@ -56,10 +62,13 @@ namespace Dafeiyu
                 return new ReadOnlyCollection<OutfitDefinition>(result);
             }
         }
-        public HolidayController(HolidayCalendar calendar,HolidayCatalog catalog,HolidayStateStore store):this(calendar,catalog,Load(store),store.Save){PersistenceWarning=store.Warning;}
+        public HolidayController(HolidayCalendar calendar,HolidayCatalog catalog,HolidayStateStore store,bool delayStartupTransition=false):this(calendar,catalog,Load(store),store.Save,delayStartupTransition){PersistenceWarning=store.Warning;}
         static HolidayState Load(HolidayStateStore store){if(store==null)throw new ArgumentNullException("store");return store.Load();}
-        public HolidayController(HolidayCalendar calendar,HolidayCatalog catalog,HolidayState state,Action<HolidayState> save)
-        {if(calendar==null || catalog==null || state==null || save==null)throw new ArgumentNullException("Holiday dependencies");this.calendar=calendar;this.catalog=catalog;this.state=state;this.save=save;}
+        public HolidayController(HolidayCalendar calendar,HolidayCatalog catalog,HolidayState state,Action<HolidayState> save,bool delayStartupTransition=false)
+        {
+            if(calendar==null || catalog==null || state==null || save==null)throw new ArgumentNullException("Holiday dependencies");
+            this.calendar=calendar;this.catalog=catalog;this.state=state;this.save=save;this.delayStartupTransition=delayStartupTransition;
+        }
         // Read-only selection preview for asynchronous native preparation. It does
         // not consume transitions, unlocks, greetings or the active role context.
         public OutfitDefinition PreviewOutfit(string character,string stateKey,DateTime localTime,HolidayCatalog source)
@@ -69,9 +78,15 @@ namespace Dafeiyu
             if(!role.Enabled)return null;
             var occurrences=calendar.Resolve(localTime.Date);var automatic=source.Active(character,occurrences);
             if(automatic!=null){var occurrence=occurrences.First(x=>x.Id==automatic.HolidayId);var activity=role.Activities.FirstOrDefault(x=>x.InstanceKey==occurrence.InstanceKey);if(activity==null||!activity.ManualOverride)return automatic;}
-            if(!String.IsNullOrEmpty(role.PreferredOutfitId)&&role.UnlockedOutfits.Contains(role.PreferredOutfitId)){var preferred=source.Find(character,role.PreferredOutfitId);if(preferred!=null&&preferred.Ready)return preferred;}
-            return null;
+            return ResolvePreferredOutfit(character,role,source);
         }
+        static OutfitDefinition ResolvePreferredOutfit(string character,HolidayCharacterState role,HolidayCatalog source)
+        {
+            if(String.IsNullOrEmpty(role.PreferredOutfitId) || !role.UnlockedOutfits.Contains(role.PreferredOutfitId))return null;
+            var preferred=source.Find(character,role.PreferredOutfitId);
+            return preferred!=null && preferred.Ready?preferred:null;
+        }
+        bool CanAnimateManual {get{return context.CanAnimateTransition || context.CanAnimateManualTransition;}}
         public void ReplaceCatalog(HolidayCatalog replacement)
         {
             if(replacement==null)throw new ArgumentNullException("replacement");
@@ -95,50 +110,68 @@ namespace Dafeiyu
         {
             if(value==null)throw new ArgumentNullException("value");
             if(Double.IsNaN(value.MonotonicSeconds) || Double.IsInfinity(value.MonotonicSeconds))throw new ArgumentException("Invalid monotonic clock.");
-            if(context!=null && (context.PersonaId!=value.PersonaId || context.StateKey!=value.StateKey || context.CharacterId!=value.CharacterId || context.LocalTime.Date!=value.LocalTime.Date || context.ResourceVersion!=value.ResourceVersion)){runtimeOriginalFallback=false;rejectedOutfit=null;}
+            if(context==null) {
+                if(delayStartupTransition)startupTransitionAt=value.MonotonicSeconds+StartupTransitionDelaySeconds;
+            }else {
+                bool scopeChanged=context.PersonaId!=value.PersonaId || context.StateKey!=value.StateKey || context.CharacterId!=value.CharacterId || context.LocalTime.Date!=value.LocalTime.Date;
+                if(scopeChanged){startupTransitionAt=null;AcknowledgeTransition();}
+                if(scopeChanged || context.ResourceVersion!=value.ResourceVersion){runtimeOriginalFallback=false;rejectedOutfit=null;}
+            }
+            if(startupTransitionAt.HasValue && value.MonotonicSeconds>=startupTransitionAt.Value &&
+                (value.CanAnimateTransition || !value.CanWaitForStartupTransition || value.MonotonicSeconds>=startupTransitionAt.Value+StartupTransitionGraceSeconds))
+                startupTransitionAt=null;
             context=value.Copy();events=calendar.Resolve(context.LocalTime.Date);
             Recompute();
             if(ticket!=null && (!Current(ticket) || !context.CanPlayEasterEgg))CancelHover();
         }
-        void Recompute(bool notifyEvenIfUnchanged=false)
+        void Recompute(bool notifyEvenIfUnchanged=false,bool manualSelection=false)
         {
-            bool saved=false;var previous=EffectiveOutfit;HolidayOccurrence active=null;OutfitDefinition desired=null;
+            bool saved=manualSelection;var previous=EffectiveOutfit;HolidayOccurrence active=null;OutfitDefinition desired=null;
             if(ValidCharacter(context.CharacterId)) {
                 var role=Role();var automatic=catalog.Active(context.CharacterId,events);
                 if(automatic!=null)active=events.First(x=>x.Id==automatic.HolidayId);
                 if(role.Enabled && !runtimeOriginalFallback) {
+                    var preferred=ResolvePreferredOutfit(context.CharacterId,role,catalog);
+                    desired=preferred;
                     if(active!=null) {
                         var activity=Activity(active);
-                        if(!activity.ManualOverride)desired=automatic;
-                        if(!activity.TransitionShown){activity.TransitionShown=true;saved=true;if(desired!=null && context.CanAnimateTransition)TransitionRequested=true;}
-                    }
-                    if(desired==null && !String.IsNullOrEmpty(role.PreferredOutfitId) && role.UnlockedOutfits.Contains(role.PreferredOutfitId)) {
-                        var preferred=catalog.Find(context.CharacterId,role.PreferredOutfitId);if(preferred!=null && preferred.Ready)desired=preferred;
+                        bool changingOutfit=!activity.ManualOverride && automatic!=preferred;
+                        // Leave the occurrence unconsumed until the startup delay ends.
+                        if(!startupTransitionAt.HasValue || activity.TransitionShown || !changingOutfit) {
+                            if(!activity.ManualOverride)desired=automatic;
+                            if(!activity.TransitionShown) {
+                                activity.TransitionShown=true;saved=true;
+                                if(changingOutfit && context.CanAnimateTransition){TransitionRequested=true;ManualTransitionRequested=false;}
+                            }
+                        }
                     }
                 }
             }
             EffectiveOutfit=desired;ActiveOccurrence=active;
-            // Busy/hidden/paused frames must never leave a delayed celebration queued.
-            if(!context.CanAnimateTransition)TransitionRequested=false;
+            if(manualSelection) {
+                TransitionRequested=ManualTransitionRequested=CanAnimateManual && Enabled && previous!=desired;
+            }else if(!(ManualTransitionRequested?CanAnimateManual:context.CanAnimateTransition)) {
+                AcknowledgeTransition();
+            }
             string next=context.StateKey+"|"+context.PersonaId+"|"+context.CharacterId+"|"+context.LocalTime.Date.Ticks+"|"+String.Join(",",events.Select(x=>x.InstanceKey+":"+x.Stage))+"|"+Enabled+"|"+(desired==null?"":desired.OutfitId+":"+desired.Version+":"+desired.SourceKey+":"+IsOwned(desired.OutfitId))+"|"+context.ResourceVersion;
             bool changed=next!=fingerprint;
             if(changed){fingerprint=next;Revision++;if(ticket!=null && !Current(ticket))CancelHover();}
             if(saved)Persist();
             if(changed || saved || notifyEvenIfUnchanged)Notify();
         }
-        public void AcknowledgeTransition(){TransitionRequested=false;}
+        public void AcknowledgeTransition(){TransitionRequested=ManualTransitionRequested=false;}
         public bool ReportUnavailable(OutfitDefinition outfit)
         {
             if(!catalog.ReportUnavailable(outfit))return false;
             if(Object.ReferenceEquals(EffectiveOutfit,outfit)) {
-                runtimeOriginalFallback=true;rejectedOutfit=outfit;TransitionRequested=false;CancelHover();Recompute();
+                runtimeOriginalFallback=true;rejectedOutfit=outfit;AcknowledgeTransition();CancelHover();Recompute();
             }else Notify();
             return true;
         }
         public void SetEnabled(bool enabled)
         {
             if(context==null || !ValidCharacter(context.CharacterId) || Role().Enabled==enabled)return;
-            Role().Enabled=enabled;runtimeOriginalFallback=false;rejectedOutfit=null;CancelHover();if(!enabled)TransitionRequested=false;Recompute();Persist();Notify();
+            Role().Enabled=enabled;runtimeOriginalFallback=false;rejectedOutfit=null;CancelHover();if(!enabled)AcknowledgeTransition();Recompute();Persist();Notify();
         }
         public bool SelectOwnedOutfit(string outfitId)
         {
@@ -147,7 +180,7 @@ namespace Dafeiyu
             runtimeOriginalFallback=false;rejectedOutfit=null;
             role.PreferredOutfitId=String.IsNullOrEmpty(outfitId)?null:outfitId;
             if(ActiveOccurrence!=null)Activity(ActiveOccurrence).ManualOverride=true;
-            CancelHover();Recompute();TransitionRequested=context.CanAnimateTransition && role.Enabled;Persist();Notify();return true;
+            CancelHover();Recompute(manualSelection:true);return true;
         }
         bool IsOwned(string outfitId){return ValidCharacter(context.CharacterId) && Role().UnlockedOutfits.Contains(outfitId);}
         public void LeaveHover(){hoverConsumed=false;}

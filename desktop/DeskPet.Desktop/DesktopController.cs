@@ -75,7 +75,7 @@ internal sealed partial class DesktopController : IDisposable
         DataDirectory = runtime.DataDirectory;
         Relationships=new RelationshipRuntime(DataDirectory,action=>Dispatcher.UIThread.Post(action),DataMaintenance);
         Directory.CreateDirectory(DataDirectory);
-        Holidays = holidays ?? new HolidayController(new HolidayCalendar(), SpriteAssets.BundledEbao?.CreateHolidayCatalog() ?? new HolidayCatalog(), new HolidayStateStore(Path.Combine(DataDirectory, "holiday-state.json")));
+        Holidays = holidays ?? new HolidayController(new HolidayCalendar(), SpriteAssets.BundledEbao?.CreateHolidayCatalog() ?? new HolidayCatalog(), new HolidayStateStore(Path.Combine(DataDirectory, "holiday-state.json")), delayStartupTransition: true);
         InitializeHolidayKeepsakes();
         runtime.InitializeProtection();
         var settingsPath = Path.Combine(DataDirectory, "settings.json");
