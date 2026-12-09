@@ -4,10 +4,11 @@
 
 ## 1.0.15-dev.4 · Windows preview
 
-- **Dictation.** Select **Polish with AI** after the transcript appears in the draft. Enable **Automatically polish dictation** under **Settings → Conversation & input → Input behavior** to use the conversation’s text model automatically. It is off by default, and the original transcript stays in the draft if polishing fails.
+- **Dictation.** Select **Polish with AI** after the transcript appears in the draft. The button shows **AI polishing** while processing. Enable **Automatically polish dictation** under **Settings → Conversation & input → Input behavior** to use the conversation’s text model automatically. It is off by default, and the original transcript stays in the draft if polishing fails.
 - **DeepSeek audio.** DeepSeek is available for speech recognition and read-aloud, with Stella and Tide voices for preview and playback.
 - **Live calls.** The companion recognizes direct farewells and can use the configured text model to understand natural closing phrases such as “Let's call it a day.” The text model receives the current utterance. Once confirmed, the companion says a short farewell in character and disconnects after playback.
 - **Companion switching.** The desktop companion changes under the same mist used for holiday outfits, then the mist disperses.
+- **Local subagents.** Enable the built-in Codex or Claude Code plugin independently in **Extensions → Plugins**. DeskPet can delegate read-only review, analysis, or planning when useful, or launch the subagent you name. View results or cancel from the subagent panel.
 
 ## 1.0.15-dev.3 · Windows preview
 

@@ -596,6 +596,8 @@ internal sealed partial class ChatWindow : Window
     {
         polishDictation.IsVisible=dictationText!=null;
         polishDictation.IsEnabled=dictationPolishing==null;
+        LocalizedUi.Set(polishDictation,"Content",()=>dictationPolishing==null
+            ? TextResources.Get("dictationPolish.action") : TextResources.Get("dictationPolish.busyAction"));
     }
     private ConnectionSettings? CurrentPolishConnection()
     {

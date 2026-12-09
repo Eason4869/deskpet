@@ -15,6 +15,8 @@ namespace Dafeiyu
             Add(new AgentProfile{Id="build",Description=TextResources.Get("agentProfile.agentProfileRegistry.description"),Mode="primary",ReadOnly=false,ModelPreference=""});
             Add(new AgentProfile{Id="plan",Description=TextResources.Get("agentProfile.agentProfileRegistry.description.alternativeA"),Mode="primary",ReadOnly=true,ModelPreference=""});
             Add(new AgentProfile{Id="explore",Description=TextResources.Get("agentProfile.agentProfileRegistry.description.alternativeB"),Mode="subagent",ReadOnly=true,ModelPreference=""});
+            Add(new AgentProfile{Id=LocalSubagent.CodexId,Description="Codex",Mode="subagent",ReadOnly=true,ModelPreference=""});
+            Add(new AgentProfile{Id=LocalSubagent.ClaudeId,Description="Claude Code",Mode="subagent",ReadOnly=true,ModelPreference=""});
             Add(new AgentProfile{Id="general",Description=TextResources.Get("agentProfile.agentProfileRegistry.description.alternativeC"),Mode="subagent",ReadOnly=false,ModelPreference=""});
         }
         public AgentProfile Get(string id){AgentProfile profile;return profiles.TryGetValue(id??"",out profile)?profile:null;}

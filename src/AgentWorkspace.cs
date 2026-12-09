@@ -107,7 +107,7 @@ namespace Dafeiyu
             if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;
             if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);
             if(name=="generate_image")return ImageGenerator!=null;
-            if(name=="spawn_subagent" || name=="interrupt_subagent" || name=="get_subagent" || name=="wait_subagents")return childWorkers!=null;
+            if(IsChildTool(name))return childWorkers!=null&&(name!=LocalSubagent.SpawnTool||LocalSubagentMask!=0);
             if(name=="complete_subagent")return false;
             if(!name.StartsWith("github_",StringComparison.Ordinal))return true;
             return githubConnected && (AgentPermissionRuntime.ActionForTool(name)=="github_read"?RepositoryMatchesLegacyRead():kernelApproval!=null);
@@ -169,7 +169,7 @@ namespace Dafeiyu
             if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text");
             if(!codexProjectTool && providerCapabilities!=null && !providerCapabilities.CanUseTool(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeA");
             if(AgentMailTools.Contains(name))return await ExecuteWorkMailAsync(invocation,beforeEffect,token).ConfigureAwait(false);
-            if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeB");
+            if(IsChildTool(name)&&childWorkers==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeB");
             if(AgentDevelopmentTools.Contains(name))return await ExecuteDevelopmentToolAsync(invocation,token,beforeEffect,codexProjectTool).ConfigureAwait(false);
             if(IsGitHubAutomationTool(name) ? !GitHubAutomationAvailable(name) : (desktopSession && !DesktopToolAvailable(name)))
                 return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeC");
@@ -183,7 +183,7 @@ namespace Dafeiyu
             var decision=await new AgentAuthorizationService(kernelPermissions,kernelApproval).AuthorizeAsync(invocation,token).ConfigureAwait(false);
             if(decision.Effect!=AgentPermissionEffect.Allow){if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=callId,TaskId=kernelTaskId,Tool=name,Action=action,Resource=resource,Result="denied",CreatedUtc=DateTime.UtcNow});return TextResources.Format("agentWorkspace.executeAuthorizedAsync.template",decision.Reason);}
             token.ThrowIfCancellationRequested();
-            if(name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")return await ExecuteChildToolAsync(name,args,token).ConfigureAwait(false);
+            if(IsChildTool(name))return await ExecuteChildToolAsync(name,args,token).ConfigureAwait(false);
             try{
                 string result;
                 if(name=="ask_user")result=await AskUserAsync(args,callId,token).ConfigureAwait(false);
@@ -699,7 +699,7 @@ namespace Dafeiyu
             var tools=ResolvePluginTools();
             return tools==null||tools.Contains(name);
         }
-        bool RuntimeToolAvailable(string name){if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if((name=="spawn_subagent"||name=="get_subagent"||name=="wait_subagents"||name=="interrupt_subagent")&&childWorkers==null)return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
+        bool RuntimeToolAvailable(string name){if(name==AgentWorkCompletion.Tool)return HasWorkCompletion;if(AgentRepositoryTools.Contains(name))return RepositoryToolAvailable(name);if(name==AgentPluginDraftTool.Name)return HasWorkPluginDraftTool;if(AgentMailTools.Contains(name))return MailToolAvailable(name);if(IsGitHubAutomationTool(name))return GitHubAutomationAvailable(name);if(IsAttachmentTool(name))return HasAttachmentScope();if(name=="web_search")return SearchSession!=null;if(AgentJobTools.IsJobTool(name))return JobsAvailable(name);if(name=="ask_user"&&QuestionProvider==null)return false;if(name=="generate_image"&&ImageGenerator==null)return false;if(name=="inspect_image"&&(providerCapabilities==null||!providerCapabilities.SupportsImages))return false;if(IsChildTool(name)&&(childWorkers==null||name==LocalSubagent.SpawnTool&&LocalSubagentMask==0))return false;IMcpConnectionState connection;if(mcpAvailability.TryGetValue(name,out connection)&&!connection.Connected)return false;return !desktopSession||DesktopToolAvailable(name);}
         public string AvailableToolNames
         {
             get{

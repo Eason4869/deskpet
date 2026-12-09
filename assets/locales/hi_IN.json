@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "AI सुधार जारी",
+  "localSubagents.description": "स्वतंत्र समीक्षा, विश्लेषण या योजना के लिए स्थानीय CLI इस्तेमाल करें।",
+  "localSubagents.help": "स्थानीय Codex में साइन इन करें या Claude Code के लिए ANTHROPIC_API_KEY सेट करें। स्वतंत्र, केवल-पढ़ने वाली समीक्षा को बस कार्य और चुनी हुई परियोजना सामग्री मिलती है।",
+  "localSubagents.disabled": "यह स्थानीय सबएजेंट बंद है।",
+  "localSubagents.claudeUnavailable": "Claude Code नहीं मिला। उसका आधिकारिक Windows संस्करण इंस्टॉल करें।",
+  "localSubagents.codexFailed": "Codex सबएजेंट पूरा नहीं हुआ। स्थानीय इंस्टॉलेशन और साइन-इन जाँचें।",
+  "localSubagents.claudeFailed": "Claude Code सबएजेंट पूरा नहीं हुआ। ANTHROPIC_API_KEY और स्थानीय इंस्टॉलेशन जाँचें।",
   "dictationPolish.setting": "बोले गए इनपुट को अपने आप सुधारें",
   "dictationPolish.help": "बोली पहचानने के बाद बातचीत के टेक्स्ट मॉडल से उसे सुधारें। इसके लिए मॉडल को एक अतिरिक्त अनुरोध भेजा जा सकता है।",
   "dictationPolish.action": "AI से सुधारें",

@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "AI润色中",
+  "localSubagents.description": "调用本机 CLI，作为子 Agent 独立审查、分析或规划。",
+  "localSubagents.help": "选用本机已登录的 Codex，或为 Claude Code 设置 ANTHROPIC_API_KEY。只发送子任务及明确选定的项目资料，用于独立只读审查。",
+  "localSubagents.disabled": "此本地子 Agent 未启用。",
+  "localSubagents.claudeUnavailable": "未找到本机 Claude Code。请安装官方 Windows 版本。",
+  "localSubagents.codexFailed": "Codex 子 Agent 未完成。请检查本机 Codex 是否已登录并可运行。",
+  "localSubagents.claudeFailed": "Claude Code 子 Agent 未完成。请检查 ANTHROPIC_API_KEY 和本机运行状态。",
   "dictationPolish.setting": "自动润色语音输入",
   "dictationPolish.help": "语音识别后使用当前对话的文字模型润色，可能产生额外模型请求。",
   "dictationPolish.action": "AI 润色",

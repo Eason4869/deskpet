@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "AI polishing",
+  "localSubagents.description": "Use the local CLI for independent review, analysis, or planning.",
+  "localSubagents.help": "Sign in to your local Codex or set ANTHROPIC_API_KEY for Claude Code. Independent read-only reviews receive only the task and explicitly selected project materials.",
+  "localSubagents.disabled": "This local subagent is disabled.",
+  "localSubagents.claudeUnavailable": "Claude Code was not found. Install its official Windows version.",
+  "localSubagents.codexFailed": "The Codex subagent did not finish. Check that local Codex runs and is signed in.",
+  "localSubagents.claudeFailed": "The Claude Code subagent did not finish. Check ANTHROPIC_API_KEY and your local installation.",
   "dictationPolish.setting": "Automatically polish dictation",
   "dictationPolish.help": "Use the conversation’s text model to polish recognized speech. This can make an extra model request.",
   "dictationPolish.action": "Polish with AI",

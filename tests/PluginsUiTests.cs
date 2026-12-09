@@ -368,6 +368,29 @@ namespace Dafeiyu.Tests
                 host.Width=1050;Pump();Click(page,"PluginsExtensionsTab");
                 Check(pet.Plugins.List().Count==1&&!pet.Plugins.List()[0].Enabled,"bundled example is initially disabled in unified list");
                 Check(Control<CheckBox>(page,"PluginEnabled").IsChecked==false,"list exposes disabled enable switch before Manage");
+                ThemeManager.Apply("dark");Pump();
+                var codexSubagent=Control<CheckBox>(page,"EnableLocalCodexSubagent");
+                var claudeSubagent=Control<CheckBox>(page,"EnableLocalClaudeCodeSubagent");
+                Check(codexSubagent.IsVisible&&claudeSubagent.IsVisible&&codexSubagent.IsChecked==false&&claudeSubagent.IsChecked==false,
+                    "the Plugins tab displays two disabled built-in review plugins");
+                var exampleCard=All<Border>(page).Single(row=>row.Name=="InstalledPluginRow");
+                var localCards=All<Border>(page).Where(row=>row.Name=="BuiltInSubagentPlugin").ToArray();
+                Check(localCards.Length==2&&localCards.All(card=>card.Padding==exampleCard.Padding&&
+                    card.CornerRadius==exampleCard.CornerRadius&&((Grid)card.Child).ColumnDefinitions.Count==4),
+                    "both local plugins share the normal plugin card layout");
+                Save(page,"local-subagent-plugins-dark.png");
+                codexSubagent.IsChecked=true;Pump();
+                var localSettings=pet.Store.Load();
+                Check(localSettings.CodexSubagentEnabled&&!localSettings.ClaudeCodeSubagentEnabled,"enabling Codex saves without enabling Claude Code");
+                codexSubagent.IsChecked=false;claudeSubagent.IsChecked=true;Pump();
+                localSettings=pet.Store.Load();
+                Check(!localSettings.CodexSubagentEnabled&&localSettings.ClaudeCodeSubagentEnabled,"enabling Claude Code saves without enabling Codex");
+                claudeSubagent.IsChecked=false;Pump();
+                var manageCodex=All<Button>(page).Single(button=>button.Name=="ManageLocalSubagentPlugin"&&Equals(button.Tag,LocalSubagent.CodexId));
+                manageCodex.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Pump();
+                Check(Control<CheckBox>(page,"LocalSubagentDetailEnabled").IsChecked==false,"the built-in management panel reflects the card switch");
+                Save(page,"local-subagent-manage-dark.png");
+                All<SkillAddOverlay>(page).Single(o=>o.IsOpen).Close();Pump();ThemeManager.Apply("light");Pump();
                 Save(page,"plugins-unified-light.png");
                 if(args.Contains("--work-plugin-screenshots"))
                 {
@@ -414,6 +437,9 @@ namespace Dafeiyu.Tests
                 Click(page,"PluginsAppsTab");
                 Check(Control<GitHubAppPanel>(page,"GitHubAppPanel").IsVisible&&Control<GmailConnectionRow>(page,"GmailAppRow").IsVisible,
                     "Apps displays both connection cards");
+                Check(!All<CheckBox>(page).Any(box=>box.IsVisible&&
+                    (box.Name=="EnableLocalCodexSubagent"||box.Name=="EnableLocalClaudeCodeSubagent")),
+                    "Apps has no local review plugin switches");
                 Check(Control<Border>(page,"GitHubAppLogo").Child is Viewbox&&
                     ((Image)Control<Border>(page,"GmailAppLogo").Child).Source!=null,
                     "both Apps cards render their built-in brand icons without a network request");

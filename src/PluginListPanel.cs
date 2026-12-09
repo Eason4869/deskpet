@@ -95,17 +95,81 @@ namespace Dafeiyu
         {
             if(disposed)return;if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action(Refresh));return;}
             Guard(delegate{
-                rows.Children.Clear();var items=library.List().Where(p=>(p.Name+" "+p.Description).IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                rows.Children.Clear();string query=search.Text.Trim();
+                var items=library.List().Where(p=>(p.Name+" "+p.Description).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
                 foreach(var plugin in items){
-                    var row=new Grid{MinHeight=80};row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(48)});row.ColumnDefinitions.Add(new ColumnDefinition());row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-                    UIElement icon=ShellIcons.Image("mcp",Ui.Muted,22);if(plugin.Manifest!=null&&plugin.Manifest.DeskPet.composerCompanion!=null){var bitmap=new System.Windows.Media.Imaging.BitmapImage();using(var stream=File.OpenRead(PluginPackageReader.Reference(plugin.DirectoryPath,plugin.Manifest.DeskPet.composerCompanion.image))){bitmap.BeginInit();bitmap.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();}icon=new Image{Source=bitmap,Width=36,Height=40,Stretch=Stretch.Uniform};}row.Children.Add(new Border{Width=40,Height=40,CornerRadius=new CornerRadius(10),BorderBrush=Ui.Line,BorderThickness=new Thickness(1),Child=icon,VerticalAlignment=VerticalAlignment.Center});
-                    var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,12,0)};var title=Ui.Text(plugin.Name,16,Ui.PageInk);title.FontWeight=FontWeights.SemiBold;copy.Children.Add(title);copy.Children.Add(Ui.Text(plugin.Description,12,Ui.Muted));copy.Children.Add(Ui.Text(plugin.Error??T(plugin.Enabled?"enabled":"disabled"),12,Ui.Muted));Grid.SetColumn(copy,1);row.Children.Add(copy);
-                    var toggle=EnableToggle(plugin.Id,plugin.Enabled,"");toggle.Name="PluginEnabled";toggle.Tag=plugin.Id;toggle.VerticalAlignment=VerticalAlignment.Center;toggle.Margin=new Thickness(0,0,12,0);LocalizedUi.Automation(toggle,()=>T("enable")+" "+plugin.Name);Grid.SetColumn(toggle,2);row.Children.Add(toggle);
-                    var manage=Button("manage",()=>Manage(plugin.Id));manage.Name="ManagePlugin";manage.Tag=plugin.Id;manage.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(manage,3);row.Children.Add(manage);
-                    rows.Children.Add(new Border{Name="InstalledPluginRow",Tag=plugin.Id,BorderBrush=ThemeManager.CardBorder,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(18),Padding=new Thickness(20),Margin=new Thickness(0,0,0,12),Child=row});
+                    UIElement icon=ShellIcons.Image("mcp",Ui.Muted,22);if(plugin.Manifest!=null&&plugin.Manifest.DeskPet.composerCompanion!=null){var bitmap=new System.Windows.Media.Imaging.BitmapImage();using(var stream=File.OpenRead(PluginPackageReader.Reference(plugin.DirectoryPath,plugin.Manifest.DeskPet.composerCompanion.image))){bitmap.BeginInit();bitmap.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;bitmap.StreamSource=stream;bitmap.EndInit();}icon=new Image{Source=bitmap,Width=36,Height=40,Stretch=Stretch.Uniform};}
+                    var toggle=EnableToggle(plugin.Id,plugin.Enabled,"");toggle.Name="PluginEnabled";toggle.Tag=plugin.Id;
+                    var manage=Button("manage",()=>Manage(plugin.Id));manage.Name="ManagePlugin";manage.Tag=plugin.Id;
+                    rows.Children.Add(PluginCard("InstalledPluginRow",plugin.Id,plugin.Name,icon,
+                        Ui.Text(plugin.Description,12,Ui.Muted),Ui.Text(plugin.Error??T(plugin.Enabled?"enabled":"disabled"),12,Ui.Muted),toggle,manage));
                 }
-                if(items.Length==0)rows.Children.Add(Ui.Text(T("empty"),14,Ui.Muted));
+                AddBuiltInSubagent(true,query);
+                AddBuiltInSubagent(false,query);
+                if(rows.Children.Count==0)rows.Children.Add(Ui.Text(T("empty"),14,Ui.Muted));
             });
+        }
+
+        void AddBuiltInSubagent(bool codex,string query)
+        {
+            string name=codex?"Codex":"Claude Code";
+            var description=LocalizedUi.Text(()=>TextResources.Get("localSubagents.description"),12,Ui.Muted);
+            if((name+" "+description.Text).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)return;
+            Func<string> state=()=>T(BuiltInSubagentEnabled(codex)?"enabled":"disabled");
+            var status=LocalizedUi.Text(state,12,Ui.Muted);
+            var toggle=Ui.Toggle("",BuiltInSubagentEnabled(codex),value=>
+            {
+                SetBuiltInSubagentEnabled(codex,value);
+                LocalizedUi.Set(status,"Text",state);
+            });
+            string id=codex?LocalSubagent.CodexId:LocalSubagent.ClaudeId;
+            toggle.Name=codex?"EnableLocalCodexSubagent":"EnableLocalClaudeCodeSubagent";toggle.Tag=id;
+            var manage=Button("manage",()=>ManageBuiltInSubagent(codex,name));
+            manage.Name="ManageLocalSubagentPlugin";manage.Tag=id;
+            var icon=ProviderLogo.Create("",name,32,codex?"openai":"anthropic");
+            rows.Children.Add(PluginCard("BuiltInSubagentPlugin",id,name,icon,description,status,toggle,manage));
+        }
+
+        bool BuiltInSubagentEnabled(bool codex)
+        {return codex?pet.Settings.CodexSubagentEnabled:pet.Settings.ClaudeCodeSubagentEnabled;}
+
+        void SetBuiltInSubagentEnabled(bool codex,bool enabled)
+        {
+            if(codex)pet.Settings.CodexSubagentEnabled=enabled;
+            else pet.Settings.ClaudeCodeSubagentEnabled=enabled;
+            pet.SaveSettings();
+        }
+
+        void ManageBuiltInSubagent(bool codex,string name)
+        {
+            var body=new StackPanel();
+            var help=LocalizedUi.Text(()=>TextResources.Get("localSubagents.help"),13,Ui.PageInk);
+            help.TextWrapping=TextWrapping.Wrap;body.Children.Add(help);
+            var toggle=SettingsSurface.Toggle(()=>T("enable"),BuiltInSubagentEnabled(codex),value=>
+            {SetBuiltInSubagentEnabled(codex,value);Refresh();});
+            toggle.Name="LocalSubagentDetailEnabled";toggle.Margin=new Thickness(0,14,0,14);body.Children.Add(toggle);
+            body.Children.Add(LocalizedUi.Text(()=>T("origin")+"  "+T("bundled"),12,Ui.Muted));
+            var done=Button("done",()=>overlay.Close(),true);done.HorizontalAlignment=HorizontalAlignment.Right;
+            Open(name,body,Footer(done),480);
+        }
+
+        static Border PluginCard(string rowName,string id,string name,UIElement icon,TextBlock description,TextBlock status,CheckBox toggle,Button manage)
+        {
+            var row=new Grid{MinHeight=80};
+            row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(48)});
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            row.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+            row.Children.Add(new Border{Width=40,Height=40,CornerRadius=new CornerRadius(10),BorderBrush=Ui.Line,BorderThickness=new Thickness(1),Child=icon,VerticalAlignment=VerticalAlignment.Center});
+            var copy=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,12,0)};
+            var title=Ui.Text(name,16,Ui.PageInk);title.FontWeight=FontWeights.SemiBold;copy.Children.Add(title);
+            description.TextWrapping=TextWrapping.Wrap;copy.Children.Add(description);copy.Children.Add(status);
+            Grid.SetColumn(copy,1);row.Children.Add(copy);
+            toggle.VerticalAlignment=VerticalAlignment.Center;toggle.Margin=new Thickness(0,0,12,0);
+            LocalizedUi.Automation(toggle,()=>T("enable")+" "+name);
+            Grid.SetColumn(toggle,2);row.Children.Add(toggle);
+            manage.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(manage,3);row.Children.Add(manage);
+            return new Border{Name=rowName,Tag=id,BorderBrush=ThemeManager.CardBorder,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(18),Padding=new Thickness(20),Margin=new Thickness(0,0,0,12),Child=row};
         }
         void Open(string title,UIElement body,UIElement footer=null,double? compactWidth=null)
         {

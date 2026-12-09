@@ -69,23 +69,38 @@ namespace Dafeiyu
     {
         readonly object gate=new object();readonly AgentSubagentScheduler scheduler;readonly Func<IAgentConversationApi> factory;readonly AgentWorkspace parent;readonly ConnectionSettings model;
         readonly AgentPermissionRuntime permissions;
+        readonly Dictionary<string,LocalSubagent> localWorkers;
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();readonly Dictionary<string,AgentChildResult> results=new Dictionary<string,AgentChildResult>();readonly Dictionary<string,TaskCompletionSource<bool>> done=new Dictionary<string,TaskCompletionSource<bool>>();readonly Dictionary<string,CancellationTokenSource> cancellations=new Dictionary<string,CancellationTokenSource>();
         public event Action Changed;bool disposed;
-        internal AgentSubagentRunner(AgentWorkspace parent,AgentSubagentScheduler scheduler,Func<IAgentConversationApi> factory,ConnectionSettings model){this.parent=parent;this.scheduler=scheduler;this.factory=factory;this.model=model.Copy();permissions=parent.FreezePermissions();scheduler.Started+=Start;}
+        internal AgentSubagentRunner(AgentWorkspace parent,AgentSubagentScheduler scheduler,Func<IAgentConversationApi> factory,ConnectionSettings model,IEnumerable<LocalSubagent> localWorkers)
+        {
+            this.parent=parent;this.scheduler=scheduler;this.factory=factory;this.model=model.Copy();
+            this.localWorkers=(localWorkers??new LocalSubagent[0]).ToDictionary(worker=>worker.Id,StringComparer.Ordinal);
+            permissions=parent.FreezePermissions();scheduler.Started+=Start;
+        }
+        internal string[] LocalProfiles {get{return localWorkers.Keys.ToArray();}}
+        internal bool SupportsLocal(string profile){return profile!=null&&localWorkers.ContainsKey(profile);}
         public AgentChildResult[] List(){lock(gate)return results.Values.Select(r=>r.Copy()).ToArray();}
         void Ensure(AgentSubagentState child)
         {
             lock(gate)if(!results.ContainsKey(child.Id))
             {
-                results.Add(child.Id,new AgentChildResult{Id=child.Id,Input=child.Input,Status=child.Status,CreatedUtc=child.CreatedUtc,
-                    ProfileId=child.ProfileId,Model=AgentChildResult.Limit(model.Model,250)});
+                LocalSubagent local;
+                localWorkers.TryGetValue(child.ProfileId,out local);
+                var result=new AgentChildResult{Id=child.Id,Input=child.Input,Status=child.Status,CreatedUtc=child.CreatedUtc,ProfileId=child.ProfileId};
+                if(local==null)result.Model=AgentChildResult.Limit(model.Model,250);
+                else{result.Source="local-cli";result.DisplayName=local.Name;}
+                results.Add(child.Id,result);
                 done.Add(child.Id,new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
             }
         }
         public AgentChildResult Spawn(string parentId,string input)
+        {return Spawn(parentId,input,"explore",null);}
+        internal AgentChildResult Spawn(string parentId,string input,string profile,string localInput)
         {
             if(disposed)throw new ObjectDisposedException("AgentSubagentRunner");if(String.IsNullOrWhiteSpace(input)||input.Length>12000)throw new ArgumentException(TextResources.Get("agentSubagentRunner.spawn.text"));lock(gate)if(results.Count>=64)throw new InvalidOperationException(TextResources.Get("agentSubagentRunner.spawn.text.alternativeA"));
-            var child=scheduler.Schedule(parentId,new AgentProfileRegistry().Get("explore"),input);Ensure(child);Notify();lock(gate)return results[child.Id].Copy();
+            if(profile!="explore"&&!SupportsLocal(profile))throw new UnauthorizedAccessException(TextResources.Get("agentChildTools.executeChildToolAsync.text.alternativeA"));
+            var child=scheduler.Schedule(parentId,new AgentProfileRegistry().Get(profile),input,localInput);Ensure(child);Notify();lock(gate)return results[child.Id].Copy();
         }
         void Start(AgentSubagentState child)
         {
@@ -114,8 +129,24 @@ namespace Dafeiyu
             using(UsageTracking.BeginScope("subagent"))
             {
             Notify();IAgentConversationApi api=null;
+            LocalSubagent local;
+            localWorkers.TryGetValue(child.ProfileId,out local);
             try{
-                cancel.Token.ThrowIfCancellationRequested();api=factory();if(api==null)throw new InvalidOperationException(TextResources.Get("agentSubagentRunner.runAsync.text"));
+                cancel.Token.ThrowIfCancellationRequested();
+                if(local!=null)
+                {
+                    string output=await local.Run(child.LocalInput,cancel.Token).ConfigureAwait(false);
+                    cancel.Token.ThrowIfCancellationRequested();
+                    lock(gate)
+                    {
+                        var state=results[child.Id];
+                        if(state.Status=="cancelled")throw new OperationCanceledException();
+                        state.Status="completed";state.Result=AgentChildResult.Limit(output,12000);state.ModelRequests=1;
+                    }
+                    scheduler.Complete(child.Id,AgentChildResult.Limit(output,12000));
+                    return;
+                }
+                api=factory();if(api==null)throw new InvalidOperationException(TextResources.Get("agentSubagentRunner.runAsync.text"));
                 using(var workspace=new AgentWorkspace(parent.Root,parent.RestrictToRoot){ReadOnly=true,ContextTokenLimit=parent.ContextTokenLimit,ChildToolBudget=32,CumulativeTokenLimit=Math.Min(262144,Math.Max(4096,parent.ContextTokenLimit)*4)}){
                     workspace.ConfigureKernel(permissions.Copy(),null,null,null,child.Id);workspace.InheritInstructions(parent);
                     workspace.ConfigureCapabilities(new AgentCapabilitySnapshot(CapabilitySupport.Supported,model.ImageSupport,true,false,parent.ContextTokenLimit,"inherited","parent-subset"));workspace.ConfigureDesktopSession();
@@ -126,13 +157,14 @@ namespace Dafeiyu
                     if(result.Status=="completed")scheduler.Complete(child.Id,result.Text);else if(result.Status=="cancelled")scheduler.Interrupt(child.Id);else scheduler.Fail(child.Id,result.Error);
                 }
             }catch(OperationCanceledException){lock(gate){results[child.Id].Status="cancelled";results[child.Id].Result=TextResources.Get("agentSubagentRunner.runAsync.childIdResult");}scheduler.Interrupt(child.Id);}
-            catch(Exception){bool cancelled=cancel.IsCancellationRequested;lock(gate){results[child.Id].Status=cancelled?"cancelled":"failed";results[child.Id].Result=cancelled?TextResources.Get("agentSubagentRunner.runAsync.idResultCancelled"):TextResources.Get("agentSubagentRunner.runAsync.idResultCancelled.alternativeA");}if(cancelled)scheduler.Interrupt(child.Id);else scheduler.Fail(child.Id,"worker failed");}
+            catch(Exception error){bool cancelled=cancel.IsCancellationRequested;lock(gate){results[child.Id].Status=cancelled?"cancelled":"failed";results[child.Id].Result=cancelled?TextResources.Get("agentSubagentRunner.runAsync.idResultCancelled"):local!=null&&error is ApiException?error.Message:TextResources.Get("agentSubagentRunner.runAsync.idResultCancelled.alternativeA");}if(cancelled)scheduler.Interrupt(child.Id);else scheduler.Fail(child.Id,"worker failed");}
             finally
             {
                 var disposable=api as IDisposable;
                 if(disposable!=null)disposable.Dispose();
                 lock(gate)
                 {
+                    child.LocalInput=null;
                     var state=results[child.Id];
                     state.InterruptUnfinishedProcess();
                     state.FinishedUtc=DateTime.UtcNow;

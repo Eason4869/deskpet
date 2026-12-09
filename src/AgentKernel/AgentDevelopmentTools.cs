@@ -20,7 +20,7 @@ namespace Dafeiyu
         internal static bool Contains(string name) { return Array.IndexOf(Names,name)>=0; }
         internal static bool IsCodexWorkspaceTool(string name) { return Array.IndexOf(CodexWorkspaceNames,name)>=0; }
         internal static bool IsCodexWorkServiceTool(string name)
-        {return name=="ask_user"||name=="load_skill"||AgentWorkspace.IsGitHubAutomationTool(name)||name==AgentWorkCompletion.Tool||AgentRepositoryTools.Contains(name);}
+        {return name=="ask_user"||name=="load_skill"||AgentWorkspace.IsGitHubAutomationTool(name)||name==AgentWorkCompletion.Tool||AgentRepositoryTools.Contains(name)||AgentWorkspace.IsChildTool(name);}
         internal static bool ProducesImage(string name) { return name=="capture_app"||name=="capture_screen"; }
         internal static bool Writes(string name) { return Contains(name)&&name!="inspect_dev_tools"&&name!="inspect_app"&&!ProducesImage(name); }
         internal static bool RequiresApproval(string name) { return Writes(name)||name=="capture_screen"; }
@@ -119,6 +119,8 @@ namespace Dafeiyu
                 .Concat(dynamicTools.Where(tool=>tool.Name==AgentWorkCompletion.Tool&&HasWorkCompletion))
                 .Concat(dynamicTools.Where(tool=>tool.Name=="load_skill"&&HasWorkSkills))
                 .Concat(dynamicTools.Where(tool=>AgentRepositoryTools.Contains(tool.Name)&&RepositoryToolAvailable(tool.Name)))
+                .Concat(LocalSubagentMask==0?Enumerable.Empty<AgentToolDefinition>():
+                    dynamicTools.Where(tool=>IsChildTool(tool.Name)).Concat(AgentToolCatalog.Definitions.Where(tool=>tool.Name=="interrupt_subagent")))
                 .Select(tool=>(object)new {name=AgentDevelopmentTools.CodexPrefix+tool.Name,description=tool.Description,
                     inputSchema=new {type="object",properties=tool.Properties,required=tool.Required,additionalProperties=false}}).ToArray();
         }
@@ -144,6 +146,8 @@ namespace Dafeiyu
         internal Task<string> ExecuteCodexProjectToolAsync(string name,Dictionary<string,object> args,string callId,CancellationToken cancel,string activeCodexTurn=null)
         {
             if(name=="load_skill"&&!HasWorkSkills)
+                return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
+            if(IsChildTool(name)&&(LocalSubagentMask==0||name=="spawn_subagent"))
                 return Task.FromResult(DevelopmentError(TextResources.Get("workDevice.development.unavailable")));
             if(AgentDevelopmentTools.IsCodexWorkspaceTool(name))
                 args["path"]=DevelopmentPath(GetString(args,"path","."));

@@ -984,6 +984,9 @@ namespace Dafeiyu
             if(polishDictation==null)return;
             polishDictation.Visibility=dictationText==null || session.UsesDeepSeekWeb?Visibility.Collapsed:Visibility.Visible;
             polishDictation.IsEnabled=dictationPolishing==null;
+            Func<string> label=()=>dictationPolishing==null ? TextResources.Get("dictationPolish.action") : TextResources.Get("dictationPolish.busyAction");
+            LocalizedUi.Set(polishDictation,"Content",label);
+            Hint(polishDictation,label);
         }
         ConnectionSettings CurrentPolishConnection()
         {

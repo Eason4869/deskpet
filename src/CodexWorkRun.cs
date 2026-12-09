@@ -21,7 +21,7 @@ namespace Dafeiyu
             int version=(workspace.HasWorkMailTools?ToolsetVersion:ToolsetVersion-1)+(workspace.HasWorkPluginDraftTool?2:0);
             return version+(workspace.HasWorkCompletion?4:0)+(workspace.QuestionProvider!=null?8:0)+
                 (workspace.RepositoryToolAvailable("github_clone_repository")?16:0)+(workspace.HasWorkSkills?32:0)+
-                (workspace.CanOfferProjectRepositoryLink?64:0);
+                (workspace.CanOfferProjectRepositoryLink?64:0)+workspace.LocalSubagentMask;
         }
         const string ProjectExecutionInstructions =
             "This is a DeskPet Work conversation. Use DeskPet's deskpet_list_files, deskpet_read_file, deskpet_write_file and deskpet_edit_file for project files. " +

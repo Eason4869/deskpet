@@ -27,3 +27,11 @@
 任务状态条显示当前动作。审批、核对与交付都从这里进入。文件或命令结果未确定时逐项查看记录并保存判断，再按「继续任务」。历史回复保留交付信息。Codex 的 Windows 沙箱按当前账户权限读取文件，工作文件的写入限定在当前项目。首次选择 Codex 模型会显示这项权限。需要运行命令时，在工作权限中选择沙箱终端模式。计划模式使用只读沙箱。
 
 创建无项目工作会话时，首次提交会在默认工作区分配一个日期文件夹。同日有多个会话时会加序号。会话仍归在「无项目」，点击该标签可打开分配的文件夹。
+
+## 本地子 Agent
+
+在 Windows 的「拓展 → 插件」分别启用内置的 Codex 和 Claude Code。Codex 使用本机官方 CLI 的登录。Claude Code 需要安装官方 Windows CLI，并让 DeskPet 进程能读到你自己的 `ANTHROPIC_API_KEY`。两个开关默认关闭。
+
+DeskPet 可以按任务需要自动委派独立审查、分析或规划。你也可以在工作对话中说「让 Codex 和 Claude Code 分别审查这次改动，汇总结果」，按点名的插件创建子任务。DeskPet 只传入子任务说明和按当前项目权限读取的显式选定资料。两个子任务可独立查看结果和取消。子 Agent 以只读方式运行，关闭项目命令、写入和继续委派。
+
+[Codex CLI 文档](https://learn.chatgpt.com/docs/cli/reference) · [Claude Code 非交互模式](https://code.claude.com/docs/en/headless)

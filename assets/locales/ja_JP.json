@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "AI推敲中",
+  "localSubagents.description": "ローカル CLI で独立したレビュー、分析、計画を行います。",
+  "localSubagents.help": "ローカルの Codex にログインするか、Claude Code 用に ANTHROPIC_API_KEY を設定します。独立した読み取り専用レビューには、タスクと選択したプロジェクト資料だけを渡します。",
+  "localSubagents.disabled": "このローカルサブエージェントは無効です。",
+  "localSubagents.claudeUnavailable": "Claude Code が見つかりません。公式の Windows 版をインストールしてください。",
+  "localSubagents.codexFailed": "Codex サブエージェントが完了しませんでした。ローカルのインストールとログインを確認してください。",
+  "localSubagents.claudeFailed": "Claude Code サブエージェントが完了しませんでした。ANTHROPIC_API_KEY とローカルのインストールを確認してください。",
   "dictationPolish.setting": "音声入力を自動で整える",
   "dictationPolish.help": "音声認識後、会話のテキストモデルで文章を整えます。モデルへの追加リクエストが発生することがあります。",
   "dictationPolish.action": "AI で整える",

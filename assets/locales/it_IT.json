@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "Revisione IA",
+  "localSubagents.description": "Usa la CLI locale per revisioni, analisi o pianificazione indipendenti.",
+  "localSubagents.help": "Accedi a Codex in locale oppure imposta ANTHROPIC_API_KEY per Claude Code. Le revisioni indipendenti in sola lettura ricevono solo il compito e i materiali del progetto selezionati.",
+  "localSubagents.disabled": "Questo agente secondario locale è disattivato.",
+  "localSubagents.claudeUnavailable": "Claude Code non è stato trovato. Installa la versione ufficiale per Windows.",
+  "localSubagents.codexFailed": "L’agente Codex non ha terminato. Controlla l’installazione locale e l’accesso.",
+  "localSubagents.claudeFailed": "L’agente Claude Code non ha terminato. Controlla ANTHROPIC_API_KEY e l’installazione locale.",
   "dictationPolish.setting": "Rifinisci automaticamente la dettatura",
   "dictationPolish.help": "Usa il modello di testo della conversazione per rifinire la trascrizione. Potrebbe essere necessaria una richiesta aggiuntiva al modello.",
   "dictationPolish.action": "Rifinisci con l’IA",

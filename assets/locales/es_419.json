@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "Puliendo con IA",
+  "localSubagents.description": "Usa la CLI local para revisiones, análisis o planes independientes.",
+  "localSubagents.help": "Inicia sesión en Codex local o configura ANTHROPIC_API_KEY para Claude Code. Las revisiones independientes de solo lectura reciben la tarea y los materiales seleccionados.",
+  "localSubagents.disabled": "Este subagente local está desactivado.",
+  "localSubagents.claudeUnavailable": "No se encontró Claude Code. Instala su versión oficial para Windows.",
+  "localSubagents.codexFailed": "El subagente de Codex no terminó. Comprueba la instalación local y el inicio de sesión.",
+  "localSubagents.claudeFailed": "El subagente de Claude Code no terminó. Comprueba ANTHROPIC_API_KEY y la instalación local.",
   "dictationPolish.setting": "Pulir el dictado automáticamente",
   "dictationPolish.help": "Usa el modelo de texto de la conversación para pulir lo que se reconoció. Esto puede generar una solicitud adicional al modelo.",
   "dictationPolish.action": "Pulir con IA",

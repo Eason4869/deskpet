@@ -30,12 +30,14 @@ namespace Dafeiyu.Tests
         [STAThread] public static int Main(string[] args)
         {
             bool nativeDrag=args.Length==1 && args[0]=="--native-drag",placeholderOnly=args.Length==1 && args[0]=="--placeholder-only",
-                followOnly=args.Length==1 && args[0]=="--follow-reply";if(args.Length>0 && !nativeDrag && !placeholderOnly && !followOnly){Console.Error.WriteLine("Usage: ComposerSmoke.exe [--native-drag|--placeholder-only|--follow-reply]");return 2;}
+                followOnly=args.Length==1 && args[0]=="--follow-reply",dark=args.Length==1 && args[0]=="--dark";
+            if(args.Length>0 && !nativeDrag && !placeholderOnly && !followOnly && !dark){Console.Error.WriteLine("Usage: ComposerSmoke.exe [--native-drag|--placeholder-only|--follow-reply|--dark]");return 2;}
             var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};PetWindow pet=null;
             try
             {
                 folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"composer-smoke-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
                 var cfg=new PetSettings{AgentEnabled=false,ReadReplies=false,AutoUpdate=false,FollowCursor=false,Wander=false,GreetingEnabled=false,HideOnFullscreen=false,Text=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="fixture"}};
+                if(dark)cfg.ThemeMode="dark";
                 if(followOnly){cfg.Text.StreamReplies=true;cfg.ShowPredictedMessages=false;}
                 cfg.EnsureTextProviders();string alias="深度思考";cfg.TextProviders[0].ModelDisplayNames["fixture"]=alias;string longModel="second-provider/very-long-model-name-with-thinking-and-multimodal-capabilities-2026-10";
                 cfg.TextProviders.Add(new TextProviderSettings{Id="second",Name="另一个服务商",Connection=new ConnectionSettings{BaseUrl="http://127.0.0.1:2/v1",ApiKey="fixture-secret",Model=longModel},Models=new List<string>{longModel,"short-model"},ModelDisplayNames=new Dictionary<string,string>{{longModel,alias}}});
@@ -93,16 +95,20 @@ namespace Dafeiyu.Tests
                     Save(window,small?"quick-dictation.png":"chat-dictation.png");Click(Find<Button>(window,"StopDictation"));Pump(.2);
                     Check(input.Text.Contains("已有草稿") && input.Text.Contains("识别文字") && session.History.Messages.Count==history && !dictation.IsBusy,"dictation appends to draft without sending");
                     int polishBefore=dictationApi.Requests.Count;var polish=Find<Button>(window,"PolishDictation");
-                    Check(polish.IsVisible && dictationApi.Requests.Count==polishBefore,"with automatic polishing off, the transcript exposes a manual action without a text request");
+                    Check(polish.IsVisible && (string)polish.Content==TextResources.Get("dictationPolish.action") && dictationApi.Requests.Count==polishBefore,"with automatic polishing off, the transcript exposes a manual action without a text request");
                     window.UpdateLayout();var polishBounds=Bounds(polish,window);var modelBounds=Bounds(picker,window);
                     Check(Math.Abs(polishBounds.Top+polishBounds.Height/2-modelBounds.Top-modelBounds.Height/2)<1,"manual polish and model picker share the same vertical center");
-                    Click(polish);Until(()=>dictationApi.Requests.Count==polishBefore+1);dictationApi.Complete("润色结果");
+                    Click(polish);Until(()=>dictationApi.Requests.Count==polishBefore+1);
+                    Check(polish.IsVisible && !polish.IsEnabled && (string)polish.Content==TextResources.Get("dictationPolish.busyAction"),"manual polishing shows the busy label on the same button");
+                    dictationApi.Complete("润色结果");
                     Until(()=>input.Text=="已有草稿"+Environment.NewLine+"润色结果");
                     Check(dictationApi.Texts.Last()=="识别文字" && !polish.IsVisible && session.History.Messages.Count==history,"manual polish replaces only the dictated text without sending it");
 
                     cfg.AutoPolishDictation=true;input.Text="保留这行";Click(Find<Button>(window,"VoiceRecord"));Pump(.1);Click(Find<Button>(window,"StopDictation"));
                     Until(()=>dictationApi.Requests.Count==polishBefore+2);
-                    Check(input.Text.Contains("识别文字"),"automatic polish keeps the transcript visible while waiting");
+                    Check(input.Text.Contains("识别文字") && polish.IsVisible && !polish.IsEnabled &&
+                        (string)polish.Content==TextResources.Get("dictationPolish.busyAction"),"automatic polishing keeps the transcript visible and shows the busy label");
+                    if(dark)Save(window,small?"quick-polish-dark.png":"chat-polish-dark.png");
                     input.Text="我已经自己改好了";dictationApi.Complete("迟到的结果");Pump(.2);
                     Check(input.Text=="我已经自己改好了" && !polish.IsVisible,"a late automatic polish cannot overwrite a user edit");
                     cfg.AutoPolishDictation=false;

@@ -86,7 +86,9 @@ namespace Dafeiyu
 
         internal string WorkExecutionGuidance(bool codex)
         {
-            if(!HasWorkCompletion || !codex && providerCapabilities!=null&&!providerCapabilities.SupportsTools)return "";
+            if(!codex && providerCapabilities!=null&&!providerCapabilities.SupportsTools)return "";
+            string delegation=LocalSubagentGuidance(codex);
+            if(!HasWorkCompletion)return delegation;
             string prefix=codex?AgentDevelopmentTools.CodexPrefix:"";
             return "\n\nOwn the current work request through delivery. Use tool evidence to diagnose a failure and change the input or approach before retrying. " +
                 "Inspect alternate in-scope paths or tools and finish any independent work before reporting a blocker. " +
@@ -95,7 +97,7 @@ namespace Dafeiyu
                 "Use the existing approval or sign-in flow for permissions. If asked only for a plan, deliver the plan without executing it. " +
                 "Before your final reply call "+prefix+AgentWorkCompletion.Tool+" with the outcome and a brief summary in the user's language. " +
                 "Use delivery for a requested action or artifact, answer for an explanatory or research response, and plan for a requested plan. " +
-                "Report actual verified workspace artifact paths when applicable. Do not call incomplete work complete just because a tool or model turn has finished.";
+                "Report actual verified workspace artifact paths when applicable. Do not call incomplete work complete just because a tool or model turn has finished."+delegation;
         }
 
         internal string RecordWorkResult(Dictionary<string,object> args)

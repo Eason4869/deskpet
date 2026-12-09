@@ -15,7 +15,18 @@ namespace Dafeiyu.Tests
             readonly int id=Interlocked.Increment(ref models);
             public async Task<string> ChatAgentAsync(ConnectionSettings s,IList<ChatMessage> messages,AgentWorkspace w,Action<string> delta,Action<string> reasoning,Action<AgentToolEvent> tool,bool stream,CancellationToken cancel){await Task.Delay(60,cancel);Check(messages.Count==2,"worker gets independent minimal history");string path=messages.Last().Content;Check(!w.AvailableToolNames.Contains("exec_command")&&!w.AvailableToolNames.Contains("spawn_subagent")&&!w.AvailableToolNames.Contains("write_file"),"worker tool set remains read-only with no recursive delegation");if(tool!=null)tool(new AgentToolEvent{Id="read-"+id,Name="read_file",Status="running"});string text=await w.ExecuteAsync("read_file",new JavaScriptSerializer().Serialize(new{path}),"read-"+id,cancel);if(tool!=null)tool(new AgentToolEvent{Id="read-"+id,Name="read_file",Status="complete",Summary="Read "+path});return "model-"+id+" "+text;}public void Dispose(){}
         }
-        public static int Main(){try{Run().GetAwaiter().GetResult();Console.WriteLine("Agent subagent execution tests: "+count+" passed");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+        public static int Main(string[] args){try{if(args.Contains("--real-codex"))CheckRealCodex().GetAwaiter().GetResult();else Run().GetAwaiter().GetResult();Console.WriteLine("Agent subagent execution tests: "+count+" passed");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+
+        static async Task CheckRealCodex()
+        {
+            var integration=LocalSubagent.Enabled(new PetSettings{CodexSubagentEnabled=true}).Single();
+            using(var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(45)))
+            {
+                string answer=await integration.Run("{\"task\":\"Report the review code in the supplied file verbatim.\",\"files\":[{\"path\":\"fixture.txt\",\"text\":\"The review code is DESKPET_LOCAL_REVIEW_READY.\"}]}",timeout.Token);
+                if(!answer.Contains("DESKPET_LOCAL_REVIEW_READY"))Console.Error.WriteLine("Synthetic review result: "+AgentChildResult.Limit(answer,500));
+                Check(answer.Contains("DESKPET_LOCAL_REVIEW_READY"),"local Codex completed an ephemeral review using a synthetic task");
+            }
+        }
         static async Task Run(){string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"children-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"a.txt"),"first evidence");File.WriteAllText(Path.Combine(root,"b.txt"),"second evidence");using(var workspace=new AgentWorkspace(root)){
             workspace.ConfigureKernel(AgentPermissionRuntime.DefaultWorkspacePolicy(),null,null,new ExecutionClaimStore(root),"parent");workspace.BeginTask(new AgentTaskState{Id="parent",Workspace=root,Goal="explore"});workspace.ConfigureWorkers(()=>new Model(),new ConnectionSettings{Model="fixture"});workspace.ConfigureDesktopSession();
             var json=new JavaScriptSerializer();string a=await workspace.ExecuteAsync("spawn_subagent","{\"profile\":\"explore\",\"input\":\"a.txt\"}","spawn-a",CancellationToken.None),b=await workspace.ExecuteAsync("spawn_subagent","{\"profile\":\"explore\",\"input\":\"b.txt\"}","spawn-b",CancellationToken.None);var ids=new[]{(string)((Dictionary<string,object>)json.DeserializeObject(a))["Id"],(string)((Dictionary<string,object>)json.DeserializeObject(b))["Id"]};string result=await workspace.ExecuteAsync("wait_subagents",json.Serialize(new{ids,timeout_seconds=5}),"wait",CancellationToken.None);
@@ -27,6 +38,65 @@ namespace Dafeiyu.Tests
             await CheckHistory(root,finished);
         }
             await CheckStopTimeout(root);
+            await CheckLocalIntegrations(root);
+            using (var codex = new StringReader("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Codex findings\"}}\n{\"type\":\"turn.completed\"}\n"))
+                Check(await LocalSubagent.ReadResultAsync(codex,true)=="Codex findings","Codex consumes the completed JSON turn");
+            using (var claude = new StringReader("{\"type\":\"assistant\",\"message\":{\"content\":[]}}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Claude findings\"}\n"))
+                Check(await LocalSubagent.ReadResultAsync(claude,false)=="Claude findings","Claude Code consumes its successful streaming result");
+            using (var incomplete = new StringReader("{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"partial\"}}\n"))
+                Check(await LocalSubagent.ReadResultAsync(incomplete,true)==null,"a partial Codex response is not reported as complete");
+        }
+
+        static async Task CheckLocalIntegrations(string root)
+        {
+            var json = new JavaScriptSerializer();
+            var received = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
+            var options = new PetSettings { CodexSubagentEnabled = true };
+            Check(options.Copy().CodexSubagentEnabled && !options.Copy().ClaudeCodeSubagentEnabled,
+                "built-in subagent preferences copy independently");
+            using (var workspace = new AgentWorkspace(root, false))
+            {
+                var permissions = AgentPermissionRuntime.DefaultWorkspacePolicy();
+                permissions.Add(new AgentPermissionRule { Action = "read", Resource = Path.Combine(root, "b.txt"), Effect = AgentPermissionEffect.Deny });
+                workspace.ConfigureKernel(permissions, null, null, new ExecutionClaimStore(root), "parent");
+                workspace.BeginTask(new AgentTaskState { Id = "parent", Workspace = root, Goal = "independent review" });
+                workspace.ConfigureWorkers(() => new Model(), new ConnectionSettings { Model = "fixture" },
+                    new[] { new LocalSubagent("codex", "Codex", (input, token) => {
+                        received["codex"] = input;
+                        return Task.FromResult("Reviewed by Codex");
+                    }), new LocalSubagent("claude-code", "Claude Code", (input, token) => {
+                        received["claude-code"] = input;
+                        return Task.FromResult("Reviewed by Claude Code");
+                    }) });
+                workspace.ConfigureDesktopSession();
+                Check(workspace.WorkExecutionGuidance(false).Contains("delegate automatically") &&
+                    workspace.WorkExecutionGuidance(false).Contains("profile codex or claude-code") &&
+                    workspace.WorkExecutionGuidance(true).Contains("deskpet_spawn_local_subagent"),
+                    "both parent runtimes describe automatic delegation and honor named reviewers");
+                foreach (string profile in new[] { "codex", "claude-code" })
+                {
+                    string reply = await workspace.ExecuteAsync("spawn_local_subagent",
+                        json.Serialize(new { profile, input = "Review the text", paths = new[] { "a.txt" } }), "local-" + profile, CancellationToken.None);
+                    var child = (Dictionary<string, object>)json.DeserializeObject(reply);
+                    string result = await workspace.ExecuteAsync("wait_subagents",
+                        json.Serialize(new { ids = new[] { child["Id"] }, timeout_seconds = 5 }), "wait-" + profile, CancellationToken.None);
+                    Check(result.Contains("Reviewed by") && result.Contains("local-cli") && received[profile].Contains("first evidence"),
+                        "the scheduler returns " + profile + " results with its own admitted source");
+                    Check(!received[profile].Contains(root) && !result.Contains("first evidence"),
+                        "the external worker only receives relative project evidence and the child archive omits the source text");
+                }
+                int before = workspace.TaskState.Children.Count;
+                foreach (string path in new[] { "../outside.txt", "b.txt" })
+                {
+                    try
+                    {
+                        await workspace.ExecuteAsync("spawn_local_subagent",
+                            json.Serialize(new { profile = "codex", input = "Read the text", paths = new[] { path } }), "reject-" + path, CancellationToken.None);
+                    }
+                    catch (UnauthorizedAccessException) { }
+                }
+                Check(workspace.TaskState.Children.Count == before, "outside and denied files never reach the external scheduler");
+            }
         }
 
         static async Task CheckStopTimeout(string root)

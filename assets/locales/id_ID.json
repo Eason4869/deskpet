@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "AI memoles",
+  "localSubagents.description": "Gunakan CLI lokal untuk peninjauan, analisis, atau perencanaan mandiri.",
+  "localSubagents.help": "Masuk ke Codex lokal atau atur ANTHROPIC_API_KEY untuk Claude Code. Peninjauan mandiri baca saja hanya menerima tugas dan materi proyek yang dipilih.",
+  "localSubagents.disabled": "Subagen lokal ini dinonaktifkan.",
+  "localSubagents.claudeUnavailable": "Claude Code tidak ditemukan. Instal versi Windows resmi.",
+  "localSubagents.codexFailed": "Subagen Codex tidak selesai. Periksa penginstalan lokal dan status masuk.",
+  "localSubagents.claudeFailed": "Subagen Claude Code tidak selesai. Periksa ANTHROPIC_API_KEY dan penginstalan lokal.",
   "dictationPolish.setting": "Rapikan dikte secara otomatis",
   "dictationPolish.help": "Gunakan model teks percakapan untuk merapikan hasil pengenalan suara. Ini dapat menambah satu permintaan ke model.",
   "dictationPolish.action": "Rapikan dengan AI",

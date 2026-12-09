@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "KI überarbeitet",
+  "localSubagents.description": "Lokale CLI für unabhängige Prüfung, Analyse oder Planung verwenden.",
+  "localSubagents.help": "Melde dich beim lokalen Codex an oder setze ANTHROPIC_API_KEY für Claude Code. Unabhängige Prüfungen erhalten nur die Aufgabe und die ausdrücklich ausgewählten Projektunterlagen.",
+  "localSubagents.disabled": "Dieser lokale Subagent ist deaktiviert.",
+  "localSubagents.claudeUnavailable": "Claude Code wurde nicht gefunden. Installiere die offizielle Windows-Version.",
+  "localSubagents.codexFailed": "Der Codex-Subagent wurde nicht fertig. Prüfe die lokale Installation und Anmeldung.",
+  "localSubagents.claudeFailed": "Der Claude-Code-Subagent wurde nicht fertig. Prüfe ANTHROPIC_API_KEY und die lokale Installation.",
   "dictationPolish.setting": "Diktat automatisch überarbeiten",
   "dictationPolish.help": "Erkannten Text mit dem Textmodell des Gesprächs überarbeiten. Dabei kann eine zusätzliche Modellanfrage entstehen.",
   "dictationPolish.action": "Mit KI überarbeiten",

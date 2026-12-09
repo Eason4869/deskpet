@@ -1,4 +1,11 @@
 {
+  "dictationPolish.busyAction": "Reformulation IA",
+  "localSubagents.description": "Utilise la CLI locale pour des revues, analyses ou plans indépendants.",
+  "localSubagents.help": "Connectez-vous à Codex en local ou configurez ANTHROPIC_API_KEY pour Claude Code. Les revues indépendantes en lecture seule reçoivent uniquement la tâche et les éléments du projet sélectionnés.",
+  "localSubagents.disabled": "Ce sous-agent local est désactivé.",
+  "localSubagents.claudeUnavailable": "Claude Code est introuvable. Installez sa version officielle pour Windows.",
+  "localSubagents.codexFailed": "Le sous-agent Codex n’a pas terminé. Vérifiez l’installation locale et la connexion.",
+  "localSubagents.claudeFailed": "Le sous-agent Claude Code n’a pas terminé. Vérifiez ANTHROPIC_API_KEY et l’installation locale.",
   "dictationPolish.setting": "Reformuler automatiquement la dictée",
   "dictationPolish.help": "Utilise le modèle de texte de la conversation pour reformuler la transcription. Une requête supplémentaire peut être envoyée au modèle.",
   "dictationPolish.action": "Reformuler avec l’IA",

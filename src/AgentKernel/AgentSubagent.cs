@@ -6,15 +6,18 @@ namespace Dafeiyu
     public sealed class AgentSubagentState
     {
         public string Id,ParentId,ProfileId,Input,Status="running",Result;public DateTime CreatedUtc=DateTime.UtcNow,UpdatedUtc=DateTime.UtcNow;
+        internal string LocalInput;
     }
     public sealed class AgentSubagentManager
     {
         readonly object gate=new object();readonly Dictionary<string,AgentSubagentState> states=new Dictionary<string,AgentSubagentState>();readonly ExecutionClaimStore claims;
         public AgentSubagentManager(ExecutionClaimStore claims){if(claims==null)throw new ArgumentNullException("claims");this.claims=claims;}
         public AgentSubagentState Spawn(string parentId,AgentProfile profile,string input)
+        {return Spawn(parentId,profile,input,null);}
+        internal AgentSubagentState Spawn(string parentId,AgentProfile profile,string input,string localInput)
         {
             if(profile==null || profile.Mode!="subagent")throw new ArgumentException(TextResources.Get("agentSubagent.spawn.text"));
-            var state=new AgentSubagentState{Id=Guid.NewGuid().ToString("N"),ParentId=parentId,ProfileId=profile.Id,Input=input??""};lock(gate)states[state.Id]=state;claims.TryClaim(state.Id,state.Id);return state;
+            var state=new AgentSubagentState{Id=Guid.NewGuid().ToString("N"),ParentId=parentId,ProfileId=profile.Id,Input=input??"",LocalInput=localInput};lock(gate)states[state.Id]=state;claims.TryClaim(state.Id,state.Id);return state;
         }
         internal AgentSubagentState StartQueued(AgentSubagentState state)
         {

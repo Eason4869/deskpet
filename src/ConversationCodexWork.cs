@@ -124,6 +124,20 @@ namespace Dafeiyu
         async Task<string> RunCodexWorkAsync(Operation op, CodexWorkBinding binding, string input,
             IList<ChatMessage> messages, CancellationToken cancel)
         {
+            if(op.Workspace==null||op.Workspace.LocalSubagentMask==0)
+                return await RunCodexWorkCoreAsync(op,binding,input,messages,cancel).ConfigureAwait(false);
+            string reply=null;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo failure=null;
+            try { reply=await RunCodexWorkCoreAsync(op,binding,input,messages,cancel).ConfigureAwait(false); }
+            catch(Exception error) { failure=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error); }
+            await op.Workspace.StopChildWorkersAsync().ConfigureAwait(false);
+            if(failure!=null)failure.Throw();
+            return reply;
+        }
+
+        async Task<string> RunCodexWorkCoreAsync(Operation op, CodexWorkBinding binding, string input,
+            IList<ChatMessage> messages, CancellationToken cancel)
+        {
             SetCodexIssue("");
             var selected = SelectedSubscription(op.Snapshot, binding);
             if (selected == null)
