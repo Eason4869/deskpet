@@ -14,6 +14,13 @@ on:
           - auto
           - main
           - dev
+      windows_runner:
+        description: GitHub-hosted Windows build and installer verification image
+        type: choice
+        default: windows-latest
+        options:
+          - windows-latest
+          - windows-2022
       publish:
         description: Publish after verification (default is build only)
         default: false
@@ -35,7 +42,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.windows_runner || 'windows-latest' }}
     timeout-minutes: 60
     permissions:
       actions: read
