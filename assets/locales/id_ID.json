@@ -6045,5 +6045,7 @@
   "onboarding.modelProvider.detail": "Klik “Tambah penyedia”, lalu pilih layanan API atau langganan. Kartu model tetap terlihat di sebelah kiri. Tambahkan penyedia sebelum mengambil daftar model atau menambahkan model secara manual. Jika belum punya akun, Anda bisa melewati bab ini.",
   "onboarding.authorization.detail": "Pilih layanan di “Pusat Otorisasi” dan ikuti petunjuk untuk masuk. Lalu pilih penyedia di “Konfigurasi model” dan tautkan akun. Pusat Otorisasi dapat menyegarkan data penggunaan jika tersedia atau memutuskan sambungan akun. Masukkan kunci API di pengaturan koneksi penyedia.",
   "onboarding.deepSeekWeb.detail": "Masuk ke DeepSeek Web di sini, lalu pilih “DeepSeek Web” dari menu model di obrolan biasa atau obrolan cepat. Hanya pesan teks yang didukung. “Gunakan persona pendamping saat ini” aktif secara bawaan dan mengirim persona ke situs pada pesan pertama atau saat persona berubah. Opsi ini bisa dimatikan di kartu ini.",
-  "deepSeekWeb.connecting": "Menyambungkan ke DeepSeek Web…"
+  "deepSeekWeb.connecting": "Menyambungkan ke DeepSeek Web…",
+  "completionNotification.conversationTitle": "Percakapan selesai",
+  "completionNotification.conversationFallback": "Buka percakapan untuk melihat balasannya."
 }

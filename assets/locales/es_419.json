@@ -6045,5 +6045,7 @@
   "onboarding.modelProvider.detail": "Haz clic en «Añadir proveedor» y elige un servicio de API o de suscripción. La tarjeta del modelo sigue visible a la izquierda. Añade un proveedor para poder obtener modelos o agregarlos manualmente. Si no tienes una cuenta, puedes saltar este capítulo.",
   "onboarding.authorization.detail": "Elige un servicio en el «Centro de autorización» y sigue las indicaciones para iniciar sesión. Luego, selecciona el proveedor en «Configuración de modelos» y vincula la cuenta. En el Centro de autorización puedes actualizar los datos de uso disponibles o desconectar una cuenta. Ingresa la clave API en la configuración de conexión del proveedor.",
   "onboarding.deepSeekWeb.detail": "Inicia sesión aquí en DeepSeek Web y selecciona «DeepSeek Web» en el menú de modelos del chat normal o rápido. Solo admite texto. «Usar la personalidad del compañero actual» viene activado y envía la personalidad al sitio con el primer mensaje o cuando cambia. Puedes desactivarlo en esta tarjeta.",
-  "deepSeekWeb.connecting": "Conectando con DeepSeek Web…"
+  "deepSeekWeb.connecting": "Conectando con DeepSeek Web…",
+  "completionNotification.conversationTitle": "Conversación completada",
+  "completionNotification.conversationFallback": "Abre la conversación para ver la respuesta."
 }

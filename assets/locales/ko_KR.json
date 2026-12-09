@@ -6045,5 +6045,7 @@
   "onboarding.modelProvider.detail": "‘공급자 추가’를 클릭하고 API 서비스나 구독 서비스를 선택하세요. 모델 카드는 왼쪽에 계속 표시됩니다. 공급자를 추가하면 모델을 가져오거나 직접 추가할 수 있습니다. 계정이 없다면 이 장을 건너뛸 수 있습니다.",
   "onboarding.authorization.detail": "‘인증 센터’에서 서비스를 선택하고 안내에 따라 로그인하세요. 그런 다음 ‘모델 설정’에서 공급자를 선택하고 계정을 연결하세요. 인증 센터에서는 지원되는 서비스의 사용량을 새로 고치거나 계정 연결을 해제할 수 있습니다. API 키는 공급자의 연결 설정에 입력하세요.",
   "onboarding.deepSeekWeb.detail": "여기에서 DeepSeek 웹에 로그인한 다음, 일반 대화나 빠른 대화의 모델 메뉴에서 ‘DeepSeek 웹’을 선택하세요. 텍스트 메시지만 지원합니다. ‘현재 동반자의 페르소나 사용’은 기본적으로 켜져 있으며 첫 메시지를 보낼 때나 페르소나가 바뀔 때 설정을 공식 사이트에 전송합니다. 이 카드에서 끌 수 있습니다.",
-  "deepSeekWeb.connecting": "DeepSeek 웹에 연결하는 중…"
+  "deepSeekWeb.connecting": "DeepSeek 웹에 연결하는 중…",
+  "completionNotification.conversationTitle": "대화가 완료되었습니다",
+  "completionNotification.conversationFallback": "대화를 열어 답변을 확인하세요."
 }

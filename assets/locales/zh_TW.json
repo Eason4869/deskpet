@@ -6045,5 +6045,7 @@
   "onboarding.modelProvider.detail": "點選「新增服務商」，選擇 API 服務或訂閱服務。左側會保留模型卡片，新增服務商後才能取得或手動新增模型。沒有帳號可以跳過本章。",
   "onboarding.authorization.detail": "在「授權中心」選擇服務並依提示登入，然後到「模型設定」選擇服務商並綁定帳號。在授權中心可重新整理服務支援的用量資料，或中斷帳號連線。請在服務商的連線設定中填寫 API 金鑰。",
   "onboarding.deepSeekWeb.detail": "在這裡登入 DeepSeek 網頁，再從一般對話或快速對話的模型選單選擇「DeepSeek 網頁版」。僅支援文字訊息。「使用目前的桌寵人格」預設開啟，傳送首則訊息或人格變更時會將設定傳至官網，可在此卡片關閉。",
-  "deepSeekWeb.connecting": "正在連線至 DeepSeek 網頁版…"
+  "deepSeekWeb.connecting": "正在連線至 DeepSeek 網頁版…",
+  "completionNotification.conversationTitle": "對話已完成",
+  "completionNotification.conversationFallback": "開啟對話查看回覆。"
 }

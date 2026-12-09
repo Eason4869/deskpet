@@ -6045,5 +6045,7 @@
   "onboarding.modelProvider.detail": "Select “Add provider” and choose an API or subscription service. The model card stays visible on the left. Add a provider before fetching or manually adding models. If you don’t have an account, you can skip this chapter.",
   "onboarding.authorization.detail": "Choose a service in “Authorization Center” and follow the sign-in prompts. Then select the provider in “Model configuration” and link the account. In Authorization Center, you can refresh usage where supported or disconnect an account. Enter API keys in the provider’s connection settings.",
   "onboarding.deepSeekWeb.detail": "Sign in to DeepSeek Web here, then choose “DeepSeek Web” from the model menu in regular or quick chat. It supports text only. “Use the current companion persona” is on by default and sends the persona to the website with the first message or when it changes. You can turn it off on this card.",
-  "deepSeekWeb.connecting": "Connecting to DeepSeek Web…"
+  "deepSeekWeb.connecting": "Connecting to DeepSeek Web…",
+  "completionNotification.conversationTitle": "Conversation complete",
+  "completionNotification.conversationFallback": "Open the conversation to see the reply."
 }
