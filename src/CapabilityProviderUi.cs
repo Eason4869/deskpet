@@ -71,7 +71,7 @@ namespace Dafeiyu
             var saved=baseline.Providers.Find(p=>p.Id==baseline.ActiveProviderId);
             var pending=drafts.Find(p=>p.Id==activeId);
             LocalizedUi.Set(appliedCaption,"Text",()=>TextResources.Get("modelSettings.applied")+
-                (saved==null||String.IsNullOrEmpty(saved.Connection.Model)?"":" \u00b7 "+saved.Name));
+                (saved==null||String.IsNullOrEmpty(saved.Connection.Model)?"":" \u00b7 "+ProviderIdentity.DisplayName(saved)));
             LocalizedUi.Set(applied,"Text",()=>ModelLabel(saved));
             bool pendingChange=saved==null || pending==null || saved.Id!=pending.Id || ModelLabel(saved)!=ModelLabel(pending);
             bool hasApplied=saved!=null && !String.IsNullOrWhiteSpace(saved.Connection.Model);
@@ -112,14 +112,15 @@ namespace Dafeiyu
                 DockPanel.SetDock(edit,Dock.Right);row.Children.Add(edit);row.Children.Add(remove);
                 var logo=ProviderLogo.Create(provider.Connection.BaseUrl,provider.Name,26,provider.BrandId);logo.Margin=new Thickness(4,0,9,0);
                 DockPanel.SetDock(logo,Dock.Left);row.Children.Add(logo);
-                var name=Ui.Text(provider.Name,13);name.FontWeight=FontWeights.Bold;name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
+                var name=LocalizedUi.Text(()=>ProviderIdentity.DisplayName(provider),13);name.FontWeight=FontWeights.Bold;name.TextWrapping=TextWrapping.NoWrap;name.TextTrimming=TextTrimming.CharacterEllipsis;name.VerticalAlignment=VerticalAlignment.Center;
                 var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};labels.Children.Add(name);
                 labels.Children.Add(LocalizedUi.Text(()=>provider.Id==activeId?TextResources.Get("modelSettings.inUse"):
                     unsavedProviders.Contains(provider.Id)?TextResources.Get("modelSettings.pending"):
                     IsSubscription(provider)?(String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId)?TextResources.Get("apps.disconnected"):TextResources.Get("modelSettings.accountAuthorization")):
                     TextResources.Get("modelSettings.media.pendingConnection"),10,Ui.Muted));
                 row.Children.Add(labels);
-                var item=new ListBoxItem{Tag=provider,Style=ProviderItemStyle,Content=row,ToolTip=provider.Name,MinHeight=51,Padding=new Thickness(3,6,3,6),Margin=new Thickness(0,0,0,6)};
+                var item=new ListBoxItem{Tag=provider,Style=ProviderItemStyle,Content=row,MinHeight=51,Padding=new Thickness(3,6,3,6),Margin=new Thickness(0,0,0,6)};
+                LocalizedUi.Set(item,"ToolTip",()=>ProviderIdentity.DisplayName(provider));
                 providers.Items.Add(item);if(provider==selected)item.IsSelected=true;
             }
         }

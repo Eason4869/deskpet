@@ -35,7 +35,7 @@
 | 渠道 | 分支与标签 | GitHub 标志 | Windows 附件示例 |
 | --- | --- | --- | --- |
 | 正式版 | main，`v0.10.0` | draft=false、prerelease=false、latest=true | `DeskPet-Windows-0.10.0.zip`、`DeskPet-Windows-Setup-0.10.0.exe` |
-| 开发预览版 | dev，`v0.10.1-dev.2` | draft=false、prerelease=true、latest=false | `DeskPet-Windows-0.10.1-dev.2.zip`、`DeskPet-Windows-Setup-0.10.1-dev.2.exe` |
+| 开发预览版 | dev（默认）或显式选择 main，`v0.10.1-dev.2` | draft=false、prerelease=true、latest=false | `DeskPet-Windows-0.10.1-dev.2.zip`、`DeskPet-Windows-Setup-0.10.1-dev.2.exe` |
 
 示例版本供说明，正式发布前应重新核实远端版本，选择未使用的新标签。dev.N 的 N 必须为正整数，旧裸 dev 后缀仅兼容读取，不再新发。正式通道仅取非预发布版本，预览通道取两种渠道中的最高语义版本；不依赖 API 返回顺序或发布时间。同底版 `dev.2 < dev.10 < 正式版`，旧四段数字版本兼容比较。切换偏好不会触发下载，不提供降级。
 
@@ -47,7 +47,7 @@ Windows EXE 的 AssemblyVersion/FileVersion 保持数字四段（例如 `0.9.5.0
 
 ## 构建与发布
 
-`.github/workflows/windows-release.yml` 接收已存在的不可变 tag，默认 `publish=false`：只构建和上传私有 CI artifact，不创建 Release。工作流校验干净源码、HEAD/tag、main/dev 祖先归属、版本数值、应用与 helper 身份、ZIP/安装器及摘要。
+`.github/workflows/windows-release.yml` 接收已存在的不可变 tag，默认 `publish=false`：只构建和上传私有 CI artifact，不创建 Release。默认 `source_branch=auto`，正式版校验标签归属 `main`，预览版校验标签归属 `dev`。从 `main` 发布预览版时选择 `source_branch=main`，该版本仍标记为 Pre-release，并保留正式版的 Latest 标记。工作流校验干净源码、HEAD/tag、所选分支的祖先关系、版本数值、应用与 helper 身份、ZIP/安装器及摘要。
 
 设置 `publish=true` 后，发布队列串行创建草稿、上传附件、逐项核对 GitHub digest，再复核 Latest 版本。正式版通过后可设置 Latest，预览版保留既有正式版的 Latest 标记。若需人工验收，设置 `draft_only=true`，工作流在校验后保留 Windows 草稿。
 

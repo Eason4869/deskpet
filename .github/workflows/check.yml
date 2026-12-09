@@ -90,6 +90,9 @@ jobs:
       - name: Verify settings artwork clears footer controls
         shell: powershell
         run: .\Build.ps1 -Target AboutSmoke -TestArguments '--artwork-only'
+      - name: Verify DeepSeek Web voice in both conversation windows
+        shell: powershell
+        run: .\Build.ps1 -Target LiveCallSmoke -TestArguments '--deepseek-web'
       - name: Build and run tests
         shell: powershell
         run: |

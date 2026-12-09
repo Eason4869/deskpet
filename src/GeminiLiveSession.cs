@@ -72,6 +72,16 @@ namespace Dafeiyu
         public GeminiLiveSession(Dafeiyu.Maintenance.DataMaintenanceGate maintenance) : this(()=>new GeminiLiveSocket(),()=>new AudioRecorder(true),()=>new PcmOutput(),maintenance){}
 #endif
         public GeminiLiveSession(Func<ILiveSocket> transport,Func<IPcmMicrophone> capture,Func<ILiveAudioOutput> output,Dafeiyu.Maintenance.DataMaintenanceGate maintenance=null){Maintenance=maintenance??new Dafeiyu.Maintenance.DataMaintenanceGate();sockets=transport;microphones=capture;speakers=output;SetStatus(TextResources.Message("geminiLiveSession.geminiLiveSession.status"));}
+        internal static bool HasConfiguredModel(ConnectionSettings connection)
+        {
+            if(connection==null || String.IsNullOrWhiteSpace(connection.Model) || connection.SubscriptionAccountDisconnected ||
+                (connection.Protocol??"").EndsWith("-cli",StringComparison.Ordinal))return false;
+#if !PORTABLE
+            if(CodexOAuth.IsCodex(connection))return !String.IsNullOrEmpty(connection.OAuthRegistrationId);
+#endif
+            try{GeminiLiveSocket.Endpoint(connection);return true;}
+            catch(ApiException){return false;}
+        }
         public async Task StartAsync(PetSettings settings,string persona)
         {
             var language=LanguageRequestScope.Capture();

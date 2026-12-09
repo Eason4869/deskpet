@@ -74,9 +74,11 @@ class WindowsReleaseTests(unittest.TestCase):
                 (root/'src/ReleaseInfo.cs').write_text('DisplayVersion="'+version+'"; AssemblyVersion="'+assembly+'";',encoding='utf-8')
                 git('add','.');git('commit','-qm','Owned release fixture')
                 return git('rev-parse','HEAD')
-            def verify(tag,allowed,latest=None):
+            def verify(tag,allowed,latest=None,branch=None):
                 command=[sys.executable,'tools/verify_windows_release.py','--tag',tag,'--output','work/result.json']
                 if latest:command+=['--latest',latest]
+                if branch is not None:
+                    command += ['--branch', branch]
                 result=subprocess.run(command,cwd=root,capture_output=True,text=True)
                 self.assertEqual(result.returncode==0,allowed,result.stderr)
                 return json.loads((root/'work/result.json').read_text()) if allowed else None
@@ -88,8 +90,28 @@ class WindowsReleaseTests(unittest.TestCase):
             (root/'dirty.txt').write_text('dirty');verify('v0.9.4',False);(root/'dirty.txt').unlink()
             preview=commit('0.9.5-dev.2','0.9.5.0');git('tag','v0.9.5-dev.2');git('update-ref','refs/remotes/origin/dev',preview)
             metadata=verify('v0.9.5-dev.2',True,'v0.9.4')
+            self.assertEqual(metadata['branch'], 'dev')
             self.assertTrue(metadata['prerelease']);self.assertEqual(metadata['make_latest'],'false')
+            verify('v0.9.5-dev.2', False, branch='main')
+            git('update-ref', '-d', 'refs/remotes/origin/main')
+            verify('v0.9.5-dev.2', False, branch='main')
+            git('update-ref', 'refs/remotes/origin/main', preview)
             git('update-ref','refs/remotes/origin/dev',stable);verify('v0.9.5-dev.2',False)
+            metadata = verify('v0.9.5-dev.2', True, 'v0.9.4', branch='main')
+            self.assertEqual(metadata['branch'], 'main')
+            self.assertEqual(metadata['commit'], preview)
+            self.assertTrue(metadata['prerelease'])
+            self.assertEqual(metadata['make_latest'], 'false')
+            verify('v0.9.5-dev.2', False, branch='dev')
+            dirty = root / 'dirty.txt'
+            dirty.write_text('dirty')
+            verify('v0.9.5-dev.2', False, branch='main')
+            dirty.unlink()
+            git('tag', '-d', 'v0.9.5-dev.2')
+            git('branch', 'v0.9.5-dev.2')
+            verify('v0.9.5-dev.2', False, branch='main')
+            git('tag', 'v0.9.5-dev.2', stable)
+            verify('v0.9.5-dev.2', False, branch='main')
             broken=commit('0.9.6','0.9.5.0');git('tag','v0.9.6');git('update-ref','refs/remotes/origin/main',broken)
             verify('v0.9.6',False)
             major=commit('1.0.0','1.0.0.0');git('tag','v1.0.0')
@@ -100,5 +122,8 @@ class WindowsReleaseTests(unittest.TestCase):
             self.assertEqual(metadata['branch'],'main')
             self.assertFalse(metadata['prerelease']);self.assertEqual(metadata['make_latest'],'true')
             verify('v1.0.0',False,'v1.0.0')
+            self.assertEqual(verify('v1.0.0', True, 'v0.11.4', branch='main')['branch'], 'main')
+            verify('v1.0.0', False, 'v1.0.0', branch='main')
+            verify('v1.0.0', False, 'v0.11.4', branch='dev')
 
 if __name__=='__main__':unittest.main()
