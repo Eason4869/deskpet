@@ -177,7 +177,7 @@ namespace Dafeiyu
             if(String.IsNullOrWhiteSpace(callId) || callId.Length>256)throw new ArgumentException(TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeD"));Dictionary<string,object> args;try{args=new JavaScriptSerializer{MaxJsonLength=MaxFileBytes*2+4096,RecursionLimit=12}.DeserializeObject(argumentsJson??"{}") as Dictionary<string,object>;}catch(ArgumentException){return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeE");}if(args==null)return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeE");if(kernelTools!=null && kernelTools.Has(name)){if(readOnly && !kernelTools.IsReadOnly(name))return TextResources.Get("agentWorkspace.executeAuthorizedAsync.text.alternativeF");var kernelContext=new AgentToolExecutionContext{SessionId=kernelSessionModel==null?"":kernelSessionModel.SessionId,AgentId=kernelProfile==null?"":kernelProfile.Id,CallId=callId,TaskId=kernelTaskId,ProjectId=invocation.ProjectId};return await kernelTools.ExecuteAsync(name,args,kernelContext,token,beforeEffect).ConfigureAwait(false);}var action=AgentPermissionRuntime.ActionForTool(name);var resource=invocation.Resource;
             if(IsGitHubAutomationTool(name))
             {
-                string connectionError=await ConnectGitHubForInvocationAsync(invocation,token).ConfigureAwait(false);
+                string connectionError=await ConnectGitHubForInvocationAsync(invocation,args,token).ConfigureAwait(false);
                 if(connectionError!=null)return connectionError;
             }
             var decision=await new AgentAuthorizationService(kernelPermissions,kernelApproval).AuthorizeAsync(invocation,token).ConfigureAwait(false);

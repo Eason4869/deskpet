@@ -35,6 +35,7 @@ namespace Dafeiyu.Tests
     loaded.TextProviders[1].Models.Add(" third ");loaded.TextProviders[1].Models.Add("third");loaded.TextProviders.Add(null);loaded.Normalize();Check(loaded.TextProviders.Count==2 && loaded.TextProviders[1].Models.FindAll(m=>m=="third").Count==1,"normalization removes null and duplicate model entries");
     loaded.Text.Model="external-current";loaded.EnsureTextProviders();Check(loaded.Text.Model=="external-current","normalization never replaces active Text snapshot");
     CheckRemovedModels(store,path);
+    CheckDefaultSystemSpeech(folder);
     var oldAudio=new PetSettings{PersonaProfileVersion=1,VoiceUsesTextService=true,SpeechUsesTextService=true,Text=new ConnectionSettings{BaseUrl="https://api.xiaomimimo.com/v1",ApiKey="old-shared-secret",UseProxy=true,ProxyAddress="127.0.0.1:17890"},Transcription=new ConnectionSettings{Model="mimo-v2.5-asr",Protocol="mimo"},Speech=new ConnectionSettings{Model="mimo-v2.5-tts",Protocol="mimo"},VoiceName="Mia"};
     using(var stream=File.Create(path))new DataContractJsonSerializer(typeof(PetSettings)).WriteObject(stream,oldAudio);
     var migratedAudio=store.Load();Check(!migratedAudio.VoiceUsesTextService && !migratedAudio.SpeechUsesTextService,"legacy reuse switches are cleared after loading");
@@ -47,6 +48,66 @@ namespace Dafeiyu.Tests
     Console.WriteLine("ProviderTests: "+passed+" passed");return 0;
    }catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
    finally {if(Directory.Exists(folder))Directory.Delete(folder,true);}
+  }
+  static void CheckDefaultSystemSpeech(string folder)
+  {
+   string path=Path.Combine(folder,"default-speech.json");
+   var store=new SettingsStore(path);
+   var fresh=store.Load();
+   CheckSystemSpeech(fresh,"a fresh install selects the built-in Windows voice without a key");
+   Check(fresh.ReadReplies,"a fresh install retains the default reply-reading preference");
+
+   var old=new PetSettings{ReadReplies=false};
+   var blank=new TextProviderSettings();
+   old.AudioProviders["speech"]=new ServiceProviderSettings{Providers=new List<TextProviderSettings>{blank},ActiveProviderId=blank.Id};
+   using(var stream=File.Create(path))new DataContractJsonSerializer(typeof(PetSettings)).WriteObject(stream,old);
+   var upgraded=store.Load();
+   CheckSystemSpeech(upgraded,"an old empty speech provider falls back to Windows voice");
+   Check(!upgraded.ReadReplies,"migration preserves muted replies");
+   store.Save(upgraded);
+   var reloaded=store.Load();
+   CheckSystemSpeech(reloaded,"the built-in Windows voice survives save and reload");
+   Check(reloaded.AudioProviders["speech"].ActiveProviderId==upgraded.AudioProviders["speech"].ActiveProviderId,
+     "normalizing and reloading the Windows default is idempotent");
+
+   foreach(string kind in new[]{"mimo","openai"})
+   {
+    var connection=new ConnectionSettings{Protocol=kind,BaseUrl="http://127.0.0.1:1/v1",Model=kind+"-tts",ApiKey="fixture-key"};
+    var provider=new TextProviderSettings{Connection=connection,Models=new List<string>{connection.Model}};
+    provider.ModelVoices[connection.Model]="fixture-model-voice";
+    var cloud=new PetSettings{Speech=connection.Copy(),UseCloudVoice=true,ReadReplies=false,VoiceName="fixture-voice"};
+    cloud.AudioProviders["speech"]=new ServiceProviderSettings{Providers=new List<TextProviderSettings>{provider},ActiveProviderId=provider.Id};
+    using(var stream=File.Create(path))new DataContractJsonSerializer(typeof(PetSettings)).WriteObject(stream,cloud);
+    var loaded=store.Load();
+    Check(loaded.UseCloudVoice && !loaded.ReadReplies && loaded.SpeechConnection().ApiKey=="fixture-key" &&
+      loaded.SpeechConnection().Protocol==kind && loaded.AudioProviders["speech"].ActiveProviderId==provider.Id &&
+      loaded.ModelVoice("speech")=="fixture-model-voice" && loaded.VoiceName=="fixture-voice",
+      "an explicit "+kind+" service keeps its model, voices, key and reply preference");
+   }
+
+   var local=reloaded.AudioProviders["speech"].Providers.Find(p=>p.Id==reloaded.AudioProviders["speech"].ActiveProviderId);
+   local.ModelVoices["system-default"]="fixture-installed-voice";
+   store.Save(reloaded);
+   Check(store.Load().ModelVoice("speech")=="fixture-installed-voice","an explicit Windows voice survives normalization");
+
+   var removed=store.Load();
+   removed.UseCloudVoice=true;
+   removed.ApplyProviders("speech",new List<TextProviderSettings>(),"",new ConnectionSettings());
+   store.Save(removed);
+   var afterRemoval=store.Load();
+   Check(afterRemoval.UseCloudVoice && afterRemoval.SpeechConnection().Model=="" &&
+     !afterRemoval.AudioProviders["speech"].Providers.Exists(provider=>provider.Connection.Protocol=="system-speech"),
+     "a deliberately removed speech provider stays removed after saving and reopening");
+  }
+  static void CheckSystemSpeech(PetSettings settings,string message)
+  {
+   ServiceProviderSettings group;
+   var speech=settings.SpeechConnection();
+   Check(!settings.UseCloudVoice && speech.Protocol=="system-speech" && speech.Model=="system-default" &&
+     speech.BaseUrl=="" && speech.ApiKey=="" && settings.AudioProviders.TryGetValue("speech",out group) &&
+     group.Providers.FindAll(p=>p.Connection.Protocol=="system-speech").Count==1 &&
+     group.Providers.Exists(p=>p.Id==group.ActiveProviderId && p.Connection.Protocol=="system-speech" &&
+       p.Models.Contains("system-default") && !p.ModelVoices.ContainsKey("system-default")),message);
   }
   static void CheckRemovedModels(SettingsStore store,string path)
   {

@@ -15,8 +15,9 @@ namespace Dafeiyu.Tests
     public static class LiveCallSmoke
     {
         static int passed;
-        [STAThread] public static int Main()
+        [STAThread] public static int Main(string[] args)
         {
+            if(args.Contains("--deepseek-web"))return VerifyDeepSeekWebVoice();
             var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};PetWindow pet=null;
             string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"live-call-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
             try
@@ -43,6 +44,7 @@ namespace Dafeiyu.Tests
                 Check(Find<TextBlock>(quick,"QuickTitle")==null && Find<TextBlock>(chat,"ChatTitle")==null,"chat headers use thumbnails without repeated pet names");
                 Check(Math.Abs(portraitCenter-speech.TransformToAncestor(quick).Transform(new Point(0,speech.ActualHeight/2)).Y)<1,"quick avatar and speaker share a center line");
                 cfg.Text=new ConnectionSettings{BaseUrl="http://127.0.0.1",Model="fixture"};cfg.Transcription=new ConnectionSettings{BaseUrl="http://127.0.0.1",Model="fixture"};cfg.VoiceMode="live";
+                pet.RefreshChatAppearance();
                 var recorder=new FakeRecorder();var api=new FakeApi();
                 typeof(DictationSession).GetField("factory",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet.Dictation,(Func<IAudioRecorder>)(()=>recorder));
                 typeof(DictationSession).GetField("api",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet.Dictation,api);
@@ -86,6 +88,59 @@ namespace Dafeiyu.Tests
             catch(Exception e){Console.WriteLine("FAIL "+e);return 1;}
             finally{if(pet!=null)pet.Close();Pump(.5);app.Shutdown();}
         }
+        static int VerifyDeepSeekWebVoice()
+        {
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            PetWindow pet=null;
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"live-web-"+Guid.NewGuid().ToString("N"));
+            try
+            {
+                var cfg=new PetSettings{AgentEnabled=false,FollowCursor=false,Wander=false,GreetingEnabled=false,AutoUpdate=false,ReadReplies=false};
+                foreach(var key in cfg.Hotkeys.Keys.ToArray())cfg.Hotkeys[key]="";
+                cfg.Transcription=new ConnectionSettings{BaseUrl="http://127.0.0.1",Model="asr-fixture"};
+                cfg.Live=new ConnectionSettings{BaseUrl="ws://127.0.0.1/live",Model="live-fixture"};
+                pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(root,"settings.json")),null);
+                var api=new FakeApi();FakeRecorder recorder=null;
+                typeof(PetWindow).GetField("dictation",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,
+                    new DictationSession(api,()=>recorder=new FakeRecorder(),()=>cfg));
+                FakeSocket socket=null;FakeMic mic=null;
+                var live=new GeminiLiveSession(()=>socket,()=>mic,()=>new FakeOutput());
+                typeof(PetWindow).GetField("live",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,live);
+                pet.Show();pet.ShowChat();pet.ShowQuickChat();Pump();
+                var quick=app.Windows.OfType<QuickChatWindow>().Single();
+                var chat=app.Windows.OfType<ChatWindow>().Single();
+                foreach(var host in new Window[]{quick,chat})
+                {
+                    var inputName=host==quick?"QuickMessageInput":"MessageInput";
+                    var actionName=host==quick?"SendQuickMessage":"SendMessage";
+                    var route=TextResources.Get("deepSeekWeb.name");
+                    Check(Find<TextBlock>(host,"CurrentTextModel").Text==route,"the window starts on DeepSeek Web");
+                    Check(Find<Button>(host,"VoiceRecord").IsEnabled,"configured recognition enables the Web microphone");
+                    int before=api.Recognized;
+                    Click(host,"VoiceRecord");
+                    Check(recorder!=null && recorder.IsRecording,"the Web microphone starts dictation");
+                    Click(host,"StopDictation");Until(()=>!pet.Dictation.IsBusy);Pump();
+                    var input=Find<MarkdownEditor>(host,inputName);
+                    Check(api.Recognized==before+1 && input.Text.Contains("语音输入") && (string)Find<Button>(host,actionName).Tag=="send",
+                        "recognition fills the current Web draft and leaves its Send action available");
+                    input.Clear();
+                    var action=Find<Button>(host,actionName);
+                    Check(action.IsEnabled && (string)action.Tag=="live","the configured Live model is available from the empty Web composer");
+                    socket=new FakeSocket();mic=new FakeMic();socket.Push("{\"setupComplete\":{}}");
+                    Click(host,actionName);Until(()=>mic.Started);
+                    var call=All(host).OfType<LiveCallView>().SingleOrDefault();
+                    Check(call!=null && call.IsVisible,"the Web composer action opens the configured Live session");
+                    call.Dispatcher.Invoke(new Action(()=>Click(call,"LiveBackToText")));
+                    Until(()=>!call.IsVisible);
+                    Check(mic.Disposed && Find<TextBlock>(host,"CurrentTextModel").Text==route,
+                        "closing Live restores the original DeepSeek Web conversation");
+                }
+                Console.WriteLine("DeepSeek Web voice: "+passed+" passed");return 0;
+            }
+            catch(Exception error){Console.WriteLine("FAIL "+error);return 1;}
+            finally{if(pet!=null)pet.Close();Pump(.5);app.Shutdown();}
+        }
+
         sealed class FakeSocket:ILiveSocket
         {
             readonly Queue<string> messages=new Queue<string>();readonly SemaphoreSlim ready=new SemaphoreSlim(0);

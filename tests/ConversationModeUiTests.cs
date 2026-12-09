@@ -286,6 +286,38 @@ namespace Dafeiyu.Tests
             finally {quick.Close();Pump();}
         }
 
+        static void VerifyDeepSeekWebVoiceAvailability(PetWindow pet)
+        {
+            var chat=Open(pet);
+            var quick=OpenQuick(pet);
+            try
+            {
+                var hosts=new Window[]{chat,quick};
+                var composers=hosts.Select(window=>All<ConversationComposer>(window).Single()).ToArray();
+                var microphones=hosts.Select(window=>All<Button>(window).Single(button=>button.Name=="VoiceRecord")).ToArray();
+                var actions=hosts.Select(window=>All<Button>(window).Single(button=>button.Name==(window==chat?"SendMessage":"SendQuickMessage"))).ToArray();
+                Check(hosts.All(window=>All<TextBlock>(window).Single(label=>label.Name=="CurrentTextModel").Text==TextResources.Get("deepSeekWeb.name")),
+                    "both windows exercise the DeepSeek Web route");
+                Check(microphones.All(button=>!button.IsEnabled) && actions.All(button=>!button.IsEnabled),
+                    "unconfigured STT and Live are disabled in both windows");
+
+                pet.Settings.Transcription=new ConnectionSettings{BaseUrl="http://127.0.0.1:1/v1",Model="asr-fixture"};
+                foreach(var composer in composers)composer.RefreshModels();
+                Check(microphones.All(button=>button.IsEnabled) && actions.All(button=>!button.IsEnabled),
+                    "configured STT enables both microphones independently of Live");
+
+                pet.Settings.Live=new ConnectionSettings{BaseUrl="ws://127.0.0.1:1/live",Model="live-fixture"};
+                pet.Settings.Transcription=new ConnectionSettings();
+                foreach(var composer in composers)composer.RefreshModels();
+                Check(microphones.All(button=>!button.IsEnabled) && actions.All(button=>button.IsEnabled && (string)button.Tag=="live"),
+                    "configured Live is the empty-composer action even without STT");
+                foreach(var host in hosts)
+                    All<MarkdownEditor>(host).Single(editor=>editor.Name==(host==chat?"MessageInput":"QuickMessageInput")).Text="typed web message";
+                Check(actions.All(button=>button.IsEnabled && (string)button.Tag=="send"),"typed DeepSeek Web drafts still use Send");
+            }
+            finally{quick.Close();Pump();}
+        }
+
         static void VerifyDeepSeekWebMenu(PetWindow pet)
         {
             var chat=Open(pet);
@@ -585,6 +617,7 @@ namespace Dafeiyu.Tests
             {
                 Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
                 Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
+                Run("DeepSeek Web exposes independent voice input and Live controls",VerifyDeepSeekWebVoiceAvailability,false);
                 Run("DeepSeek Web opt-out hides the first model and protects web drafts",VerifyDeepSeekWebDisabled,false);
                 Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
                 Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);
@@ -599,6 +632,7 @@ namespace Dafeiyu.Tests
             }
             Run("new Chat and Quick Chat use Web only when no other model is current",VerifyDeepSeekWebDefaults,false);
             Run("DeepSeek Web is the first model in ordinary and quick chat",VerifyDeepSeekWebMenu,false);
+            Run("DeepSeek Web exposes independent voice input and Live controls",VerifyDeepSeekWebVoiceAvailability,false);
             Run("DeepSeek Web opt-out hides the first model and protects web drafts",VerifyDeepSeekWebDisabled,false);
             Run("DeepSeek Web resumes a login-gated draft only while still safe",VerifyDeepSeekWebSubmission,false);
             Run("DeepSeek Web displays and dismisses first connection progress",VerifyDeepSeekWebConnectionProgress,false);

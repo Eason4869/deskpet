@@ -20,6 +20,13 @@ namespace Dafeiyu
         public double InputLevel{get{return DateTime.UtcNow.Ticks-Interlocked.Read(ref levelAt)>TimeSpan.TicksPerSecond/3?0:Volatile.Read(ref level);}}
         public DictationSession(IConversationApi api,Func<IAudioRecorder> factory,Func<PetSettings> settings,Dafeiyu.Maintenance.DataMaintenanceGate maintenance=null){Maintenance=maintenance??new Dafeiyu.Maintenance.DataMaintenanceGate();this.api=api;this.factory=factory;this.settings=settings;}
         public bool Owns(object owner){lock(gate)return active!=null && ReferenceEquals(active.Owner,owner);}
+        internal static bool HasConfiguredModel(ConnectionSettings connection)
+        {
+            if(connection==null || String.IsNullOrWhiteSpace(connection.Model) || connection.SubscriptionAccountDisconnected ||
+                AuthorizationCopilot.IsBound(connection) || connection.Protocol==DeepSeekHarnessAuth.Protocol)return false;
+            try{ApiClient.ValidateConnection(connection,ApiClient.AsrPath(connection));return true;}
+            catch(ApiException){return false;}
+        }
         void Notify(){if(!disposed && Changed!=null)Changed();}
         public void Start(object owner)
         {

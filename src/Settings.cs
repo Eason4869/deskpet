@@ -124,6 +124,8 @@ namespace Dafeiyu
     public sealed class TextProviderSettings
     {
         public const int MaximumModels=100;
+        internal const string SystemSpeechProtocol="system-speech";
+        internal const string SystemSpeechDefaultModel="system-default";
         [DataMember] public string Id { get; set; }
         [DataMember] public string Name { get; set; }
         [DataMember] public string BrandId { get; set; }
@@ -169,7 +171,23 @@ namespace Dafeiyu
             ModelDisplayNames=labels;
             ModelContextWindows=ModelContextCapacity.Clean(ModelContextWindows,clean);ModelContextOverrides=ModelContextCapacity.Clean(ModelContextOverrides,clean);Connection.ContextWindowTokens=ContextCapacity(Connection.Model);
         }
-        public string DisplayName(string model) {string label;return ModelDisplayNames!=null && model!=null && ModelDisplayNames.TryGetValue(model,out label) && !String.IsNullOrWhiteSpace(label)?label:model ?? "";}
+        public string DisplayName(string model)
+        {
+            string label;
+            if(ModelDisplayNames!=null && model!=null && ModelDisplayNames.TryGetValue(model,out label) && !String.IsNullOrWhiteSpace(label))return label;
+            if(Connection!=null && Connection.Protocol==SystemSpeechProtocol && model==SystemSpeechDefaultModel)
+                return TextResources.Get("modelSettings.systemDefaultVoice");
+            return model??"";
+        }
+        internal static TextProviderSettings CreateSystemSpeechProvider()
+        {
+            var provider=new TextProviderSettings{
+                Id=SystemSpeechProtocol,Name=ProviderIdentity.NameForBrand("system"),BrandId="system",
+                Connection=new ConnectionSettings{Protocol=SystemSpeechProtocol,Model=SystemSpeechDefaultModel}
+            };
+            provider.Normalize();
+            return provider;
+        }
         public TextProviderSettings Copy() { return new TextProviderSettings {Id=Id,Name=Name,BrandId=BrandId,ModelVoices=new Dictionary<string,string>(ModelVoices??new Dictionary<string,string>()),CapabilityEndpoint=CapabilityEndpoint,ServerCapabilities=(ServerCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),ModelCapabilities=(ModelCapabilities??new Dictionary<string,ModelCapabilitySetting>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy()),ModelContextWindows=ModelContextCapacity.Copy(ModelContextWindows),ModelContextOverrides=ModelContextCapacity.Copy(ModelContextOverrides),ModelDisplayNames=ModelDisplayNames==null?new Dictionary<string,string>():new Dictionary<string,string>(ModelDisplayNames),Connection=(Connection ?? new ConnectionSettings()).Copy(),Models=Models==null?new List<string>():new List<string>(Models)}; }
         public override string ToString() {return ProviderIdentity.DisplayName(this);}
     }
@@ -443,6 +461,7 @@ namespace Dafeiyu
             VoiceUsesTextService=SpeechUsesTextService=false;
             Live=Live ?? new ConnectionSettings(); Live.Normalize(); PersonaOverrides=PersonaOverrides ?? new Dictionary<string,string>();
             AudioProviders=AudioProviders ?? new Dictionary<string,ServiceProviderSettings>();
+            EnsureDefaultSpeechProvider();
             var cleanAudio=new Dictionary<string,ServiceProviderSettings>();foreach(string kind in new[]{"asr","speech","live"})if(AudioProviders.ContainsKey(kind)){var view=ProviderView(kind);cleanAudio[kind]=new ServiceProviderSettings{Providers=view.TextProviders,ActiveProviderId=view.ActiveTextProviderId};}AudioProviders=cleanAudio;
             VoiceMode=VoiceMode=="live" ? "live" : "pipeline"; LiveVoice=String.IsNullOrWhiteSpace(LiveVoice) ? "Kore" : LiveVoice.Trim();
             RepositoryUrl=ReleaseInfo.RepositoryUrl;
@@ -590,6 +609,46 @@ namespace Dafeiyu
         {
             return Speech.Copy();
         }
+        internal void EnsureDefaultSpeechProvider()
+        {
+            if(HasSpeechSelection(Speech))return;
+
+            ServiceProviderSettings group;
+            bool hasProviderGroup=AudioProviders.TryGetValue("speech",out group) && group!=null;
+            if(!hasProviderGroup)AudioProviders["speech"]=group=new ServiceProviderSettings();
+            var providers=group.Providers??(group.Providers=new List<TextProviderSettings>());
+            var active=providers.Find(provider=>provider!=null && provider.Id==group.ActiveProviderId);
+            if(active!=null && (HasSpeechSelection(active.Connection) || active.Models!=null && active.Models.Exists(model=>!String.IsNullOrWhiteSpace(model))))
+            {
+                active.Normalize();
+                Speech=active.Connection.Copy();
+                return;
+            }
+            // Removing the last voice leaves a saved provider group and selects cloud mode with no model.
+            if(hasProviderGroup && UseCloudVoice)return;
+
+            var local=providers.Find(provider=>provider!=null && provider.Connection!=null && provider.Connection.Protocol==TextProviderSettings.SystemSpeechProtocol);
+            if(local==null)
+            {
+                local=TextProviderSettings.CreateSystemSpeechProvider();
+                if(providers.Exists(provider=>provider!=null && provider.Id==local.Id))local.Id=Guid.NewGuid().ToString("N");
+                providers.Add(local);
+            }
+            else
+            {
+                local.Normalize();
+                if(local.Connection.Model.Length==0)local.Connection.Model=TextProviderSettings.SystemSpeechDefaultModel;
+            }
+            group.ActiveProviderId=local.Id;
+            Speech=local.Connection.Copy();
+            UseCloudVoice=false;
+        }
+        static bool HasSpeechSelection(ConnectionSettings connection)
+        {
+            return connection!=null && (!String.IsNullOrWhiteSpace(connection.Model) || !String.IsNullOrWhiteSpace(connection.BaseUrl) ||
+                !String.IsNullOrWhiteSpace(connection.EncryptedKey) || !String.IsNullOrWhiteSpace(connection.AccountProviderId) ||
+                !String.IsNullOrWhiteSpace(connection.OAuthRegistrationId));
+        }
         void MigrateAudioCredentials(string kind,ConnectionSettings target)
         {
             target.BaseUrl=Text.BaseUrl;target.EncryptedKey=Text.EncryptedKey;target.UseProxy=Text.UseProxy;target.ProxyAddress=Text.ProxyAddress;
@@ -627,7 +686,7 @@ namespace Dafeiyu
         public PetSettings Load()
         {
             Warning = "";
-            if (!File.Exists(path)) return new PetSettings();
+            if (!File.Exists(path)) return CreateDefaultSettings();
             try
             {
                 using (var stream = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
@@ -654,8 +713,14 @@ namespace Dafeiyu
                 try { File.Copy(path, path + ".invalid-" + DateTime.Now.ToString("yyyyMMddHHmmssfff"), false); }
                 catch (IOException) { Warning += TextResources.Get("settings.load.warning.alternativeC"); }
                 catch (UnauthorizedAccessException) { Warning += TextResources.Get("settings.load.warning.alternativeC"); }
-                return new PetSettings();
+                return CreateDefaultSettings();
             }
+        }
+        static PetSettings CreateDefaultSettings()
+        {
+            var settings=new PetSettings();
+            settings.EnsureDefaultSpeechProvider();
+            return settings;
         }
         public void SaveUiLanguage(PetSettings settings,string code)
         {

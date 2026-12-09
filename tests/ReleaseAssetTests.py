@@ -18,13 +18,23 @@ class ReleaseAssetTests(unittest.TestCase):
         self.assertEqual(version_key('0.9.4.0'), version_key('v0.9.4'))
         self.assertEqual(release_metadata('0.9.5-dev.2', 'v0.9.5-dev.2', 'dev')['prerelease'], True)
         with self.assertRaises(ValueError):
-            release_metadata('0.9.5-dev.2', 'v0.9.5-dev.2', 'main')
+            release_metadata('0.9.5', 'v0.9.5', 'dev')
+        with self.assertRaises(ValueError):
+            release_metadata('0.9.5-dev.2', 'v0.9.5-dev.2', 'feature')
         for value in ['0.9.4.1-dev.2', '0.9.4-dev.2147483648', 'vv0.9.4']:
             with self.assertRaises(ValueError):
                 version_key(value)
         for value in ['0.9.4-dev', '0.9.4.0', 'v0.9.4']:
             with self.assertRaises(ValueError):
                 release_metadata(value, 'v'+value, 'dev' if '-dev' in value else 'main')
+
+    def test_preview_from_main_keeps_prerelease_flags(self):
+        from tools.release_assets import release_metadata
+
+        metadata = release_metadata('0.9.5-dev.2', 'v0.9.5-dev.2', 'main')
+        self.assertEqual(metadata['branch'], 'main')
+        self.assertTrue(metadata['prerelease'])
+        self.assertEqual(metadata['make_latest'], 'false')
 
     def test_numeric_transition_preserves_05_bridge_releases(self):
         for version, expected in (

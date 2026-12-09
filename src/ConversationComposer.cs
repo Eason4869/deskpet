@@ -106,7 +106,7 @@ namespace Dafeiyu
                 if(session.UsesDeepSeekWeb&&(session.IsBusy||queue.IsRunning)){try{await queue.PauseAsync();}catch(Exception error){Error(error);}return;}
                 if(!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0){Submit();return;}
                 if(session.IsBusy || queue.IsRunning){try{await queue.PauseAsync();}catch(Exception e){Error(e);}return;}
-                if(!session.UsesDeepSeekWeb)pet.ShowLiveCall(host);
+                if(LiveReady)pet.ShowLiveCall(host);
             };
             modelLabel=Ui.InlineText("",12,Ui.Muted);modelLabel.Name="CurrentTextModel";modelLabel.TextWrapping=TextWrapping.NoWrap;modelLabel.TextTrimming=TextTrimming.CharacterEllipsis;modelLabel.VerticalAlignment=VerticalAlignment.Center;
             var modelContent=new DockPanel();var arrow=UiIcons.Image("down",Ui.Muted);arrow.Width=arrow.Height=12;arrow.Margin=new Thickness(7,0,0,0);arrow.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(arrow,Dock.Right);modelContent.Children.Add(arrow);modelContent.Children.Add(modelLabel);
@@ -161,7 +161,7 @@ namespace Dafeiyu
             aiNotice=Ui.Text("",10,Ui.Brush("#969BA2"));aiNotice.Name="AiAccuracyNotice";aiNotice.TextAlignment=TextAlignment.Right;aiNotice.TextWrapping=TextWrapping.NoWrap;aiNotice.TextTrimming=TextTrimming.CharacterEllipsis;aiNotice.LineHeight=12;aiNotice.Margin=new Thickness(8,0,0,0);aiNotice.VerticalAlignment=VerticalAlignment.Center;aiNotice.SetBinding(TextBlock.ToolTipProperty,new System.Windows.Data.Binding("Text"){Source=aiNotice});Grid.SetColumn(aiNotice,1);if(!conversationOnly)footer.Children.Add(aiNotice);Children.Add(footer);
             footer.SizeChanged+=delegate{status.MaxWidth=Math.Max(80,footer.ActualWidth*(conversationOnly?1:.4));};
             Children.Add(new CopilotRuntimeProgressView());
-            Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(!session.UsesDeepSeekWeb)Try(delegate{dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
+            Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(CanRecordVoice())Try(delegate{dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
             meter.Tick+=async delegate{if(!dictation.Owns(this)){meter.Stop();return;}waveform.Push(dictation.InputLevel);if(dictation.Stage==DictationStage.Recording && recordingTime.Elapsed.TotalSeconds>=60)await FinishDictation(false);};
             host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}};
             LocalizedUi.Set(input,"ToolTip",()=>(TextResources.Get("conversationComposer.conversationComposer.inputToolTip")));
@@ -220,7 +220,7 @@ namespace Dafeiyu
         internal void Rebind(ConversationSession nextSession,ConversationQueue nextQueue)
         {
             if(nextSession==null || nextQueue==null)throw new ArgumentNullException("session");
-            if(!ReferenceEquals(session,nextSession)){webSubmissionRevision++;if(attachmentRead!=null)attachmentRead.Cancel();}
+            if(!ReferenceEquals(session,nextSession)){webSubmissionRevision++;if(attachmentRead!=null)attachmentRead.Cancel();CancelOwnedDictation();}
             CloseContextPreview();session.InputDraftChanged-=RestoreDraft;if(subscribed){queue.Changed-=Refresh;session.ContextUsageChanged-=Refresh;}session=nextSession;queue=nextQueue;session.InputDraftChanged+=RestoreDraft;if(subscribed){queue.Changed+=Refresh;session.ContextUsageChanged+=Refresh;}predictionSuggestions.Rebind(nextSession,nextQueue);if(changeStatus!=null)changeStatus.Rebind(nextSession);RestoreDraft();BindApprovals();RefreshModels();Refresh();
         }
         void InputChanged(object sender,TextChangedEventArgs args){if(closed)return;webSubmissionRevision++;if(session.InputDraft!=input.Text)pet.NoteProactiveDraftChanged(session);session.InputDraft=input.Text;RefreshAction();RefreshTrigger();}
@@ -900,21 +900,29 @@ namespace Dafeiyu
             if(editingId!=null && !items.Any(m=>m.Id==editingId)){editingId=null;editor=null;}
         }
         void EndEdit(){editingId=null;editor=null;signature="";if(resumeAfterEdit && editRevision==queue.PauseRevision)Try(()=>queue.Resume());Refresh();}
+        bool LiveReady {get{return pet.LiveActive || GeminiLiveSession.HasConfiguredModel(pet.Settings.Live);}}
+        bool CanRecordVoice()
+        {
+            return !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy && session.Stage!=ConversationStage.Recording &&
+                DictationSession.HasConfiguredModel(pet.Settings.Transcription);
+        }
         void RefreshAction()
         {
             RefreshPluginCompanion();
             if(attachmentPersona!=AttachmentKey)RefreshAttachments();
             input.PlainTextMode=pet.Settings.PlainTextEditor;RefreshMode();RefreshComposerContextUsage();RefreshComposerWorkMode();RefreshPlanExecutionOffer();
             bool web=session.UsesDeepSeekWeb;
-            bool text=!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0,busy=session.IsBusy || queue.IsRunning;string action=web&&busy?"stop":text?"send":busy?"stop":web?"send":"live";
+            bool text=!String.IsNullOrWhiteSpace(input.Text) || Attachments.Count>0,busy=session.IsBusy || queue.IsRunning;
+            bool liveReady=!text && !busy && LiveReady;
+            string action=web&&busy?"stop":text?"send":busy?"stop":web&&!liveReady?"send":"live";
             bool steering=!web&&busy&&pet.Settings.FollowUpBehavior=="steer",queued=!web&&(busy||queue.Items.Count>0);
             Func<string> label=()=>action=="stop"?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeC"):action=="live"?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeD"):steering?TextResources.Get("conversationComposer.refreshAction.labelText"):queued?TextResources.Get("conversationComposer.refreshAction.labelText.alternativeA"):TextResources.Get("conversationComposer.refreshAction.labelText.alternativeB");
             primary.Tag=action;Hint(primary,label);
             primary.Content=UiIcons.Image(action=="stop"?"stop-solid":action,Brushes.White);((FrameworkElement)primary.Content).Width=18;((FrameworkElement)primary.Content).Height=18;
-            primary.IsEnabled=!(web && webSubmissionPending) && !loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || !web && !dictation.IsBusy);options.Visibility=!web && text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
+            primary.IsEnabled=!(web && webSubmissionPending) && !loadingAttachments && !pet.IsUpdating && (!pet.LiveActive || !text) && (text || busy || liveReady && !dictation.IsBusy);options.Visibility=!web && text && busy && !pet.LiveActive?Visibility.Visible:Visibility.Collapsed;
             addAttachment.IsEnabled=CanAdd();
             Hint(addAttachment,()=> (TextResources.Get("conversationComposer.refreshAction.hint")+(conversationOnly || !WorkSettings.AgentPlanMode?"":TextResources.Get("conversationComposer.refreshAction.hint.alternativeA"))));
-            record.IsEnabled=!web && !pet.IsUpdating && !pet.LiveActive && !dictation.IsBusy && session.Stage!=ConversationStage.Recording;
+            record.IsEnabled=CanRecordVoice();
         }
         async void ReloadPluginCompanion()
         {
@@ -943,9 +951,10 @@ namespace Dafeiyu
         async System.Threading.Tasks.Task FinishDictation(bool send)
         {
             if(finishing || !dictation.Owns(this))return;finishing=true;RefreshDictation();
+            var source=session;
             try
             {
-                string text=await dictation.FinishAsync(this);if(closed || String.IsNullOrWhiteSpace(text))return;
+                string text=await dictation.FinishAsync(this);if(closed || !ReferenceEquals(source,session) || String.IsNullOrWhiteSpace(text))return;
                 input.Text=String.IsNullOrWhiteSpace(input.Text)?text:input.Text+Environment.NewLine+text;input.CaretIndex=input.Text.Length;input.Focus();
                 LocalizedUi.Set(status,"Text",()=>(input.Text.Length>8000?TextResources.Get("conversationComposer.finishDictation.statusInputLength"):TextResources.Get("conversationComposer.finishDictation.statusInputLength.alternativeA")));
                 if(send)Submit();

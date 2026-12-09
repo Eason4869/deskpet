@@ -144,6 +144,32 @@ namespace Dafeiyu.Tests
                 Check(editor.ReadProviders().Any(p=>p.Connection.Protocol=="anthropic"&&p.Connection.BaseUrl=="https://example.invalid/v1"),"custom protocol stored on initial add");
             }
         }
+        static void VerifyDefaultSystemVoice()
+        {
+            string root=Path.Combine(folder,"default-speech-"+Guid.NewGuid().ToString("N"));
+            var store=new SettingsStore(Path.Combine(root,"settings.json"));
+            var settings=store.Load();
+            settings.AutoUpdate=false;settings.GreetingEnabled=false;
+            foreach(string key in settings.Hotkeys.Keys.ToArray())settings.Hotkeys[key]="";
+            var pet=new PetWindow(null,settings,store,null);
+            var host=new SettingsWindow(pet){Width=1120,Height=840,ShowInTaskbar=false};
+            try{
+                host.Show();host.SelectAiSection(2);Pump();
+                var page=host.Page;
+                var editor=All<TextProviderEditor>(page).Single();
+                var providers=Find<ListBox>(editor,"SpeechProviderList");
+                var item=(ListBoxItem)providers.SelectedItem;
+                var selected=(TextProviderSettings)item.Tag;
+                var model=Find<TextBlock>(editor,"SpeechAppliedModel");
+                Check(selected.Id==settings.AudioProviders["speech"].ActiveProviderId && editor.UsesSystemSpeech &&
+                    model.Text==TextResources.Get("modelSettings.systemDefaultVoice") &&
+                    All<TextBlock>(item).Any(label=>label.Text==TextResources.Get("modelSettings.systemVoice")),
+                    "fresh Windows settings visibly apply the system default voice");
+                var panel=All<ConnectionSettingsPanel>(page).Single();
+                string error;
+                Check(!panel.HasUnsavedChanges && panel.ValidateGuideSection(2,out error),"the default system voice has no unsaved changes and requires no cloud key");
+            }finally{host.Close();pet.Close();}
+        }
         static void VerifySystemVoiceAtProviderLimit()
         {
             var cfg=new PetSettings{UseCloudVoice=false};var services=new List<TextProviderSettings>();
@@ -415,6 +441,7 @@ namespace Dafeiyu.Tests
                 if(args.Contains("--subscription-bindings")){VerifySubscriptionBinding();Console.WriteLine("Subscription bindings: "+checks+" passed");return 0;}
                 if(args.Contains("--subscription-removal")){VerifySubscriptionRemoval();Console.WriteLine("Subscription removal: "+checks+" passed");return 0;}
                 if(args.Contains("--cli-dialogs")){SubscriptionDialogs();Console.WriteLine("CLI dialogs: "+checks+" passed");return 0;}
+                if(args.Contains("--default-speech")){VerifyDefaultSystemVoice();VerifySystemVoiceAtProviderLimit();Console.WriteLine("Default system speech: "+checks+" passed");return 0;}
                 var settings=new PetSettings{UseCloudVoice=false,HideOnFullscreen=false,Wander=false,SaveChatHistory=false};
                 var chat=Provider("openai","OpenAI","gpt-4.1");chat.Models.Add("gpt-4.1-mini");chat.Models.Add("gpt-4.1-nano");chat.ModelContextWindows["gpt-4.1"]=1047576;
                 var deep=Provider("deepseek","DeepSeek","deepseek-chat");

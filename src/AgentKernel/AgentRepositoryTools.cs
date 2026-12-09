@@ -226,9 +226,16 @@ namespace Dafeiyu
 
         internal string RepositoryGuidance(bool codex)
         {
-            if(!RepositoryToolAvailable(AgentRepositoryTools.Resolve))return "";
             string prefix=codex?AgentDevelopmentTools.CodexPrefix:"";
-            string result="\n\nIf the user's work needs a repository that is not in the accessible work tree, call "+
+            string result=readOnly?"":"\n\nWhen the user asks you to create a Git commit, prefer DeskPet's built-in "+prefix+"github_commit. "+
+                "Use the tool prefix shown in the available tools, pass only the intended paths, and respect commit approval. "+
+                "If the tool is unavailable or fails, explain the cause before proposing an alternative. Never bypass a declined approval. "+
+                "For a push-only request, use the existing commit. If GitHub access needs authorization for a requested remote operation, call "+
+                prefix+"github_login with open_browser=true so DeskPet can show its GitHub device sign-in in this conversation. "+
+                "Let the user open the official link and paste the copied device code there. Do not ask for device codes or tokens in chat. "+
+                "After authorization, continue from the pending GitHub step without creating the commit again.";
+            if(!RepositoryToolAvailable(AgentRepositoryTools.Resolve))return result;
+            result+="\n\nIf the user's work needs a repository that is not in the accessible work tree, call "+
                 prefix+AgentRepositoryTools.Resolve+" for the user- or project-selected repository. "+
                 "When the user gives multiple GitHub links, resolve each repository separately by owner/repo and keep its own commit. "+
                 "Set role to primary or reference only when the user's request establishes that role. Ask before making an ambiguous choice that would affect edits or the push destination. "+

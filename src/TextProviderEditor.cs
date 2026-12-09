@@ -131,16 +131,9 @@ namespace Dafeiyu
             view=view.Copy();view.EnsureTextProviders();
             var local=view.TextProviders.Find(p=>p.Connection.Protocol=="system-speech");
             if(local==null){
-                local=SystemSpeechProvider();if(view.TextProviders.Exists(p=>p.Id==local.Id))local.Id=Guid.NewGuid().ToString("N");view.TextProviders.Add(local);
+                local=TextProviderSettings.CreateSystemSpeechProvider();if(view.TextProviders.Exists(p=>p.Id==local.Id))local.Id=Guid.NewGuid().ToString("N");view.TextProviders.Add(local);
             }
             view.ActiveTextProviderId=local.Id;view.Text=local.Connection.Copy();return view;
-        }
-        static TextProviderSettings SystemSpeechProvider()
-        {
-            const string model="system-default";
-            var local=new TextProviderSettings{Id="system-speech",Name=TextResources.Get("modelSettings.systemVoice"),BrandId="system",
-                Connection=new ConnectionSettings{Protocol="system-speech",Model=model}};
-            local.Models.Add(model);local.ModelDisplayNames[model]=TextResources.Get("modelSettings.systemDefaultVoice");local.Normalize();return local;
         }
         void EnsureDetails()
         {
@@ -273,7 +266,7 @@ namespace Dafeiyu
             LocalizedUi.Set(modelCount,"Text",()=>{
                 if(connection==null)return "";
                 if(query.Length>0)return models.Items.Count+" / "+selected.Models.Count;
-                return selected.Name+" \u00b7 "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count);
+                return ProviderIdentity.DisplayName(selected)+" \u00b7 "+TextResources.Format("textProviderEditor.refreshModels.selectedModelsCount",selected.Models.Count);
             });
             LocalizedUi.Set(emptyModels,"Text",()=>{
                 if(connection==null)return TextResources.Get("modelSettings.emptyModels");
@@ -316,7 +309,8 @@ namespace Dafeiyu
                 var use=LocalizedUi.Button(()=>TextResources.Get("modelSettings.use"));use.Name="UseConfiguredModel";use.MinHeight=26;use.Padding=new Thickness(6,2,6,2);
                 use.Click+=delegate{activeId=selected.Id;selected.Connection.Model=id;connection.SetModel(id);RefreshModels();RaiseChanged();};DockPanel.SetDock(use,Dock.Right);row.Children.Add(use);
             }
-            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var title=Ui.InlineText(selected.DisplayName(id),13);title.FontWeight=FontWeights.SemiBold;title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(title);
+            var provider=selected;
+            var labels=new StackPanel{VerticalAlignment=VerticalAlignment.Center};var title=LocalizedUi.InlineText(()=>provider.DisplayName(id),13);title.FontWeight=FontWeights.SemiBold;title.TextWrapping=TextWrapping.NoWrap;title.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(title);
             if(selected.DisplayName(id)!=id && selected.Connection.Protocol!="system-speech"){var identifier=Ui.Text(id,11,Ui.Muted);identifier.Margin=new Thickness(0,3,0,0);identifier.TextWrapping=TextWrapping.NoWrap;identifier.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(identifier);}
             int capacity=selected.ContextCapacity(id);if(kind=="text")labels.Children.Add(LocalizedUi.Text(()=>(capacity>0?TextResources.Format("modelSettings.contextTokens",capacity.ToString("N0")):TextResources.Get("textProviderEditor.modelContent.text.alternativeA")),11,Ui.Muted));
             if(kind=="speech"||kind=="live"){
@@ -426,7 +420,7 @@ namespace Dafeiyu
         }
         internal TextProviderSettings CreateProviderDraft(ServicePreset preset)
         {
-            if(preset.Protocol=="system-speech")return SystemSpeechProvider();
+            if(preset.Protocol=="system-speech")return TextProviderSettings.CreateSystemSpeechProvider();
             var draft=new ConnectionSettings{BaseUrl=preset.Url,Protocol=kind=="text"&&preset.Id=="custom"?"openai":preset.Protocol,Model=preset.Model??""};
             var added=new TextProviderSettings{BrandId=preset.BrandId,Name=ProviderIdentity.UniqueName(preset.Name,drafts),Connection=draft};
             if(IsSubscription(added)){

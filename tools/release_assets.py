@@ -23,7 +23,8 @@ def release_metadata(version: str, tag: str, branch: str) -> dict:
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-dev\.[1-9][0-9]*)?', version):
         raise ValueError('New releases require X.Y.Z or X.Y.Z-dev.N')
     preview = key[4] == 0
-    if tag != 'v'+version or branch != ('dev' if preview else 'main'):
+    allowed_branches = ('main', 'dev') if preview else ('main',)
+    if tag != 'v'+version or branch not in allowed_branches:
         raise ValueError('Tag, branch and release channel disagree')
     return dict(version=version, tag=tag, branch=branch, prerelease=preview,
                 make_latest='false' if preview else 'true')

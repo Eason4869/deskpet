@@ -6,6 +6,14 @@ on:
         description: Existing immutable vX.Y.Z or vX.Y.Z-dev.N tag
         required: true
         type: string
+      source_branch:
+        description: Source branch (auto uses dev for previews and main for stable releases)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - main
+          - dev
       publish:
         description: Publish after verification (default is build only)
         default: false
@@ -48,17 +56,11 @@ jobs:
         shell: pwsh
         env:
           RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SOURCE_BRANCH: ${{ inputs.source_branch }}
         run: |
           git fetch origin main dev --tags
           if ($LASTEXITCODE) { throw 'Fetch failed' }
-          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[1-9][0-9]*)?$') { throw 'Invalid release tag' }
-          $sourceBranch = if ($env:RELEASE_TAG.Contains('-dev.')) { 'dev' } else { 'main' }
-          $head = git rev-parse HEAD
-          $tagCommit = git rev-parse --verify "refs/tags/$env:RELEASE_TAG^{commit}"
-          if ($LASTEXITCODE -or $head -ne $tagCommit) { throw 'Checked-out commit does not match the release tag' }
-          git merge-base --is-ancestor $head "refs/remotes/origin/$sourceBranch"
-          if ($LASTEXITCODE) { throw 'Release tag is outside the expected source branch' }
-          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/release-metadata.json
+          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --branch $env:RELEASE_SOURCE_BRANCH --output work/release-metadata.json
           if ($LASTEXITCODE) { throw 'Release identity validation failed' }
       - name: Build and test
         shell: pwsh
@@ -256,6 +258,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SOURCE_BRANCH: ${{ inputs.source_branch }}
           RELEASE_DRAFT_ONLY: ${{ inputs.draft_only }}
           SIGN_WINDOWS: ${{ inputs.sign_windows }}
           SIGNING_SUBJECT: ${{ vars.DESKPET_SIGNING_SUBJECT }}
@@ -273,11 +276,12 @@ jobs:
             return @()
           }
           $latestArguments = @(LatestArguments)
-          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/checked.json @latestArguments
+          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --branch $env:RELEASE_SOURCE_BRANCH --output work/checked.json @latestArguments
           if ($LASTEXITCODE) { throw 'Publication guard failed' }
           $expected = Get-Content work/checked.json -Raw | ConvertFrom-Json
           $built = Get-Content work/artifacts/release-metadata.json -Raw | ConvertFrom-Json
-          if ($expected.commit -ne $built.commit -or $expected.version -ne $built.version) { throw 'Artifact identity mismatch' }
+          if ($expected.commit -ne $built.commit -or $expected.version -ne $built.version -or
+              $expected.branch -cne $built.branch) { throw 'Artifact identity mismatch' }
           $files = @()
           $hashes = @{}
           foreach ($line in Get-Content work/artifacts/SHA256.txt) {
@@ -319,7 +323,7 @@ jobs:
             if ($asset.Count -ne 1 -or $asset[0].digest -ne ('sha256:' + $hashes[$name])) { throw "Remote digest mismatch: $name; draft retained" }
           }
           $latestArguments = @(LatestArguments)
-          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --output work/checked-final.json @latestArguments
+          python tools/verify_windows_release.py --tag $env:RELEASE_TAG --branch $env:RELEASE_SOURCE_BRANCH --output work/checked-final.json @latestArguments
           if ($LASTEXITCODE) { throw 'Latest changed; draft retained' }
           if ($env:RELEASE_DRAFT_ONLY -eq 'true') {
             Write-Output 'Verified Windows draft retained for manual review.'
