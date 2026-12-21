@@ -2,6 +2,17 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.15
+
+- **Speech and Live.** Dictation supports AI polishing, DeepSeek speech is available for recognition and playback, and Live calls recognize natural farewells before ending with a short in-character goodbye.
+- **Local subagents.** Built-in Codex and Claude Code plugins can be enabled independently for automatic delegation, named subtasks, reviewed edit proposals, and subtask management.
+- **Background chats and tasks.** Work continues after chat windows close, with completion summaries, approvals, and questions surfaced through companion bubbles, desktop notifications, or sidebar indicators.
+- **Work experience.** Plugin, tool, and skill references remain attached to messages, question-and-answer ordering is stable, and a conversation/workspace deadlock has been fixed.
+- **Companion presentation.** Showing, hiding, and switching companions use soft mist transitions. Holiday outfits switch automatically on first launch, and wardrobe choices save automatically.
+- **Subscription and speech settings.** Subscription sign-in is shared across all five model categories, while Windows speech follows the system voice without a cloud API key.
+- **GitHub delivery.** New commits prefer the built-in tool while preserving co-author attribution, with device authorization available directly in the conversation.
+- **Stability.** Fixed a Backspace crash around Work tool references and stale DeepSeek Web configuration cleanup after signing out.
+
 ## 1.0.15-dev.4 · Windows preview
 
 - **Dictation.** Select **Polish with AI** after the transcript appears in the draft. The button shows **AI polishing** while processing. Enable **Automatically polish dictation** under **Settings → Conversation & input → Input behavior** to use the conversation’s text model automatically. It is off by default, and the original transcript stays in the draft if polishing fails.
