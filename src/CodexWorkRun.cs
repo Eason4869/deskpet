@@ -167,7 +167,7 @@ namespace Dafeiyu
                     response = await peer.CallAsync("turn/start", new
                     {
                         threadId, input = data, cwd = workspace.Root, model = binding.Model,
-                        approvalPolicy, sandboxPolicy = sandbox
+                        approvalPolicy, sandboxPolicy = sandbox, effort = ThinkingStrengthSetting.CodexEffort(settings.ThinkingStrength)
                     }, startTurn.Token).ConfigureAwait(false);
                 }
                 catch (ApiException error)

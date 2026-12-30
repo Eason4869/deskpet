@@ -285,7 +285,7 @@ namespace Dafeiyu
             }
             catch (Exception error)
             {
-                if (!(error is ApiException || error is System.IO.IOException || error is InvalidOperationException || error is UnauthorizedAccessException)) throw;
+                if (!(error is ApiException || error is ArgumentException || error is System.IO.IOException || error is InvalidOperationException || error is UnauthorizedAccessException)) throw;
             }
         }
 

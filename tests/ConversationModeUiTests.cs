@@ -334,11 +334,11 @@ namespace Dafeiyu.Tests
             provider.Models.Add("fixture-api-route");
             pet.SaveSettings();
             var apiPicker=All<Button>(chat).Single(b=>b.Name=="TextModelPicker");
-            Click(apiPicker);
-            var api=apiPicker.ContextMenu.Items.OfType<MenuItem>().Single(item=>Equals(item.Tag,provider.Id+"/fixture-api-route"));
+            var apiMenu=ModelMenu(apiPicker);
+            var api=apiMenu.Items.OfType<MenuItem>().Single(item=>Equals(item.Tag,provider.Id+"/fixture-api-route"));
             WithDirectoryDialog<PermissionChangeDialog>(()=>api.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)),
                 dialog=>Click(All<Button>(dialog).Single(b=>b.Name=="ConfirmPermissionChange")));
-            apiPicker.ContextMenu.IsOpen=false;
+            apiMenu.IsOpen=false;apiPicker.ContextMenu.IsOpen=false;
             WaitForWebFixture(()=>chat.ConversationId!=webWorkspace.Id,"switching a web conversation to API opens a fresh ordinary draft");
             var apiWorkspace=pet.Workspaces.OpenWorkspaces.Single(workspace=>workspace.Id==chat.ConversationId);
             Check(!apiWorkspace.UsesDeepSeekWeb&&apiWorkspace.Session.InputDraft=="The model selector preserves this draft"&&
@@ -353,9 +353,9 @@ namespace Dafeiyu.Tests
             try
             {
                 var picker=All<Button>(quick).Single(b=>b.Name=="TextModelPicker");
-                Click(picker);var first=(MenuItem)picker.ContextMenu.Items[0];
+                var quickMenu=ModelMenu(picker);var first=(MenuItem)quickMenu.Items[0];
                 Check(first.Name=="SelectDeepSeekWebModel"&&first.IsChecked,"reopened quick chat starts on its last selected route");
-                picker.ContextMenu.IsOpen=false;
+                quickMenu.IsOpen=false;picker.ContextMenu.IsOpen=false;
                 var oldQuick=(ConversationWorkspace)typeof(PetWindow).GetField("quickWorkspace",hidden).GetValue(pet);
                 All<MarkdownEditor>(quick).Single(editor=>editor.Name=="QuickMessageInput").Text="draft carried to ordinary chat";
                 Click(All<Button>(quick).Single(button=>button.Name=="ExpandChat"));
@@ -370,9 +370,9 @@ namespace Dafeiyu.Tests
             finally {if(quick.IsLoaded)quick.Close();Pump();}
             Mode(chat,true);chat.Activate();Pump();
             var workPicker=All<Button>(chat).Single(b=>b.Name=="TextModelPicker");
-            Click(workPicker);
-            Check(!workPicker.ContextMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="SelectDeepSeekWebModel"),"the work model menu excludes DeepSeek Web");
-            workPicker.ContextMenu.IsOpen=false;
+            var workMenu=ModelMenu(workPicker);
+            Check(!workMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="SelectDeepSeekWebModel"),"the work model menu excludes DeepSeek Web");
+            workMenu.IsOpen=false;workPicker.ContextMenu.IsOpen=false;
         }
 
         static void VerifyDeepSeekWebDisabled(PetWindow pet)
@@ -395,10 +395,10 @@ namespace Dafeiyu.Tests
                 foreach(var window in new Window[]{chat,quick})
                 {
                     var picker=All<Button>(window).Single(b=>b.Name=="TextModelPicker");
-                    Click(picker);
-                    Check(!picker.ContextMenu.Items.OfType<MenuItem>().Any(item=>item.Name=="SelectDeepSeekWebModel"),
+                    var menu=ModelMenu(picker);
+                    Check(!menu.Items.OfType<MenuItem>().Any(item=>item.Name=="SelectDeepSeekWebModel"),
                         "the disabled web route is absent from both model menus");
-                    picker.ContextMenu.IsOpen=false;
+                    menu.IsOpen=false;picker.ContextMenu.IsOpen=false;
                 }
                 Check(existing.UsesDeepSeekWeb&&existing.Session.InputDraft=="Keep this draft",
                     "a disabled web conversation keeps its source and draft");
@@ -426,11 +426,21 @@ namespace Dafeiyu.Tests
         static void SelectFirstDeepSeekModel(Window window)
         {
             var picker=All<Button>(window).Single(b=>b.Name=="TextModelPicker");
-            Click(picker);
-            var first=picker.ContextMenu.Items[0] as MenuItem;
+            var menu=ModelMenu(picker);
+            var first=menu.Items[0] as MenuItem;
             Check(first!=null&&first.Name=="SelectDeepSeekWebModel"&&first.IsEnabled,"signed-out DeepSeek Web is the absolute first selectable model");
             first.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Pump();
-            picker.ContextMenu.IsOpen=false;
+            menu.IsOpen=false;picker.ContextMenu.IsOpen=false;
+        }
+        static ContextMenu ModelMenu(Button picker)
+        {
+            Click(picker);
+            var panel=picker.ContextMenu.Items.OfType<StackPanel>().SingleOrDefault();
+            var modelButton=panel==null?null:All<Button>(panel).SingleOrDefault(b=>b.Name=="ThinkingStrengthModelPicker");
+            if(modelButton==null)return picker.ContextMenu;
+            var menu=(ContextMenu)modelButton.Tag;
+            if(!menu.IsOpen)Click(modelButton);
+            return menu;
         }
 
         static QuickChatWindow OpenQuick(PetWindow pet)
@@ -682,7 +692,7 @@ namespace Dafeiyu.Tests
                 Check(workspace.Session.SubscriptionBinding(false).ProviderId==provider.Id&&workspace.Session.SubscriptionBinding(true)==null,
                     "Chat selects the subscription without binding an Agent runtime");
                 var preview=(ToolTip)All<Button>(chat).Single(button=>button.Name=="ContextUsagePreview").ToolTip;
-                Check(((TextBlock)preview.Content).Text.Contains(500000.ToString("N0")),
+                Check(((StackPanel)preview.Content).Children.OfType<TextBlock>().Any(block=>block.Text.Contains("500k")),
                     "the context ring immediately uses the selected subscription model's published default");
             }, false);
             Run("quick chat selects subscription models and prompts after removal", delegate(PetWindow pet)

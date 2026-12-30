@@ -83,11 +83,11 @@ namespace Dafeiyu
             var responsesHistory=responses?new AgentResponsesHistory():null;
             Func<IList<object>,Dictionary<string,object>> requestBody=items=>{
                 var tools=requestTools();
-                if(gemini)return GeminiAgentBody(items,tools);
+                if(gemini)return GeminiAgentBody(settings,items,tools);
                 if(responses)return responsesHistory.Body(settings,items,tools,stream);
                 var body=new Dictionary<string,object>{{"model",settings.Model},{"messages",items},{"stream",stream}};
-                if(anthropic){body["system"]=system.ToString().Trim();body["max_tokens"]=AgentContextPolicy.Resolve(workspace==null?ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192):workspace.ContextTokenLimit).OutputReserve;}
-                if(harness)body["thinking"]=new{type="disabled"};
+                if(anthropic){body["system"]=system.ToString().Trim();body["max_tokens"]=AgentContextPolicy.Resolve(workspace==null?ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192):workspace.ContextTokenLimit).OutputReserve;ThinkingStrengthSetting.ApplyAnthropic(settings,body);}
+                else ThinkingStrengthSetting.ApplyChatCompletions(settings,body);
                 if(stream && !anthropic)body["stream_options"]=new {include_usage=true};
                 if(workspace!=null||search!=null)body["tools"]=tools;return body;
             };
@@ -119,7 +119,7 @@ namespace Dafeiyu
                             if(workspace.TakeGuidanceAsync!=null){var guides=await workspace.TakeGuidanceAsync(overall.Token).ConfigureAwait(false);workspace.AddScopeAttachments(guides);foreach(var guide in guides)history.Add(new{role="user",content=ChatAttachment.Content(guide,anthropic)});if(guides.Count>0){await prepare().ConfigureAwait(false);workspace.RecordContextUsage(AgentContextBudget.EstimateTokens(new object[]{requestBody(history)}),settings.Model,settings.ContextWindowTokens);}}
                         }
                         var geminiTools=gemini?requestTools():null;
-                        var body=gemini?GeminiAgentBody(history,geminiTools):requestBody(history);
+                        var body=gemini?GeminiAgentBody(settings,history,geminiTools):requestBody(history);
                         if(workspace==null&&search!=null&&AgentContextBudget.EstimateTokens(new object[]{body})>AgentContextPolicy.Resolve(ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192)).InputBudget)
                             throw new ApiException(TextResources.Get("agentContextBudget.prepareAsync.text"));
                         using(var content=Json(body))

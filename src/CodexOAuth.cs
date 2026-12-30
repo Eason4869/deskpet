@@ -304,11 +304,12 @@ namespace Dafeiyu
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(token))
             using(var client=clientFactory(config))
             using(var req=new HttpRequestMessage(HttpMethod.Post,Resource+"/responses")) {
-                deadline.CancelAfter(TimeSpan.FromSeconds(90));
+                client.Timeout=Timeout.InfiniteTimeSpan;
                 req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",lease.AccessToken);
                 var input=messages.Where(message=>message.Role=="user"||message.Role=="assistant").Select(ResponseInput).ToArray();
                 string instructions=String.Join("\n\n",messages.Where(message=>message.Role=="system").Select(message=>message.Content));
-                var data=new { model=model, instructions, input, store=false, stream=true };
+                var data=new Dictionary<string,object>{{"model",model},{"instructions",instructions},{"input",input},{"store",false},{"stream",true}};
+                ThinkingStrengthSetting.ApplyResponses(config,data);
                 req.Content=new StringContent(new JavaScriptSerializer { MaxJsonLength=32*1024*1024 }.Serialize(data),Encoding.UTF8,"application/json");
                 try
                 {

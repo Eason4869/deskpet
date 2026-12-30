@@ -349,5 +349,13 @@
   "settingsWindow.behavior.text.alternativeI": "The archived macOS client configured launch at login.",
   "greeting.autoReadHelp": "Proactive greeting reading is independent of the chat speaker. Retained to preserve the original localization evidence.",
   "conversationComposer.buildSlashItems.inputName": "Skills are selected as structured @ references. The slash menu no longer inserts an instruction to load a skill.",
-  "petWindow.closeConversationWorkspacesAsync.notice": "Closing the chat window now preserves the conversation workspace in the background, so this close-time save warning is unused."
+  "petWindow.closeConversationWorkspacesAsync.notice": "Closing the chat window now preserves the conversation workspace in the background, so this close-time save warning is unused.",
+  "codexWork.newConversation": "0.16 allows switching Codex accounts or returning to an API model in the same work conversation by starting a new thread, so the new-conversation-only restriction was removed.",
+  "composerContextUsage.refreshContextUsage.text": "0.16 context tooltip uses the compact background-window percentage and token-total layout instead of the old two-percent summary template.",
+  "composerContextUsage.refreshContextUsage.text.alternativeA": "0.16 context tooltip uses contextUsage.tooltipTokensUnknown for the unknown-capacity line.",
+  "composerContextUsage.refreshContextUsage.text.alternativeB": "0.16 context tooltip uses contextUsage.tooltipEstimateTitle for the estimate heading.",
+  "composerContextUsage.refreshContextUsage.text.alternativeC": "0.16 context tooltip uses contextUsage.tooltipCompacting inline with the percentage line.",
+  "contextUsage.publishedCapacity": "0.16 context tooltip drops the published-capacity suffix line.",
+  "contextUsage.reported": "0.16 context tooltip uses contextUsage.tooltipTitle for the reported heading.",
+  "conversationComposer.refreshModels.modelPickerToolTipDescription": "0.16 model picker uses the thinking-strength shortcut tooltip and exposes provider/model identity through its accessible name."
 }

@@ -29,7 +29,6 @@ namespace Dafeiyu
         private static readonly TimeSpan InitializationTimeout=TimeSpan.FromSeconds(18);
         private static readonly TimeSpan PageTimeout=TimeSpan.FromSeconds(14);
         private static readonly TimeSpan ScriptTimeout=TimeSpan.FromSeconds(6);
-        private static readonly TimeSpan ReplyTimeout=TimeSpan.FromMinutes(3);
         private const string Site=DeepSeekWebPage.Origin+"/";
         private readonly Dispatcher dispatcher;
         private readonly string root;
@@ -407,7 +406,7 @@ namespace Dafeiyu
             bool generating=false;
             var clock=Stopwatch.StartNew();
             var lastChange=clock.Elapsed;
-            while(clock.Elapsed<ReplyTimeout)
+            while(true)
             {
                 await Task.Delay(230,token);
                 var reading=json.Deserialize<Reading>(await ScriptAsync(page,"read("+json.Serialize(id)+")",token));

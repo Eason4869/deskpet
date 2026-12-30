@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -37,6 +37,82 @@ namespace Dafeiyu.Tests
                         Equal(stream,body["stream"]);
                     }
                 }
+            });
+            Run("MiMo sends documented thinking control and default requests have no timeout",async delegate {
+                var mimo=new ConnectionSettings{Model="mimo-v2.6-pro",Protocol="mimo",ThinkingStrength="ultra"};
+                var enabled=(Dictionary<string,object>)ApiClient.PlainRequestBody(mimo,new object[0],"",false)["thinking"];Equal("enabled",enabled["type"]);
+                var request=ApiClient.PlainRequestBody(mimo,new object[0],"",false);Assert(!request.ContainsKey("reasoning_effort"),"MiMo chat requests must not rely on an undocumented effort field");
+                mimo.ThinkingStrength="none";
+                var disabled=(Dictionary<string,object>)ApiClient.PlainRequestBody(mimo,new object[0],"",false)["thinking"];Equal("disabled",disabled["type"]);
+                var other=new ConnectionSettings{Model="gpt-test",Protocol="openai",ThinkingStrength="high"};var otherBody=ApiClient.PlainRequestBody(other,new object[0],"",false);Assert(!otherBody.ContainsKey("thinking"),"OpenAI chat requests use reasoning_effort instead of the MiMo toggle");Equal("high",otherBody["reasoning_effort"]);
+                var preset=new ConnectionSettings{Model="mimo-v2.6-flash",Protocol="openai",BaseUrl="https://api.xiaomimimo.com/v1",ThinkingStrength="high"};
+                Assert(ThinkingStrengthSetting.Supports(preset),"MiMo preset configured as OpenAI-compatible must expose thinking controls");
+                var presetBody=ApiClient.PlainRequestBody(preset,new object[0],"",false);Equal("enabled",((Dictionary<string,object>)presetBody["thinking"])["type"]);
+                var tokenPlan=new ConnectionSettings{Model="mimo-v2.6-pro",Protocol="openai",BaseUrl="https://token-plan-cn.xiaomimimo.com/v1",ThinkingStrength="none"};
+                Assert(ThinkingStrengthSetting.Supports(tokenPlan),"Xiaomi Token Plan must expose thinking controls");
+                Equal("disabled",((Dictionary<string,object>)ApiClient.PlainRequestBody(tokenPlan,new object[0],"",false)["thinking"])["type"]);
+                Assert(ThinkingStrengthSetting.Supports(new ConnectionSettings{Model="mimo-v2.6-flash",Protocol="anthropic",BaseUrl="https://api.xiaomimimo.com/anthropic"}),"every model exposes thinking strength regardless of protocol");
+                Assert(ThinkingStrengthSetting.Supports(new ConnectionSettings{Model="gpt-test",Protocol="openai",BaseUrl="https://api.openai.com/v1"}),"non-MiMo OpenAI providers also expose thinking controls");
+                Equal("low,medium,high",String.Join(",",ThinkingStrengthSetting.Values("")));
+                Equal("none,low,high,ultra",ThinkingStrengthSetting.FromLevels(4));
+                Equal("none,low,ultra",ThinkingStrengthSetting.NormalizeOptions("ultra,low,none"));
+                Equal("low",ThinkingStrengthSetting.Toggle("low,medium",ThinkingStrengthSetting.Medium));
+                Equal("low,medium,ultra",ThinkingStrengthSetting.Toggle("low,medium",ThinkingStrengthSetting.Ultra));
+                Equal("none",ThinkingStrengthSetting.Normalize("low","none,medium,high"));
+                Equal("high",ThinkingStrengthSetting.Normalize("ultra","none,medium,high"));
+                Equal("medium",ThinkingStrengthSetting.Normalize("low","medium,high"));
+                Equal("none,low,medium,high,ultra",ThinkingStrengthSetting.FromLevels(5));
+                var migrated=new PetSettings{ThinkingStrengthLevels=5,ThinkingStrengthOptions=null};migrated.Normalize();Equal("none,low,medium,high,ultra",migrated.ThinkingStrengthOptions);Equal(5,migrated.ThinkingStrengthLevels);
+                var custom=new PetSettings();custom.ThinkingStrengthOptions="ultra,low";custom.Normalize();Equal("low,ultra",custom.ThinkingStrengthOptions);Equal("low",custom.ThinkingStrength);
+                custom.Text=new ConnectionSettings{Model="mimo-v2.6-pro",Protocol="mimo"};custom.EnsureTextProviders();Equal(custom.ThinkingStrength,custom.Text.ThinkingStrength);
+                using(var server=new Fixture("{\"choices\":[{\"message\":{\"content\":\"好\"}}]}"))using(var api=new ApiClient())
+                {
+                    var cfg=Connection(server.Url+"/v1","mimo-v2.6-pro");cfg.Protocol="mimo";cfg.ThinkingStrength="none";
+                    Equal("好",await api.ChatAsync(cfg,new[]{new ChatMessage("user","你好")},CancellationToken.None));await server.Done;
+                    var json=(Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(server.Body);
+                    Equal("disabled",((Dictionary<string,object>)json["thinking"])["type"]);
+                    Assert(!json.ContainsKey("reasoning_effort"),"wire request must not carry an undocumented effort field");
+                }
+                using(var api=new ApiClient()){var timeout=typeof(ApiClient).GetField("requestTimeout",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);Equal(Timeout.InfiniteTimeSpan,(TimeSpan)timeout.GetValue(api));}
+                await Task.FromResult(0);
+            });
+            Run("All models map thinking strength to their protocol parameters",async delegate {
+                var openai=new ConnectionSettings{Model="chat-latest",Protocol="openai",BaseUrl="https://api.openai.com/v1",ThinkingStrength="high"};
+                Equal("high",ApiClient.PlainRequestBody(openai,new object[0],"",false)["reasoning_effort"]);
+                openai.ThinkingStrength="none";Equal("none",ApiClient.PlainRequestBody(openai,new object[0],"",false)["reasoning_effort"]);
+                openai.ThinkingStrength="ultra";Equal("xhigh",ApiClient.PlainRequestBody(openai,new object[0],"",false)["reasoning_effort"]);
+                var generic=new ConnectionSettings{Model="qwen3-max",Protocol="openai",BaseUrl="https://dashscope.aliyuncs.com/compatible-mode/v1",ThinkingStrength="high"};
+                Equal("high",ApiClient.PlainRequestBody(generic,new object[0],"",false)["reasoning_effort"]);
+                generic.ThinkingStrength="ultra";Equal("high",ApiClient.PlainRequestBody(generic,new object[0],"",false)["reasoning_effort"]);
+                var deepseek=new ConnectionSettings{Model="deepseek-flash",Protocol="openai",BaseUrl="https://api.deepseek.com/v1",ThinkingStrength="ultra"};
+                var deepBody=ApiClient.PlainRequestBody(deepseek,new object[0],"",false);
+                Equal("enabled",((Dictionary<string,object>)deepBody["thinking"])["type"]);Equal("max",deepBody["reasoning_effort"]);
+                deepseek.ThinkingStrength="none";deepBody=ApiClient.PlainRequestBody(deepseek,new object[0],"",false);
+                Equal("disabled",((Dictionary<string,object>)deepBody["thinking"])["type"]);Assert(!deepBody.ContainsKey("reasoning_effort"),"DeepSeek none omits reasoning_effort");
+                var anthropic=new ConnectionSettings{Model="claude-test",Protocol="anthropic",BaseUrl="https://api.anthropic.com/v1",ContextWindowTokens=128000,ThinkingStrength="high"};
+                var anthropicBody=ApiClient.PlainRequestBody(anthropic,new object[0],"",false);
+                var thinking=(Dictionary<string,object>)anthropicBody["thinking"];Equal("enabled",thinking["type"]);
+                int budget=(int)thinking["budget_tokens"],maxTokens=(int)anthropicBody["max_tokens"];Assert(budget>=1024 && budget<maxTokens,"Anthropic budget fits beneath max_tokens");
+                anthropic.ThinkingStrength="none";Equal("disabled",((Dictionary<string,object>)ApiClient.PlainRequestBody(anthropic,new object[0],"",false)["thinking"])["type"]);
+                var harness=new ConnectionSettings{Model="deepseek-flash",Protocol=DeepSeekHarnessAuth.Protocol,BaseUrl="https://api.deepseek.com",ThinkingStrength="high"};
+                var harnessBody=new Dictionary<string,object>();ThinkingStrengthSetting.ApplyAnthropic(harness,harnessBody);
+                Equal("enabled",((Dictionary<string,object>)harnessBody["thinking"])["type"]);Equal("high",((Dictionary<string,object>)harnessBody["output_config"])["effort"]);
+                var responses=new ConnectionSettings{Model="gpt-6.1-sol",Protocol="responses",BaseUrl="https://api.openai.com/v1",ThinkingStrength="ultra"};
+                var responsesBody=new Dictionary<string,object>();ThinkingStrengthSetting.ApplyResponses(responses,responsesBody);
+                Equal("xhigh",((Dictionary<string,object>)responsesBody["reasoning"])["effort"]);
+                var mimoResponses=new ConnectionSettings{Model="mimo-v2.6-pro",Protocol="responses",BaseUrl="https://api.xiaomimimo.com/v1",ThinkingStrength="ultra"};
+                var mimoBody=new Dictionary<string,object>();ThinkingStrengthSetting.ApplyResponses(mimoResponses,mimoBody);
+                Equal("high",((Dictionary<string,object>)mimoBody["reasoning"])["effort"]);
+                var gemini3=new ConnectionSettings{Model="gemini-3.8-flash",Protocol="gemini",BaseUrl="https://generativelanguage.googleapis.com/v1beta",ThinkingStrength="high"};
+                var geminiBody=new Dictionary<string,object>();ThinkingStrengthSetting.ApplyGemini(gemini3,geminiBody);
+                Equal("high",((Dictionary<string,object>)((Dictionary<string,object>)geminiBody["generationConfig"])["thinkingConfig"])["thinkingLevel"]);
+                var gemini25=new ConnectionSettings{Model="gemini-2.5-flash",Protocol="gemini",BaseUrl="https://generativelanguage.googleapis.com/v1beta",ThinkingStrength="low"};
+                var legacyBody=new Dictionary<string,object>();ThinkingStrengthSetting.ApplyGemini(gemini25,legacyBody);
+                Equal(1024,((Dictionary<string,object>)((Dictionary<string,object>)legacyBody["generationConfig"])["thinkingConfig"])["thinkingBudget"]);
+                Assert(ThinkingStrengthSetting.Supports(new ConnectionSettings{Model="fixture",Protocol="openai"}),"every model exposes thinking strength");
+                Equal("max",ThinkingStrengthSetting.MatchOption(new[]{"low","high","max"},"ultra"));
+                Equal("low",ThinkingStrengthSetting.MatchOption(new[]{"low","high"},"low"));
+                await Task.FromResult(0);
             });
             Run("attachment validation rejects bad formats limits and invalid encoding",async delegate {
                 string directory=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"attachment-validation-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(directory);

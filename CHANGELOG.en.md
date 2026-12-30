@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## 1.0.16-dev.1 · Windows preview
+
+- **Thinking strength.** Every model exposes None, Light, Medium, High, and Ultra in the composer. Light, Medium, and High are shown by default, and “Available reasoning levels” under Conversation & input lets you choose which levels appear. The level is sent through each provider's documented parameter: the `thinking.type` toggle for MiMo/DeepSeek, `reasoning_effort` for OpenAI-compatible endpoints, a thinking budget for Anthropic, thinking level/budget for Gemini, `reasoning.effort` for Responses APIs, and the matching reasoning config option for subscription CLIs when available. The rail has rounded ends covered by the thumb, and Ultra adds flowing starlight inside the blue bar.
+- **Interface and workspace.** The context tooltip shows the context-window share and used tokens with subtle heading/percent colors; hovering the model button shows the thinking-strength shortcut, the composer separates model name and strength with more spacing and distinct colors, and the compact strength popup uses the same text scale as the model name, highlights the level label and model row together on hover or focus, and supports smooth drag with snap-back. Dark tooltips across the app follow one edge-aware placement rule (bottom points up, top points down, left points right, right points left) and work from first launch; Ultra starlight glow follows the rounded rail instead of clipping the left corner. Both settings dropdowns share one width. Conversations whose workspace folder is missing are dimmed and unselectable in the sidebar with a “Workspace folder not found” hint, while no-project conversation hover cards show the actual default work directory.
+- **Conversation switching.** Work conversations can switch directly between Codex subscriptions and other API models. Returning to Codex starts a fresh thread with the local history, and switching subscription accounts also starts a fresh thread automatically.
+- **Reply duration.** Conversation requests no longer stop automatically after two minutes (including API, subscription CLI, Codex sign-in, and subagent requests); users can stop long-running thinking manually.
+- **DeepSeek Web.** Multi-level thinking strength is not force-mapped; DeepSeek Web keeps its existing model selection behavior.
+- **Stability.** Fixed an application-level exception during task reconciliation when a workspace directory no longer exists.
+
 ## 1.0.15
 
 - **Speech and Live.** Dictation supports AI polishing, DeepSeek speech is available for recognition and playback, and Live calls recognize natural farewells before ending with a short in-character goodbye.

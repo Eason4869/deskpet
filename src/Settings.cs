@@ -47,6 +47,7 @@ namespace Dafeiyu
         [DataMember(EmitDefaultValue=false)] public bool SubscriptionAccountDisconnected { get; set; }
         [DataMember(EmitDefaultValue=false)] public string OAuthProxyMode { get; set; }
         [DataMember] public bool StreamReplies { get; set; }
+        internal string ThinkingStrength {get;set;}
         [OnDeserializing] private void BeforeDeserialize(StreamingContext context) { StreamReplies=true; }
         [DataMember] public bool UseProxy { get; set; }
         [DataMember] public string ProxyAddress { get; set; }
@@ -68,7 +69,7 @@ namespace Dafeiyu
         }
         public ConnectionSettings Copy()
         {
-            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, AccountProviderId=AccountProviderId, AuthorizationProviderId=AuthorizationProviderId, OAuthRegistrationId=OAuthRegistrationId, SubscriptionAccountDisconnected=SubscriptionAccountDisconnected, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress };
+            return new ConnectionSettings { BaseUrl = BaseUrl, Model = Model, ContextWindowTokens=ContextWindowTokens, RequestContextCapacity=RequestContextCapacity, ToolSupport=ToolSupport, ImageSupport=ImageSupport, MetadataToolSupport=MetadataToolSupport, MetadataImageSupport=MetadataImageSupport, EncryptedKey = EncryptedKey, Protocol = Protocol, AccountProviderId=AccountProviderId, AuthorizationProviderId=AuthorizationProviderId, OAuthRegistrationId=OAuthRegistrationId, SubscriptionAccountDisconnected=SubscriptionAccountDisconnected, OAuthProxyMode=OAuthProxyMode, StreamReplies=StreamReplies, UseProxy = UseProxy, ProxyAddress=ProxyAddress, ThinkingStrength=ThinkingStrength };
         }
         public void Normalize() { BaseUrl = (BaseUrl ?? "").Trim(); Model = (Model ?? "").Trim(); EncryptedKey = EncryptedKey ?? ""; Protocol = String.IsNullOrWhiteSpace(Protocol) ? "auto" : Protocol; ProxyAddress=ProxyConfiguration.Normalize(ProxyAddress); }
     }
@@ -263,6 +264,9 @@ namespace Dafeiyu
         [DataMember] public string FollowUpBehavior {get;set;}
         [DataMember] public int AgentContextTokenLimit {get;set;}
         [DataMember] public bool AgentDetailedProcess { get; set; }
+        [DataMember] public int ThinkingStrengthLevels {get;set;}
+        [DataMember] public string ThinkingStrengthOptions {get;set;}
+        [DataMember] public string ThinkingStrength {get;set;}
         [DataMember] public string AgentWorkspace { get; set; }
         [DataMember] public string GitHubRepository { get; set; }
         [DataMember] public ConnectionSettings GitHub { get; set; }
@@ -377,7 +381,7 @@ namespace Dafeiyu
             ThemeMode="system";
             UiLanguage=UiLanguages.Default;
             OnboardingLessonId="";OnboardingCompletedLessons=new List<string>();OnboardingSkippedLessons=new List<string>();OnboardingVerifiedLessons=new List<string>();AgentSystemPrompt=DefaultAgentSystemPrompt;OnboardingState="new";OnboardingStep=0;OnboardingVersion=1;LastOnboardingSeries="";
-            SaveChatHistory=true; QuietMode=false; NotificationSoundsEnabled=true; CompanionOperationSoundVolume=50; HideOnFullscreen=true; ClickThrough=false; LockPosition=false;
+            SaveChatHistory=true;ThinkingStrengthLevels=3;ThinkingStrengthOptions=ThinkingStrengthSetting.DefaultOptions;ThinkingStrength=ThinkingStrengthSetting.Medium; QuietMode=false; NotificationSoundsEnabled=true; CompanionOperationSoundVolume=50; HideOnFullscreen=true; ClickThrough=false; LockPosition=false;
             DeepSeekWebEnabled=true;
             DeepSeekWebUsePersona=true;
             AgentFullAccess=true;AgentBackupFiles=true;AgentContextTokenLimit=32768;AgentDetailedProcess=false;ShowPredictedMessages=true;PlainTextEditor=false;ShowContextUsage=true;SendOnEnter=true;FollowUpBehavior="queue";
@@ -418,6 +422,9 @@ namespace Dafeiyu
             ThemeMode=ThemeColors.Normalize(ThemeMode);
             UiLanguage=UiLanguages.Normalize(UiLanguage);
             ImageGenerationConcurrency=Math.Max(1,Math.Min(4,ImageGenerationConcurrency));
+            ThinkingStrengthOptions=ThinkingStrengthSetting.NormalizeOptions(String.IsNullOrWhiteSpace(ThinkingStrengthOptions)?ThinkingStrengthSetting.FromLevels(ThinkingStrengthLevels):ThinkingStrengthOptions);
+            ThinkingStrengthLevels=ThinkingStrengthSetting.Count(ThinkingStrengthOptions);
+            ThinkingStrength=ThinkingStrengthSetting.Normalize(ThinkingStrength,ThinkingStrengthOptions);
             ImageGalleryLayout=ImageGalleryLayout=="grid"?"grid":"masonry";
             if(String.IsNullOrWhiteSpace(AgentSystemPrompt))AgentSystemPrompt=DefaultAgentSystemPrompt;if(AgentSystemPrompt.Length>16000)AgentSystemPrompt=AgentSystemPrompt.Substring(0,16000);
             var mcpIds=new HashSet<string>();McpServers=(McpServers??new List<McpServerConfiguration>()).Where(c=>c!=null).Take(16).Select(c=>{var copy=c.Copy();if(String.IsNullOrWhiteSpace(copy.Id)||copy.Id.Length>80||!mcpIds.Add(copy.Id)){copy.Id=Guid.NewGuid().ToString("N");mcpIds.Add(copy.Id);}return copy;}).ToList();
@@ -457,7 +464,7 @@ namespace Dafeiyu
             if (Y.HasValue && (Double.IsNaN(Y.Value) || Double.IsInfinity(Y.Value))) Y = null;
             Text = Text ?? new ConnectionSettings(); Transcription = Transcription ?? new ConnectionSettings(); Speech = Speech ?? new ConnectionSettings();
             WebSearch=WebSearch??new WebSearchSettings();WebSearch.Normalize();
-            Text.Normalize(); Transcription.Normalize(); Speech.Normalize();EnsureTextProviders(true);EnsureImageProviders();
+            Text.Normalize();Text.ThinkingStrength=ThinkingStrength; Transcription.Normalize(); Speech.Normalize();EnsureTextProviders(true);EnsureImageProviders();
             if(PersonaProfileVersion==0 && Speech.Model.StartsWith("mimo-",StringComparison.OrdinalIgnoreCase) && Speech.BaseUrl.Length==0 && Speech.EncryptedKey.Length==0)SpeechUsesTextService=true;
             if(VoiceUsesTextService)MigrateAudioCredentials("asr",Transcription);
             if(SpeechUsesTextService)MigrateAudioCredentials("speech",Speech);
@@ -537,7 +544,7 @@ namespace Dafeiyu
                     clean.Add(active);
                 }
                 ActiveTextProviderId=active.Id;
-                Text=active.Connection.Copy();
+                Text=active.Connection.Copy();Text.ThinkingStrength=ThinkingStrength;
                 return;
             }
 
@@ -556,13 +563,14 @@ namespace Dafeiyu
                 Text=configured.Copy();
             else if(configured.Model==Text.Model&&configured.BaseUrl==Text.BaseUrl)
                 Text.ContextWindowTokens=active.ContextCapacity(Text.Model);
+            Text.ThinkingStrength=ThinkingStrength;
         }
         public bool SelectTextModel(string providerId,string model)
         {
             EnsureTextProviders();
             var provider=TextProviders.Find(p=>p.Id==providerId);
             if(provider==null || !provider.Models.Contains(model ?? ""))return false;
-            provider.Connection.Model=model;provider.Connection.ContextWindowTokens=provider.ContextCapacity(model);provider.ApplyModelCapabilities(provider.Connection);Text=provider.Connection.Copy();ActiveTextProviderId=provider.Id;return true;
+            provider.Connection.Model=model;provider.Connection.ContextWindowTokens=provider.ContextCapacity(model);provider.ApplyModelCapabilities(provider.Connection);Text=provider.Connection.Copy();Text.ThinkingStrength=ThinkingStrength;ActiveTextProviderId=provider.Id;return true;
         }
         public PetSettings ProviderView(string kind)
         {
@@ -665,7 +673,7 @@ namespace Dafeiyu
             var providers=new List<TextProviderSettings>();if(TextProviders!=null)foreach(var provider in TextProviders)if(provider!=null)providers.Add(provider.Copy());
             var images=new List<ImageGenerationProvider>();if(ImageProviders!=null)foreach(var provider in ImageProviders)if(provider!=null)images.Add(provider.Copy());
             var audioProviders=new Dictionary<string,ServiceProviderSettings>();if(AudioProviders!=null)foreach(var pair in AudioProviders)if(pair.Value!=null)audioProviders[pair.Key]=pair.Value.Copy();
-            return new PetSettings { CodexSubagentEnabled=CodexSubagentEnabled,ClaudeCodeSubagentEnabled=ClaudeCodeSubagentEnabled,WebSearch=(WebSearch??new WebSearchSettings()).Copy(),ImageDescriptionModel=ImageDescriptionModel==null?null:ImageDescriptionModel.Copy(),ImageDescriptionOverride=ImageDescriptionOverride==null?null:ImageDescriptionOverride.Copy(),DesktopObservationEnabled=DesktopObservationEnabled,DesktopObservationCaptureScope=DesktopObservationCaptureScope,DesktopObservationConsentVersion=DesktopObservationConsentVersion,DesktopObservationConsentDestination=DesktopObservationConsentDestination,DesktopObservationExcludedApps=new List<string>(DesktopObservationExcludedApps??new List<string>()),ThemeMode=ThemeMode,ThemeTransitionEffect=ThemeTransitionEffect,CompanionTransitionEffect=CompanionTransitionEffect,UiLanguage=UiLanguage,ShowProjectSidebar=ShowProjectSidebar,OnboardingLessonId=OnboardingLessonId,OnboardingCompletedLessons=new List<string>(OnboardingCompletedLessons??new List<string>()),OnboardingSkippedLessons=new List<string>(OnboardingSkippedLessons??new List<string>()),OnboardingVerifiedLessons=new List<string>(OnboardingVerifiedLessons??new List<string>()),AgentSystemPrompt=AgentSystemPrompt,AgentCommandTimeoutSeconds=AgentCommandTimeoutSeconds,AgentBackgroundJobTimeoutSeconds=AgentBackgroundJobTimeoutSeconds,AgentTerminalPolicy=AgentTerminalPolicy,AgentApprovalMode=AgentApprovalMode,AgentSandboxEnabled=AgentSandboxEnabled,AgentSandboxReadDirectories=AgentSandboxReadDirectories,AgentTrustProjectInstructions=AgentTrustProjectInstructions,AgentGlobalInstructions=AgentGlobalInstructions,AgentSkillsDirectory=AgentSkillsDirectory,McpServers=(McpServers??new List<McpServerConfiguration>()).Where(s=>s!=null).Take(16).Select(s=>s.Copy()).ToList(),AgentFullAccess=AgentFullAccess,AgentBackupFiles=AgentBackupFiles,AgentContextTokenLimit=AgentContextTokenLimit,GitHubRepository=GitHubRepository,GitHub=GitHub==null?null:GitHub.Copy(),GitHubLocalAccount=GitHubLocalAccount,ShowPredictedMessages=ShowPredictedMessages,PlainTextEditor=PlainTextEditor,AutoPolishDictation=AutoPolishDictation,ShowContextUsage=ShowContextUsage,SendOnEnter=SendOnEnter,FollowUpBehavior=FollowUpBehavior,AgentDetailedProcess=AgentDetailedProcess,AgentPlanMode=AgentPlanMode,AgentGoal=AgentGoal,AgentEnabled=AgentEnabled,AgentWorkspace=AgentWorkspace,AudioProviders=audioProviders,TextProviders=providers,ActiveTextProviderId=ActiveTextProviderId,OnboardingState=OnboardingState,OnboardingStep=OnboardingStep,OnboardingVersion=OnboardingVersion,LastOnboardingSeries=LastOnboardingSeries,SaveChatHistory=SaveChatHistory,QuietMode=QuietMode,NotificationSoundsEnabled=NotificationSoundsEnabled,CompanionOperationSoundVolume=CompanionOperationSoundVolume,ThemeTransitionSoundEnabled=ThemeTransitionSoundEnabled,ThemeTransitionSoundVolume=ThemeTransitionSoundVolume,HideOnFullscreen=HideOnFullscreen,ClickThrough=ClickThrough,LockPosition=LockPosition,LocalShortcuts=new Dictionary<string,string>(LocalShortcuts??ShortcutCatalog.Defaults()),Hotkeys=new Dictionary<string,string>(Hotkeys),Scale=Scale,Volume=Volume,Topmost=Topmost,FollowCursor=FollowCursor,Wander=Wander,SkinId=SkinId,SelectedCompanionKey=OfficialCompanionIdentity.NormalizePickerKey(SelectedCompanionKey),LastCompanionUpgradeVersion=LastCompanionUpgradeVersion,PendingOfficialCompanionId=OfficialCompanionProfiles.IsOfficialId(PendingOfficialCompanionId)?PendingOfficialCompanionId:"",X=X,Y=Y,
+            return new PetSettings { CodexSubagentEnabled=CodexSubagentEnabled,ClaudeCodeSubagentEnabled=ClaudeCodeSubagentEnabled,WebSearch=(WebSearch??new WebSearchSettings()).Copy(),ImageDescriptionModel=ImageDescriptionModel==null?null:ImageDescriptionModel.Copy(),ImageDescriptionOverride=ImageDescriptionOverride==null?null:ImageDescriptionOverride.Copy(),DesktopObservationEnabled=DesktopObservationEnabled,DesktopObservationCaptureScope=DesktopObservationCaptureScope,DesktopObservationConsentVersion=DesktopObservationConsentVersion,DesktopObservationConsentDestination=DesktopObservationConsentDestination,DesktopObservationExcludedApps=new List<string>(DesktopObservationExcludedApps??new List<string>()),ThemeMode=ThemeMode,ThemeTransitionEffect=ThemeTransitionEffect,CompanionTransitionEffect=CompanionTransitionEffect,UiLanguage=UiLanguage,ShowProjectSidebar=ShowProjectSidebar,OnboardingLessonId=OnboardingLessonId,OnboardingCompletedLessons=new List<string>(OnboardingCompletedLessons??new List<string>()),OnboardingSkippedLessons=new List<string>(OnboardingSkippedLessons??new List<string>()),OnboardingVerifiedLessons=new List<string>(OnboardingVerifiedLessons??new List<string>()),AgentSystemPrompt=AgentSystemPrompt,AgentCommandTimeoutSeconds=AgentCommandTimeoutSeconds,AgentBackgroundJobTimeoutSeconds=AgentBackgroundJobTimeoutSeconds,AgentTerminalPolicy=AgentTerminalPolicy,AgentApprovalMode=AgentApprovalMode,AgentSandboxEnabled=AgentSandboxEnabled,AgentSandboxReadDirectories=AgentSandboxReadDirectories,AgentTrustProjectInstructions=AgentTrustProjectInstructions,AgentGlobalInstructions=AgentGlobalInstructions,AgentSkillsDirectory=AgentSkillsDirectory,McpServers=(McpServers??new List<McpServerConfiguration>()).Where(s=>s!=null).Take(16).Select(s=>s.Copy()).ToList(),AgentFullAccess=AgentFullAccess,AgentBackupFiles=AgentBackupFiles,AgentContextTokenLimit=AgentContextTokenLimit,GitHubRepository=GitHubRepository,GitHub=GitHub==null?null:GitHub.Copy(),GitHubLocalAccount=GitHubLocalAccount,ShowPredictedMessages=ShowPredictedMessages,PlainTextEditor=PlainTextEditor,AutoPolishDictation=AutoPolishDictation,ShowContextUsage=ShowContextUsage,SendOnEnter=SendOnEnter,FollowUpBehavior=FollowUpBehavior,AgentDetailedProcess=AgentDetailedProcess,ThinkingStrengthLevels=ThinkingStrengthLevels,ThinkingStrengthOptions=ThinkingStrengthOptions,ThinkingStrength=ThinkingStrength,AgentPlanMode=AgentPlanMode,AgentGoal=AgentGoal,AgentEnabled=AgentEnabled,AgentWorkspace=AgentWorkspace,AudioProviders=audioProviders,TextProviders=providers,ActiveTextProviderId=ActiveTextProviderId,OnboardingState=OnboardingState,OnboardingStep=OnboardingStep,OnboardingVersion=OnboardingVersion,LastOnboardingSeries=LastOnboardingSeries,SaveChatHistory=SaveChatHistory,QuietMode=QuietMode,NotificationSoundsEnabled=NotificationSoundsEnabled,CompanionOperationSoundVolume=CompanionOperationSoundVolume,ThemeTransitionSoundEnabled=ThemeTransitionSoundEnabled,ThemeTransitionSoundVolume=ThemeTransitionSoundVolume,HideOnFullscreen=HideOnFullscreen,ClickThrough=ClickThrough,LockPosition=LockPosition,LocalShortcuts=new Dictionary<string,string>(LocalShortcuts??ShortcutCatalog.Defaults()),Hotkeys=new Dictionary<string,string>(Hotkeys),Scale=Scale,Volume=Volume,Topmost=Topmost,FollowCursor=FollowCursor,Wander=Wander,SkinId=SkinId,SelectedCompanionKey=OfficialCompanionIdentity.NormalizePickerKey(SelectedCompanionKey),LastCompanionUpgradeVersion=LastCompanionUpgradeVersion,PendingOfficialCompanionId=OfficialCompanionProfiles.IsOfficialId(PendingOfficialCompanionId)?PendingOfficialCompanionId:"",X=X,Y=Y,
                 ImageGenerationConcurrency=ImageGenerationConcurrency,ImageGenerationMotionEnabled=ImageGenerationMotionEnabled,ImageGalleryLayout=ImageGalleryLayout,ImageProviders=images,ActiveImageProviderId=ActiveImageProviderId,AutoSleepEnabled=AutoSleepEnabled,StumbleEnabled=StumbleEnabled,GreetingEnabled=GreetingEnabled,GreetingAutoReadEnabled=GreetingAutoReadEnabled,AiGreetingEnabled=AiGreetingEnabled,GreetingMinMinutes=GreetingMinMinutes,GreetingMaxMinutes=GreetingMaxMinutes,GreetingIntervalMinutes=GreetingIntervalMinutes,GreetingJitterMinutes=GreetingJitterMinutes,
                 ReadReplies=ReadReplies,UseCloudVoice=UseCloudVoice,VoiceUsesTextService=VoiceUsesTextService,VoiceName=VoiceName,SystemPrompt=SystemPrompt,
                 ChatArtworkOpacity=ChatArtworkOpacity,ChatWindowWidth=ChatWindowWidth,ChatWindowHeight=ChatWindowHeight,ChatWindowMaximized=ChatWindowMaximized,QuickChatUsesDeepSeekWeb=QuickChatUsesDeepSeekWeb,DeepSeekWebUsePersona=DeepSeekWebUsePersona,

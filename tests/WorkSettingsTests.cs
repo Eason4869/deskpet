@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -71,6 +71,20 @@ namespace Dafeiyu.Tests
                 Check(Dirty(preferences) && Save(preferences),"conversation editor preferences participate in their own dirty state and explicit save");
                 var editorSaved=pet.Store.Load();Check(editorSaved.PlainTextEditor && !editorSaved.ShowContextUsage && !editorSaved.SendOnEnter && editorSaved.FollowUpBehavior=="steer","all editor preferences survive persistence");
                 var editorCopy=editorSaved.Copy();Check(editorCopy.PlainTextEditor && !editorCopy.ShowContextUsage && !editorCopy.SendOnEnter && editorCopy.FollowUpBehavior=="steer","editor preferences survive settings snapshots");
+                var levelsButton=All<Button>(preferences).Single(b=>b.Name=="ThinkingStrengthLevels");
+                Check(((TextBlock)levelsButton.Content).Text.Contains("3"),"available reasoning levels start with the default three selections");
+                var levelsPopup=(System.Windows.Controls.Primitives.Popup)levelsButton.Tag;
+                All<Button>(levelsPopup.Child).Single(b=>b.Name=="ThinkingStrengthOption_ultra").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(preferences.HasUnsavedChanges && ((TextBlock)levelsButton.Content).Text.Contains("4"),"custom reasoning-level selection updates the count and dirty state");
+                Check(Save(preferences) && pet.Store.Load().ThinkingStrengthOptions=="low,medium,high,ultra","custom reasoning-level selection persists without a fixed 3-5 preset");
+                preferences.RefreshState();All<Button>(levelsPopup.Child).Single(b=>b.Name=="ThinkingStrengthOption_low").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(preferences.HasUnsavedChanges && Save(preferences) && pet.Store.Load().ThinkingStrengthOptions=="medium,high,ultra","any subset of reasoning levels can be selected");
+                preferences.RefreshState();All<Button>(levelsPopup.Child).Single(b=>b.Name=="ThinkingStrengthOption_high").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                All<Button>(levelsPopup.Child).Single(b=>b.Name=="ThinkingStrengthOption_ultra").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(Save(preferences) && pet.Store.Load().ThinkingStrengthOptions=="medium","the last selected reasoning level cannot be cleared");
+                All<Button>(levelsPopup.Child).Single(b=>b.Name=="ThinkingStrengthUseDefault").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(preferences.HasUnsavedChanges && Save(preferences) && pet.Store.Load().ThinkingStrengthOptions=="low,medium,high","using default restores the three standard reasoning levels");
+                Check(pet.Store.Load().ThinkingStrength=="medium" && pet.Settings.Text.ThinkingStrength=="medium","selected reasoning strength stays on a supported level after customizing");
                 var snapshot=cfg.Copy();snapshot.Text.BaseUrl="https://api.xiaomimimo.com/v1";snapshot.Text.Model="mimo-v2.5-flash";cfg.AgentPlanMode=false;cfg.AgentFullAccess=true;cfg.AgentBackupFiles=true;cfg.AgentContextTokenLimit=8192;
                 var workspace=ConversationSession.OpenAgentWorkspace(snapshot);
                 var policy=workspace.FreezePermissions().AccessPolicy;
@@ -146,8 +160,22 @@ namespace Dafeiyu.Tests
         }
         static void CaptureEditor(ConversationSettingsPanel panel,string folder)
         {
-            var window=new Window();Ui.Window(window,"编辑器设置检查",1080,880);window.Content=panel;
-            try{window.Show();panel.SelectSection(1);Pump();var scroll=All<ScrollViewer>(panel).Single(v=>v.Name=="ConversationSettingsScroll1");scroll.ScrollToEnd();Pump();window.UpdateLayout();var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth,(int)window.ActualHeight,96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(window);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));using(var stream=File.Create(Path.Combine(folder,"editor-settings.png")))png.Save(stream);Console.WriteLine("Editor settings screenshot: "+Path.Combine(folder,"editor-settings.png"));}finally{window.Close();}
+            var window=new Window();Ui.Window(window,"对话设置检查",1080,880);window.Content=panel;
+            try
+            {
+                window.Show();panel.SelectSection(0);Pump();window.UpdateLayout();Capture(window,Path.Combine(folder,"conversation-default-settings.png"));
+                var defaultCombo=All<ComboBox>(panel).Single(c=>c.Name=="DefaultConversationMode");var levelsButton=All<Button>(panel).Single(c=>c.Name=="ThinkingStrengthLevels");Check(Math.Abs(defaultCombo.ActualWidth-levelsButton.ActualWidth)<1,"default conversation mode and reasoning level controls keep the same width");
+                var levels=All<Button>(panel).Single(c=>c.Name=="ThinkingStrengthLevels");var popup=(System.Windows.Controls.Primitives.Popup)levels.Tag;popup.IsOpen=true;Pump();window.UpdateLayout();
+                if(popup.Child is FrameworkElement)Capture((FrameworkElement)popup.Child,Path.Combine(folder,"thinking-level-options.png"));
+                popup.IsOpen=false;
+                panel.SelectSection(1);Pump();var scroll=All<ScrollViewer>(panel).Single(v=>v.Name=="ConversationSettingsScroll1");scroll.ScrollToEnd();Pump();window.UpdateLayout();Capture(window,Path.Combine(folder,"editor-settings.png"));
+                Console.WriteLine("Settings screenshots: "+folder);
+            }
+            finally{window.Close();}
+        }
+        static void Capture(FrameworkElement element,string path)
+        {
+            element.UpdateLayout();var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth),(int)Math.Ceiling(element.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(element);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));using(var stream=File.Create(path))png.Save(stream);
         }
         static void RejectWithoutMutation(UserControl panel,PetWindow pet,string name,string value)
         {

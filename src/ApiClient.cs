@@ -36,10 +36,10 @@ namespace Dafeiyu
         private readonly HttpClient http;
         private readonly TimeSpan requestTimeout;
         private const int MaxJsonBytes = 2 * 1024 * 1024;
-        public ApiClient() : this(TimeSpan.FromSeconds(120)) { }
+        public ApiClient() : this(Timeout.InfiniteTimeSpan) { }
         public ApiClient(TimeSpan timeout)
         {
-            if(timeout<=TimeSpan.Zero) throw new ArgumentOutOfRangeException("timeout");
+            if(timeout!=Timeout.InfiniteTimeSpan && timeout<=TimeSpan.Zero) throw new ArgumentOutOfRangeException("timeout");
             requestTimeout=timeout;
 #if !PORTABLE
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -199,7 +199,9 @@ namespace Dafeiyu
         {
             var body=new Dictionary<string,object>{{"model",settings.Model},{"messages",messages},{"stream",stream}};
             if(stream && settings.Protocol!="anthropic")body["stream_options"]=new {include_usage=true};
-            if(settings.Protocol=="anthropic"){body["system"]=system;body["max_tokens"]=AgentContextPolicy.Resolve(ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192)).OutputReserve;}return body;
+            if(settings.Protocol=="anthropic"){body["system"]=system;body["max_tokens"]=AgentContextPolicy.Resolve(ModelContextCapacity.Budget(settings,settings.RequestContextCapacity>0?settings.RequestContextCapacity:8192)).OutputReserve;ThinkingStrengthSetting.ApplyAnthropic(settings,body);}
+            else ThinkingStrengthSetting.ApplyChatCompletions(settings,body);
+            return body;
         }
         public async Task<string> ChatAsync(ConnectionSettings settings, IList<ChatMessage> messages, CancellationToken cancel)
         { return await ChatReplyAsync(settings,messages,null,cancel).ConfigureAwait(false); }

@@ -178,7 +178,6 @@ namespace Dafeiyu
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel))
             using(var peer=new CodexRpcPeer(start,true))
             {
-                timeout.CancelAfter(TimeSpan.FromMinutes(2));
                 var token=timeout.Token;
                 try {
                     var initialized=await peer.CallAsync("initialize",new {protocolVersion=1,clientCapabilities=new {}},token).ConfigureAwait(false);
@@ -210,6 +209,19 @@ namespace Dafeiyu
                     }
                     else if(!string.IsNullOrWhiteSpace(settings.Model) && settings.Model!=CodexRpcPeer.String(models,"currentModelId"))
                         await peer.CallAsync("session/set_model",new {sessionId=id,modelId=settings.Model},token).ConfigureAwait(false);
+                    var effortOption=configs.OfType<IDictionary<string,object>>().FirstOrDefault(option=>
+                    {
+                        string optionId=CodexRpcPeer.String(option,"id").ToLowerInvariant();
+                        string optionCategory=CodexRpcPeer.String(option,"category").ToLowerInvariant();
+                        return optionId.Contains("reason") || optionId.Contains("effort") || optionCategory.Contains("reason") || optionCategory.Contains("thought");
+                    });
+                    if(effortOption!=null)
+                    {
+                        var effortValues=(CodexRpcPeer.Value(effortOption,"options") as object[] ?? new object[0]).OfType<IDictionary<string,object>>().Select(entry=>CodexRpcPeer.String(entry,"value"));
+                        string effort=ThinkingStrengthSetting.MatchOption(effortValues,settings.ThinkingStrength);
+                        if(effort.Length>0 && effort!=CodexRpcPeer.String(effortOption,"currentValue"))
+                            await peer.CallAsync("session/set_config_option",new {sessionId=id,configId=CodexRpcPeer.String(effortOption,"id"),value=effort},token).ConfigureAwait(false);
+                    }
                     var response=new StringBuilder();
                     peer.Notification=(method,data)=>{
                         if(method!="session/update" || CodexRpcPeer.String(data,"sessionId")!=id) return;

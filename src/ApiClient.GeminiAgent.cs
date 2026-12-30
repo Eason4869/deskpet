@@ -15,7 +15,7 @@ namespace Dafeiyu
             return "models/"+Uri.EscapeDataString(name)+":generateContent";
         }
 
-        static Dictionary<string,object> GeminiAgentBody(IList<object> history,object[] tools)
+        static Dictionary<string,object> GeminiAgentBody(ConnectionSettings settings,IList<object> history,object[] tools)
         {
             var system=new List<object>();
             var contents=new List<object>();
@@ -59,6 +59,7 @@ namespace Dafeiyu
                 var declaration=ResponsesFields(ResponsesField(ResponsesFields(item),"function"));
                 return new {name=AgentString(declaration,"name"),description=AgentString(declaration,"description"),parametersJsonSchema=ResponsesField(declaration,"parameters")};
             }).ToArray()}};
+            ThinkingStrengthSetting.ApplyGemini(settings,body);
             return body;
         }
 

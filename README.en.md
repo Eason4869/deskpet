@@ -8,7 +8,7 @@ DeskPet puts an animated companion on your desktop. Pet it or pick a new outfit,
 
 ## Download and install
 
-Stable version 1.0.15 runs on Windows 10 / 11 x64 with .NET Framework 4.8 or later. Choose a file from the release’s **Assets** list. Development builds are marked **Pre-release**.
+Stable version 1.0.15 runs on Windows 10 / 11 x64 with .NET Framework 4.8 or later. Choose a file from the release’s **Assets** list. The latest development preview is **1.0.16-dev.1**, adding thinking strength for every model, long-running thinking without automatic timeouts, in-conversation switching between Codex subscriptions and API models, and interface refinements. Development builds are marked **Pre-release**.
 
 | Edition | File | How to open it |
 | --- | --- | --- |
@@ -64,6 +64,7 @@ In companion settings, choose an avatar ripple, zipper opening, random transitio
 
 - **Conversations.** Search, pin, archive, or move personal chats between projects. The composer supports Markdown and image or file attachments. By default, **Enter** sends and **Shift + Enter** adds a line.
 - **Model settings.** Choose separate models for chat, speech recognition, text-to-speech, Live voice, and image generation. Chat supports OpenAI Chat Completions, Responses, Anthropic-compatible endpoints, and native Gemini. Set context limits and capabilities such as tool use per model.
+- **Thinking strength.** The model button in the composer shows the current reasoning level; click it to drag between None, Light, Medium, High, and Ultra, with snap-back on release and flowing starlight for Ultra. The level is sent through each provider’s documented parameter (the MiMo/DeepSeek thinking toggle, reasoning_effort for OpenAI-compatible endpoints, an Anthropic thinking budget, Gemini thinking level/budget, Responses reasoning.effort, and the reasoning config option for subscription CLIs). Choose which levels appear under **Settings → Conversation & input → Available reasoning levels**. Long-thinking requests no longer time out automatically after two minutes and can be stopped manually.
 - **Voice and images.** Set up dictation, text-to-speech, and Live voice separately. Switch reply and proactive greeting speech on or off independently. Set default size, quality, and reference limits per image model, and browse, favorite, or filter results in the gallery.
 
 [Model and voice setup](docs/dialogue-setup.md) · [Image generation and gallery](docs/image-generation.md)
@@ -71,6 +72,7 @@ In companion settings, choose an avatar ripple, zipper opening, random transitio
 ### Subscription accounts and web chat
 
 - **Authorization Center (Beta).** Open **Settings → Authorization Center** to sign in to and manage Codex, GitHub Copilot, Google Antigravity, Grok Build, or DeepSeek Harness. Reuse signed-in accounts from Model Settings, view usage or reset information when the service provides it, and reauthorize or disconnect accounts. Enter API keys in their provider connection settings. [Subscription setup](docs/codex-subscription.md)
+- **Switch within a conversation.** A work conversation can switch directly between a Codex subscription and other API models. Returning to Codex starts a fresh thread with the local history, and switching subscription accounts also starts a fresh thread automatically.
 - **DeepSeek Web.** Sign in under **Settings → Authorization Center → DeepSeek Web**, then select it from the model menu in personal chat or Quick Chat. It sends text messages to DeepSeek’s website. **Enable web version** and **Use the current companion persona** are on by default and can be turned off on the same card. With the persona option on, the persona is sent to the web conversation with the first message or when it changes. [Setup guide](docs/configuration-guide.md)
 - **Default personas and work instructions.** Default text follows the interface language until you edit it. Your custom text is preserved.
 
@@ -79,6 +81,7 @@ In companion settings, choose an avatar ripple, zipper opening, random transitio
 ![DeskPet Windows project workspace showing a project conversation and file preview](previews/release-1.0.0/workspace.png)
 
 - **Manage files and folders.** Projects can have several folders and a designated primary folder. Conversations can use their own working folder. The workspace includes file previews, a browser, a PowerShell terminal, and Git change details.
+- **Missing workspace hints.** Conversations whose working folder is missing are dimmed and unselectable in the sidebar, and their hover card shows “Workspace folder not found”. Hover cards for no-project conversations show the actual default work directory.
 - **Follow longer tasks.** The Work Summary shows plans, goals, sources, subagents, and file changes. Pause or resume a conversation goal, or reopen a side chat and recover its draft from the owning conversation.
 - **Connect GitHub.** Open **Extensions → Apps → GitHub → Manage**. Authorize in the browser with Git Credential Manager, reuse a GitHub CLI login, or enter a fine-grained access token. After connecting, the work agent can request approval to create a repository, link a remote, commit selected files, push a branch, or open a pull request. New repositories default to private.
 - **Extend the workspace.** Configure skills, MCP, and apps from **Extensions**, or install a plugin from a folder or ZIP. You can also ask the work agent to draft a plugin and review it before installation. Connect Gmail, QQ Mail, or NetEase Mail to search and read messages. Enabling sending still requires reviewing each outgoing email.

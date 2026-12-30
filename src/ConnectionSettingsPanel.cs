@@ -266,7 +266,7 @@ namespace Dafeiyu
                     var previous=target.TextProviders.Find(p=>p.Id==selected.Id);var provider=previous==null?new TextProviderSettings{Id=selected.Id}:previous.Copy();
                     string model=provider.Connection.Model;provider.Name=selected.Name;provider.BrandId=selected.BrandId;provider.Connection=selected.Connection.Copy();provider.Connection.Model=model;
                     if(previous==null)target.TextProviders.Add(provider);else target.TextProviders[target.TextProviders.IndexOf(previous)]=provider;
-                    target.ActiveTextProviderId=provider.Id;target.Text=provider.Connection.Copy();
+                    target.ActiveTextProviderId=provider.Id;target.Text=provider.Connection.Copy();target.Text.ThinkingStrength=target.ThinkingStrength;
                 });
                 if(!saved){notice.Text=pet.Notice;return false;}text.ConnectionSaved(pet.Settings);pet.RefreshChatAppearance();
                 notice.Text=TextResources.Get("connectionSettingsPanel.saveTextConnection.noticeStringIsNullOrEmpty");return true;

@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 using System.Windows.Media;
 
@@ -44,8 +45,7 @@ namespace Dafeiyu
             if(emptyFocusStyle==null){emptyFocusStyle=new Style(typeof(Control));emptyFocusStyle.Setters.Add(new Setter(Control.TemplateProperty,new ControlTemplate(typeof(Control)){VisualTree=new FrameworkElementFactory(typeof(Border))}));}
             window.Resources[SystemParameters.FocusVisualStyleKey]=emptyFocusStyle;if(Application.Current!=null)Application.Current.Resources[SystemParameters.FocusVisualStyleKey]=emptyFocusStyle;
             SlimScrollBars.Install(window);window.UseLayoutRounding=true;window.SnapsToDevicePixels=true;
-            if(tooltipStyle==null)tooltipStyle=CreateToolTipStyle();
-            window.Resources[typeof(ToolTip)]=tooltipStyle;if(Application.Current!=null)Application.Current.Resources[typeof(ToolTip)]=tooltipStyle;ToolTipService.SetInitialShowDelay(window,600);ToolTipService.SetShowDuration(window,3500);ToolTipService.SetBetweenShowDelay(window,250);            if(comboStyle==null)
+            PrepareWindowResources(window);            if(comboStyle==null)
             {
                 comboStyle=CreateComboStyle();
                 navigationStyle=(Style)ThemeManager.Parse("<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ListBoxItem'><Setter Property='FocusVisualStyle' Value='{x:Null}'/><Setter Property='Foreground' Value='#203754'/><Setter Property='Background' Value='Transparent'/><Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ListBoxItem'><Border x:Name='surface' Background='{TemplateBinding Background}' CornerRadius='9' Padding='{TemplateBinding Padding}'><ContentPresenter VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsKeyboardFocusWithin' Value='True'><Setter TargetName='surface' Property='Background' Value='#EFEFEF'/></Trigger><Trigger Property='IsSelected' Value='True'><Setter Property='Background' Value='#EAEAEA'/><Setter Property='Foreground' Value='#203754'/></Trigger><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='surface' Property='Background' Value='#EFEFEF'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>");
@@ -86,6 +86,52 @@ namespace Dafeiyu
             style.Setters.Add(new Setter(Control.BackgroundProperty,ThemeManager.Brush("#202329","#272E3A")));
             style.Setters.Add(new Setter(Control.BorderBrushProperty,HoverHintOutline));
             return style;
+        }
+        static bool tooltipPlacementInstalled;
+        public static void PrepareWindowResources(Window window)
+        {
+            if(window==null)return;
+            EnsureToolTipPlacement();
+            if(tooltipStyle==null)tooltipStyle=CreateToolTipStyle();
+            window.Resources[typeof(ToolTip)]=tooltipStyle;if(Application.Current!=null)Application.Current.Resources[typeof(ToolTip)]=tooltipStyle;
+            ToolTipService.SetInitialShowDelay(window,600);ToolTipService.SetShowDuration(window,3500);ToolTipService.SetBetweenShowDelay(window,250);
+        }
+        static void EnsureToolTipPlacement()
+        {
+            if(tooltipPlacementInstalled)return;tooltipPlacementInstalled=true;
+            EventManager.RegisterClassHandler(typeof(FrameworkElement),ToolTipService.ToolTipOpeningEvent,new System.Windows.Controls.ToolTipEventHandler(ToolTipOpeningPlacement));
+            EventManager.RegisterClassHandler(typeof(ToolTip),ToolTip.OpenedEvent,new RoutedEventHandler(ToolTipOpenedPlacement));
+        }
+        static void ToolTipOpeningPlacement(object sender,ToolTipEventArgs e)
+        {
+            var owner=sender as FrameworkElement;if(owner==null)return;
+            var mode=ToolTipPlacement(owner);if(!mode.HasValue)return;
+            var tip=ToolTipService.GetToolTip(owner) as ToolTip;
+            if(tip!=null)ApplyToolTipPlacement(tip,owner,mode.Value);
+            ToolTipService.SetPlacement(owner,mode.Value);
+        }
+        static void ToolTipOpenedPlacement(object sender,RoutedEventArgs e)
+        {
+            var tip=sender as ToolTip;if(tip==null)return;
+            var owner=tip.PlacementTarget as FrameworkElement;if(owner==null)return;
+            var mode=ToolTipPlacement(owner);if(mode.HasValue)ApplyToolTipPlacement(tip,owner,mode.Value);
+        }
+        static PlacementMode? ToolTipPlacement(FrameworkElement owner)
+        {
+            var window=System.Windows.Window.GetWindow(owner);if(window==null||!owner.IsLoaded||owner.ActualWidth<=0||owner.ActualHeight<=0)return null;
+            Point origin;try{origin=owner.TranslatePoint(new Point(0,0),window);}catch(InvalidOperationException){return null;}
+            double width=window.ActualWidth,height=window.ActualHeight;if(width<=0||height<=0)return null;
+            double left=origin.X,top=origin.Y,right=width-origin.X-owner.ActualWidth,bottom=height-origin.Y-owner.ActualHeight;
+            if(bottom<=140)return PlacementMode.Top;
+            if(top<=120)return PlacementMode.Bottom;
+            if(left<=180)return PlacementMode.Right;
+            if(right<=180)return PlacementMode.Left;
+            double min=Math.Min(Math.Min(top,bottom),Math.Min(left,right));
+            return min==bottom?PlacementMode.Top:min==top?PlacementMode.Bottom:min==left?PlacementMode.Right:PlacementMode.Left;
+        }
+        static void ApplyToolTipPlacement(ToolTip tip,FrameworkElement owner,PlacementMode mode)
+        {
+            tip.Placement=mode;tip.PlacementTarget=owner;tip.PlacementRectangle=Rect.Empty;tip.HorizontalOffset=0;tip.VerticalOffset=0;
         }
         private static Style CreateComboStyle()
         {

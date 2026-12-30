@@ -47,9 +47,9 @@ namespace Dafeiyu
                 else history.Add(new { role=message.Role, content=ChatAttachment.Content(message,true) });
             }
             var payload = new Dictionary<string,object> {
-                { "model",settings.Model }, { "messages",history }, { "stream",true }, { "max_tokens",MaximumOutputTokens },
-                { "thinking",new { type="disabled" } }
+                { "model",settings.Model }, { "messages",history }, { "stream",true }, { "max_tokens",MaximumOutputTokens }
             };
+            ThinkingStrengthSetting.ApplyAnthropic(settings,payload);
             string prompt = String.Join("\n\n",system).Trim();
             if(prompt.Length>0) payload["system"]=prompt;
             if(!AgentContextBudget.FitsWireBytes(payload)) throw new ApiException(TextResources.Get("apiClient.readChatStreamAsync.text"));
@@ -67,7 +67,7 @@ namespace Dafeiyu
         internal Task<T> SendMessagesAsync<T>(ConnectionSettings settings, AuthorizationLocalRecord account,
             HttpContent content, bool stream, Func<Stream,CancellationToken,Task<T>> read, CancellationToken cancel)
         {
-            return SendAsync(settings,account,MessagesEndpoint,content,stream,TimeSpan.FromSeconds(120),read,cancel);
+            return SendAsync(settings,account,MessagesEndpoint,content,stream,Timeout.InfiniteTimeSpan,read,cancel);
         }
 
         private async Task<T> SendAsync<T>(ConnectionSettings settings, AuthorizationLocalRecord account, Uri endpoint,

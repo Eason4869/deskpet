@@ -8,6 +8,9 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 
 namespace Dafeiyu
 {
@@ -16,7 +19,8 @@ namespace Dafeiyu
         PredictionSuggestions predictionSuggestions;AgentChangeStatus changeStatus;AgentApprovalSurface approvals;
         readonly PetWindow pet;readonly Window host;readonly MarkdownEditor input;readonly TextBlock status,aiNotice;ConversationQueue queue;ConversationSession session;
         readonly Button primary,options;readonly Border queueBox;readonly StackPanel rows;readonly TextBlock queueLabel;readonly Button resume;
-        readonly Button modelPicker;readonly TextBlock modelLabel;readonly ContextMenu modelMenu;
+        const double ThinkingMenuWidth=316,ThinkingTrackWidth=292,ThinkingTrackHeight=22,ThinkingThumbSize=28,ThinkingStopInset=12,ThinkingLayerHeight=36;
+        readonly Button modelPicker;readonly TextBlock modelLabel,thinkingChipLabel;readonly ContextMenu modelMenu,thinkingMenu;readonly TextBlock thinkingLabel,thinkingModelLabel;readonly Button thinkingModelPicker;readonly Canvas thinkingTicks,thinkingStars,thinkingThumbLayer;readonly Border thinkingInput;readonly Grid thinkingTrackHost;readonly Border thinkingFill;readonly Ellipse thinkingThumb;ToolTip modelRequestTip,modelWebTip;int thinkingIndex;double thinkingPosition;bool draggingThinking,thinkingAnimating;int thinkingAnimationRevision;string[] thinkingValues=new string[0];bool refreshingThinking;string modelDisplayLabel;
         readonly Button modePicker;readonly TextBlock modeLabel;readonly Border modeIcon;
         readonly QueueReorderController reorder;
         internal Func<ApplicationSnapshotTarget> SnapshotTargetProvider=ApplicationSnapshots.Topmost;
@@ -118,13 +122,53 @@ namespace Dafeiyu
                 if(session.IsBusy || queue.IsRunning){try{await queue.PauseAsync();}catch(Exception e){Error(e);}return;}
                 if(LiveReady)pet.ShowLiveCall(host);
             };
-            modelLabel=Ui.InlineText("",12,Ui.Muted);modelLabel.Name="CurrentTextModel";modelLabel.TextWrapping=TextWrapping.NoWrap;modelLabel.TextTrimming=TextTrimming.CharacterEllipsis;modelLabel.VerticalAlignment=VerticalAlignment.Center;
-            var modelContent=new DockPanel();var arrow=UiIcons.Image("down",Ui.Muted);arrow.Width=arrow.Height=12;arrow.Margin=new Thickness(7,0,0,0);arrow.VerticalAlignment=VerticalAlignment.Center;DockPanel.SetDock(arrow,Dock.Right);modelContent.Children.Add(arrow);modelContent.Children.Add(modelLabel);
+            modelLabel=Ui.InlineText("",12,Ui.Ink);modelLabel.Name="CurrentTextModel";modelLabel.TextWrapping=TextWrapping.NoWrap;modelLabel.TextTrimming=TextTrimming.CharacterEllipsis;modelLabel.VerticalAlignment=VerticalAlignment.Center;
+            thinkingChipLabel=Ui.InlineText("",12,ThemeManager.Brush("#8C9199","#A0A9B8"));thinkingChipLabel.Name="CurrentThinkingStrength";thinkingChipLabel.Margin=new Thickness(9,0,0,0);thinkingChipLabel.VerticalAlignment=VerticalAlignment.Center;thinkingChipLabel.Visibility=Visibility.Collapsed;
+            var modelContent=new DockPanel();DockPanel.SetDock(thinkingChipLabel,Dock.Right);modelContent.Children.Add(thinkingChipLabel);modelContent.Children.Add(modelLabel);
             modelPicker=Ui.Button("");modelPicker.Name="TextModelPicker";modelPicker.Content=modelContent;modelPicker.MinHeight=32;modelPicker.MinWidth=0;modelPicker.MaxWidth=280;modelPicker.Padding=new Thickness(7,3,7,3);modelPicker.Margin=new Thickness(0,0,6,0);modelPicker.Background=Brushes.Transparent;modelPicker.BorderBrush=Brushes.Transparent;modelPicker.HorizontalAlignment=HorizontalAlignment.Right;
             modelPicker.Template=(ControlTemplate)ThemeManager.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'><Border x:Name='surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' CornerRadius='9' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Center'/></Border><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='surface' Property='Background' Value='#EFEFEF'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='surface' Property='Background' Value='#EFEFEF'/></Trigger></ControlTemplate.Triggers></ControlTemplate>");
-            modelMenu=ChatUi.Menu();modelMenu.MaxHeight=420;modelMenu.MaxWidth=460;modelMenu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;modelPicker.ContextMenu=modelMenu;
-            modelPicker.Click+=delegate{OpenModels();};modelPicker.ContextMenuOpening+=delegate(object sender,ContextMenuEventArgs e){e.Handled=true;OpenModels();};
-            modelPicker.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Down || e.Key==Key.F4){e.Handled=true;OpenModels();}};
+            var modelTipContent=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            var modelTipAction=LocalizedUi.Text(()=>TextResources.Get("thinkingStrength.action"),12,Brushes.White);
+            modelTipAction.LineHeight=17;modelTipAction.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;modelTipAction.TextWrapping=TextWrapping.NoWrap;modelTipAction.VerticalAlignment=VerticalAlignment.Center;modelTipAction.Margin=new Thickness(0);
+            modelTipContent.Children.Add(modelTipAction);
+            var modelTipShortcut=new TextBlock{Text="Ctrl+Shift+M",FontSize=11,Foreground=Brushes.White,LineHeight=15,LineStackingStrategy=LineStackingStrategy.BlockLineHeight,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.NoWrap};
+            modelTipContent.Children.Add(new Border{Background=Ui.Brush("#4A4D54"),CornerRadius=new CornerRadius(5),Padding=new Thickness(6,2,6,2),Margin=new Thickness(8,0,0,0),VerticalAlignment=VerticalAlignment.Center,Child=modelTipShortcut});
+            modelRequestTip=new ToolTip{Content=modelTipContent,Placement=System.Windows.Controls.Primitives.PlacementMode.Top};modelWebTip=new ToolTip{Content=LocalizedUi.Text(()=>TextResources.Get("deepSeekWeb.privacy"),12,Brushes.White),Placement=System.Windows.Controls.Primitives.PlacementMode.Top};ToolTipService.SetInitialShowDelay(modelPicker,200);modelPicker.ToolTip=modelRequestTip;
+            modelMenu=ChatUi.Menu();modelMenu.MaxHeight=420;modelMenu.MaxWidth=460;modelMenu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
+            thinkingMenu=ChatUi.Menu();thinkingMenu.Name="ThinkingStrengthMenu";thinkingMenu.Width=ThinkingMenuWidth+20;thinkingMenu.Padding=new Thickness(0);thinkingMenu.StaysOpen=true;thinkingMenu.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
+            thinkingLabel=Ui.Text("",13,Ui.Blue);thinkingLabel.Name="ThinkingStrengthLabel";thinkingLabel.FontWeight=FontWeights.SemiBold;thinkingLabel.HorizontalAlignment=HorizontalAlignment.Center;thinkingLabel.LineHeight=17;thinkingLabel.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+            thinkingModelLabel=Ui.Text("",12,Ui.Muted);thinkingModelLabel.Name="ThinkingStrengthModel";thinkingModelLabel.TextTrimming=TextTrimming.CharacterEllipsis;thinkingModelLabel.HorizontalAlignment=HorizontalAlignment.Center;thinkingModelLabel.VerticalAlignment=VerticalAlignment.Center;thinkingModelLabel.LineHeight=16;thinkingModelLabel.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+            thinkingModelPicker=Ui.Button("");thinkingModelPicker.Name="ThinkingStrengthModelPicker";thinkingModelPicker.Height=22;thinkingModelPicker.Padding=new Thickness(8,0,8,0);thinkingModelPicker.Background=Brushes.Transparent;thinkingModelPicker.BorderBrush=Brushes.Transparent;thinkingModelPicker.Tag=modelMenu;
+            thinkingModelPicker.Template=(ControlTemplate)ThemeManager.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='Button'><Border Background='Transparent' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Stretch' VerticalAlignment='Center'/></Border></ControlTemplate>");
+            var thinkingModelContent=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};var thinkingArrow=new Path{Data=Geometry.Parse("M0,0 L5,5 L0,10"),Stretch=Stretch.None,Stroke=Ui.Muted,StrokeThickness=1.5,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,Width=8,Height=12,Margin=new Thickness(7,0,0,0),VerticalAlignment=VerticalAlignment.Center};thinkingModelContent.Children.Add(thinkingModelLabel);thinkingModelContent.Children.Add(thinkingArrow);thinkingModelPicker.Content=thinkingModelContent;
+            thinkingTrackHost=new Grid{Name="ThinkingStrengthTrack",Width=ThinkingTrackWidth,Height=ThinkingTrackHeight,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+            var thinkingRail=new Border{Name="ThinkingStrengthRail",Background=Ui.Brush("#E4E7EC"),CornerRadius=new CornerRadius(ThinkingTrackHeight/2)};thinkingTrackHost.Children.Add(thinkingRail);
+            thinkingFill=new Border{Name="ThinkingStrengthFill",HorizontalAlignment=HorizontalAlignment.Left,Width=0,Background=Ui.Brush("#0B84FF"),CornerRadius=new CornerRadius(ThinkingTrackHeight/2,0,0,ThinkingTrackHeight/2)};thinkingTrackHost.Children.Add(thinkingFill);
+            thinkingTicks=new Canvas{Name="ThinkingStrengthTicks",Width=ThinkingTrackWidth,Height=ThinkingTrackHeight,IsHitTestVisible=false};Panel.SetZIndex(thinkingTicks,2);thinkingTrackHost.Children.Add(thinkingTicks);
+            thinkingStars=new Canvas{Name="ThinkingStrengthStarlight",Width=ThinkingTrackWidth,Height=ThinkingTrackHeight,IsHitTestVisible=false,Visibility=Visibility.Collapsed,Clip=new RectangleGeometry(new Rect(0,0,ThinkingTrackWidth,ThinkingTrackHeight),ThinkingTrackHeight/2,ThinkingTrackHeight/2)};Panel.SetZIndex(thinkingStars,3);thinkingTrackHost.Children.Add(thinkingStars);
+            thinkingStars.SizeChanged+=delegate{if(thinkingStars.ActualWidth>0)thinkingStars.Clip=new RectangleGeometry(new Rect(0,0,thinkingStars.ActualWidth,thinkingStars.ActualHeight),thinkingStars.ActualHeight/2,thinkingStars.ActualHeight/2);};
+            thinkingThumbLayer=new Canvas{Name="ThinkingStrengthThumbLayer",Width=ThinkingMenuWidth,Height=ThinkingLayerHeight,IsHitTestVisible=false};
+            thinkingThumb=new Ellipse{Name="ThinkingStrengthThumb",Width=ThinkingThumbSize,Height=ThinkingThumbSize,Fill=Brushes.White,Stroke=Ui.Brush("#7E8998"),StrokeThickness=3,Effect=new DropShadowEffect{Color=Color.FromRgb(110,120,135),Direction=0,ShadowDepth=0,BlurRadius=5,Opacity=.32}};Canvas.SetTop(thinkingThumb,(ThinkingLayerHeight-ThinkingThumbSize)/2);thinkingThumbLayer.Children.Add(thinkingThumb);
+            thinkingInput=new Border{Name="ThinkingStrengthInput",Background=Brushes.Transparent,Focusable=true,Cursor=Cursors.Hand,Width=ThinkingMenuWidth,Height=ThinkingLayerHeight};
+            var thinkingSliderHost=new Grid{Width=ThinkingMenuWidth,Height=ThinkingLayerHeight};thinkingSliderHost.Children.Add(thinkingTrackHost);thinkingSliderHost.Children.Add(thinkingThumbLayer);thinkingSliderHost.Children.Add(thinkingInput);
+            var thinkingHeaderContent=new StackPanel();thinkingHeaderContent.Children.Add(thinkingLabel);thinkingHeaderContent.Children.Add(thinkingModelPicker);
+            var thinkingHeader=new Border{Name="ThinkingStrengthHeader",Width=244,HorizontalAlignment=HorizontalAlignment.Center,CornerRadius=new CornerRadius(10),Padding=new Thickness(6,4,6,4),Background=Brushes.Transparent,Child=thinkingHeaderContent};
+            Action<bool> setThinkingHeaderHighlight=delegate(bool active){thinkingHeader.Background=active?Ui.Brush("#F2F3F5"):Brushes.Transparent;};
+            thinkingHeader.MouseEnter+=delegate{setThinkingHeaderHighlight(true);};
+            thinkingHeader.MouseLeave+=delegate{if(!thinkingModelPicker.IsKeyboardFocused)setThinkingHeaderHighlight(false);};
+            thinkingModelPicker.GotKeyboardFocus+=delegate{setThinkingHeaderHighlight(true);};
+            thinkingModelPicker.LostKeyboardFocus+=delegate{if(!thinkingHeader.IsMouseOver)setThinkingHeaderHighlight(false);};
+            var thinkingPanel=new StackPanel{Width=ThinkingMenuWidth,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,3,0,2)};thinkingPanel.Children.Add(thinkingHeader);thinkingSliderHost.Margin=new Thickness(0,2,0,0);thinkingPanel.Children.Add(thinkingSliderHost);
+            var thinkingHostStyle=new Style(typeof(MenuItem));thinkingHostStyle.Setters.Add(new Setter(Control.FocusableProperty,false));thinkingHostStyle.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(0)));thinkingHostStyle.Setters.Add(new Setter(Control.TemplateProperty,ThemeManager.Parse("<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='MenuItem'><ContentPresenter Content='{TemplateBinding Header}'/></ControlTemplate>")));thinkingMenu.ItemContainerStyle=thinkingHostStyle;thinkingMenu.Items.Add(thinkingPanel);
+            thinkingModelPicker.Click+=delegate{thinkingMenu.IsOpen=false;OpenThinkingModelList();};
+            thinkingInput.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){thinkingInput.Focus();thinkingInput.CaptureMouse();BeginThinkingDrag(e.GetPosition(thinkingTrackHost).X);e.Handled=true;};
+            thinkingInput.MouseMove+=delegate(object sender,MouseEventArgs e){if(thinkingInput.IsMouseCaptured)DragThinkingTo(e.GetPosition(thinkingTrackHost).X);};
+            thinkingInput.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){if(thinkingInput.IsMouseCaptured)thinkingInput.ReleaseMouseCapture();EndThinkingDrag();e.Handled=true;};
+            thinkingInput.LostKeyboardFocus+=delegate{if(!draggingThinking)SaveThinkingStrength();};
+            thinkingInput.KeyDown+=delegate(object sender,KeyEventArgs e){int step=e.Key==Key.Left?-1:e.Key==Key.Right?1:0;if(step!=0){SetThinkingIndex(thinkingIndex+step,true);e.Handled=true;}};
+            modelPicker.ContextMenu=thinkingMenu;
+            modelPicker.Click+=delegate{OpenThinkingPicker();};modelPicker.ContextMenuOpening+=delegate(object sender,ContextMenuEventArgs e){e.Handled=true;OpenThinkingPicker();};
+            modelPicker.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){if(e.Key==Key.Down || e.Key==Key.F4){e.Handled=true;OpenThinkingPicker();}};
             // The status line stays outside both surfaces while recording replaces
             // the composer body with a real microphone waveform and explicit controls.
             addAttachment=UiIcons.Button("plus",()=>(TextResources.Get("conversationComposer.conversationComposer.uiIcons.alternativeA")));addAttachment.Name="AddAttachment";addAttachment.Width=addAttachment.Height=addAttachment.MinHeight=32;addAttachment.Padding=new Thickness(5);addAttachment.Margin=new Thickness(0);addAttachment.Content=new TextBlock{Text="+",FontSize=23,Foreground=Ui.Ink,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
@@ -173,7 +217,11 @@ namespace Dafeiyu
             Children.Add(new CopilotRuntimeProgressView());
             Hint(record,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeB")));Hint(stopDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeC")));Hint(finishDictation,()=> (TextResources.Get("conversationComposer.conversationComposer.hint.alternativeD")));record.Click+=delegate{if(CanRecordVoice())Try(delegate{ClearDictationPolish();dictation.Start(this);recordingTime.Restart();waveform.Clear();});};
             meter.Tick+=async delegate{if(!dictation.Owns(this)){meter.Stop();return;}waveform.Push(dictation.InputLevel);if(dictation.Stage==DictationStage.Recording && recordingTime.Elapsed.TotalSeconds>=60)await FinishDictation(false);};
-            host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e){if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}};
+            host.PreviewKeyDown+=async delegate(object sender,KeyEventArgs e)
+            {
+                if(Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.M){e.Handled=true;OpenThinkingPicker();return;}
+                if(e.Key==Key.Escape && dictation.Owns(this)){e.Handled=true;try{await dictation.CancelAsync(this);}catch(Exception error){Error(error);}}
+            };
             LocalizedUi.Set(input,"ToolTip",()=>(TextResources.Get("conversationComposer.conversationComposer.inputToolTip")));
             input.TextChanged+=InputChanged;input.InlinePrefixRemoved+=RemovePluginAuthoringReference;session.InputDraftChanged+=RestoreDraft;RestoreDraft();
             triggerPopup=new Popup{Name="ComposerTriggerMenu",Placement=System.Windows.Controls.Primitives.PlacementMode.Top,PlacementTarget=input,StaysOpen=false,AllowsTransparency=true};
@@ -266,11 +314,10 @@ namespace Dafeiyu
             RefreshComposerContextUsage();
             if(session.UsesDeepSeekWeb)
             {
-                LocalizedUi.Set(modelLabel,"Text",DeepSeekWebName);
-                LocalizedUi.Set(modelPicker,"ToolTip",()=>TextResources.Get("deepSeekWeb.privacy"));
+                modelDisplayLabel=DeepSeekWebName();LocalizedUi.Set(modelLabel,"Text",DeepSeekWebName);thinkingChipLabel.Visibility=Visibility.Collapsed;thinkingChipLabel.Text="";
+                modelPicker.ToolTip=modelWebTip;
                 LocalizedUi.Automation(modelPicker,()=>TextResources.Format("conversation.modelPicker.accessibleName",DeepSeekWebName()));
-                if(webSourceChanged)LocalizedUi.Set(status,"Text",()=>TextResources.Get("deepSeekWeb.privacy"));
-                return;
+                if(webSourceChanged)LocalizedUi.Set(status,"Text",()=>TextResources.Get("deepSeekWeb.privacy"));RefreshThinkingPicker();return;
             }
             pet.Settings.EnsureTextProviders();var binding=CodexSelection();
             var provider=binding==null?pet.Settings.TextProviders.FirstOrDefault(p=>p.Id==pet.Settings.ActiveTextProviderId)
@@ -278,9 +325,230 @@ namespace Dafeiyu
             string model=binding==null?pet.Settings.Text.Model:provider==null?"":binding.Model;
             string label=String.IsNullOrWhiteSpace(model)?TextResources.Get("conversation.modelPicker.choose"):provider==null?model:provider.DisplayName(model);
             if(binding!=null&&provider!=null)label=TextResources.Format("codexWork.modelUsingPlan",label);
+            modelDisplayLabel=label;var connection=provider==null?pet.Settings.Text:provider.Connection;bool showStrength=ThinkingStrengthSetting.Supports(connection)&&!String.IsNullOrWhiteSpace(model);
             LocalizedUi.Set(modelLabel,"Text",()=>label);
+            LocalizedUi.Set(thinkingChipLabel,"Text",()=>showStrength?ThinkingStrengthSetting.Label(ThinkingStrengthSetting.Normalize(pet.Settings.ThinkingStrength,pet.Settings.ThinkingStrengthOptions)):"");
+            thinkingChipLabel.Visibility=showStrength?Visibility.Visible:Visibility.Collapsed;
             string description=provider==null||String.IsNullOrWhiteSpace(model)?label:provider.Name+" · "+label;
-            LocalizedUi.Set(modelPicker,"ToolTip",()=>TextResources.Format("conversationComposer.refreshModels.modelPickerToolTipDescription",description,(String.IsNullOrWhiteSpace(model) || label==model?"":"\n"+model)));LocalizedUi.Automation(modelPicker,()=>(TextResources.Format("conversation.modelPicker.accessibleName",description)));
+            modelPicker.ToolTip=modelRequestTip;
+            LocalizedUi.Automation(modelPicker,()=>(TextResources.Format("conversation.modelPicker.accessibleName",description+(String.IsNullOrWhiteSpace(model)||label==model?"":"\n"+model))));RefreshThinkingPicker();
+        }
+        void RefreshThinkingPicker()
+        {
+            if(thinkingLabel==null)return;
+            string options=ThinkingStrengthSetting.NormalizeOptions(pet.Settings.ThinkingStrengthOptions);
+            thinkingValues=ThinkingStrengthSetting.Values(options);
+            string value=ThinkingStrengthSetting.Normalize(pet.Settings.ThinkingStrength,options);
+            bool supported=!session.UsesDeepSeekWeb&&ThinkingStrengthSetting.Supports(pet.Settings.Text);
+            refreshingThinking=true;
+            try
+            {
+                thinkingIndex=ThinkingStrengthSetting.Index(value,options);
+                thinkingPosition=ThinkingStop(Math.Max(0,Math.Min(thinkingValues.Length-1,thinkingIndex)),Math.Max(1,thinkingValues.Length));
+                thinkingLabel.Text=ThinkingStrengthSetting.Label(value);
+                thinkingModelLabel.Text=modelDisplayLabel??"";
+                thinkingModelPicker.IsEnabled=!session.UsesDeepSeekWeb;
+                thinkingInput.IsEnabled=supported;thinkingInput.Opacity=supported?1:.55;
+            }
+            finally{refreshingThinking=false;}
+            if(!thinkingAnimating){CancelThinkingAnimation();draggingThinking=false;}
+            UpdateThinkingVisual();
+            RefreshThinkingMotion(supported?value:ThinkingStrengthSetting.None);
+        }
+        void RefreshThinkingStarlight()
+        {
+            if(thinkingStars==null)return;
+            thinkingStars.Children.Clear();
+            if(thinkingStars.Visibility!=Visibility.Visible)return;
+            var colors=new[]{Color.FromRgb(255,255,255),Color.FromRgb(189,226,255),Color.FromRgb(126,232,255),Color.FromRgb(216,205,255)};
+            for(int index=0;index<12;index++)
+            {
+                double size=3.6+(index%3)*.8,start=-12+(ThinkingTrackWidth+12)*(index+.5)/12,y=6+(index%4)*1.5;var color=colors[index%colors.Length];
+                var points=new PointCollection{new Point(0,-size),new Point(size*.28,-size*.28),new Point(size,0),new Point(size*.28,size*.28),new Point(0,size),new Point(-size*.28,size*.28),new Point(-size,0),new Point(-size*.28,-size*.28)};
+                var star=new Polygon{Points=points,Fill=new SolidColorBrush(color),Opacity=.92,RenderTransform=new TranslateTransform(start,0)};
+                Canvas.SetTop(star,y);thinkingStars.Children.Add(star);
+                var travel=new DoubleAnimation(start,ThinkingTrackWidth-size-4,TimeSpan.FromMilliseconds(1050+index*75)){RepeatBehavior=RepeatBehavior.Forever};
+                var twinkle=new DoubleAnimation(.55,1,TimeSpan.FromMilliseconds(480+index*28)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,BeginTime=TimeSpan.FromMilliseconds(index*40)};
+                ((TranslateTransform)star.RenderTransform).BeginAnimation(TranslateTransform.XProperty,travel);star.BeginAnimation(OpacityProperty,twinkle);
+            }
+        }
+        static double ThinkingStop(int index,int count)
+        {
+            return ThinkingStopInset+(ThinkingTrackWidth-2*ThinkingStopInset)*(count<=1?.5:(double)index/(count-1));
+        }
+        static double ThinkingThumbOffset(double position)
+        {
+            return (ThinkingMenuWidth-ThinkingTrackWidth)/2.0+position-ThinkingThumbSize/2.0;
+        }
+        double ClampThinkingPosition(double x)
+        {
+            int count=Math.Max(1,thinkingValues.Length);
+            if(count<=1)return ThinkingStop(0,1);
+            double first=ThinkingStop(0,count),last=ThinkingStop(count-1,count);
+            return Math.Max(first,Math.Min(last,x));
+        }
+        int ThinkingIndexForPosition(double position)
+        {
+            int count=Math.Max(1,thinkingValues.Length);
+            if(count<=1)return 0;
+            double first=ThinkingStop(0,count),span=ThinkingStop(count-1,count)-first;
+            if(span<=0)return 0;
+            return Math.Max(0,Math.Min(count-1,(int)Math.Round((position-first)/span*(count-1))));
+        }
+        void BeginThinkingDrag(double x)
+        {
+            if(!thinkingInput.IsEnabled||thinkingValues.Length==0)return;
+            CancelThinkingAnimation();
+            draggingThinking=true;
+            DragThinkingTo(x);
+        }
+        void DragThinkingTo(double x)
+        {
+            if(thinkingValues.Length==0)return;
+            thinkingPosition=ClampThinkingPosition(x);
+            int nearest=ThinkingIndexForPosition(thinkingPosition);
+            if(nearest!=thinkingIndex)
+            {
+                thinkingIndex=nearest;string draft=thinkingValues[nearest];
+                thinkingLabel.Text=ThinkingStrengthSetting.Label(draft);
+                RefreshThinkingMotion(draft);
+            }
+            UpdateThinkingVisual();
+        }
+        void EndThinkingDrag()
+        {
+            if(!draggingThinking)return;
+            draggingThinking=false;
+            SnapThinking(ThinkingIndexForPosition(thinkingPosition),true);
+        }
+        void SetThinkingIndex(int index,bool save)
+        {
+            SnapThinking(index,save);
+        }
+        void SnapThinking(int index,bool save)
+        {
+            int count=Math.Max(1,thinkingValues.Length);
+            index=Math.Max(0,Math.Min(count-1,index));
+            if(index!=thinkingIndex)
+            {
+                thinkingIndex=index;string draft=thinkingValues[index];
+                thinkingLabel.Text=ThinkingStrengthSetting.Label(draft);
+                RefreshThinkingMotion(draft);
+            }
+            AnimateThinkingTo(ThinkingStop(index,count));
+            if(save)SaveThinkingStrength();
+        }
+        void AnimateThinkingTo(double target)
+        {
+            if(thinkingFill==null||thinkingThumb==null)return;
+            int count=Math.Max(1,thinkingValues.Length);
+            int revision=++thinkingAnimationRevision;
+            double from=thinkingPosition,radius=ThinkingTrackHeight/2.0,last=ThinkingStop(count-1,count);
+            double toFill=count<=1||target>=last-.01?ThinkingTrackWidth:Math.Max(radius*2,target);
+            thinkingPosition=target;
+            bool roundRight=count<=1||target>=last-.01;
+            thinkingFill.CornerRadius=new CornerRadius(radius,roundRight?radius:0,roundRight?radius:0,radius);
+            DrawThinkingTicks(target);
+            double fromLeft=ThinkingThumbOffset(from),toLeft=ThinkingThumbOffset(target);
+            if(Math.Abs(from-target)<.5)
+            {
+                thinkingFill.BeginAnimation(FrameworkElement.WidthProperty,null);
+                thinkingThumb.BeginAnimation(Canvas.LeftProperty,null);
+                thinkingAnimating=false;
+                thinkingFill.Width=toFill;Canvas.SetLeft(thinkingThumb,toLeft);
+                return;
+            }
+            var ease=new CubicEase{EasingMode=EasingMode.EaseOut};
+            var duration=TimeSpan.FromMilliseconds(190);
+            thinkingAnimating=true;
+            var widthAnimation=new DoubleAnimation(thinkingFill.Width,toFill,duration){EasingFunction=ease};
+            var leftAnimation=new DoubleAnimation(fromLeft,toLeft,duration){EasingFunction=ease};
+            widthAnimation.Completed+=delegate
+            {
+                if(revision!=thinkingAnimationRevision||draggingThinking)return;
+                thinkingAnimating=false;
+                thinkingFill.BeginAnimation(FrameworkElement.WidthProperty,null);
+                thinkingThumb.BeginAnimation(Canvas.LeftProperty,null);
+                UpdateThinkingVisual();
+            };
+            thinkingThumb.BeginAnimation(Canvas.LeftProperty,leftAnimation);
+            thinkingFill.BeginAnimation(FrameworkElement.WidthProperty,widthAnimation);
+        }
+        void CancelThinkingAnimation()
+        {
+            thinkingAnimationRevision++;
+            thinkingAnimating=false;
+            if(thinkingThumb!=null)thinkingThumb.BeginAnimation(Canvas.LeftProperty,null);
+            if(thinkingFill!=null)thinkingFill.BeginAnimation(FrameworkElement.WidthProperty,null);
+        }
+        void DrawThinkingTicks(double position)
+        {
+            if(thinkingTicks==null)return;
+            thinkingTicks.Children.Clear();
+            int count=Math.Max(1,thinkingValues.Length);
+            for(int index=0;index<count;index++)
+            {
+                double stop=ThinkingStop(index,count);
+                if(Math.Abs(stop-position)<ThinkingThumbSize/2+1)continue;
+                var dot=new Ellipse{Width=5,Height=5,Fill=stop<=position+.5?Brushes.White:new SolidColorBrush(Color.FromRgb(166,173,184))};
+                Canvas.SetLeft(dot,stop-2.5);Canvas.SetTop(dot,(ThinkingTrackHeight-5)/2.0);thinkingTicks.Children.Add(dot);
+            }
+        }
+        void UpdateThinkingVisual()
+        {
+            if(thinkingFill==null||thinkingTicks==null||thinkingThumb==null)return;
+            int count=Math.Max(1,thinkingValues.Length);
+            double radius=ThinkingTrackHeight/2.0,last=ThinkingStop(count-1,count);
+            double position=count<=1?ThinkingStop(0,1):Math.Max(ThinkingStop(0,count),Math.Min(last,thinkingPosition));
+            thinkingPosition=position;
+            bool roundRight=count<=1||position>=last-.01;
+            thinkingFill.Width=roundRight?ThinkingTrackWidth:Math.Max(radius*2,position);
+            thinkingFill.CornerRadius=new CornerRadius(radius,roundRight?radius:0,roundRight?radius:0,radius);
+            DrawThinkingTicks(position);
+            Canvas.SetLeft(thinkingThumb,ThinkingThumbOffset(position));
+            Canvas.SetTop(thinkingThumb,(ThinkingLayerHeight-ThinkingThumbSize)/2.0);
+        }
+        void RefreshThinkingMotion(string value)
+        {
+            if(thinkingFill==null||thinkingLabel==null||thinkingStars==null)return;
+            var effect=thinkingFill.Effect as DropShadowEffect;
+            if(value==ThinkingStrengthSetting.Ultra)
+            {
+                thinkingStars.Visibility=Visibility.Visible;
+                if(effect==null)effect=new DropShadowEffect{Color=Color.FromRgb(11,132,255),Direction=0,ShadowDepth=0,BlurRadius=8,Opacity=.32};
+                thinkingFill.Effect=effect;
+                effect.BeginAnimation(DropShadowEffect.BlurRadiusProperty,new DoubleAnimation(8,18,TimeSpan.FromMilliseconds(620)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+                effect.BeginAnimation(DropShadowEffect.OpacityProperty,new DoubleAnimation(.22,.6,TimeSpan.FromMilliseconds(620)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+                thinkingLabel.BeginAnimation(OpacityProperty,new DoubleAnimation(.72,1,TimeSpan.FromMilliseconds(620)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+                RefreshThinkingStarlight();
+            }
+            else
+            {
+                thinkingStars.Visibility=Visibility.Collapsed;thinkingStars.Children.Clear();
+                if(effect!=null){effect.BeginAnimation(DropShadowEffect.BlurRadiusProperty,null);effect.BeginAnimation(DropShadowEffect.OpacityProperty,null);}
+                thinkingFill.Effect=null;thinkingLabel.BeginAnimation(OpacityProperty,null);thinkingLabel.Opacity=1;
+            }
+        }
+        void OpenThinkingPicker()
+        {
+            RefreshModels();
+            if(session.UsesDeepSeekWeb||!ThinkingStrengthSetting.Supports(pet.Settings.Text)){OpenModels();return;}
+            thinkingMenu.PlacementTarget=modelPicker;thinkingMenu.IsOpen=true;
+        }
+        async void SaveThinkingStrength()
+        {
+            if(refreshingThinking||thinkingValues.Length==0)return;
+            string value=thinkingValues[Math.Max(0,Math.Min(thinkingValues.Length-1,thinkingIndex))];
+            if(value==pet.Settings.ThinkingStrength)return;
+            try
+            {
+                bool saved=await pet.RunSettingsEditAsync(thinkingInput,()=>pet.PersistSettingsAsync(target=>
+                {
+                    target.ThinkingStrength=value;target.Text.ThinkingStrength=value;
+                }),"thinking-strength");
+                if(saved)RefreshModels();else status.Text=pet.Notice;
+            }
+            catch(Exception error){Error(error);}
         }
         static string DeepSeekWebName(){return TextResources.Get("deepSeekWeb.name");}
         void RefreshComposerContextUsage()
@@ -297,6 +565,10 @@ namespace Dafeiyu
             if(modeLabel!=null){modeLabel.Foreground=color;modeLabel.RenderTransform=null;}
             if(modeIcon!=null){modeIcon.Child=PermissionGlyph(shownMode,color);modeIcon.Tag="permissions";}
             if(modePicker!=null){modePicker.Width=Double.NaN;modePicker.MaxWidth=170;modePicker.Padding=new Thickness(6,0,8,0);modePicker.Margin=new Thickness(0,0,8,0);modePicker.Background=Brushes.Transparent;modePicker.BorderBrush=Brushes.Transparent;modePicker.Visibility=work?Visibility.Visible:Visibility.Collapsed;Hint(modePicker,()=> (TextResources.Get("conversationComposer.refreshMode.hint")));LocalizedUi.Automation(modePicker,()=>(TextResources.Format("conversationComposer.refreshMode.automationAutomationPropertiesSetName",AgentAccessPolicy.Label(cfg))));}
+        }
+        void OpenThinkingModelList()
+        {
+            OpenModels();
         }
         void OpenModels()
         {

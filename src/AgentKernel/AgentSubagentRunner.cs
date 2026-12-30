@@ -128,7 +128,6 @@ namespace Dafeiyu
                     return;
                 }
                 cancel=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                cancel.CancelAfter(TimeSpan.FromMinutes(2));
                 cancellations.Add(child.Id,cancel);
                 state.Status="running";
                 state.StartedUtc=DateTime.UtcNow;

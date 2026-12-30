@@ -39,6 +39,7 @@ namespace Dafeiyu
             }
             var payload=new Dictionary<string,object>{{"contents",contents}};
             if(system.Length>0)payload["systemInstruction"]=new{parts=new[]{new{text=system.ToString().Trim()}}};
+            ThinkingStrengthSetting.ApplyGemini(settings,payload);
             string model=settings.Model.StartsWith("models/",StringComparison.Ordinal)?settings.Model.Substring(7):settings.Model;
             string suffix="models/"+Uri.EscapeDataString(model)+(stream?":streamGenerateContent":":generateContent");
             using(var request=Request(settings,suffix,Json(payload)))

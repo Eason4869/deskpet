@@ -85,6 +85,13 @@ namespace Dafeiyu.Tests
                     catch(OperationCanceledException) { Equal("你好🌙", partial); Assert(watch.ElapsedMilliseconds < 1800, "cancellation waited for EOF"); }
                 }
             });
+            Run("default streaming requests have no automatic timeout", async delegate {
+                using(var api = new ApiClient())
+                {
+                    var timeout = typeof(ApiClient).GetField("requestTimeout", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    Equal(Timeout.InfiniteTimeSpan, (TimeSpan)timeout.GetValue(api)); await Task.FromResult(0);
+                }
+            });
             Run("bounded timeout interrupts a stream after partial output", async delegate {
                 using(var fixture = new Fixture(First, Done, true)) using(var api = new ApiClient(TimeSpan.FromMilliseconds(350)))
                 { string partial = ""; await Fails(delegate { return Chat(api, Config(fixture), delegate(string delta) { partial += delta; }, CancellationToken.None); }, "超时"); Equal("你好🌙", partial); }

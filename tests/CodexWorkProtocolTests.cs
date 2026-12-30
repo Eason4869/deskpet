@@ -217,13 +217,22 @@ namespace Dafeiyu.Tests
                 existing.SetCodexBinding(provider, "fixture-model");
 
                 existingModel.Codex.ThreadId = "original-thread";
+                existingModel.Codex.ToolsetVersion = 4;
+                existingModel.Codex.WorkDirectory = scratch;
                 var otherAccount = provider.Copy();
                 otherAccount.Connection.OAuthRegistrationId = "other-account";
-                bool otherAccountRejected = false;
-                try { existing.SetCodexBinding(otherAccount, "fixture-model"); }
-                catch (ApiException) { otherAccountRejected = true; }
-                if (!otherAccountRejected || existing.SubscriptionBinding(true).ThreadId != "original-thread")
-                    throw new Exception("Switching models must not transfer an existing Codex thread across accounts.");
+                existing.SetCodexBinding(otherAccount, "fixture-model");
+                var switched = existing.SubscriptionBinding(true);
+                if (switched == null || switched.RegistrationId != "other-account" || !String.IsNullOrEmpty(switched.ThreadId) ||
+                    switched.ToolsetVersion != 0 || switched.WorkDirectory != null)
+                    throw new Exception("Switching Codex accounts starts a fresh thread without leaking the previous thread.");
+                existing.SetCodexBinding(null, null);
+                if (existing.SubscriptionBinding(true) != null || store.Load("project", "conversation").Codex != null)
+                    throw new Exception("A Codex-bound work conversation can switch directly to ordinary API models.");
+                existing.SetCodexBinding(provider, "fixture-model");
+                var rebound = existing.SubscriptionBinding(true);
+                if (rebound == null || rebound.ProviderId != provider.Id || !String.IsNullOrEmpty(rebound.ThreadId))
+                    throw new Exception("Switching from an API model back to Codex starts a fresh thread with the local history.");
             }
             using (var subscribed = new ConversationSession(new ApiClient(), new Silent(), () => null))
             {

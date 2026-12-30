@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -57,15 +58,24 @@ namespace Dafeiyu
                 .Select(message=>(object)new{role=message.Role,content=ChatAttachment.Content(message,subscription==null&&model.Protocol=="anthropic")}));
             double ratio=capacity>0?Math.Min(1,(double)tokens/capacity):0;double angle=Math.Max(.01,Math.Min(.999,ratio))*2*Math.PI;var figure=new PathFigure{StartPoint=new Point(7,1)};figure.Segments.Add(new ArcSegment(new Point(7+6*Math.Sin(angle),7-6*Math.Cos(angle)),new Size(6,6),0,ratio>.5,SweepDirection.Clockwise,true));contextArc.Data=new PathGeometry(new[]{figure});contextArc.Visibility=capacity>0?Visibility.Visible:Visibility.Collapsed;
             int used=(int)Math.Round(100*ratio);
-            string usedTokens=tokens.ToString("N0"),totalTokens=capacity.ToString("N0");
-            Func<string> text=delegate{
-            string heading=matches&&usage.Reported?TextResources.Get("contextUsage.reported"):TextResources.Get("composerContextUsage.refreshContextUsage.text.alternativeB");
-            string summary=heading+(capacity>0?TextResources.Format("composerContextUsage.refreshContextUsage.text",used,(100-used),usedTokens,totalTokens):TextResources.Format("composerContextUsage.refreshContextUsage.text.alternativeA",usedTokens));
-            if(publishedCapacity>0)summary+=TextResources.Get("contextUsage.publishedCapacity");
-            if(matches&&usage.Status=="compacting")summary+=TextResources.Get("composerContextUsage.refreshContextUsage.text.alternativeC");
-                return summary;
-            };
-            contextTip.Content=LocalizedUi.With(new TextBlock{Text=text(),TextAlignment=TextAlignment.Center,Foreground=Brushes.White,FontSize=12},"Text",text);LocalizedUi.Automation(contextPreview,text);
+            string usedTokens=CompactTokens(tokens),totalTokens=CompactTokens(capacity);
+            bool reported=matches&&usage.Reported,compacting=matches&&usage.Status=="compacting";
+            var subtle=Ui.Brush("#B6B8BB");
+            var heading=LocalizedUi.Text(()=>reported?TextResources.Get("contextUsage.tooltipTitle"):TextResources.Get("contextUsage.tooltipEstimateTitle"),13,subtle);
+            heading.FontWeight=FontWeights.SemiBold;heading.TextAlignment=TextAlignment.Center;
+            var percent=new TextBlock{TextAlignment=TextAlignment.Center,Foreground=subtle,FontSize=13,Margin=new Thickness(0,3,0,0),Visibility=capacity>0?Visibility.Visible:Visibility.Collapsed};
+            LocalizedUi.Set(percent,"Text",()=>capacity>0?TextResources.Format("contextUsage.tooltipUsed",used)+(compacting?TextResources.Get("contextUsage.tooltipCompacting"):""):"");
+            var tokensLine=new TextBlock{TextAlignment=TextAlignment.Center,Foreground=Brushes.White,FontSize=13,Margin=new Thickness(0,2,0,0)};
+            LocalizedUi.Set(tokensLine,"Text",()=>capacity>0?TextResources.Format("contextUsage.tooltipTokens",usedTokens,totalTokens):TextResources.Format("contextUsage.tooltipTokensUnknown",usedTokens));
+            var content=new StackPanel{Orientation=Orientation.Vertical};content.Children.Add(heading);content.Children.Add(percent);content.Children.Add(tokensLine);
+            contextTip.Padding=new Thickness(14,10,14,10);contextTip.Content=content;
+            LocalizedUi.Automation(contextPreview,()=>heading.Text+"\n"+tokensLine.Text);
+        }
+        static string CompactTokens(int value)
+        {
+            if(value>=1000000)return (value/1000000.0).ToString("0.#",CultureInfo.InvariantCulture)+"M";
+            if(value>=1000)return (value/1000.0).ToString("0.#",CultureInfo.InvariantCulture)+"k";
+            return value.ToString(CultureInfo.InvariantCulture);
         }
     }
 }

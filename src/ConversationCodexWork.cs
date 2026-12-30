@@ -84,16 +84,16 @@ namespace Dafeiyu
                     String.IsNullOrEmpty(provider.Connection.OAuthRegistrationId) || provider.Models == null || !provider.Models.Contains(model)))
                     throw new ApiException(TextResources.Get("codexWork.connect"));
                 var previous = kernelSession.Codex;
-                bool hasThread = previous != null && !String.IsNullOrEmpty(previous.ThreadId);
-                if (hasThread && (provider == null || provider.Id != previous.ProviderId ||
-                    provider.Connection.OAuthRegistrationId != previous.RegistrationId || previous.ProjectId != kernelSession.ProjectId))
-                    throw new ApiException(TextResources.Get("codexWork.newConversation"));
+                bool retainThread = previous != null && !String.IsNullOrEmpty(previous.ThreadId) &&
+                    provider != null && provider.Id == previous.ProviderId &&
+                    provider.Connection.OAuthRegistrationId == previous.RegistrationId &&
+                    previous.ProjectId == kernelSession.ProjectId;
                 var binding = provider == null ? null : new CodexWorkBinding
                 {
                     ProviderId = provider.Id, RegistrationId = provider.Connection.OAuthRegistrationId, Model = model,
-                    ThreadId = previous == null ? null : previous.ThreadId, ProjectId = kernelSession.ProjectId,
-                    ToolsetVersion = previous == null ? 0 : previous.ToolsetVersion,
-                    WorkDirectory = previous == null ? null : previous.WorkDirectory
+                    ThreadId = retainThread ? previous.ThreadId : null, ProjectId = kernelSession.ProjectId,
+                    ToolsetVersion = retainThread ? previous.ToolsetVersion : 0,
+                    WorkDirectory = retainThread ? previous.WorkDirectory : null
                 };
                 PersistCodexBinding(binding);
                 codexIssue = "";

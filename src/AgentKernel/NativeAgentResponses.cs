@@ -59,11 +59,13 @@ namespace Dafeiyu
                         input.Add(new { type = "message", role = role, content = ResponseInputContent(content) });
                     }
                 }
-                return new Dictionary<string,object>
+                var body=new Dictionary<string,object>
                 {
                     { "model", settings.Model }, { "input", input }, { "tools", tools.Select(ResponseFunctionDefinition).ToArray() },
                     { "stream", stream }, { "store", false }, { "include", new[] { "reasoning.encrypted_content" } }
                 };
+                ThinkingStrengthSetting.ApplyResponses(settings,body);
+                return body;
             }
 
             static object ResponseFunctionDefinition(object source)
