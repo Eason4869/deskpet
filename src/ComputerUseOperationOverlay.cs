@@ -76,7 +76,7 @@ namespace Dafeiyu
             OverlayWindow(IntPtr handle,Func<byte[]> previewCapture)
             {
                 target=handle;capture=previewCapture;Title="DeskPet Computer Use";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
-                ResizeMode=ResizeMode.NoResize;ShowInTaskbar=false;ShowActivated=false;Topmost=true;Focusable=false;IsHitTestVisible=false;
+                ResizeMode=ResizeMode.NoResize;ShowInTaskbar=false;ShowActivated=false;Topmost=false;Focusable=false;IsHitTestVisible=false;
                 var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,1),SpreadMethod=GradientSpreadMethod.Reflect};
                 brush.GradientStops.Add(new GradientStop(Color.FromArgb(255,55,168,255),0));
                 brush.GradientStops.Add(new GradientStop(Color.FromArgb(255,95,128,255),0.28));
@@ -140,6 +140,8 @@ namespace Dafeiyu
                 if(scale<=0)scale=1;
                 Left=rect.Left/scale;Top=rect.Top/scale;Width=Math.Max(1,(rect.Right-rect.Left)/scale);Height=Math.Max(1,(rect.Bottom-rect.Top)/scale);
                 Visibility=Visibility.Visible;
+                var hwnd=new WindowInteropHelper(this).Handle;
+                SetWindowPos(hwnd,target,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW);
             }
 
             [StructLayout(LayoutKind.Sequential)] struct NativeRect{internal int Left,Top,Right,Bottom;}
@@ -147,7 +149,12 @@ namespace Dafeiyu
             const int WS_EX_TRANSPARENT=0x20;
             const int WS_EX_TOOLWINDOW=0x80;
             const int WS_EX_NOACTIVATE=0x08000000;
+            const uint SWP_NOSIZE=0x0001;
+            const uint SWP_NOMOVE=0x0002;
+            const uint SWP_NOACTIVATE=0x0010;
+            const uint SWP_SHOWWINDOW=0x0040;
             [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window,out NativeRect rect);
+            [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window,IntPtr insertAfter,int x,int y,int width,int height,uint flags);
             [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr window,int index);
             [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr window,int index,int value);
             [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
