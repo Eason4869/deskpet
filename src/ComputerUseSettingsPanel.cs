@@ -35,7 +35,7 @@ namespace Dafeiyu
             general.Children.Add(Ui.SettingRow(()=>TextResources.Get("computerUse.allowForeground"),()=>TextResources.Get("computerUse.allowForegroundHelp"),allowForeground));
             SettingsSurface.Section(this,()=>TextResources.Get("computerUse.general"),general);
 
-            var appHeader=new Grid{Margin=new Thickness(0,0,0,10)};
+            var appHeader=new Grid{Margin=new Thickness(0,28,0,12)};
             appHeader.ColumnDefinitions.Add(new ColumnDefinition());
             appHeader.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
             var appTitle=LocalizedUi.Text(()=>TextResources.Get("computerUse.applications"),14,Ui.Ink);appTitle.FontWeight=FontWeights.SemiBold;

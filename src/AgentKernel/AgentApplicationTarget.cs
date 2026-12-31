@@ -26,17 +26,18 @@ namespace Dafeiyu
         internal bool IsRunning { get { return false; } }
         internal static AgentApplicationTarget Launch(string executable, string[] arguments, string directory) { throw Unsupported(); }
         internal static AgentApplicationTarget Attach(int processId) { throw Unsupported(); }
+        internal IntPtr OverlayHandle { get { return IntPtr.Zero; } }
         internal object Inspect() { throw Unsupported(); }
         internal object Interact(string controlId, string action, string value) { throw Unsupported(); }
         internal bool WaitForMainWindow(CancellationToken cancel) { throw Unsupported(); }
         internal byte[] Capture(CancellationToken cancel = default(CancellationToken),
             int timeoutMilliseconds = DesktopCaptureWorker.DefaultTimeoutMilliseconds) { throw Unsupported(); }
-        internal void SendKeys(string[] keys) { throw Unsupported(); }
-        internal void TypeText(string text) { throw Unsupported(); }
-        internal void ClickAt(int x, int y) { throw Unsupported(); }
+        internal void SendKeys(string[] keys,bool useSystemInput=false) { throw Unsupported(); }
+        internal void TypeText(string text,bool useSystemInput=false) { throw Unsupported(); }
+        internal void ClickAt(int x, int y,bool useSystemInput=false) { throw Unsupported(); }
         internal void Activate() { throw Unsupported(); }
-        internal void ScrollAt(int x, int y, int delta) { throw Unsupported(); }
-        internal void DragAt(int startX, int startY, int endX, int endY) { throw Unsupported(); }
+        internal void ScrollAt(int x, int y, int delta,bool useSystemInput=false) { throw Unsupported(); }
+        internal void DragAt(int startX, int startY, int endX, int endY,bool useSystemInput=false) { throw Unsupported(); }
         public void Dispose() { }
 #else
         const int MaximumControls = 64;
@@ -71,6 +72,8 @@ namespace Dafeiyu
 
         internal static bool Supported { get { return WindowsCommandRunner.IsWindowsHost; } }
         internal bool IsRunning { get { lock (gate) return !disposed && !process.HasExited; } }
+        bool BrowserTarget { get { var path=(Executable??"").ToLowerInvariant(); return path.EndsWith("\\msedge.exe",StringComparison.Ordinal)||path.EndsWith("\\chrome.exe",StringComparison.Ordinal)||path.EndsWith("\\firefox.exe",StringComparison.Ordinal); } }
+        internal IntPtr OverlayHandle { get { lock (gate) { GetWindow(); return windowHandle; } } }
 
         internal static AgentApplicationTarget Launch(string executable, string[] arguments, string directory)
         {
@@ -255,9 +258,27 @@ namespace Dafeiyu
                     return ApplicationSnapshots.Encode(bitmap, cancel, true);
                 }
             }
-            catch (ExternalException ex) { throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"), ex); }
-            catch (ElementNotAvailableException ex) { throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"), ex); }
+            catch (ExternalException) { return CaptureScreenFallback(cancel); }
+            catch (ElementNotAvailableException) { return CaptureScreenFallback(cancel); }
             finally { if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi); }
+        }
+
+        byte[] CaptureScreenFallback(CancellationToken cancel)
+        {
+            NativeRectangle bounds;
+            if (!GetWindowRect(windowHandle, out bounds) || bounds.Right <= bounds.Left || bounds.Bottom <= bounds.Top ||
+                bounds.Right - bounds.Left > 4096 || bounds.Bottom - bounds.Top > 4096)
+                throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"));
+            int width=bounds.Right-bounds.Left,height=bounds.Bottom-bounds.Top;
+            using (var bitmap=new Bitmap(width,height,PixelFormat.Format24bppRgb))
+            {
+                using (var drawing=Graphics.FromImage(bitmap))
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    drawing.CopyFromScreen(bounds.Left,bounds.Top,0,0,new Size(width,height),CopyPixelOperation.SourceCopy);
+                }
+                return ApplicationSnapshots.Encode(bitmap,cancel,true);
+            }
         }
 
         void CheckCaptureAllowed(IntPtr handle)
@@ -267,7 +288,7 @@ namespace Dafeiyu
                 throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"));
             if (GetWindowDisplayAffinity(handle, out affinity) && affinity != 0)
                 throw Failure(TextResources.Get("agentApplicationTarget.protectedWindow"));
-            CheckChildWindows(handle);
+            if (!BrowserTarget) CheckChildWindows(handle);
         }
 
         static void CheckRendered(Bitmap bitmap)
@@ -282,42 +303,58 @@ namespace Dafeiyu
             if (blank == 64) throw Failure(TextResources.Get("agentApplicationTarget.captureUnavailable"));
         }
 
-        internal void SendKeys(string[] keys)
+        internal void SendKeys(string[] keys,bool useSystemInput=false)
         {
             if (keys == null || keys.Length == 0 || keys.Length > MaximumKeys)
                 throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidKeys"));
             var virtualKeys = Array.ConvertAll(keys, ParseKey);
             var error = TextResources.Get("agentApplicationTarget.keysUnavailable");
-            WithVerifiedWindow(error, delegate
+            try
             {
-                for (int i = 0; i < virtualKeys.Length; i++)
+                WithVerifiedWindow(error, delegate
                 {
-                    if (i != 0) GetPlaytestWindow();
-                    var key = virtualKeys[i];
-                    var recipient = KeyRecipient(error);
-                    var scan = (int)MapVirtualKey((uint)key, 0) & 0xFF;
-                    bool extended = key >= Keys.Left && key <= Keys.Down;
-                    int bits = 1 | (scan << 16) | (extended ? (1 << 24) : 0);
-                    PostToTarget(recipient, KeyDownMessage, (int)key, bits, error);
-                    Thread.Sleep(50);
-                    PostToTarget(recipient, KeyUpMessage, (int)key, bits | unchecked((int)0xC0000000), error);
-                    Thread.Sleep(35);
-                }
-            });
+                    for (int i = 0; i < virtualKeys.Length; i++)
+                    {
+                        if (i != 0) GetPlaytestWindow();
+                        var key = virtualKeys[i];
+                        var recipient = KeyRecipient(error);
+                        var scan = (int)MapVirtualKey((uint)key, 0) & 0xFF;
+                        bool extended = key >= Keys.Left && key <= Keys.Down;
+                        int bits = 1 | (scan << 16) | (extended ? (1 << 24) : 0);
+                        PostToTarget(recipient, KeyDownMessage, (int)key, bits, error);
+                        Thread.Sleep(50);
+                        PostToTarget(recipient, KeyUpMessage, (int)key, bits | unchecked((int)0xC0000000), error);
+                        Thread.Sleep(35);
+                    }
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                if (!useSystemInput || !TryActivateForSystemInput()) throw;
+                foreach (var key in virtualKeys) { SendVirtualKey(key,true); Thread.Sleep(25); SendVirtualKey(key,false); Thread.Sleep(25); }
+            }
         }
 
-        internal void TypeText(string text)
+        internal void TypeText(string text,bool useSystemInput=false)
         {
             if (String.IsNullOrEmpty(text) || text.Length > MaximumValueLength || !IsPlainText(text))
                 throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidText"));
             var error = TextResources.Get("agentApplicationTarget.textUnavailable");
-            WithVerifiedWindow(error, delegate
+            try
             {
-                var recipient = KeyRecipient(error);
-                if (!IsWindowUnicode(recipient)) throw Failure(TextResources.Get("agentApplicationTarget.textUnavailable"));
-                foreach (char character in text)
-                    PostToTarget(recipient, CharacterMessage, character, 1, error);
-            });
+                WithVerifiedWindow(error, delegate
+                {
+                    var recipient = KeyRecipient(error);
+                    if (!IsWindowUnicode(recipient)) throw Failure(TextResources.Get("agentApplicationTarget.textUnavailable"));
+                    foreach (char character in text)
+                        PostToTarget(recipient, CharacterMessage, character, 1, error);
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                if (!useSystemInput || !TryActivateForSystemInput()) throw;
+                foreach (char character in text) { SendUnicode(character,true); SendUnicode(character,false); }
+            }
         }
 
         static bool IsPlainText(string text)
@@ -332,29 +369,40 @@ namespace Dafeiyu
             return true;
         }
 
-        internal void ClickAt(int x, int y)
+        internal void ClickAt(int x, int y,bool useSystemInput=false)
         {
             if (x < 0 || x > 1000 || y < 0 || y > 1000)
                 throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidPoint"));
             var error = TextResources.Get("agentApplicationTarget.clickUnavailable");
-            WithVerifiedWindow(error, delegate
+            try
             {
-                IntPtr previousDpi = IntPtr.Zero;
-                try
+                WithVerifiedWindow(error, delegate
                 {
-                    try { previousDpi = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(windowHandle)); }
-                    catch (EntryPointNotFoundException) { }
-                    NativeRectangle bounds;
-                    if (!GetClientRect(windowHandle, out bounds) || bounds.Right < 1 || bounds.Right > 4096 ||
-                        bounds.Bottom < 1 || bounds.Bottom > 4096) throw Failure(TextResources.Get("agentApplicationTarget.clickUnavailable"));
-                    var point = new NativePoint { X = x * (bounds.Right - 1) / 1000, Y = y * (bounds.Bottom - 1) / 1000 };
-                    var recipient = ClickRecipient(ref point);
-                    int bits = point.X | (point.Y << 16);
-                    PostToTarget(recipient, LeftDownMessage, 1, bits, error);
-                    PostToTarget(recipient, LeftUpMessage, 0, bits, error);
-                }
-                finally { if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi); }
-            });
+                    IntPtr previousDpi = IntPtr.Zero;
+                    try
+                    {
+                        try { previousDpi = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(windowHandle)); }
+                        catch (EntryPointNotFoundException) { }
+                        NativeRectangle bounds;
+                        if (!GetClientRect(windowHandle, out bounds) || bounds.Right < 1 || bounds.Right > 4096 ||
+                            bounds.Bottom < 1 || bounds.Bottom > 4096) throw Failure(TextResources.Get("agentApplicationTarget.clickUnavailable"));
+                        var point = new NativePoint { X = x * (bounds.Right - 1) / 1000, Y = y * (bounds.Bottom - 1) / 1000 };
+                        var recipient = ClickRecipient(ref point);
+                        int bits = point.X | (point.Y << 16);
+                        PostToTarget(recipient, LeftDownMessage, 1, bits, error);
+                        PostToTarget(recipient, LeftUpMessage, 0, bits, error);
+                    }
+                    finally { if (previousDpi != IntPtr.Zero) SetThreadDpiAwarenessContext(previousDpi); }
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                if (!useSystemInput || !TryActivateForSystemInput()) throw;
+                NativeRectangle bounds;
+                if (!GetWindowRect(windowHandle,out bounds)) throw Failure(error);
+                SetCursorPos(bounds.Left+x*(bounds.Right-bounds.Left-1)/1000,bounds.Top+y*(bounds.Bottom-bounds.Top-1)/1000);
+                mouse_event(0x0002,0,0,0,UIntPtr.Zero);mouse_event(0x0004,0,0,0,UIntPtr.Zero);
+            }
         }
 
         IntPtr ClickRecipient(ref NativePoint point)
@@ -408,7 +456,7 @@ namespace Dafeiyu
             }
         }
 
-        internal void ScrollAt(int x, int y, int delta)
+        internal void ScrollAt(int x, int y, int delta,bool useSystemInput=false)
         {
             if (delta < -120 || delta > 120 || delta == 0) throw new ArgumentException(TextResources.Get("computerUse.invalidScroll"));
             var error = TextResources.Get("computerUse.scrollUnavailable");
@@ -424,7 +472,7 @@ namespace Dafeiyu
             });
         }
 
-        internal void DragAt(int startX, int startY, int endX, int endY)
+        internal void DragAt(int startX, int startY, int endX, int endY,bool useSystemInput=false)
         {
             var error = TextResources.Get("computerUse.dragUnavailable");
             WithVerifiedWindow(error, delegate
@@ -458,6 +506,38 @@ namespace Dafeiyu
                     throw;
                 }
             });
+        }
+
+        bool TryActivateForSystemInput()
+        {
+            try
+            {
+                GetPlaytestWindow();
+                if (IsIconic(windowHandle)) ShowWindow(windowHandle,9);
+                return SetForegroundWindow(windowHandle);
+            }
+            catch { return false; }
+        }
+
+        static void SendVirtualKey(Keys key,bool down)
+        {
+            var input=new Input{Type=1};
+            input.U.Keyboard=new KeyboardInput{Vk=(ushort)key,Flags=down?0u:2u};
+            SendInput(1,new[]{input},Marshal.SizeOf(typeof(Input)));
+        }
+
+        static void SendUnicode(char value,bool down)
+        {
+            var input=new Input{Type=1};
+            input.U.Keyboard=new KeyboardInput{Scan=value,Flags=(uint)(down?4:6)};
+            SendInput(1,new[]{input},Marshal.SizeOf(typeof(Input)));
+        }
+
+        void SendSystemPoint(int x,int y)
+        {
+            NativeRectangle bounds;
+            if(!GetWindowRect(windowHandle,out bounds))throw Failure(TextResources.Get("agentApplicationTarget.clickUnavailable"));
+            SetCursorPos(bounds.Left+x*(bounds.Right-bounds.Left-1)/1000,bounds.Top+y*(bounds.Bottom-bounds.Top-1)/1000);
         }
 
         static Keys ParseKey(string key)
@@ -511,9 +591,12 @@ namespace Dafeiyu
         void GetPlaytestWindow()
         {
             var root = GetWindow();
-            CheckChildWindows(windowHandle);
-            var snapshot = new Snapshot();
-            if (!VerifyPlaytestTree(root, 0, snapshot)) throw Failure(TextResources.Get("agentApplicationTarget.protectedWindow"));
+            if (!BrowserTarget)
+            {
+                CheckChildWindows(windowHandle);
+                var snapshot = new Snapshot();
+                if (!VerifyPlaytestTree(root, 0, snapshot)) throw Failure(TextResources.Get("agentApplicationTarget.protectedWindow"));
+            }
         }
 
         bool VerifyPlaytestTree(AutomationElement element, int depth, Snapshot snapshot)
@@ -710,6 +793,17 @@ namespace Dafeiyu
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        struct Input { internal uint Type; internal InputUnion U; }
+        [StructLayout(LayoutKind.Explicit)]
+        struct InputUnion { [FieldOffset(0)] internal KeyboardInput Keyboard; [FieldOffset(0)] internal MouseInput Mouse; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct KeyboardInput { internal ushort Vk,Scan; internal uint Flags,Time; internal IntPtr ExtraInfo; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MouseInput { internal int Dx,Dy; internal uint MouseData,Flags,Time; internal IntPtr ExtraInfo; }
+        [DllImport("user32.dll",SetLastError=true)] static extern uint SendInput(uint count,Input[] inputs,int size);
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+        [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+        [StructLayout(LayoutKind.Sequential)]
         struct NativeRectangle { internal int Left, Top, Right, Bottom; }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -728,6 +822,7 @@ namespace Dafeiyu
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, ChildWindowCallback callback, IntPtr data);
         [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out NativeRectangle bounds);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out NativeRectangle bounds);
         [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr deviceContext, uint flags);
         [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr window, out uint affinity);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);

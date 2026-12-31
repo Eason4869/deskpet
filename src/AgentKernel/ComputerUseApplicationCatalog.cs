@@ -32,6 +32,7 @@ namespace Dafeiyu
                 catch{ }
                 finally{process.Dispose();}
             }
+            rows.Sort(delegate(ComputerUseApplicationInfo a,ComputerUseApplicationInfo b){int ap=Priority(a)?0:1,bp=Priority(b)?0:1;return ap!=bp?ap.CompareTo(bp):StringComparer.OrdinalIgnoreCase.Compare(a.Name??"",b.Name??"");});
             return rows.ToArray();
         }
 
@@ -59,6 +60,12 @@ namespace Dafeiyu
                 return new ComputerUseApplicationInfo{Id=String.IsNullOrWhiteSpace(executable)?"pid:"+process.Id:executable,Name=process.ProcessName,Executable=executable,ProcessId=process.Id,WindowTitle=process.MainWindowTitle};
             }
             finally{process.Dispose();}
+        }
+
+        static bool Priority(ComputerUseApplicationInfo value)
+        {
+            var id=((value.Executable??value.Id)??"").ToLowerInvariant();
+            return id.Contains("msedge")||id.Contains("microsoft edge")||id.Contains("chrome")||id.Contains("firefox");
         }
 
         static string Executable(Process process)
