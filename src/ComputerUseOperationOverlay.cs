@@ -12,19 +12,19 @@ namespace Dafeiyu
 #if PORTABLE
     internal static class ComputerUseOperationOverlay
     {
-        internal static IDisposable Enter(IntPtr target){return EmptyScope.Instance;}
+        internal static IDisposable Enter(IntPtr target,Func<byte[]> capture=null){return EmptyScope.Instance;}
         sealed class EmptyScope:IDisposable{internal static readonly EmptyScope Instance=new EmptyScope();public void Dispose(){}}
     }
 #else
     internal static class ComputerUseOperationOverlay
     {
-        internal static IDisposable Enter(IntPtr target)
+        internal static IDisposable Enter(IntPtr target,Func<byte[]> capture=null)
         {
             if(target==IntPtr.Zero||Application.Current==null)return EmptyScope.Instance;
             try
             {
                 OverlayWindow window=null;
-                Application.Current.Dispatcher.Invoke(new Action(delegate{window=OverlayWindow.Show(target);}));
+                Application.Current.Dispatcher.Invoke(new Action(delegate{window=OverlayWindow.Show(target,capture);}));
                 return window==null?(IDisposable)EmptyScope.Instance:new Scope(window);
             }
             catch{ return EmptyScope.Instance; }
@@ -42,10 +42,11 @@ namespace Dafeiyu
         {
             readonly IntPtr target;
             readonly DispatcherTimer timer;
+            readonly Func<byte[]> capture;
             bool closing;
-            OverlayWindow(IntPtr handle)
+            OverlayWindow(IntPtr handle,Func<byte[]> previewCapture)
             {
-                target=handle;Title="DeskPet Computer Use";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
+                target=handle;capture=previewCapture;Title="DeskPet Computer Use";WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;
                 ResizeMode=ResizeMode.NoResize;ShowInTaskbar=false;ShowActivated=false;Topmost=true;Focusable=false;IsHitTestVisible=false;
                 var brush=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(1,1),SpreadMethod=GradientSpreadMethod.Reflect};
                 brush.GradientStops.Add(new GradientStop(Color.FromRgb(55,168,255),0));
@@ -56,8 +57,8 @@ namespace Dafeiyu
                 Content=new Border{BorderBrush=brush,BorderThickness=new Thickness(6),CornerRadius=new CornerRadius(9),Background=Brushes.Transparent,IsHitTestVisible=false};
                 var animation=new DoubleAnimation(-0.65,0.65,TimeSpan.FromMilliseconds(1100)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever};
                 shift.BeginAnimation(TranslateTransform.XProperty,animation);
-                timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(80)};
-                timer.Tick+=delegate{UpdateBounds();};
+                timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
+                timer.Tick+=delegate{UpdateBounds();CapturePreview();};
                 SourceInitialized+=delegate
                 {
                     var hwnd=new WindowInteropHelper(this).Handle;
@@ -67,18 +68,29 @@ namespace Dafeiyu
                 };
             }
 
-            internal static OverlayWindow Show(IntPtr target)
+            internal static OverlayWindow Show(IntPtr target,Func<byte[]> previewCapture)
             {
-                var window=new OverlayWindow(target);window.Show();return window;
+                var window=new OverlayWindow(target,previewCapture);window.Show();return window;
             }
 
             internal void CloseSoon()
             {
                 if(closing)return;closing=true;
-                try{Dispatcher.BeginInvoke(new Action(delegate{timer.Stop();Close();}));}catch{}
+                try{Dispatcher.BeginInvoke(new Action(delegate{timer.Stop();Close();ComputerUsePreview.ScheduleAutoClose();}));}catch{}
             }
 
-            void UpdateBounds()
+            void CapturePreview()
+        {
+            if(capture==null||closing)return;
+            try
+            {
+                var bytes=capture();
+                if(bytes!=null)ComputerUsePreview.Publish(AgentImageInspection.Parse("target-window.png",bytes,""));
+            }
+            catch{}
+        }
+
+        void UpdateBounds()
             {
                 NativeRect rect;
                 if(closing||!GetWindowRect(target,out rect)||rect.Right<=rect.Left||rect.Bottom<=rect.Top){Visibility=Visibility.Collapsed;return;}

@@ -6107,5 +6107,7 @@
   "computerUse.invalidScroll": "捲動距離必須是 -120 到 120 之間的非零值。",
   "computerUse.activateUnavailable": "無法切換目標視窗到前景。",
   "computerUse.scrollUnavailable": "無法向目標視窗傳送捲動操作。",
-  "computerUse.dragUnavailable": "無法向目標視窗傳送拖曳操作。"
+  "computerUse.dragUnavailable": "無法向目標視窗傳送拖曳操作。",
+  "computerUse.simulateMouseClick": "模擬滑鼠點擊",
+  "computerUse.systemInputRequired": "此操作需要系統滑鼠輸入權限，請在電腦操控設定中允許前景或系統輸入。"
 }

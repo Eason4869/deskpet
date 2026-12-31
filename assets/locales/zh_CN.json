@@ -6107,5 +6107,7 @@
   "computerUse.invalidScroll": "滚动距离必须是 -120 到 120 之间的非零值。",
   "computerUse.activateUnavailable": "无法切换目标窗口到前台。",
   "computerUse.scrollUnavailable": "无法向目标窗口发送滚动操作。",
-  "computerUse.dragUnavailable": "无法向目标窗口发送拖拽操作。"
+  "computerUse.dragUnavailable": "无法向目标窗口发送拖拽操作。",
+  "computerUse.simulateMouseClick": "模拟鼠标点击",
+  "computerUse.systemInputRequired": "该操作需要系统鼠标输入权限，请在电脑操控设置中允许前台或系统输入。"
 }

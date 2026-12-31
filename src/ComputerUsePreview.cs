@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace Dafeiyu
 {
@@ -15,19 +16,30 @@ namespace Dafeiyu
     {
         static readonly object gate=new object();
         static ComputerUsePreviewSnapshot current;
+        static Timer autoClose;
         internal static event Action Changed;
         internal static ComputerUsePreviewSnapshot Current {get{lock(gate)return current;}}
         internal static void Publish(AgentImageInspection image)
         {
             if(image==null)return;
             var next=new ComputerUsePreviewSnapshot(image.Name,image.Width,image.Height,image.Bytes);
-            lock(gate)current=next;
+            lock(gate){current=next;if(autoClose!=null){autoClose.Dispose();autoClose=null;}}
             var handler=Changed;if(handler!=null)handler();
         }
         internal static void Clear()
         {
-            lock(gate)current=null;
+            lock(gate){current=null;if(autoClose!=null){autoClose.Dispose();autoClose=null;}}
             var handler=Changed;if(handler!=null)handler();
+        }
+
+        internal static void ScheduleAutoClose()
+        {
+            lock(gate)
+            {
+                if(current==null)return;
+                if(autoClose!=null)autoClose.Dispose();
+                autoClose=new Timer(delegate{Clear();},null,900,Timeout.Infinite);
+            }
         }
     }
 }

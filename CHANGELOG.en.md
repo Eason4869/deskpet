@@ -6,7 +6,7 @@
 
 - **Automatic computer control.** Added **Tools → Computer control** for discovering and attaching to running Windows applications, with per-application **Ask / Always allow / Always deny** permissions. Approved windows support UI inspection, screenshots, clicks, typing, single keys, scrolling, dragging, and optional foreground activation. Background window input, launch previews, and foreground control are independently configurable.
 - **Web search.** Fresh installations and defaults now enable web search and select **Model native search** by default; native protocol detection remains automatic.
-- **Edge-first support and visual feedback.** Edge, Chrome, and Firefox are prioritized in the application list, with compatibility fallbacks for browser window reads and screenshots. During automation, the target window shows an animated blue gradient border and DeskPet displays the latest target-window preview.
+- **Edge-first support and visual feedback.** Edge, Chrome, and Firefox are prioritized in the application list, with compatibility fallbacks for browser window reads and screenshots plus simulated mouse clicks. During automation, the target window shows an animated blue gradient border and DeskPet displays a draggable real-time preview that closes after the operation.
 - **Safety boundaries.** Computer control still requires explicit application window handles and rejects DeskPet itself, protected windows, and windows without ownership. Writes and foreground operations continue through approval or a saved application grant.
 
 ## 1.0.16-dev.1 · Windows preview

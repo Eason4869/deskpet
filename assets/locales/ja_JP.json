@@ -6107,5 +6107,7 @@
   "computerUse.invalidScroll": "Scroll delta must be a non-zero value from -120 to 120.",
   "computerUse.activateUnavailable": "The target window could not be brought to the foreground.",
   "computerUse.scrollUnavailable": "A scroll operation could not be delivered to the target window.",
-  "computerUse.dragUnavailable": "A drag operation could not be delivered to the target window."
+  "computerUse.dragUnavailable": "A drag operation could not be delivered to the target window.",
+  "computerUse.simulateMouseClick": "Simulate mouse click",
+  "computerUse.systemInputRequired": "This operation requires system mouse input permission. Allow foreground or system input in Computer control settings."
 }

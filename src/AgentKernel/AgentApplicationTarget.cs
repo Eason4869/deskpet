@@ -35,6 +35,7 @@ namespace Dafeiyu
         internal void SendKeys(string[] keys,bool useSystemInput=false) { throw Unsupported(); }
         internal void TypeText(string text,bool useSystemInput=false) { throw Unsupported(); }
         internal void ClickAt(int x, int y,bool useSystemInput=false) { throw Unsupported(); }
+        internal void SimulateClickAt(int x, int y) { throw Unsupported(); }
         internal void Activate() { throw Unsupported(); }
         internal void ScrollAt(int x, int y, int delta,bool useSystemInput=false) { throw Unsupported(); }
         internal void DragAt(int startX, int startY, int endX, int endY,bool useSystemInput=false) { throw Unsupported(); }
@@ -367,6 +368,13 @@ namespace Dafeiyu
                 i++;
             }
             return true;
+        }
+
+        internal void SimulateClickAt(int x,int y)
+        {
+            if(x<0||x>1000||y<0||y>1000)throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidPoint"));
+            if(!TryActivateForSystemInput())throw Failure(TextResources.Get("agentApplicationTarget.clickUnavailable"));
+            SendSystemPoint(x,y);mouse_event(0x0002,0,0,0,UIntPtr.Zero);mouse_event(0x0004,0,0,0,UIntPtr.Zero);
         }
 
         internal void ClickAt(int x, int y,bool useSystemInput=false)
