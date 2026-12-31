@@ -14,21 +14,24 @@ namespace Dafeiyu
         internal const string Action = "host_development";
         internal const string CodexPrefix = "deskpet_";
         internal static readonly string[] GameKeys={"Up","Down","Left","Right","W","A","S","D","Space","Enter","Escape"};
+        internal static readonly string[] KeyNames={"Backspace","Tab","Enter","Shift","Control","Alt","Pause","CapsLock","Escape","Space","PageUp","PageDown","End","Home","Left","Up","Right","Down","Insert","Delete","0","1","2","3","4","5","6","7","8","9","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"};
         static readonly string[] Names = { "inspect_dev_tools", "build_project", "test_project", "git_initialize", "git_branch", "git_commit",
-            "install_dev_tool", "launch_app", "inspect_app", "interact_app", "capture_app", "capture_screen", "play_app_keys", "type_app_text", "click_app" };
+            "install_dev_tool", "list_apps", "attach_app", "launch_app", "inspect_app", "interact_app", "activate_app", "capture_app", "capture_screen", "play_app_keys", "key_app", "type_app_text", "click_app", "scroll_app", "drag_app" };
         static readonly string[] CodexWorkspaceNames = { "list_files", "find_files", "search_files", "read_file", "create_directory", "write_file", "edit_file" };
         internal static bool Contains(string name) { return Array.IndexOf(Names,name)>=0; }
         internal static bool IsCodexWorkspaceTool(string name) { return Array.IndexOf(CodexWorkspaceNames,name)>=0; }
         internal static bool IsCodexWorkServiceTool(string name)
         {return name=="ask_user"||name=="load_skill"||AgentWorkspace.IsGitHubAutomationTool(name)||name==AgentWorkCompletion.Tool||AgentRepositoryTools.Contains(name)||AgentWorkspace.IsChildTool(name);}
         internal static bool ProducesImage(string name) { return name=="capture_app"||name=="capture_screen"; }
-        internal static bool Writes(string name) { return Contains(name)&&name!="inspect_dev_tools"&&name!="inspect_app"&&!ProducesImage(name); }
+        internal static bool IsComputerUseTool(string name) { return IsApp(name)||name=="capture_screen"; }
+        internal static bool IsInputTool(string name) { return name=="interact_app"||name=="play_app_keys"||name=="key_app"||name=="type_app_text"||name=="click_app"||name=="scroll_app"||name=="drag_app"; }
+        internal static bool Writes(string name) { return Contains(name)&&name!="inspect_dev_tools"&&name!="inspect_app"&&name!="list_apps"&&!ProducesImage(name); }
         internal static bool RequiresApproval(string name) { return Writes(name)||name=="capture_screen"; }
         internal static bool HasWindowGrant(string name)
-        {return name=="capture_app"||name=="play_app_keys"||name=="type_app_text"||name=="click_app";}
+        {return name=="capture_app"||name=="play_app_keys"||name=="key_app"||name=="type_app_text"||name=="click_app"||name=="scroll_app"||name=="drag_app"||name=="activate_app";}
         internal static bool IsApp(string name)
-        {return name=="launch_app"||name=="inspect_app"||name=="interact_app"||HasWindowGrant(name);}
-        internal static bool RequiresNativeWindowSupport(string name) {return IsApp(name)||name=="capture_screen";}
+        {return name=="launch_app"||name=="attach_app"||name=="inspect_app"||name=="interact_app"||name=="activate_app"||HasWindowGrant(name);}
+        internal static bool RequiresNativeWindowSupport(string name) {return IsApp(name)||name=="capture_screen"; }
         internal static AgentToolDefinition[] Definitions()
         {
             var stringProperty=new { type="string" };
@@ -52,6 +55,8 @@ namespace Dafeiyu
                 Tool("git_commit", TextResources.Get("workDevice.development.gitCommit"), new Dictionary<string,object>{
                     {"path",stringProperty},{"paths",stringArray},{"message",stringProperty}},"paths","message"),
                 Tool("install_dev_tool", TextResources.Get("workDevice.development.install"), new Dictionary<string,object>{{"package",stringProperty}},"package"),
+                Tool("list_apps", TextResources.Get("computerUse.listApps"), new Dictionary<string,object>()),
+                Tool("attach_app", TextResources.Get("computerUse.attachApp"), new Dictionary<string,object>{{"app_id",stringProperty}},"app_id"),
                 Tool("launch_app", TextResources.Get("workDevice.development.launch"), new Dictionary<string,object>{
                     {"path",stringProperty},{"arguments",stringArray},{"playtest",new{type="boolean",description=TextResources.Get("workDevice.development.playtestPermission")}}},"path"),
                 Tool("inspect_app", TextResources.Get("workDevice.development.inspectApp"), app,"app_handle"),
@@ -59,6 +64,7 @@ namespace Dafeiyu
                     {"app_handle",stringProperty},{"control_id",stringProperty},{"action",new {type="string",@enum=new[]{"invoke","click","toggle","select","set_value"}}},
                     {"value",stringProperty}},"app_handle","control_id","action"),
                 Tool("capture_app", TextResources.Get("workDevice.development.captureApp"),app,"app_handle"),
+                Tool("activate_app", TextResources.Get("computerUse.activateApp"), app,"app_handle"),
                 Tool("capture_screen", TextResources.Get("workDevice.development.captureScreen"),new Dictionary<string,object>()),
                 Tool("play_app_keys", TextResources.Get("workDevice.development.playKeys"), new Dictionary<string,object>{
                     {"app_handle",stringProperty},{"keys",new {type="array",items=new {type="string",@enum=GameKeys},minItems=1,maxItems=12}},
@@ -66,7 +72,13 @@ namespace Dafeiyu
                 Tool("type_app_text", TextResources.Get("workDevice.development.typeApp"), new Dictionary<string,object>{
                     {"app_handle",stringProperty},{"text",stringProperty}},"app_handle","text"),
                 Tool("click_app", TextResources.Get("workDevice.development.clickApp"), new Dictionary<string,object>{
-                    {"app_handle",stringProperty},{"x",position},{"y",position}},"app_handle","x","y")
+                    {"app_handle",stringProperty},{"x",position},{"y",position}},"app_handle","x","y"),
+                Tool("key_app", TextResources.Get("computerUse.keyApp"), new Dictionary<string,object>{
+                    {"app_handle",stringProperty},{"key",new {type="string",@enum=KeyNames}}},"app_handle","key"),
+                Tool("scroll_app", TextResources.Get("computerUse.scrollApp"), new Dictionary<string,object>{
+                    {"app_handle",stringProperty},{"x",position},{"y",position},{"delta",new {type="integer",minimum=-120,maximum=120}}},"app_handle","x","y","delta"),
+                Tool("drag_app", TextResources.Get("computerUse.dragApp"), new Dictionary<string,object>{
+                    {"app_handle",stringProperty},{"start_x",position},{"start_y",position},{"end_x",position},{"end_y",position}},"app_handle","start_x","start_y","end_x","end_y")
             };
         }
         static AgentToolDefinition Tool(string name,string description,Dictionary<string,object> properties,params string[] required)
@@ -82,6 +94,7 @@ namespace Dafeiyu
         }
         readonly Dictionary<string,DevelopmentApp> developmentApps=new Dictionary<string,DevelopmentApp>(StringComparer.Ordinal);
         IAgentApprovalProvider developmentApproval;
+        ComputerUseSettings computerUseSettings=new ComputerUseSettings();
         internal IDesktopObservationCapture WorkScreenCapture {get;set;}
 
         void ConfigureDevelopmentTools()
@@ -89,7 +102,7 @@ namespace Dafeiyu
             dynamicTools.RemoveAll(tool=>AgentDevelopmentTools.Contains(tool.Name));
             if(!WindowsCommandRunner.IsWindowsHost||!desktopSession||(kernelProfile!=null&&kernelProfile.Mode!="primary"))return;
             kernelPermissions.Add(new AgentPermissionRule{Action=AgentDevelopmentTools.Action,Resource="**",Effect=AgentPermissionEffect.Ask});
-            dynamicTools.AddRange(AgentDevelopmentTools.Definitions());
+            dynamicTools.AddRange(AgentDevelopmentTools.Definitions().Where(tool=>!AgentDevelopmentTools.IsComputerUseTool(tool.Name)||(computerUseSettings!=null&&computerUseSettings.Enabled)));
         }
 
         bool SupportsDevelopmentImages(bool codexProjectTool)
@@ -100,7 +113,8 @@ namespace Dafeiyu
 
         bool DevelopmentToolAvailable(string name,bool codexProjectTool=false)
         {
-            return desktopSession&&dynamicTools.Any(tool=>tool.Name==name)&&
+            return desktopSession&&dynamicTools.Any(tool=>tool.Name==name)&&(!AgentDevelopmentTools.IsComputerUseTool(name)||(computerUseSettings!=null&&computerUseSettings.Enabled))&&
+                (!AgentDevelopmentTools.IsInputTool(name)||(computerUseSettings!=null&&computerUseSettings.BackgroundInput))&&(!(name=="activate_app")||(computerUseSettings!=null&&computerUseSettings.AllowForeground))&&
                 (!AgentDevelopmentTools.RequiresNativeWindowSupport(name)||AgentApplicationTarget.Supported)&&
                 (!AgentDevelopmentTools.ProducesImage(name)||SupportsDevelopmentImages(codexProjectTool))&&
                 (!AgentDevelopmentTools.RequiresApproval(name)||!readOnly&&developmentApproval!=null);
@@ -170,10 +184,23 @@ namespace Dafeiyu
         string PrepareDevelopmentTool(string name,Dictionary<string,object> args,CancellationToken cancel,bool codexProjectTool)
         {
             if(!DevelopmentToolAvailable(name,codexProjectTool))throw new ArgumentException(TextResources.Get("workDevice.development.unavailable"));
+            if(name=="list_apps")
+            {
+                if(args.Count!=0)throw new ArgumentException(TextResources.Get("workDevice.development.invalidArguments"));
+                return "computer-use-apps";
+            }
             if(name=="capture_screen")
             {
                 if(args.Count!=0)throw new ArgumentException(TextResources.Get("workDevice.development.invalidArguments"));
                 return TextResources.Get("workDevice.development.screenPermission");
+            }
+            if(name=="attach_app")
+            {
+                var application=ComputerUseApplicationCatalog.Find(GetString(args,"app_id",""));
+                args["app_id"]=application.Id;
+                args["process_id"]=application.ProcessId;
+                args["approval_scope"]=TextResources.Get("computerUse.applicationPermission");
+                return DevelopmentApplicationResource(application);
             }
             if(AgentDevelopmentTools.IsApp(name)&&name!="launch_app")
             {
@@ -240,12 +267,15 @@ namespace Dafeiyu
         async Task<string> ExecuteDevelopmentToolAsync(AgentToolInvocation invocation,CancellationToken token,Action beforeEffect,bool codexProjectTool)
         {
             if(!DevelopmentToolAvailable(invocation.ToolName,codexProjectTool))return DevelopmentError(TextResources.Get("workDevice.development.unavailable"));
+            bool savedAllow=computerUseSettings!=null&&computerUseSettings.IsAllowed(invocation.Resource);
+            bool savedDeny=computerUseSettings!=null&&computerUseSettings.IsDenied(invocation.Resource);
+            if(savedDeny)return DevelopmentError(TextResources.Get("workDevice.development.declined"));
             if(AgentDevelopmentTools.HasWindowGrant(invocation.ToolName))
             {
                 if(kernelPermissions.Decide(invocation.Action,invocation.Resource).Effect==AgentPermissionEffect.Deny)
                     return DevelopmentError(TextResources.Get("workDevice.development.declined"));
             }
-            else
+            else if(!savedAllow)
             {
                 var decision=await new AgentAuthorizationService(kernelPermissions,developmentApproval).AuthorizeAsync(invocation,token).ConfigureAwait(false);
                 if(decision.Effect!=AgentPermissionEffect.Allow)
@@ -275,6 +305,7 @@ namespace Dafeiyu
         {
             var serializer=new JavaScriptSerializer();
             string name=invocation.ToolName;
+            if(name=="list_apps")return serializer.Serialize(ComputerUseApplicationCatalog.Discover());
             if(name=="capture_screen")return CaptureWorkScreen(invocation.CallId,token);
             if(name=="inspect_app")return serializer.Serialize(FindDevelopmentApp(args,false).Target.Inspect());
             if(AgentDevelopmentTools.HasWindowGrant(name))
@@ -290,6 +321,19 @@ namespace Dafeiyu
                 return serializer.Serialize(app.Interact(control,action,value));
             }
 
+            if(name=="attach_app")
+            {
+                var application=ComputerUseApplicationCatalog.Find(GetString(args,"app_id",""));
+                var target=AgentApplicationTarget.Attach(application.ProcessId);
+                string handle=Guid.NewGuid().ToString("N");
+                beforeEffect();
+                lock(developmentApps)
+                {
+                    if(disposed){target.Dispose();throw new OperationCanceledException(token);}
+                    developmentApps.Add(handle,new DevelopmentApp{Target=target,Playtest=true});
+                }
+                return serializer.Serialize(new {app_handle=handle,process_id=target.ProcessId,app_id=application.Id,path=target.Executable,playtest=true});
+            }
             string path=DevelopmentPath(GetString(args,"path",Root));
             if(name=="launch_app")
             {
@@ -319,7 +363,7 @@ namespace Dafeiyu
                     if(disposed){target.Dispose();throw new OperationCanceledException(token);}
                     developmentApps.Add(handle,new DevelopmentApp{Target=target,Playtest=playtest});
                 }
-                bool snapshotIncluded=playtest&&SupportsDevelopmentImages(codexProjectTool)&&
+                bool snapshotIncluded=playtest&&(computerUseSettings==null||computerUseSettings.ShowLaunchPreview)&&SupportsDevelopmentImages(codexProjectTool)&&
                     kernelPermissions.Decide("read",DevelopmentAppResource(target)).Effect!=AgentPermissionEffect.Deny&&
                     TryCaptureStartupWindow(target,invocation.CallId,token);
                 return serializer.Serialize(new {app_handle=handle,process_id=target.ProcessId,path,playtest,snapshot_included=snapshotIncluded});
@@ -383,8 +427,39 @@ namespace Dafeiyu
         {
             var app=FindDevelopmentApp(args,true).Target;
             string name=invocation.ToolName;
+            if(name=="activate_app")
+            {
+                beforeEffect();
+                app.Activate();
+                return new JavaScriptSerializer().Serialize(new {activated=true});
+            }
             if(name=="capture_app")
                 return StoreWorkSnapshot(invocation.CallId,"target-window.png",app.Capture(token),token);
+            if(name=="key_app")
+            {
+                string key=GetString(args,"key","");
+                if(!AgentDevelopmentTools.KeyNames.Contains(key,StringComparer.OrdinalIgnoreCase))
+                    throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidKeys"));
+                beforeEffect();
+                app.SendKeys(new[]{key});
+                return new JavaScriptSerializer().Serialize(new {keys_sent=1});
+            }
+            if(name=="scroll_app")
+            {
+                int scrollX=DevelopmentCoordinate(args,"x"),scrollY=DevelopmentCoordinate(args,"y"),delta=GetInt(args,"delta",0,-120,120);
+                if(delta==0)throw new ArgumentException(TextResources.Get("computerUse.invalidScroll"));
+                beforeEffect();
+                app.ScrollAt(scrollX,scrollY,delta);
+                return new JavaScriptSerializer().Serialize(new {scrolled=true,x=scrollX,y=scrollY,delta});
+            }
+            if(name=="drag_app")
+            {
+                int startX=DevelopmentCoordinate(args,"start_x"),startY=DevelopmentCoordinate(args,"start_y");
+                int endX=DevelopmentCoordinate(args,"end_x"),endY=DevelopmentCoordinate(args,"end_y");
+                beforeEffect();
+                app.DragAt(startX,startY,endX,endY);
+                return new JavaScriptSerializer().Serialize(new {dragged=true,start_x=startX,start_y=startY,end_x=endX,end_y=endY});
+            }
             if(name=="play_app_keys")
             {
                 string[] keys=DevelopmentStrings(args,"keys",12,10,false);
@@ -416,7 +491,9 @@ namespace Dafeiyu
         }
 
         static string DevelopmentAppResource(AgentApplicationTarget app)
-        {return app.Executable+" (PID "+app.ProcessId+")";}
+        {return app.Executable;}
+        static string DevelopmentApplicationResource(ComputerUseApplicationInfo app)
+        {return String.IsNullOrWhiteSpace(app.Executable)?app.Id:app.Executable;}
 
         bool TryCaptureStartupWindow(AgentApplicationTarget target,string callId,CancellationToken token)
         {

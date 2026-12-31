@@ -13,14 +13,14 @@ namespace Dafeiyu
     [DataContract]
     public sealed class WebSearchSettings
     {
-        [DataMember] public bool Enabled;
+        [DataMember] public bool Enabled=true;
         [DataMember] public string Provider="native";
         [DataMember] public string NativeProtocol="auto";
         [DataMember] public string CustomProtocol="tavily";
         [DataMember] public bool ShowSources=true;
         [DataMember] public ConnectionSettings Connection=new ConnectionSettings{BaseUrl="https://api.tavily.com",Model="search"};
         [DataMember] public Dictionary<string,ConnectionSettings> ProviderConnections=new Dictionary<string,ConnectionSettings>();
-        [OnDeserializing] void BeforeDeserialize(StreamingContext context){Provider="native";NativeProtocol="auto";CustomProtocol="tavily";ShowSources=true;Connection=new ConnectionSettings{BaseUrl="https://api.tavily.com",Model="search"};ProviderConnections=new Dictionary<string,ConnectionSettings>();}
+        [OnDeserializing] void BeforeDeserialize(StreamingContext context){Enabled=true;Provider="native";NativeProtocol="auto";CustomProtocol="tavily";ShowSources=true;Connection=new ConnectionSettings{BaseUrl="https://api.tavily.com",Model="search"};ProviderConnections=new Dictionary<string,ConnectionSettings>();}
         public WebSearchSettings Copy(){return new WebSearchSettings{Enabled=Enabled,Provider=Provider,NativeProtocol=NativeProtocol,CustomProtocol=CustomProtocol,ShowSources=ShowSources,Connection=Connection==null?null:Connection.Copy(),ProviderConnections=(ProviderConnections??new Dictionary<string,ConnectionSettings>()).Where(p=>p.Value!=null).ToDictionary(p=>p.Key,p=>p.Value.Copy())};}
         public ConnectionSettings ReadConnection(string id){ConnectionSettings value;return ProviderConnections!=null&&ProviderConnections.TryGetValue(id,out value)&&value!=null?value.Copy():new ConnectionSettings{BaseUrl=WebSearchProviders.DefaultBaseUrl(id),Model="search",Protocol="openai"};}
         public void SetConnection(string id,ConnectionSettings value){if(!WebSearchProviders.IsExternal(id))return;if(ProviderConnections==null)ProviderConnections=new Dictionary<string,ConnectionSettings>();var copy=(value??ReadConnection(id)).Copy();copy.Normalize();copy.Model="search";copy.Protocol="openai";ProviderConnections[id]=copy;if(Provider==id)Connection=copy;}

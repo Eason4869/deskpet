@@ -2012,6 +2012,186 @@
       "argument_count": 0
     },
     {
+      "key": "computerUse.activateApp",
+      "expected": "将已授权的目标窗口切换到前台。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.activateUnavailable",
+      "expected": "无法切换目标窗口到前台。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.allow",
+      "expected": "始终允许",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.allowForeground",
+      "expected": "允许切换目标窗口到前台",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.allowForegroundHelp",
+      "expected": "仅在目标应用必须获得焦点时请求切换前台。锁屏或 UAC 界面不可操作。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.applicationPermission",
+      "expected": "允许查看截图并在该应用窗口内点击、输入、滚动和拖拽。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.applications",
+      "expected": "应用权限",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.ask",
+      "expected": "每次询问",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.attachApp",
+      "expected": "附加到已运行的应用，并申请本次窗口操作授权。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.backgroundInput",
+      "expected": "允许后台窗口操作",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.backgroundInputHelp",
+      "expected": "在目标窗口不必切换到前台的情况下发送点击、输入、滚动和拖拽操作。部分应用可能不支持。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.deny",
+      "expected": "始终拒绝",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.dragApp",
+      "expected": "在目标窗口内从起点拖拽到终点。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.dragUnavailable",
+      "expected": "无法向目标窗口发送拖拽操作。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.enabled",
+      "expected": "启用电脑自动操作",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.enabledHelp",
+      "expected": "允许智能体查看并操作已授权的 Windows 应用窗口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.general",
+      "expected": "常规",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.invalidScroll",
+      "expected": "滚动距离必须是 -120 到 120 之间的非零值。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.keyApp",
+      "expected": "向已授权的目标窗口发送一个按键。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.listApps",
+      "expected": "列出当前可操作的应用窗口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.noApplications",
+      "expected": "当前没有可操作的应用窗口。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.permissionsHelp",
+      "expected": "未设置的应用每次请求都会询问；始终允许仅对相同可执行文件生效。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.refresh",
+      "expected": "刷新",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.save",
+      "expected": "保存",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.saved",
+      "expected": "电脑操控设置已保存。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.scrollApp",
+      "expected": "在目标窗口指定位置滚动页面。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.scrollUnavailable",
+      "expected": "无法向目标窗口发送滚动操作。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.showLaunchPreview",
+      "expected": "启动后显示窗口预览",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.showLaunchPreviewHelp",
+      "expected": "获准试玩或操控应用时，自动截取首帧供模型确认。",
+      "format": false,
+      "argument_count": 0
+    },
+    {
+      "key": "computerUse.title",
+      "expected": "电脑操控",
+      "format": false,
+      "argument_count": 0
+    },
+    {
       "key": "contextUsage.publishedCapacity",
       "expected": "\n总容量采用公开规格",
       "format": false,

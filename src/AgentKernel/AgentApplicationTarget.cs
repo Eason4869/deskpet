@@ -25,6 +25,7 @@ namespace Dafeiyu
         internal static bool Supported { get { return false; } }
         internal bool IsRunning { get { return false; } }
         internal static AgentApplicationTarget Launch(string executable, string[] arguments, string directory) { throw Unsupported(); }
+        internal static AgentApplicationTarget Attach(int processId) { throw Unsupported(); }
         internal object Inspect() { throw Unsupported(); }
         internal object Interact(string controlId, string action, string value) { throw Unsupported(); }
         internal bool WaitForMainWindow(CancellationToken cancel) { throw Unsupported(); }
@@ -33,6 +34,9 @@ namespace Dafeiyu
         internal void SendKeys(string[] keys) { throw Unsupported(); }
         internal void TypeText(string text) { throw Unsupported(); }
         internal void ClickAt(int x, int y) { throw Unsupported(); }
+        internal void Activate() { throw Unsupported(); }
+        internal void ScrollAt(int x, int y, int delta) { throw Unsupported(); }
+        internal void DragAt(int startX, int startY, int endX, int endY) { throw Unsupported(); }
         public void Dispose() { }
 #else
         const int MaximumControls = 64;
@@ -47,6 +51,8 @@ namespace Dafeiyu
         const uint CharacterMessage = 0x0102;
         const uint LeftDownMessage = 0x0201;
         const uint LeftUpMessage = 0x0202;
+        const uint MouseMoveMessage = 0x0200;
+        const uint MouseWheelMessage = 0x020A;
 
         readonly object gate = new object();
         readonly Process process;
@@ -93,6 +99,25 @@ namespace Dafeiyu
                 return new AgentApplicationTarget(launched, executable);
             }
             catch (Win32Exception ex) { throw Failure(TextResources.Get("agentApplicationTarget.launchFailed"), ex); }
+        }
+
+        internal static AgentApplicationTarget Attach(int processId)
+        {
+            if (!Supported) throw Unsupported();
+            Process process;
+            try { process = Process.GetProcessById(processId); }
+            catch (ArgumentException ex) { throw Failure(TextResources.Get("agentApplicationTarget.windowUnavailable"), ex); }
+            try
+            {
+                if (process.Id == Process.GetCurrentProcess().Id || process.MainWindowHandle == IntPtr.Zero)
+                { process.Dispose(); throw Failure(TextResources.Get("agentApplicationTarget.windowUnavailable")); }
+                string executable = process.MainModule == null ? "" : Path.GetFullPath(process.MainModule.FileName);
+                if (String.IsNullOrEmpty(executable) || !String.Equals(Path.GetExtension(executable), ".exe", StringComparison.OrdinalIgnoreCase))
+                { process.Dispose(); throw Failure(TextResources.Get("agentApplicationTarget.protectedWindow")); }
+                return new AgentApplicationTarget(process, executable);
+            }
+            catch (System.ComponentModel.Win32Exception ex) { process.Dispose(); throw Failure(TextResources.Get("agentApplicationTarget.protectedWindow"), ex); }
+            catch (InvalidOperationException ex) { process.Dispose(); throw Failure(TextResources.Get("agentApplicationTarget.windowUnavailable"), ex); }
         }
 
         static bool IsAbsolutePath(string path)
@@ -366,6 +391,75 @@ namespace Dafeiyu
             }
         }
 
+        internal void Activate()
+        {
+            var error=TextResources.Get("computerUse.activateUnavailable");
+            lock (gate)
+            {
+                try
+                {
+                    GetPlaytestWindow();
+                    if (!IsWindowVisible(windowHandle)) throw Failure(error);
+                    if (IsIconic(windowHandle)) ShowWindow(windowHandle, 9);
+                    if (!SetForegroundWindow(windowHandle)) throw Failure(error);
+                }
+                catch (ElementNotAvailableException ex) { throw Failure(error, ex); }
+                catch (COMException ex) { throw Failure(error, ex); }
+            }
+        }
+
+        internal void ScrollAt(int x, int y, int delta)
+        {
+            if (delta < -120 || delta > 120 || delta == 0) throw new ArgumentException(TextResources.Get("computerUse.invalidScroll"));
+            var error = TextResources.Get("computerUse.scrollUnavailable");
+            WithVerifiedWindow(error, delegate
+            {
+                NativeRectangle bounds;
+                if (!GetClientRect(windowHandle, out bounds) || bounds.Right < 1 || bounds.Right > 4096 ||
+                    bounds.Bottom < 1 || bounds.Bottom > 4096) throw Failure(error);
+                var point = new NativePoint { X = x * (bounds.Right - 1) / 1000, Y = y * (bounds.Bottom - 1) / 1000 };
+                var recipient = ClickRecipient(ref point);
+                int bits = point.X | (point.Y << 16);
+                PostToTarget(recipient, MouseWheelMessage, delta << 16, bits, error);
+            });
+        }
+
+        internal void DragAt(int startX, int startY, int endX, int endY)
+        {
+            var error = TextResources.Get("computerUse.dragUnavailable");
+            WithVerifiedWindow(error, delegate
+            {
+                NativeRectangle bounds;
+                if (!GetClientRect(windowHandle, out bounds) || bounds.Right < 1 || bounds.Right > 4096 ||
+                    bounds.Bottom < 1 || bounds.Bottom > 4096) throw Failure(error);
+                var start = new NativePoint { X = startX * (bounds.Right - 1) / 1000, Y = startY * (bounds.Bottom - 1) / 1000 };
+                var recipient = ClickRecipient(ref start);
+                int startBits = start.X | (start.Y << 16);
+                PostToTarget(recipient, LeftDownMessage, 1, startBits, error);
+                try
+                {
+                    for (int i = 1; i <= 6; i++)
+                    {
+                        int x = startX + (endX - startX) * i / 6;
+                        int y = startY + (endY - startY) * i / 6;
+                        var point = new NativePoint { X = x * (bounds.Right - 1) / 1000, Y = y * (bounds.Bottom - 1) / 1000 };
+                        var moveRecipient = ClickRecipient(ref point);
+                        if (moveRecipient != recipient) throw Failure(error);
+                        PostToTarget(recipient, MouseMoveMessage, 0, point.X | (point.Y << 16), error);
+                    }
+                    var end = new NativePoint { X = endX * (bounds.Right - 1) / 1000, Y = endY * (bounds.Bottom - 1) / 1000 };
+                    var endRecipient = ClickRecipient(ref end);
+                    if (endRecipient != recipient) throw Failure(error);
+                    PostToTarget(recipient, LeftUpMessage, 0, end.X | (end.Y << 16), error);
+                }
+                catch
+                {
+                    try { PostToTarget(recipient, LeftUpMessage, 0, startBits, error); } catch { }
+                    throw;
+                }
+            });
+        }
+
         static Keys ParseKey(string key)
         {
             switch ((key ?? "").ToUpperInvariant())
@@ -374,15 +468,27 @@ namespace Dafeiyu
                 case "UP": case "ARROWUP": return Keys.Up;
                 case "RIGHT": case "ARROWRIGHT": return Keys.Right;
                 case "DOWN": case "ARROWDOWN": return Keys.Down;
-                case "W": return Keys.W;
-                case "A": return Keys.A;
-                case "S": return Keys.S;
-                case "D": return Keys.D;
                 case "ENTER": case "RETURN": return Keys.Enter;
                 case "SPACE": return Keys.Space;
                 case "ESCAPE": case "ESC": return Keys.Escape;
-                default: throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidKeys"));
+                case "PAGEUP": return Keys.Prior;
+                case "PAGEDOWN": return Keys.Next;
+                case "CAPSLOCK": return Keys.Capital;
+                case "ALT": return Keys.Menu;
+                case "0": return Keys.D0;
+                case "1": return Keys.D1;
+                case "2": return Keys.D2;
+                case "3": return Keys.D3;
+                case "4": return Keys.D4;
+                case "5": return Keys.D5;
+                case "6": return Keys.D6;
+                case "7": return Keys.D7;
+                case "8": return Keys.D8;
+                case "9": return Keys.D9;
             }
+            Keys parsed;
+            if (Enum.TryParse(key, true, out parsed) && parsed != Keys.None) return parsed;
+            throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidKeys"));
         }
 
         IntPtr KeyRecipient(string error)
@@ -637,6 +743,8 @@ namespace Dafeiyu
         [DllImport("kernel32.dll")] static extern void SetLastError(uint error);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint MapVirtualKey(uint key, uint mapType);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
 #endif
 
         static PlatformNotSupportedException Unsupported()

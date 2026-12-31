@@ -158,7 +158,7 @@ namespace Dafeiyu.Tests
 
         static async Task TestGit(Approval approval)
         {
-            string repo=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"deskpet-devtools-git-"+Guid.NewGuid().ToString("N"))).FullName;
+            string repo=Directory.CreateDirectory(Path.Combine(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","..","..")),"deskpet-devtools-git-"+Guid.NewGuid().ToString("N"))).FullName;
             try
             {
                 using(var workspace=new AgentWorkspace(repo,false))

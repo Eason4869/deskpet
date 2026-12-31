@@ -20,7 +20,7 @@ namespace Dafeiyu.Tests
                 pet=new PetWindow(null,cfg,new SettingsStore(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"search-ui-"+Guid.NewGuid().ToString("N"),"settings.json")),null);
                 var panel=new WebSearchSettingsPanel(pet);host=new Window{Content=panel,Width=600,Height=700};host.Show();host.UpdateLayout();
                 var enabled=All<CheckBox>(panel).Single(c=>c.Name=="WebSearchEnabled");var provider=All<ComboBox>(panel).Single(c=>c.Name=="WebSearchProvider");var keyInput=All<PasswordBox>(panel).Single();
-                Check(!enabled.IsChecked.Value&&!panel.HasUnsavedChanges,"native search starts clean with legacy Tavily credentials retained separately");
+                Check(enabled.IsChecked.Value&&!panel.HasUnsavedChanges,"web search defaults to enabled while legacy Tavily credentials remain separate");
                 enabled.IsChecked=true;provider.SelectedIndex=Array.IndexOf(WebSearchProviders.Ids,"tavily");keyInput.Password="fixture-tavily-key";var draft=panel.Read();
                 var secret=(SecretField)VisualTreeHelper.GetParent(keyInput);
                 var visibleKey=secret.Children.OfType<TextBox>().Single();
@@ -44,7 +44,7 @@ namespace Dafeiyu.Tests
                 provider.SelectedIndex=Array.IndexOf(WebSearchProviders.Ids,"tavily");Check(keyInput.Password=="fixture-tavily-key","switching providers preserves each unsaved connection");
                 provider.SelectedIndex=Array.IndexOf(WebSearchProviders.Ids,"custom");var customFormat=All<ComboBox>(panel).Single(c=>c.Name=="WebSearchCustomProtocol");var address=All<TextBox>(panel).Single(t=>t.Name=="WebSearchAddress");Check(address.Text==""&&keyInput.Password==""&&customFormat.IsVisible,"custom API exposes its format with separate empty credentials");address.Text="http://127.0.0.1:9999/full/search";customFormat.SelectedIndex=Array.IndexOf(WebSearchProviders.SchemaIds,"deepseek");Check(panel.Read().CustomProtocol=="deepseek"&&panel.Read().Connection.BaseUrl==address.Text,"custom draft keeps a full endpoint and compatible schema");
                 provider.SelectedIndex=Array.IndexOf(WebSearchProviders.Ids,"tavily");
-                Check(!cfg.WebSearch.Enabled&&cfg.WebSearch.Connection.ApiKey=="fixture-legacy-tavily-key","editing search settings does not mutate live configuration");
+                Check(cfg.WebSearch.Enabled&&cfg.WebSearch.Connection.ApiKey=="fixture-legacy-tavily-key","editing search settings does not mutate live configuration");
                 var sources=All<CheckBox>(panel).Single(c=>c.Name=="WebSearchSources");sources.IsChecked=false;Check(!panel.Read().ShowSources,"source citation toggle is saved in the draft");
                 Check(All<Button>(panel).Any(b=>b.Name=="SaveWebSearch"),"search settings have an explicit save action");
                 All<Button>(panel).Single(b=>b.Name=="SaveWebSearch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

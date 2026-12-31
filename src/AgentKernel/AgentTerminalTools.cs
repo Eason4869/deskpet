@@ -13,6 +13,7 @@ namespace Dafeiyu
         AgentAccessPolicy accessPolicy;string[] sandboxReadDirectories=new string[0];
         internal void ConfigureAccessPolicy(PetSettings settings,string intent=null,IAgentRiskReviewer reviewer=null)
         {
+            computerUseSettings=(settings.ComputerUse??new ComputerUseSettings()).Copy();computerUseSettings.Normalize();
             accessPolicy=new AgentAccessPolicy(settings,intent);sandboxReadDirectories=accessPolicy.Sandbox?AgentSandboxDirectories.Parse(settings.AgentSandboxReadDirectories):new string[0];kernelPermissions.AccessPolicy=accessPolicy;
             if(settings.AgentApprovalMode!=AgentApprovalMode.Legacy)kernelApproval=new AgentPolicyApprovalProvider(kernelApproval,reviewer??new ApiAgentRiskReviewer(settings.Text),accessPolicy,(r,result)=>{if(kernelAudit!=null)kernelAudit.Record(new AgentAuditEvent{CallId=r.CallId,TaskId=r.TaskId,Tool=r.ToolName,Action=r.Action,Resource=r.Resource,Result=result,Reason=r.ReviewReason??r.Risk,PayloadHash=r.PayloadHash,SessionId=r.SessionId,ProjectId=r.ProjectId,CreatedUtc=DateTime.UtcNow});});
             kernelTools=new AgentToolRuntime(kernelPermissions,kernelAudit,kernelApproval);RegisterMcpTools();
