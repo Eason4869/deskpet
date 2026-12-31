@@ -938,7 +938,7 @@ namespace Dafeiyu
 #if !PORTABLE
             if (!needsReview && op.Snapshot.AgentEnabled && status != "complete") needsReview = workspace.CheckCodexRecovery();
 #endif
-            workspace.FinishTask(needsReview?"needs_reconciliation":status,notice);
+            workspace.FinishTask(needsReview?"needs_reconciliation":status,notice);ComputerUseOperationOverlay.Finish();
         }
         public void LoadAgentTask(PetSettings settings)
         {using(Maintenance.EnterActivity()){
