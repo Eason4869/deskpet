@@ -14,6 +14,7 @@ namespace Dafeiyu
         readonly Image image;
         readonly TextBlock status;
         Point dragOffset;
+        double dragStartLeft,dragStartTop;
         bool dragging;
 
         ComputerUsePreviewLayer(Window owner)
@@ -28,8 +29,8 @@ namespace Dafeiyu
             image=new Image{Stretch=Stretch.Uniform,Margin=new Thickness(8,0,8,0),IsHitTestVisible=false};Grid.SetRow(image,1);body.Children.Add(image);
             status=Ui.Text("",9,Ui.Muted);status.Margin=new Thickness(10,2,10,7);Grid.SetRow(status,2);body.Children.Add(status);
             card.Child=body;
-            card.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){dragging=true;dragOffset=e.GetPosition(this);card.CaptureMouse();e.Handled=true;};
-            card.MouseMove+=delegate(object sender,MouseEventArgs e){if(!dragging)return;MoveTo(e.GetPosition(this)-dragOffset);};
+            card.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){dragging=true;dragOffset=e.GetPosition(this);dragStartLeft=GetLeft(card);dragStartTop=GetTop(card);card.CaptureMouse();e.Handled=true;};
+            card.MouseMove+=delegate(object sender,MouseEventArgs e){if(!dragging)return;var point=e.GetPosition(this);MoveTo(new Vector(dragStartLeft+point.X-dragOffset.X,dragStartTop+point.Y-dragOffset.Y));};
             card.MouseLeftButtonUp+=delegate{dragging=false;card.ReleaseMouseCapture();};
             Children.Add(card);SetLeft(card,18);SetTop(card,56);
             SizeChanged+=delegate{ClampCard();};

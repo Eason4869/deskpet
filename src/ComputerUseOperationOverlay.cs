@@ -83,12 +83,12 @@ namespace Dafeiyu
                 brush.GradientStops.Add(new GradientStop(Color.FromArgb(220,145,218,255),0.52));
                 brush.GradientStops.Add(new GradientStop(Color.FromArgb(255,65,112,255),0.78));
                 brush.GradientStops.Add(new GradientStop(Color.FromArgb(255,55,168,255),1));
-                var shift=new TranslateTransform(-1.35,0);brush.RelativeTransform=shift;
+                var shift=new TranslateTransform(-0.65,0);brush.RelativeTransform=shift;
                 var surface=new Grid{IsHitTestVisible=false};
-                var glow=new Border{BorderBrush=brush,BorderThickness=new Thickness(28),CornerRadius=new CornerRadius(18),Opacity=.24,Effect=new BlurEffect{Radius=12}};
-                var edge=new Border{BorderBrush=brush,BorderThickness=new Thickness(10),CornerRadius=new CornerRadius(14),Opacity=.98};
+                var glow=new Border{BorderBrush=brush,BorderThickness=new Thickness(12),CornerRadius=new CornerRadius(14),Opacity=.16,Effect=new BlurEffect{Radius=3}};
+                var edge=new Border{BorderBrush=brush,BorderThickness=new Thickness(6),CornerRadius=new CornerRadius(11),Opacity=.98};
                 surface.Children.Add(glow);surface.Children.Add(edge);Content=surface;
-                var animation=new DoubleAnimation(-1.35,1.35,TimeSpan.FromMilliseconds(760)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
+                var animation=new DoubleAnimation(-0.65,0.65,TimeSpan.FromMilliseconds(2200)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
                 shift.BeginAnimation(TranslateTransform.XProperty,animation);
                 timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
                 timer.Tick+=delegate
