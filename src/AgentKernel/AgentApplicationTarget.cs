@@ -72,7 +72,7 @@ namespace Dafeiyu
 
         internal static bool Supported { get { return WindowsCommandRunner.IsWindowsHost; } }
         internal bool IsRunning { get { lock (gate) return !disposed && !process.HasExited; } }
-        bool BrowserTarget { get { var path=(Executable??"").ToLowerInvariant(); return path.EndsWith("\\msedge.exe",StringComparison.Ordinal)||path.EndsWith("\\chrome.exe",StringComparison.Ordinal)||path.EndsWith("\\firefox.exe",StringComparison.Ordinal); } }
+        internal bool BrowserTarget { get { var path=(Executable??"").ToLowerInvariant(); return path.EndsWith("\\msedge.exe",StringComparison.Ordinal)||path.EndsWith("\\chrome.exe",StringComparison.Ordinal)||path.EndsWith("\\firefox.exe",StringComparison.Ordinal); } }
         internal IntPtr OverlayHandle { get { lock (gate) { GetWindow(); return windowHandle; } } }
 
         internal static AgentApplicationTarget Launch(string executable, string[] arguments, string directory)

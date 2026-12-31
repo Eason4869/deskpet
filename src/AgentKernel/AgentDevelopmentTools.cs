@@ -429,6 +429,7 @@ namespace Dafeiyu
             using(ComputerUseOperationOverlay.Enter(app.OverlayHandle))
             {
             string name=invocation.ToolName;
+            bool systemInput=(computerUseSettings!=null&&computerUseSettings.AllowForeground)||app.BrowserTarget;
             if(name=="activate_app")
             {
                 beforeEffect();
@@ -443,7 +444,7 @@ namespace Dafeiyu
                 if(!AgentDevelopmentTools.KeyNames.Contains(key,StringComparer.OrdinalIgnoreCase))
                     throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidKeys"));
                 beforeEffect();
-                app.SendKeys(new[]{key},computerUseSettings!=null&&computerUseSettings.AllowForeground);
+                app.SendKeys(new[]{key},systemInput);
                 return new JavaScriptSerializer().Serialize(new {keys_sent=1});
             }
             if(name=="scroll_app")
@@ -451,7 +452,7 @@ namespace Dafeiyu
                 int scrollX=DevelopmentCoordinate(args,"x"),scrollY=DevelopmentCoordinate(args,"y"),delta=GetInt(args,"delta",0,-120,120);
                 if(delta==0)throw new ArgumentException(TextResources.Get("computerUse.invalidScroll"));
                 beforeEffect();
-                app.ScrollAt(scrollX,scrollY,delta,computerUseSettings!=null&&computerUseSettings.AllowForeground);
+                app.ScrollAt(scrollX,scrollY,delta,systemInput);
                 return new JavaScriptSerializer().Serialize(new {scrolled=true,x=scrollX,y=scrollY,delta});
             }
             if(name=="drag_app")
@@ -459,7 +460,7 @@ namespace Dafeiyu
                 int startX=DevelopmentCoordinate(args,"start_x"),startY=DevelopmentCoordinate(args,"start_y");
                 int endX=DevelopmentCoordinate(args,"end_x"),endY=DevelopmentCoordinate(args,"end_y");
                 beforeEffect();
-                app.DragAt(startX,startY,endX,endY,computerUseSettings!=null&&computerUseSettings.AllowForeground);
+                app.DragAt(startX,startY,endX,endY,systemInput);
                 return new JavaScriptSerializer().Serialize(new {dragged=true,start_x=startX,start_y=startY,end_x=endX,end_y=endY});
             }
             if(name=="play_app_keys")
@@ -473,7 +474,7 @@ namespace Dafeiyu
                 {
                     token.ThrowIfCancellationRequested();
                     if(i>0&&interval>0&&token.WaitHandle.WaitOne(interval))token.ThrowIfCancellationRequested();
-                    app.SendKeys(new[]{keys[i]},computerUseSettings!=null&&computerUseSettings.AllowForeground);
+                    app.SendKeys(new[]{keys[i]},systemInput);
                 }
                 return new JavaScriptSerializer().Serialize(new {keys_sent=keys.Length});
             }
@@ -483,12 +484,12 @@ namespace Dafeiyu
                 if(text.Length==0||text.Length>2000||text.IndexOf('\0')>=0)
                     throw new ArgumentException(TextResources.Get("agentApplicationTarget.invalidText"));
                 beforeEffect();
-                app.TypeText(text,computerUseSettings!=null&&computerUseSettings.AllowForeground);
+                app.TypeText(text,systemInput);
                 return new JavaScriptSerializer().Serialize(new {characters_typed=text.Length});
             }
             int x=DevelopmentCoordinate(args,"x"),y=DevelopmentCoordinate(args,"y");
             beforeEffect();
-            app.ClickAt(x,y,computerUseSettings!=null&&computerUseSettings.AllowForeground);
+            app.ClickAt(x,y,systemInput);
             return new JavaScriptSerializer().Serialize(new {clicked=true,x,y});
             }
         }
