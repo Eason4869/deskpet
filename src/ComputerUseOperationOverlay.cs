@@ -23,6 +23,7 @@ namespace Dafeiyu
         static readonly object sync=new object();
         static OverlayWindow active;
         static bool stopped;
+        internal static bool Stopped {get{lock(sync)return stopped;}}
 
         internal static IDisposable Enter(IntPtr target,Func<byte[]> capture=null)
         {

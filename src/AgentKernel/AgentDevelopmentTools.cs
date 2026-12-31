@@ -115,7 +115,7 @@ namespace Dafeiyu
 
         bool DevelopmentToolAvailable(string name,bool codexProjectTool=false)
         {
-            return desktopSession&&dynamicTools.Any(tool=>tool.Name==name)&&(!AgentDevelopmentTools.IsComputerUseTool(name)||(computerUseSettings!=null&&computerUseSettings.Enabled))&&
+            return desktopSession&&dynamicTools.Any(tool=>tool.Name==name)&&(!AgentDevelopmentTools.IsComputerUseTool(name)||(computerUseSettings!=null&&computerUseSettings.Enabled&&!ComputerUseOperationOverlay.Stopped))&&
                 (!AgentDevelopmentTools.IsInputTool(name)||(computerUseSettings!=null&&computerUseSettings.BackgroundInput))&&(!(name=="activate_app")||(computerUseSettings!=null&&computerUseSettings.AllowForeground))&&
                 (!AgentDevelopmentTools.RequiresNativeWindowSupport(name)||AgentApplicationTarget.Supported)&&
                 (!AgentDevelopmentTools.ProducesImage(name)||SupportsDevelopmentImages(codexProjectTool))&&
